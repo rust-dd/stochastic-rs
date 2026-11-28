@@ -50,7 +50,6 @@ struct Polynomial {
 }
 
 impl Polynomial {
-  /// The polynomial of dimension `d` from its line of the table.
   fn parse(line: &str, d: usize) -> Self {
     let mut fields = line.split_whitespace().map(|v| v.parse::<u32>().ok());
     let mut field = |name: &str| {

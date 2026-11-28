@@ -364,7 +364,7 @@ pub(super) fn weights(spec: GarchSpec) -> Vec<Parameter<'static>> {
 const COVER: usize = 3;
 
 /// Starts beside the groups that cover the region: Sobol's first points of the unit cube of the
-/// totals and their splits. ARCH-only orders, which the design was not measured on, have none.
+/// totals and their splits. ARCH-only orders have none.
 pub(super) fn cover(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<f64>> {
   if spec.q == 0 {
     return Vec::new();
