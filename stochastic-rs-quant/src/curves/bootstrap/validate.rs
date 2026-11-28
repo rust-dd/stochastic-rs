@@ -74,8 +74,8 @@ pub(super) fn check<T: RealExt>(
       float_times,
       ..
     } => {
-      starts_before(*start, ("fixed_times[0]", fixed_times[0])).or_else(bad)?;
       increasing("fixed_times", fixed_times).or_else(bad)?;
+      starts_before(*start, ("fixed_times[0]", fixed_times[0])).or_else(bad)?;
       let positive = fixed_accruals
         .iter()
         .all(|accrual| accrual.is_finite() && *accrual > T::zero());

@@ -317,3 +317,21 @@ fn a_swap_start_outside_the_origin_and_its_first_payment_is_an_invalid_quote() {
     }
   }
 }
+
+/// `swap_on_times` puts the start at the origin: a payment there or before names `fixed_times`.
+#[test]
+fn a_swap_paying_at_or_before_the_origin_names_its_fixed_times() {
+  for first in [-1.0, 0.0] {
+    let swap = BootstrapInstrument::swap_on_times(0.03, vec![first, 1.0], Vec::new());
+    let quotes = [six_month_deposit(0.03), swap];
+    match bootstrap(BootstrapSpec::new(&quotes, LOG_LINEAR)) {
+      Err(QuantError::InvalidQuote { index: 1, reason }) => assert_eq!(
+        reason,
+        format!(
+          "fixed_times must be positive and strictly increasing, got fixed_times = [{first:?}, 1.0]"
+        )
+      ),
+      other => panic!("{first}: {other:?}"),
+    }
+  }
+}
