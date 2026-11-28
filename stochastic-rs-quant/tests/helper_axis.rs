@@ -246,6 +246,24 @@ fn a_deposit_helper_starting_at_its_maturity_is_a_precondition() {
   let _ = DepositRateHelper::<f64>::new(quote(0.03), date, date, ACT360);
 }
 
+#[test]
+#[should_panic(
+  expected = "start_date must satisfy `start_date < end_date`, got start_date = 2025-07-01, end_date = 2025-07-01"
+)]
+fn a_fra_helper_starting_at_its_end_is_a_precondition() {
+  let date = d(2025, 7, 1);
+  let _ = FraRateHelper::<f64>::new(quote(0.035), date, date, ACT360);
+}
+
+#[test]
+#[should_panic(
+  expected = "start_date must satisfy `start_date < end_date`, got start_date = 2025-06-18, end_date = 2025-03-19"
+)]
+fn a_futures_helper_starting_after_its_end_is_a_precondition() {
+  let (start, end) = (d(2025, 6, 18), d(2025, 3, 19));
+  let _ = FuturesRateHelper::<f64>::new(quote(96.5), start, end, ACT360, 0.01);
+}
+
 /// `(D(t_s) − D(t_n)) / Σ αᵢ·D(tᵢ)`, the par rate of the swap from `start` to `maturity` on its
 /// unadjusted schedule, `df` the discount factor at a date.
 fn par_rate(

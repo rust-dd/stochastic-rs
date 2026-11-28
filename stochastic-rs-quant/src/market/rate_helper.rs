@@ -141,13 +141,18 @@ pub struct FraRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> FraRateHelper<T> {
-  /// Construct the helper from an observable FRA rate quote and dates.
+  /// Construct the helper from an observable FRA rate quote and dates; panics unless
+  /// `start_date < end_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
     start_date: NaiveDate,
     end_date: NaiveDate,
     day_count: DayCountConvention,
   ) -> Self {
+    assert!(
+      start_date < end_date,
+      "start_date must satisfy `start_date < end_date`, got start_date = {start_date}, end_date = {end_date}"
+    );
     Self {
       rate_quote,
       start_date,
@@ -334,8 +339,8 @@ pub struct FuturesRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> FuturesRateHelper<T> {
-  /// Construct the helper from an observable futures price quote, dates, and
-  /// rate volatility for the convexity adjustment.
+  /// Construct the helper from an observable futures price quote, dates, and rate volatility for
+  /// the convexity adjustment; panics unless `start_date < end_date`.
   pub fn new(
     price_quote: Handle<dyn Quote<T>>,
     start_date: NaiveDate,
@@ -343,6 +348,10 @@ impl<T: RealExt> FuturesRateHelper<T> {
     day_count: DayCountConvention,
     sigma: T,
   ) -> Self {
+    assert!(
+      start_date < end_date,
+      "start_date must satisfy `start_date < end_date`, got start_date = {start_date}, end_date = {end_date}"
+    );
     Self {
       price_quote,
       start_date,
