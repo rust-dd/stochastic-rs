@@ -12,8 +12,10 @@ use stochastic_rs_quant::cashflows::FloatingIndex;
 use stochastic_rs_quant::cashflows::IborIndex;
 use stochastic_rs_quant::cashflows::RateTenor;
 use stochastic_rs_quant::curves::BootstrapInstrument;
+use stochastic_rs_quant::curves::BootstrapSpec;
 use stochastic_rs_quant::curves::DiscountCurve;
 use stochastic_rs_quant::curves::InterpolationMethod;
+use stochastic_rs_quant::curves::bootstrap;
 use stochastic_rs_quant::instruments::ForwardRateAgreement;
 use stochastic_rs_quant::instruments::FraPosition;
 use stochastic_rs_quant::instruments::SwaptionDirection;
@@ -403,4 +405,66 @@ fn a_swap_that_settled_before_the_valuation_date_is_an_invalid_quote() {
 fn a_swap_helper_settling_at_its_maturity_is_a_precondition() {
   let date = d(2030, 1, 3);
   let _ = SwapRateHelper::<f64>::new(quote(0.03), date, date, Frequency::Annual, AXIS);
+}
+
+/// The `market` bench's seven helpers, starting on the valuation date, build bit for bit the curve
+/// of the instruments they built before their start dates were read.
+#[test]
+fn helpers_starting_on_the_valuation_date_build_the_curve_they_built_before() {
+  let valuation = d(2025, 1, 1);
+  let m = |months| valuation + chrono::Months::new(months);
+  let t = |date| AXIS.year_fraction::<f64>(valuation, date);
+  let deposit = DepositRateHelper::new(quote(0.03), valuation, m(1), ACT360);
+  let fras = [(1, 6, 0.032), (6, 12, 0.035)];
+  let fra_helpers = fras.map(|(a, b, rate)| FraRateHelper::new(quote(rate), m(a), m(b), ACT360));
+  let swaps = [(2, 0.038), (5, 0.04), (10, 0.042), (30, 0.043)].map(|(years, rate)| {
+    let maturity = m(12 * years);
+    let helper = SwapRateHelper::new(
+      quote(rate),
+      valuation,
+      maturity,
+      Frequency::SemiAnnual,
+      AXIS,
+    );
+    (maturity, rate, helper)
+  });
+  let mut helpers: Vec<&dyn RateHelper<f64>> = vec![&deposit];
+  helpers.extend(fra_helpers.iter().map(|h| h as &dyn RateHelper<f64>));
+  helpers.extend(swaps.iter().map(|(.., h)| h as &dyn RateHelper<f64>));
+  let mut before = vec![BootstrapInstrument::Deposit {
+    maturity: t(m(1)),
+    rate: 0.03 * ACT360.year_fraction::<f64>(valuation, m(1)) / t(m(1)),
+  }];
+  before.extend(fras.map(|(a, b, rate)| BootstrapInstrument::Fra {
+    start: t(m(a)),
+    end: t(m(b)),
+    rate: rate * ACT360.year_fraction::<f64>(m(a), m(b)) / (t(m(b)) - t(m(a))),
+  }));
+  for (maturity, rate, _) in &swaps {
+    let dates = ScheduleBuilder::new(valuation, *maturity)
+      .frequency(Frequency::SemiAnnual)
+      .build()
+      .dates;
+    before.push(BootstrapInstrument::SwapWithSchedule {
+      rate: *rate,
+      start: 0.0,
+      fixed_times: dates[1..].iter().map(|&date| t(date)).collect(),
+      fixed_accruals: dates
+        .windows(2)
+        .map(|w| AXIS.year_fraction::<f64>(w[0], w[1]))
+        .collect(),
+      float_times: Vec::new(),
+    });
+  }
+  let bits = |curve: DiscountCurve<f64>| {
+    let points = curve.points().iter();
+    points
+      .map(|p| (p.time.to_bits(), p.discount_factor.to_bits()))
+      .collect::<Vec<_>>()
+  };
+  for method in EVERY_METHOD {
+    let now = build_curve(&helpers, valuation, AXIS, method).unwrap();
+    let then = bootstrap(BootstrapSpec::new(&before, method)).unwrap();
+    assert_eq!(bits(now), bits(then), "{method:?}");
+  }
 }
