@@ -69,8 +69,7 @@ fn forward(
   fra.valuation(valuation, AXIS, curve).forward_rate
 }
 
-/// The `market` bench's mix: ACT/360 money market, ACT/365F swaps. rc.6's first cut read the 3.5 %
-/// FRA 5.5 bp low and the 3 % deposit 4.1 bp low here.
+/// The `market` bench's mix: ACT/360 money market, ACT/365F swaps.
 #[test]
 fn act360_deposit_and_fra_helpers_reprice_on_an_act365f_axis() {
   let valuation = d(2025, 1, 1);

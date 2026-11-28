@@ -37,6 +37,7 @@ fn a_zero_par_rate_prices_its_node_at_one() {
 }
 
 const LOG_LINEAR: InterpolationMethod = InterpolationMethod::LogLinearOnDiscountFactors;
+
 const LINEAR_ZERO: InterpolationMethod = InterpolationMethod::LinearOnZeroRates;
 
 fn six_month_deposit(rate: f64) -> BootstrapInstrument<f64> {
