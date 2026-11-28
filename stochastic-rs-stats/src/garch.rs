@@ -241,10 +241,12 @@ pub fn fit_garch<T: FloatExt>(
   let (coordinates, words) = transform::coordinates(&spec, mean, backcast);
   let objective = |theta: &[f64]| problem.objective(theta);
   let weights = transform::weights(spec);
+  let cover = transform::cover(&spec, mean, backcast);
   let found = minimise(
     objective,
     by_differences,
     &groups,
+    &cover,
     &coordinates,
     &weights,
     n,

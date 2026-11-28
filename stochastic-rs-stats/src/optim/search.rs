@@ -166,12 +166,13 @@ pub(crate) fn descend(
   descent(&boxed, &finish, start, coordinates, stop)
 }
 
-/// The minimum of `objective`, a sum of `terms` and [`NO_VALUE`] where it has none: a descent
-/// from the best start of each group, the best start's kept unless another is lower by the bar.
+/// The minimum of `objective`, a sum of `terms` and [`NO_VALUE`] where it has none: the best
+/// start's descent, replaced by another group's or by `cover`'s only where lower by the bar.
 pub(crate) fn minimise(
   objective: impl Fn(&[f64]) -> f64,
   finish: impl Finish,
   groups: &[&[Vec<f64>]],
+  cover: &[Vec<f64>],
   coordinates: &[Coordinate],
   weights: &[Parameter],
   terms: usize,
@@ -201,7 +202,48 @@ pub(crate) fn minimise(
       kept = next;
     }
   }
+  let (lowest, steps) = lowest_end(&boxed, &finish, cover, coordinates);
+  iterations += steps;
+  if let Some((low, end)) = lowest {
+    let cost = boxed(&kept.at);
+    let below = |other: f64| other < cost - bar(cost, terms);
+    if below(low) {
+      let next = restarting(&boxed, &finish, &end, &chart);
+      iterations += next.iterations;
+      if below(boxed(&next.at)) {
+        kept = next;
+      }
+    }
+  }
   Found { iterations, ..kept }
+}
+
+/// The lowest end the simplex alone reaches from the starts of `cover`, its cost first, and the
+/// iterations of them all: a start beside the groups earns a search only by ending below them.
+fn lowest_end(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  cover: &[Vec<f64>],
+  coordinates: &[Coordinate],
+) -> (Option<(f64, Vec<f64>)>, usize) {
+  let mut iterations = 0;
+  let ends = cover.iter().map(|start| {
+    let (at, steps, _) = descent(boxed, finish, start, coordinates, simplex_stop(coordinates));
+    iterations += steps;
+    (boxed(&at), at)
+  });
+  let lowest = ends.min_by(|a, b| a.0.nan_last(&b.0));
+  (lowest, iterations)
+}
+
+/// Where a search's simplex stops and whether a finisher follows: short on a valley, with the
+/// finisher; elsewhere at the tighter spread, where the check reads the simplex's own point.
+fn simplex_stop(coordinates: &[Coordinate]) -> (Spread, bool) {
+  if coordinates.iter().any(|c| c.valley) {
+    (Spread::Absolute(FINISHED_SPREAD), true)
+  } else {
+    (Spread::Absolute(SPREAD), false)
+  }
 }
 
 /// What a search reads of its family: the coordinates, the parameters of their limits, and the
@@ -255,13 +297,7 @@ fn search(
 ) -> (Found, Option<Vec<f64>>) {
   let (coordinates, terms) = (chart.coordinates, chart.terms);
   let valued = |p: &[f64]| Some(boxed(p)).filter(|cost| *cost < NO_VALUE);
-  // On a valley a simplex stops short and the finisher follows; elsewhere the check reads the
-  // simplex's own point, at the tighter spread.
-  let stop = if coordinates.iter().any(|c| c.valley) {
-    (Spread::Absolute(FINISHED_SPREAD), true)
-  } else {
-    (Spread::Absolute(SPREAD), false)
-  };
+  let stop = simplex_stop(coordinates);
   let (mut at, mut iterations, capped) = descent(boxed, finish, start, coordinates, stop);
   let axes = coordinates.iter().map(|c| Axis {
     low: c.low,
