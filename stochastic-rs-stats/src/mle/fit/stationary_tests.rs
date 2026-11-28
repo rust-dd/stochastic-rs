@@ -69,6 +69,31 @@ fn an_ozaki_fit_that_stops_against_the_supports_edge_is_not_converged() {
   }
 }
 
+/// Started at those points, the gradient's own stencil crosses the edge (by 5 % of its step along
+/// θ, 3 % along μ) and the search fails at once: the fit is the start, and its stop is the edge's.
+#[test]
+fn a_search_that_fails_against_the_supports_edge_reads_the_edge() {
+  let dt = 1.0 / 252.0;
+  let stops = [
+    (0.3, 68, [5.464196259, -1.092867303, 1.978279161]),
+    (2.0, 99, [5.504348451, -1.100874201, 1.977574921]),
+  ];
+  for (speed, seed, at) in stops {
+    let path = simulate_ou(speed, 0.03, 0.02, 0.03, dt, 100, seed);
+    let fit = fit_ou(&path, dt, at, DensityApprox::Ozaki);
+    assert_eq!(
+      fit.params.iter().map(|p| p.to_bits()).collect::<Vec<_>>(),
+      at.map(f64::to_bits),
+      "speed {speed}"
+    );
+    assert_eq!((fit.converged, fit.iterations), (false, 0), "speed {speed}");
+    assert_eq!(
+      fit.message, "stopped at the edge of the law's support",
+      "speed {speed}"
+    );
+  }
+}
+
 /// What the walks beside `at` read on a CIR `path`, and the stop and message they give a search
 /// that converged there.
 fn cir_walk(path: &Array1<f64>, dt: f64, at: &[f64], density: DensityApprox) -> (Beside, String) {
