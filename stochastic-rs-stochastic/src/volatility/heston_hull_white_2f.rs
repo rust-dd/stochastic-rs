@@ -98,7 +98,7 @@ pub struct HestonHullWhite2F<T: FloatExt, Sch: HybridScheme = Euler, S: SeedExt 
   /// Correlation of the drivers in the order `(x, v, r, u)`; [`with_rho`](Self::with_rho) replaces
   /// it together with its factor.
   rho: Array2<T>,
-  /// Initial short rate (defaults to 0); `u` starts at 0.
+  /// Initial short rate; `None` starts at zero, as does `u`.
   pub r0: Option<T>,
   /// Grid points including `t = 0`, at least 2.
   pub n: usize,
