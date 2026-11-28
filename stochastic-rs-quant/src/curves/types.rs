@@ -100,9 +100,9 @@ impl Display for InterpolationMethod {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum BootstrapInstrument<T: RealExt> {
-  /// Cash deposit: `(maturity_in_years, rate)`.
+  /// Cash deposit from the curve's origin: `(maturity_in_years, rate)`.
   Deposit { maturity: T, rate: T },
-  /// Forward Rate Agreement: `(start, end, rate)`.
+  /// A simple `rate` over `[start, end]`: an FRA, or a deposit from its start date.
   Fra { start: T, end: T, rate: T },
   /// Interest rate future: `(start, end, price)`.
   /// Implied rate = 100 - price; convexity adjustment applied during bootstrapping.

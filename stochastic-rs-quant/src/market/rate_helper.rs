@@ -54,7 +54,28 @@ fn over_span<T: RealExt>(rate: T, accrual: T, span: T) -> T {
   rate * accrual / span
 }
 
-/// Money-market deposit helper: it accrues from the valuation date, the bootstrap's origin.
+/// The simple `rate` over `start..end`, accruing on `day_count`, as the bootstrap's `Fra`.
+fn period<T: RealExt>(
+  rate: T,
+  (start, end): (NaiveDate, NaiveDate),
+  valuation_date: NaiveDate,
+  axis: DayCountConvention,
+  day_count: DayCountConvention,
+) -> BootstrapInstrument<T> {
+  let (t0, t1) = (
+    axis.year_fraction(valuation_date, start),
+    axis.year_fraction(valuation_date, end),
+  );
+  let accrual = day_count.year_fraction(start, end);
+  BootstrapInstrument::Fra {
+    start: t0,
+    end: t1,
+    rate: over_span(rate, accrual, t1 - t0),
+  }
+}
+
+/// Money-market deposit helper: the discount ratio over its period, from `start_date`, is
+/// `1 + rate · accrual`.
 #[derive(Debug, Clone)]
 pub struct DepositRateHelper<T: RealExt> {
   /// Quote handle producing the deposit rate.
@@ -68,13 +89,18 @@ pub struct DepositRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> DepositRateHelper<T> {
-  /// Construct the helper from an observable rate quote and the deposit dates.
+  /// Construct the helper from an observable rate quote and the deposit dates; panics unless
+  /// `start_date < maturity_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
     start_date: NaiveDate,
     maturity_date: NaiveDate,
     day_count: DayCountConvention,
   ) -> Self {
+    assert!(
+      start_date < maturity_date,
+      "start_date must satisfy `start_date < maturity_date`, got start_date = {start_date}, maturity_date = {maturity_date}"
+    );
     Self {
       rate_quote,
       start_date,
@@ -95,14 +121,8 @@ impl<T: RealExt> RateHelper<T> for DepositRateHelper<T> {
     axis: DayCountConvention,
   ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    let maturity = axis.year_fraction(valuation_date, self.maturity_date);
-    let accrual = self
-      .day_count
-      .year_fraction(valuation_date, self.maturity_date);
-    Some(BootstrapInstrument::Deposit {
-      maturity,
-      rate: over_span(rate, accrual, maturity),
-    })
+    let dates = (self.start_date, self.maturity_date);
+    Some(period(rate, dates, valuation_date, axis, self.day_count))
   }
 }
 
@@ -147,14 +167,8 @@ impl<T: RealExt> RateHelper<T> for FraRateHelper<T> {
     axis: DayCountConvention,
   ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    let start = axis.year_fraction(valuation_date, self.start_date);
-    let end = axis.year_fraction(valuation_date, self.end_date);
-    let accrual = self.day_count.year_fraction(self.start_date, self.end_date);
-    Some(BootstrapInstrument::Fra {
-      start,
-      end,
-      rate: over_span(rate, accrual, end - start),
-    })
+    let dates = (self.start_date, self.end_date);
+    Some(period(rate, dates, valuation_date, axis, self.day_count))
   }
 }
 
@@ -437,13 +451,13 @@ mod tests {
     );
     let axis = DayCountConvention::Actual360;
     match helper.to_instrument(val_date, axis).unwrap() {
-      BootstrapInstrument::Deposit { rate, .. } => assert!((rate - 0.02).abs() < 1e-12),
-      _ => panic!("expected deposit"),
+      BootstrapInstrument::Fra { rate, .. } => assert!((rate - 0.02).abs() < 1e-12),
+      _ => panic!("expected the deposit's period"),
     }
     q.set_value(0.035);
     match helper.to_instrument(val_date, axis).unwrap() {
-      BootstrapInstrument::Deposit { rate, .. } => assert!((rate - 0.035).abs() < 1e-12),
-      _ => panic!("expected deposit"),
+      BootstrapInstrument::Fra { rate, .. } => assert!((rate - 0.035).abs() < 1e-12),
+      _ => panic!("expected the deposit's period"),
     }
   }
 

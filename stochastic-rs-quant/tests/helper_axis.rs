@@ -1,9 +1,10 @@
 //! A curve built from the crate's own helpers holds one time axis, the pricer's: each helper
-//! places its pillar at its date's time on that axis and accrues on its own day count.
+//! places its pillar at its date's time on that axis and accrues from its start on its day count.
 
 use std::sync::Arc;
 
 use chrono::NaiveDate;
+use stochastic_rs_quant::QuantError;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calendar::Frequency;
 use stochastic_rs_quant::calendar::ScheduleBuilder;
@@ -30,6 +31,12 @@ const ACT360: DayCountConvention = DayCountConvention::Actual360;
 const AXIS: DayCountConvention = DayCountConvention::Actual365Fixed;
 const METHODS: [InterpolationMethod; 3] = [
   InterpolationMethod::LogLinearOnDiscountFactors,
+  InterpolationMethod::CubicSplineOnZeroRates,
+  InterpolationMethod::MonotoneConvex,
+];
+const EVERY_METHOD: [InterpolationMethod; 4] = [
+  InterpolationMethod::LogLinearOnDiscountFactors,
+  InterpolationMethod::LinearOnZeroRates,
   InterpolationMethod::CubicSplineOnZeroRates,
   InterpolationMethod::MonotoneConvex,
 ];
@@ -163,4 +170,74 @@ fn a_futures_helper_reprices_its_adjusted_forward_on_the_axis() {
       "{method:?}: {rate} against {adjusted}"
     );
   }
+}
+
+/// A T+2 deposit, the first pillar, is `D(t_s)/D(t_e) = 1 + rate·α` on its curve; where the short
+/// end is a flat zero rate its node is `(1 + rate·α)^(−t_e/(t_e − t_s))`, sweep or not.
+#[test]
+fn a_t2_deposit_helper_prices_its_period_from_its_start() {
+  let valuation = d(2025, 1, 1);
+  let (spot, end) = (d(2025, 1, 3), d(2025, 7, 3));
+  let deposit = DepositRateHelper::new(quote(0.03), spot, end, ACT360);
+  let swaps = [(2, 0.034), (5, 0.037)].map(|(years, rate)| {
+    let maturity = d(2025 + years, 1, 3);
+    SwapRateHelper::new(quote(rate), spot, maturity, Frequency::SemiAnnual, AXIS)
+  });
+  let mut helpers: Vec<&dyn RateHelper<f64>> = vec![&deposit];
+  helpers.extend(swaps.iter().map(|h| h as &dyn RateHelper<f64>));
+  let (ts, te) = (
+    AXIS.year_fraction::<f64>(valuation, spot),
+    AXIS.year_fraction::<f64>(valuation, end),
+  );
+  let ratio = 1.0 + 0.03 * ACT360.year_fraction::<f64>(spot, end);
+  for method in EVERY_METHOD {
+    let curve = build_curve(&helpers, valuation, AXIS, method).unwrap();
+    let (start, stop) = (curve.discount_factor(ts), curve.discount_factor(te));
+    assert!(
+      (start / stop - ratio).abs() < 1e-14,
+      "{method:?}: {} against {ratio}",
+      start / stop
+    );
+    if method != InterpolationMethod::MonotoneConvex {
+      let node = ratio.powf(-te / (te - ts));
+      assert!(
+        (stop - node).abs() < 1e-14,
+        "{method:?}: {stop} against {node}"
+      );
+    }
+  }
+}
+
+/// A deposit that started before the valuation date reprices on no curve from it, and the bootstrap
+/// names it by the helper's position.
+#[test]
+fn a_deposit_that_started_before_the_valuation_date_is_an_invalid_quote() {
+  let valuation = d(2025, 1, 6);
+  let deposit = DepositRateHelper::new(quote(0.03), d(2025, 1, 3), d(2025, 7, 3), ACT360);
+  let swap = SwapRateHelper::new(
+    quote(0.035),
+    valuation,
+    d(2030, 1, 6),
+    Frequency::SemiAnnual,
+    AXIS,
+  );
+  let helpers: [&dyn RateHelper<f64>; 2] = [&swap, &deposit];
+  match build_curve(&helpers, valuation, AXIS, METHODS[0]) {
+    Err(QuantError::InvalidQuote { index: 1, reason }) => {
+      assert!(
+        reason.starts_with("start must satisfy `start >= T::zero()"),
+        "{reason}"
+      )
+    }
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+#[should_panic(
+  expected = "start_date must satisfy `start_date < maturity_date`, got start_date = 2025-07-03, maturity_date = 2025-07-03"
+)]
+fn a_deposit_helper_starting_at_its_maturity_is_a_precondition() {
+  let date = d(2025, 7, 3);
+  let _ = DepositRateHelper::<f64>::new(quote(0.03), date, date, ACT360);
 }
