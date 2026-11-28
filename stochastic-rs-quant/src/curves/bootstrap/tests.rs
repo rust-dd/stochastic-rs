@@ -248,26 +248,35 @@ const EVERY_METHOD: [InterpolationMethod; 4] = [
   InterpolationMethod::MonotoneConvex,
 ];
 
-/// A FRA with no pillar before it reads its start between the origin and its own pillar, where one
-/// pillar holds the zero rate flat: `D(0.25) = x^½`, so `x = 1.0075⁻²`.
+/// A FRA or a future with no pillar before it reads its start between the origin and its own
+/// pillar, where one pillar holds the zero rate flat: `D(0.25) = x^½`; the nodes by mpmath.
 #[test]
-fn a_lone_fra_reads_its_start_between_the_origin_and_its_pillar() {
-  let fra = [BootstrapInstrument::Fra {
+fn a_lone_fra_or_future_reads_its_start_between_the_origin_and_its_pillar() {
+  let fra = BootstrapInstrument::Fra {
     start: 0.25,
     end: 0.5,
     rate: 0.03,
-  }];
-  for method in EVERY_METHOD {
-    let curve = built(&fra, method);
-    let (start, end) = (curve.discount_factor(0.25), curve.discount_factor(0.5));
-    assert!(
-      (start / end - 1.0075).abs() < 1e-14,
-      "{method:?}: {start} / {end}"
-    );
-    assert!(
-      (end - 1.0075_f64.powi(-2)).abs() < 1e-15,
-      "{method:?}: {end}"
-    );
+  };
+  let future = BootstrapInstrument::Future {
+    start: 0.25,
+    end: 0.5,
+    price: 97.0,
+    sigma: 0.01,
+  };
+  let convexity = 0.5 * 0.01 * 0.01 * 0.25 * 0.5;
+  for (quote, ratio, node) in [
+    (fra, 1.0075, 0.9851670781791649),
+    (future, 1.0 + 0.25 * (0.03 - convexity), 0.9851701339154242),
+  ] {
+    for method in EVERY_METHOD {
+      let curve = built(std::slice::from_ref(&quote), method);
+      let (start, end) = (curve.discount_factor(0.25), curve.discount_factor(0.5));
+      assert!(
+        (start / end - ratio).abs() < 1e-14,
+        "{method:?}, {quote:?}: {start} / {end}"
+      );
+      assert!((end - node).abs() < 1e-15, "{method:?}, {quote:?}: {end}");
+    }
   }
 }
 
