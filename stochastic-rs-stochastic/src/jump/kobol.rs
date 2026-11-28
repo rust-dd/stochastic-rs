@@ -1,4 +1,4 @@
-//! The general tempered stable (KoBoL) family; the side weights `p`, `q` need not sum to one.
+//! The tempered stable (KoBoL) family with no drift (`μ = 0`); `p`, `q` need not sum to one.
 //! [`Cgmy`](crate::jump::cgmy::Cgmy) is the case `D = C`, `p = q = 1`, `λ₊ = M`, `λ₋ = G`.
 //!
 //! $$
@@ -7,8 +7,10 @@
 //! D>0,\ p,q>0,\ \lambda_\pm>0,\ \alpha\in(0,2)
 //! $$
 //!
-//! The series carries no drift (`μ = 0`): its mean is `Γ(1 − α) D (p λ₊^{α−1} − q λ₋^{α−1}) t`.
-//! That has a pole at `α = 1` for `p ≠ q`, which `new` refuses; `p = q` gives `D p ln(λ₋/λ₊) t`.
+//! $$
+//! \mathbb E\,X(t)=\begin{cases}t\,\Gamma(1-\alpha)\,D\left(p\lambda_+^{\alpha-1}-q\lambda_-^{\alpha-1}\right),
+//! &\alpha\ne1\\ tDp\ln(\lambda_-/\lambda_+),&\alpha=1,\ p=q\end{cases}
+//! $$
 //!
 //! $$
 //! \ln\mathbb E\,e^{iuX(t)}=tD\,\Gamma(-\alpha)\left(p\left((\lambda_+-iu)^\alpha
@@ -17,7 +19,7 @@
 //!
 //! Reference: Koponen (1995), Phys. Rev. E 52(1), 1197–1199, DOI 10.1103/PhysRevE.52.1197
 //! Reference: Boyarchenko & Levendorskiĭ (2000), IJTAF 3(3), 549–552, DOI 10.1142/S0219024900000541
-//! Reference: Boyarchenko & Levendorskiĭ (2023), arXiv:2312.03915, Example 2.2 (the drift `μ`)
+//! Reference: Boyarchenko & Levendorskiĭ (2023), arXiv:2312.03915, (2.10) and Example 2.2
 //! Reference: Rosiński (2007), Stoch. Proc. Appl. 117(6), 677–707, DOI 10.1016/j.spa.2006.10.003
 //! Reference: Asmussen & Rosiński (2001), J. Appl. Prob. 38(2), 482–493, DOI 10.1239/jap/996986757
 

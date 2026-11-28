@@ -4,8 +4,7 @@
 //! \nu(dx)=C\left(e^{-Mx}x^{-1-Y}\mathbf 1_{x>0}+e^{-G|x|}|x|^{-1-Y}\mathbf 1_{x<0}\right)dx
 //! $$
 //!
-//! The series carries no drift, so the law is Carr et al.'s at every `Y`: its mean is
-//! `C Γ(1 − Y)(M^{Y−1} − G^{Y−1}) t`, and `C ln(G/M) t` at `Y = 1`.
+//! No drift at any `Y`: the mean is `C Γ(1 − Y)(M^{Y−1} − G^{Y−1}) t`, `C ln(G/M) t` at `Y = 1`.
 //!
 //! $$
 //! \ln\mathbb E\,e^{iuX(t)}=tC\,\Gamma(-Y)\left((M-iu)^Y-M^Y+(G+iu)^Y-G^Y\right)
@@ -378,7 +377,6 @@ impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
 
     let mut jump_size = Array1::<T>::zeros(size);
 
-    // NOTE: Here V_j is +G or -M with 0.5-0.5 probability
     for j in 1..size {
       let v_j = if self.uniform.sample() < T::from_f64_fast(0.5) {
         self.lambda_plus
