@@ -228,17 +228,42 @@ fn a_small_cut_has_the_stable_small_jump_variance() {
   close(variance, stable, 1e-6, "variance at ε = 1e-8");
 }
 
-/// With no arrival the remainder is the whole law: variance `Σ C Γ(2 − α) λ^{α−2}`, mean
-/// `Σ ± C Γ(1 − α) λ^{α−1}`.
+/// With no arrival the remainder is the whole law on both sides of `α = 1`: variance
+/// `Σ C Γ(2 − α) λ^{α−2}`, mean `Σ ± C Γ(1 − α) λ^{α−1}`, `C ln(λ₋/λ₊)` at 1 for equal scales.
 #[test]
 fn no_arrival_leaves_the_whole_law() {
   use stochastic_rs_distributions::special::gamma;
-  let (alpha, c, lambda) = (1.5f64, 0.3f64, (2.0f64, 6.0f64));
-  let (drift, variance) = from_scales(alpha, (c, c), lambda, 1.0).rates(0.0);
-  let whole = c * gamma(2.0 - alpha) * (lambda.0.powf(alpha - 2.0) + lambda.1.powf(alpha - 2.0));
-  let mean = c * gamma(1.0 - alpha) * (lambda.0.powf(alpha - 1.0) - lambda.1.powf(alpha - 1.0));
-  close(variance, whole, 1e-10, "variance with no arrival");
-  close(drift, mean, 1e-9, "drift with no arrival");
+  let lambda = (2.0f64, 6.0f64);
+  for (alpha, c) in [
+    (0.5f64, (0.3f64, 0.3f64)),
+    (0.5, (0.8, 0.4)),
+    (0.98, (0.8, 0.4)),
+    (1.0, (0.3, 0.3)),
+    (1.02, (0.8, 0.4)),
+    (1.5, (0.3, 0.3)),
+    (1.5, (0.8, 0.4)),
+  ] {
+    let (drift, variance) = from_scales(alpha, c, lambda, 1.0).rates(0.0);
+    let whole =
+      gamma(2.0 - alpha) * (c.0 * lambda.0.powf(alpha - 2.0) + c.1 * lambda.1.powf(alpha - 2.0));
+    let mean = if alpha == 1.0 {
+      c.0 * (lambda.1.ln() - lambda.0.ln())
+    } else {
+      gamma(1.0 - alpha) * (c.0 * lambda.0.powf(alpha - 1.0) - c.1 * lambda.1.powf(alpha - 1.0))
+    };
+    close(
+      variance,
+      whole,
+      1e-10,
+      &format!("variance with no arrival, α = {alpha}"),
+    );
+    close(
+      drift,
+      mean,
+      1e-9,
+      &format!("drift with no arrival, α = {alpha}"),
+    );
+  }
 }
 
 /// The Gamma(`terms`, 1) average of `f` by a 20 000-point midpoint rule, apart from the
@@ -279,6 +304,26 @@ fn the_expected_rates_average_over_the_last_arrival() {
       variance,
       1e-5,
       &format!("variance at J = {terms}"),
+    );
+  }
+}
+
+/// A launch's terminal mean, the kept terms' `Σ_j E H(Γ_j)` plus its drift over the horizon, is
+/// the whole law's on both sides of `α = 1`: a device carries the exponent's mean as the host.
+#[test]
+fn the_launch_drift_completes_the_kept_terms_to_the_whole_mean() {
+  const TERMS: usize = 8;
+  for alpha in [0.5, 0.98, 1.02, 1.5] {
+    let remainder = from_scales(alpha, (0.8, 0.4), (3.0, 5.0), 1.0);
+    let kept = (1..=TERMS)
+      .map(|j| over_last_arrival(j, |g| remainder.moments(g).2))
+      .sum::<f64>();
+    let (drift, _) = remainder.expected_rates(TERMS);
+    close(
+      kept + drift,
+      remainder.rates(0.0).0,
+      1e-6,
+      &format!("terminal mean at α = {alpha}"),
     );
   }
 }
