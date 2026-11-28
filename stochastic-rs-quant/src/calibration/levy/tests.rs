@@ -375,7 +375,7 @@ fn a_capped_fit_counts_the_optimiser_iterations() {
   .calibrate(None)
   .unwrap();
   assert_eq!(fit.iterations, Some(1));
-  assert_eq!(fit.message.as_deref(), Some("evaluation budget exhausted"));
+  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
 }
 
 /// Variance Gamma's `(σ, θ, ν)` box clamps, so no coordinate reflects.

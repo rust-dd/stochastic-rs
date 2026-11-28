@@ -209,8 +209,8 @@ fn a_stop_is_worded_as_the_calibrators_word_theirs() {
   assert_eq!(said(Stop::NotStationary), "not stationary");
   assert_eq!(said(Stop::Bound(0)), "stopped at the bound of theta");
   assert_eq!(said(Stop::Edge), "stopped at the edge of the law's support");
-  let budget = Stop::Search(SolverStop::IterationCap);
-  assert_eq!(said(budget), "evaluation budget exhausted");
+  let capped = Stop::Search(SolverStop::IterationCap);
+  assert_eq!(said(capped), "iteration cap reached");
   let spent = Stop::Search(SolverStop::EvaluationBudget);
   assert_eq!(said(spent), "evaluation budget exhausted");
   let stuck = Stop::Search(SolverStop::NoProgress);
