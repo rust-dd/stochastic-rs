@@ -119,10 +119,11 @@ pub enum BootstrapInstrument<T: RealExt> {
     rate: T,
     frequency: Frequency,
   },
-  /// Par swap paying `rate · fixed_accruals[i]` at `fixed_times[i]`, the last its maturity;
+  /// Par swap whose legs start at `start`, paying `rate · fixed_accruals[i]` at `fixed_times[i]`;
   /// `float_times` matter only against an exogenous discount curve, where floating won't telescope.
   SwapWithSchedule {
     rate: T,
+    start: T,
     fixed_times: Vec<T>,
     fixed_accruals: Vec<T>,
     float_times: Vec<T>,
@@ -130,7 +131,7 @@ pub enum BootstrapInstrument<T: RealExt> {
 }
 
 impl<T: RealExt> BootstrapInstrument<T> {
-  /// A [`Self::SwapWithSchedule`] whose coupons accrue the gaps between their times, from `0`.
+  /// A [`Self::SwapWithSchedule`] from `0` whose coupons accrue the gaps between their times.
   pub fn swap_on_times(rate: T, fixed_times: Vec<T>, float_times: Vec<T>) -> Self {
     let fixed_accruals = fixed_times
       .iter()
@@ -142,6 +143,7 @@ impl<T: RealExt> BootstrapInstrument<T> {
       .collect();
     Self::SwapWithSchedule {
       rate,
+      start: T::zero(),
       fixed_times,
       fixed_accruals,
       float_times,

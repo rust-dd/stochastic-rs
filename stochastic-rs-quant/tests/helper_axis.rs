@@ -11,6 +11,7 @@ use stochastic_rs_quant::calendar::ScheduleBuilder;
 use stochastic_rs_quant::cashflows::FloatingIndex;
 use stochastic_rs_quant::cashflows::IborIndex;
 use stochastic_rs_quant::cashflows::RateTenor;
+use stochastic_rs_quant::curves::BootstrapInstrument;
 use stochastic_rs_quant::curves::DiscountCurve;
 use stochastic_rs_quant::curves::InterpolationMethod;
 use stochastic_rs_quant::instruments::ForwardRateAgreement;
@@ -29,6 +30,7 @@ use stochastic_rs_quant::market::build_curve;
 
 const ACT360: DayCountConvention = DayCountConvention::Actual360;
 const AXIS: DayCountConvention = DayCountConvention::Actual365Fixed;
+const THIRTY360: DayCountConvention = DayCountConvention::Thirty360;
 const METHODS: [InterpolationMethod; 3] = [
   InterpolationMethod::LogLinearOnDiscountFactors,
   InterpolationMethod::CubicSplineOnZeroRates,
@@ -240,4 +242,165 @@ fn a_deposit_that_started_before_the_valuation_date_is_an_invalid_quote() {
 fn a_deposit_helper_starting_at_its_maturity_is_a_precondition() {
   let date = d(2025, 7, 3);
   let _ = DepositRateHelper::<f64>::new(quote(0.03), date, date, ACT360);
+}
+
+/// `(D(t_s) − D(t_n)) / Σ αᵢ·D(tᵢ)`, the par rate of the swap from `start` to `maturity` on its
+/// unadjusted schedule, `df` the discount factor at a date.
+fn par_rate(
+  (start, maturity): (NaiveDate, NaiveDate),
+  frequency: Frequency,
+  day_count: DayCountConvention,
+  df: impl Fn(NaiveDate) -> f64,
+) -> f64 {
+  let dates = ScheduleBuilder::new(start, maturity)
+    .frequency(frequency)
+    .build()
+    .dates;
+  let annuity = dates
+    .windows(2)
+    .map(|w| day_count.year_fraction::<f64>(w[0], w[1]) * df(w[1]))
+    .sum::<f64>();
+  (df(start) - df(maturity)) / annuity
+}
+
+/// The times and accruals of the fixed leg a swap helper builds.
+fn fixed_leg(
+  helper: &dyn RateHelper<f64>,
+  valuation: NaiveDate,
+  axis: DayCountConvention,
+) -> (Vec<f64>, Vec<f64>) {
+  match helper.to_instrument(valuation, axis) {
+    Some(BootstrapInstrument::SwapWithSchedule {
+      fixed_times,
+      fixed_accruals,
+      ..
+    }) => (fixed_times, fixed_accruals),
+    other => panic!("expected a scheduled swap, got {other:?}"),
+  }
+}
+
+/// A T+2 5y swap accrues its first coupon from settlement, `0.5` on 30/360 where the valuation date
+/// gave `182/360`; quoted off a flat curve, its helpers give back that curve and its par rate.
+#[test]
+fn a_t2_swap_helper_starts_both_legs_at_settlement() {
+  let valuation = d(2025, 1, 1);
+  let (spot, end) = (d(2025, 1, 3), d(2025, 7, 3));
+  let known = |date: NaiveDate| (-0.03 * AXIS.year_fraction::<f64>(valuation, date)).exp();
+  let deposit_rate = (known(spot) / known(end) - 1.0) / ACT360.year_fraction::<f64>(spot, end);
+  let deposit = DepositRateHelper::new(quote(deposit_rate), spot, end, ACT360);
+  let swaps = [2, 5, 10].map(|years| {
+    let maturity = d(2025 + years, 1, 3);
+    let rate = par_rate((spot, maturity), Frequency::SemiAnnual, THIRTY360, known);
+    let helper = SwapRateHelper::new(
+      quote(rate),
+      spot,
+      maturity,
+      Frequency::SemiAnnual,
+      THIRTY360,
+    );
+    (maturity, rate, helper)
+  });
+  assert_eq!(fixed_leg(&swaps[1].2, valuation, AXIS).1, [0.5; 10]);
+  let mut helpers: Vec<&dyn RateHelper<f64>> = vec![&deposit];
+  helpers.extend(swaps.iter().map(|(.., h)| h as &dyn RateHelper<f64>));
+  let (maturity, quoted, _) = &swaps[1];
+  for method in EVERY_METHOD {
+    let curve = build_curve(&helpers, valuation, AXIS, method).unwrap();
+    for p in curve.points() {
+      let want = (-0.03 * p.time).exp();
+      assert!(
+        (p.discount_factor - want).abs() < 1e-14,
+        "{method:?} at {}: {} against {want}",
+        p.time,
+        p.discount_factor
+      );
+    }
+    let df = |date| curve.discount_factor(AXIS.year_fraction(valuation, date));
+    let rate = par_rate((spot, *maturity), Frequency::SemiAnnual, THIRTY360, df);
+    assert!(
+      (rate - quoted).abs() < 1e-14,
+      "{method:?}: {rate} against {quoted}"
+    );
+  }
+}
+
+/// A swap settling a year forward accrues `[1, 1, 1, 1, 1]` on 30/360 where the valuation date gave
+/// `[2, 1, 1, 1, 1]`; its curve solves `D(1) − D(6) = S·Σ αᵢD(tᵢ)`, the local nodes by mpmath.
+#[test]
+fn a_forward_starting_swap_helper_solves_its_own_equation() {
+  let valuation = d(2025, 1, 1);
+  let deposit = DepositRateHelper::new(quote(0.03), valuation, d(2026, 1, 1), THIRTY360);
+  let forward = SwapRateHelper::new(
+    quote(0.035),
+    d(2026, 1, 1),
+    d(2031, 1, 1),
+    Frequency::Annual,
+    THIRTY360,
+  );
+  let times = [2.0, 3.0, 4.0, 5.0, 6.0];
+  let leg = fixed_leg(&forward, valuation, THIRTY360);
+  assert_eq!(leg, (times.to_vec(), vec![1.0; 5]));
+  let helpers: [&dyn RateHelper<f64>; 2] = [&deposit, &forward];
+  for method in EVERY_METHOD {
+    let curve = build_curve(&helpers, valuation, THIRTY360, method).unwrap();
+    let df = |t: f64| curve.discount_factor(t);
+    let miss = df(1.0) - df(6.0) - 0.035 * times.map(df).iter().sum::<f64>();
+    assert!(miss.abs() < 1e-14, "{method:?}: {miss:e}");
+  }
+  for (method, node) in [
+    (
+      InterpolationMethod::LogLinearOnDiscountFactors,
+      0.8174496765616736,
+    ),
+    (InterpolationMethod::LinearOnZeroRates, 0.8169844386434004),
+  ] {
+    let curve = build_curve(&helpers, valuation, THIRTY360, method).unwrap();
+    let got = curve.discount_factor(6.0);
+    assert!(
+      (got - node).abs() < 1e-14,
+      "{method:?}: {got} against {node}"
+    );
+  }
+}
+
+/// A swap that settled before the valuation date reprices on no curve from it, and the bootstrap
+/// names it by the helper's position; one whose last payment is past has matured and gives none.
+#[test]
+fn a_swap_that_settled_before_the_valuation_date_is_an_invalid_quote() {
+  let valuation = d(2025, 1, 6);
+  let deposit = DepositRateHelper::new(quote(0.03), valuation, d(2025, 7, 6), ACT360);
+  let seasoned = SwapRateHelper::new(
+    quote(0.035),
+    d(2025, 1, 3),
+    d(2030, 1, 3),
+    Frequency::SemiAnnual,
+    AXIS,
+  );
+  let helpers: [&dyn RateHelper<f64>; 2] = [&deposit, &seasoned];
+  match build_curve(&helpers, valuation, AXIS, METHODS[0]) {
+    Err(QuantError::InvalidQuote { index: 1, reason }) => {
+      assert!(
+        reason.starts_with("start must satisfy `start >= T::zero()"),
+        "{reason}"
+      )
+    }
+    other => panic!("{other:?}"),
+  }
+  let matured = SwapRateHelper::new(
+    quote(0.035),
+    d(2020, 1, 3),
+    d(2025, 1, 3),
+    Frequency::SemiAnnual,
+    AXIS,
+  );
+  assert!(matured.to_instrument(valuation, AXIS).is_none());
+}
+
+#[test]
+#[should_panic(
+  expected = "settlement_date must satisfy `settlement_date < maturity_date`, got settlement_date = 2030-01-03, maturity_date = 2030-01-03"
+)]
+fn a_swap_helper_settling_at_its_maturity_is_a_precondition() {
+  let date = d(2030, 1, 3);
+  let _ = SwapRateHelper::<f64>::new(quote(0.03), date, date, Frequency::Annual, AXIS);
 }

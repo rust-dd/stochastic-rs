@@ -293,3 +293,27 @@ fn a_swap_with_no_pillar_before_it_reads_its_coupons_from_the_origin() {
     }
   }
 }
+
+/// A swap starts at or after the origin and before its first payment; else `InvalidQuote` names it.
+#[test]
+fn a_swap_start_outside_the_origin_and_its_first_payment_is_an_invalid_quote() {
+  let swap = |start: f64| BootstrapInstrument::SwapWithSchedule {
+    rate: 0.03,
+    start,
+    fixed_times: vec![1.0, 2.0],
+    fixed_accruals: vec![1.0, 1.0],
+    float_times: Vec::new(),
+  };
+  for start in [f64::NAN, -0.25, 1.0, 1.5] {
+    let quotes = [six_month_deposit(0.03), swap(start)];
+    match bootstrap(BootstrapSpec::new(&quotes, LOG_LINEAR)) {
+      Err(QuantError::InvalidQuote { index: 1, reason }) => {
+        assert!(
+          reason.starts_with("start must satisfy"),
+          "{start}: {reason}"
+        )
+      }
+      other => panic!("{start}: {other:?}"),
+    }
+  }
+}

@@ -3,7 +3,7 @@
 //!
 //! $$
 //! D(t) = \frac{1}{1 + r\,\delta},\qquad D(t_2) = \frac{D(t_1)}{1 + R\,\delta},\qquad
-//! D(t_n) = \frac{1 - S\sum_{i=1}^{n-1}\delta_i\,D(t_i)}{1 + S\,\delta_n}
+//! D(t_n) = \frac{D(t_0) - S\sum_{i=1}^{n-1}\delta_i\,D(t_i)}{1 + S\,\delta_n}
 //! $$
 //!
 //! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
@@ -135,6 +135,7 @@ fn quote_node<T: RealExt>(
     (
       BootstrapInstrument::SwapWithSchedule {
         rate,
+        start,
         fixed_times,
         fixed_accruals,
         float_times,
@@ -144,7 +145,7 @@ fn quote_node<T: RealExt>(
       place,
       *rate,
       (fixed_times, fixed_accruals),
-      float_times,
+      (*start, float_times),
       discount,
       method,
       quote,
@@ -233,13 +234,14 @@ fn single_curve_node<T: RealExt>(
     }
     BootstrapInstrument::SwapWithSchedule {
       rate,
+      start,
       fixed_times,
       fixed_accruals,
       ..
     } => {
       let last = fixed_times.len() - 1;
       let equation = Equation {
-        start: T::zero(),
+        start: *start,
         rate: *rate,
         accrual: fixed_accruals[last],
         coupons: (0..last).map(move |i| (fixed_times[i], fixed_accruals[i])),

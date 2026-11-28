@@ -1,5 +1,5 @@
-//! OIS helper. On one curve the compounded floating leg telescopes to `D(t_0) − D(t_n)`, so
-//! the par condition `1 = S Σ δ_i D(t_i) + D(t_n)` needs the fixed-leg dates only.
+//! OIS helper. From the settlement `t_0` the compounded floating leg telescopes on one curve to
+//! `D(t_0) − D(t_n)`, so the par condition `D(t_0) = S Σ δ_i D(t_i) + D(t_n)` needs the fixed leg.
 //!
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §3
 
@@ -38,14 +38,18 @@ pub struct OisRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> OisRateHelper<T> {
-  /// A helper on the market conventions: one payment up to a year, annual fixed payments
-  /// beyond, modified-following adjustment on the index calendar.
+  /// One payment up to a year, annual beyond, modified following on the index calendar; panics
+  /// unless `settlement_date < maturity_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
     settlement_date: NaiveDate,
     maturity_date: NaiveDate,
     index: NamedOvernightIndex<T>,
   ) -> Self {
+    assert!(
+      settlement_date < maturity_date,
+      "settlement_date must satisfy `settlement_date < maturity_date`, got settlement_date = {settlement_date}, maturity_date = {maturity_date}"
+    );
     Self {
       rate_quote,
       settlement_date,
@@ -83,16 +87,22 @@ impl<T: RealExt> OisRateHelper<T> {
   /// Adjusted fixed-leg payment dates without settlement: the maturity alone for a zero-coupon
   /// tenor, otherwise the backward-generated schedule on the index calendar.
   pub fn payment_dates(&self) -> Vec<NaiveDate> {
+    self.leg().1
+  }
+
+  /// The adjusted settlement date, where both legs start, and [`Self::payment_dates`].
+  fn leg(&self) -> (NaiveDate, Vec<NaiveDate>) {
     let schedule = ScheduleBuilder::new(self.settlement_date, self.maturity_date)
       .frequency(self.fixed_frequency)
       .calendar(self.index.calendar.clone())
       .convention(self.convention)
       .build();
-    let mut dates: Vec<NaiveDate> = schedule.adjusted_dates.into_iter().skip(1).collect();
+    let mut dates = schedule.adjusted_dates;
+    let start = dates.remove(0);
     if self.is_single_payment() {
       dates = dates.last().copied().into_iter().collect();
     }
-    dates
+    (start, dates)
   }
 }
 
@@ -109,8 +119,9 @@ impl<T: RealExt> RateHelper<T> for OisRateHelper<T> {
     axis: DayCountConvention,
   ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
+    let (start, payments) = self.leg();
     let day_count = self.index.index.day_count;
-    fixed_leg(rate, &self.payment_dates(), valuation_date, axis, day_count)
+    fixed_leg(rate, (start, &payments), valuation_date, axis, day_count)
   }
 }
 
@@ -221,6 +232,52 @@ mod tests {
         df(t)
       );
     }
+  }
+
+  /// The par OIS rates of a flat 3 % curve, both legs from a T+2 settlement, bootstrap back to it.
+  #[test]
+  fn an_ois_helper_settling_after_the_valuation_date_recovers_its_generating_curve() {
+    let (valuation, settle) = (date(2026, 1, 2), date(2026, 1, 6));
+    let axis = DayCountConvention::Actual365Fixed;
+    let df = |day: NaiveDate| (-0.03 * axis.year_fraction::<f64>(valuation, day)).exp();
+    let mut instruments = Vec::new();
+    for years in [1_i32, 2, 3, 5] {
+      let maturity = date(2026 + years, 1, 6);
+      let probe = OisRateHelper::new(handle(0.0), settle, maturity, overnight::sofr::<f64>());
+      let day_count = probe.index.index.day_count;
+      let (mut annuity, mut previous) = (0.0, settle);
+      for payment in probe.payment_dates() {
+        annuity += day_count.year_fraction::<f64>(previous, payment) * df(payment);
+        previous = payment;
+      }
+      let par = (df(settle) - df(previous)) / annuity;
+      let helper = OisRateHelper::new(handle(par), settle, maturity, overnight::sofr::<f64>());
+      instruments.push(
+        helper
+          .to_instrument(valuation, axis)
+          .expect("quote present"),
+      );
+    }
+    let method = InterpolationMethod::LogLinearOnDiscountFactors;
+    let curve = bootstrap(BootstrapSpec::new(&instruments, method)).unwrap();
+    for p in curve.points() {
+      let want = (-0.03 * p.time).exp();
+      assert!(
+        (p.discount_factor - want).abs() < 1e-14,
+        "pillar {}: {} against {want}",
+        p.time,
+        p.discount_factor
+      );
+    }
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "settlement_date must satisfy `settlement_date < maturity_date`, got settlement_date = 2028-01-05, maturity_date = 2026-01-05"
+  )]
+  fn an_ois_helper_settling_after_its_maturity_is_a_precondition() {
+    let sofr = overnight::sofr::<f64>();
+    let _ = OisRateHelper::new(handle(0.04), date(2028, 1, 5), date(2026, 1, 5), sofr);
   }
 
   #[test]

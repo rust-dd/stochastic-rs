@@ -42,7 +42,9 @@ pub(super) fn check<T: RealExt>(
   }
   match instrument {
     BootstrapInstrument::Deposit { .. } => Ok(()),
-    BootstrapInstrument::Fra { start, end, .. } => starts_before(*start, *end).or_else(bad),
+    BootstrapInstrument::Fra { start, end, .. } => {
+      starts_before(*start, ("end", *end)).or_else(bad)
+    }
     BootstrapInstrument::Future {
       start, end, sigma, ..
     } => {
@@ -51,7 +53,7 @@ pub(super) fn check<T: RealExt>(
           "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
         ));
       }
-      starts_before(*start, *end).or_else(bad)
+      starts_before(*start, ("end", *end)).or_else(bad)
     }
     BootstrapInstrument::Swap {
       maturity,
@@ -66,11 +68,13 @@ pub(super) fn check<T: RealExt>(
       whole_payments(index, *maturity, *frequency).map(|_| ())
     }
     BootstrapInstrument::SwapWithSchedule {
+      start,
       fixed_times,
       fixed_accruals,
       float_times,
       ..
     } => {
+      starts_before(*start, ("fixed_times[0]", fixed_times[0])).or_else(bad)?;
       increasing("fixed_times", fixed_times).or_else(bad)?;
       let positive = fixed_accruals
         .iter()
@@ -84,6 +88,7 @@ pub(super) fn check<T: RealExt>(
         return Ok(());
       }
       increasing("float_times", float_times).or_else(bad)?;
+      starts_before(*start, ("float_times[0]", float_times[0])).or_else(bad)?;
       let float_end = float_times.last().copied().unwrap_or_else(T::nan);
       if (float_end - maturity).abs() <= T::from_f64_fast(1e-8) {
         Ok(())
@@ -119,12 +124,13 @@ pub(super) fn whole_payments<T: RealExt>(
   })
 }
 
-fn starts_before<T: RealExt>(start: T, end: T) -> Result<(), String> {
+/// `start` at or after the origin and before `name`'s time `end`.
+fn starts_before<T: RealExt>(start: T, (name, end): (&str, T)) -> Result<(), String> {
   if start >= T::zero() && start < end {
     Ok(())
   } else {
     Err(format!(
-      "start must satisfy `start >= T::zero() && start < end`, got start = {start:?}, end = {end:?}"
+      "start must satisfy `start >= T::zero() && start < {name}`, got start = {start:?}, {name} = {end:?}"
     ))
   }
 }
