@@ -323,4 +323,6 @@ fn a_cover_start_is_searched_only_where_its_simplex_ends_lower() {
   assert_eq!(higher.at, alone.at);
   assert!(higher.stop.converged() && alone.stop.converged());
   assert!(higher.iterations > alone.iterations);
+  let (_, simplex, _) = descend(wells(0.5), by_differences, &cover, &coordinates);
+  assert_eq!(higher.iterations, alone.iterations + simplex);
 }
