@@ -73,6 +73,14 @@ fn exponent_mean(scales: (f64, f64), plus: f64, minus: f64, alpha: f64) -> f64 {
   gamma(1.0 - alpha) * (scales.0 * plus.powf(alpha - 1.0) - scales.1 * minus.powf(alpha - 1.0))
 }
 
+fn exponent_mean_agrees(law: f64, device: &[Array1<f32>], what: &str) {
+  let d = terminal_mean(device);
+  assert!(
+    (law / d - 1.0).abs() < 0.06,
+    "{what}: the law says {law}, the device has {d}"
+  );
+}
+
 #[test]
 fn cgmy_agrees_with_the_cpu_law() {
   let build = || {
@@ -92,10 +100,9 @@ fn cgmy_agrees_with_the_cpu_law() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "CGMY");
-  agrees(
+  exponent_mean_agrees(
     exponent_mean((1.0, 1.0), 2.0, 6.0, 0.5),
-    terminal_mean(&device),
-    0.06,
+    &device,
     "CGMY: the exponent's mean",
   );
 }
@@ -141,10 +148,9 @@ fn kobol_agrees_with_the_cpu_law() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "Kobol");
-  agrees(
+  exponent_mean_agrees(
     exponent_mean((2.0, 1.0), 3.0, 3.0, 0.5),
-    terminal_mean(&device),
-    0.06,
+    &device,
     "Kobol: the exponent's mean",
   );
 }
@@ -219,10 +225,9 @@ fn kobol_with_unequal_sides_agrees_with_the_cpu_law_above_one() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "Kobol at α = 1.5");
-  agrees(
+  exponent_mean_agrees(
     exponent_mean((0.8, 0.4), 3.0, 5.0, 1.5),
-    terminal_mean(&device),
-    0.06,
+    &device,
     "Kobol at α = 1.5: the exponent's mean",
   );
 }
