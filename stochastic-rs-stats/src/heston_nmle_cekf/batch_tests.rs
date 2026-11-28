@@ -8,11 +8,13 @@ use super::HestonNmleCekfConfig;
 use super::HestonNmleCekfCorrection;
 use super::HestonNmleCekfParams;
 use super::batch::cekf_pass;
+use super::batch::residual;
 use super::filter::filter_heston_cekf_batch;
 use super::filter_heston_cekf;
 use super::fit_heston_nmle_cekf;
 use super::test_support::simulate_heston_prices;
 use crate::StatsError;
+use crate::heston_mle::fit_heston_nmle_with_delta;
 
 fn panic_text(f: impl FnOnce() + UnwindSafe) -> String {
   let payload = catch_unwind(f).expect_err("the call accepted an invalid configuration");
@@ -423,5 +425,96 @@ fn a_refit_without_mean_reversion_ends_the_batch() {
     StatsError::Numerical {
       stage: "batch variance path"
     }
+  );
+}
+
+/// With `param_damping = 0.01` the first damped move is `0.025`, under `tol`, of a refit that
+/// moves the parameters by `1.7` of their size.
+#[test]
+fn a_small_damping_does_not_converge_on_its_first_pass() {
+  let (prices, _) = simulate_heston_prices(360, 1.0 / 252.0, 53);
+  let config = HestonNmleCekfConfig {
+    tol: 0.05,
+    param_damping: 0.01,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config).unwrap();
+  assert_eq!((fit.iterations, fit.converged), (12, false));
+  assert_eq!(fit.message, "iteration cap reached");
+}
+
+/// On pass 14 the damped move is `5.7e-3`, in `[0.7 tol, tol)`, and the refit of that point
+/// moves it by `1.1e-2` of its size: the fit runs on, here to its cap.
+#[test]
+fn a_damped_move_under_tol_is_no_convergence() {
+  let (prices, _) = simulate_heston_prices(2000, 1.0 / 252.0, 0xce4f + 26);
+  let config = HestonNmleCekfConfig {
+    max_iters: 16,
+    tol: 6.8e-3,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config).unwrap();
+  assert_eq!((fit.iterations, fit.converged), (16, false));
+  assert_eq!(fit.message, "iteration cap reached");
+}
+
+/// A converged fit's own refit moves it by less than `tol`, the quantity the loop stops on.
+#[test]
+fn a_converged_fit_is_within_tol_of_its_refit() {
+  let (prices, _) = simulate_heston_prices(500, 1.0 / 252.0, 0xce4f + 26);
+  let config = HestonNmleCekfConfig {
+    max_iters: 40,
+    tol: 0.02,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config.clone()).unwrap();
+  assert!(fit.converged && fit.iterations < 40, "{fit:?}");
+  assert_eq!(fit.message, "converged");
+  let at = HestonNmleCekfParams::from(fit.params).projected_batch();
+  let (path, _) = cekf_pass(prices.view(), at, &config).unwrap();
+  let refit = fit_heston_nmle_with_delta(prices.view(), path.view(), config.r, config.delta);
+  let moved = residual(
+    at,
+    HestonNmleCekfParams::from(refit.unwrap()).projected_batch(),
+  );
+  assert!(moved < config.tol, "{moved}");
+}
+
+/// A refit that is not a number in one parameter is no convergence, whatever the others do; the
+/// move is relative for `kappa`, `theta` and `sigma` and absolute for `rho`.
+#[test]
+fn the_residual_keeps_a_nan_and_scales_by_the_parameter() {
+  let at = HestonNmleCekfParams {
+    kappa: 4.0,
+    theta: 0.0625,
+    sigma: 0.5,
+    rho: -0.5,
+  };
+  assert_eq!(residual(at, at), 0.0);
+  for nan in [f64::NAN, -f64::NAN] {
+    assert!(residual(at, HestonNmleCekfParams { rho: nan, ..at }).is_nan());
+    assert!(residual(at, HestonNmleCekfParams { kappa: nan, ..at }).is_nan());
+  }
+  assert_eq!(
+    residual(at, HestonNmleCekfParams { kappa: 5.0, ..at }),
+    0.25
+  );
+  assert_eq!(
+    residual(
+      at,
+      HestonNmleCekfParams {
+        theta: 0.078125,
+        ..at
+      }
+    ),
+    0.25
+  );
+  assert_eq!(
+    residual(at, HestonNmleCekfParams { sigma: 0.25, ..at }),
+    0.5
+  );
+  assert_eq!(
+    residual(at, HestonNmleCekfParams { rho: -0.25, ..at }),
+    0.25
   );
 }

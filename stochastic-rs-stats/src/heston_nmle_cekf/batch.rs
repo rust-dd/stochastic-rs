@@ -20,6 +20,9 @@ use super::filter::validate_prices;
 use crate::StatsError;
 use crate::heston_mle::HestonMleFit;
 use crate::heston_mle::fit_heston_nmle_with_delta;
+use crate::optim::SolverStop;
+use crate::optim::certificate::Stop;
+use crate::traits::RealExt;
 
 /// Configuration of the batch estimator: `r` finite; `delta`, `tol`, `initial_v0`, `initial_p0`
 /// finite, positive; `max_iters > 0`; `q11, q22 >= 0` with `q11 q22 >= q12²`; bounds non-negative.
@@ -28,6 +31,7 @@ pub struct HestonNmleCekfConfig {
   pub r: f64,
   pub delta: f64,
   pub max_iters: usize,
+  /// The move the refit may make of a converged fit, as [`HestonNmleCekfFit::converged`] reads it.
   pub tol: f64,
   /// The refit's weight in each blend, in `[0, 1]`.
   pub param_damping: f64,
@@ -81,13 +85,17 @@ pub struct HestonNmleCekfFit {
   pub params: HestonMleFit,
   pub vol_path: Array1<f64>,
   pub cov_path: Array1<f64>,
+  /// Damped updates applied to the first iterate.
   pub iterations: usize,
-  /// The damped fixed point moved every parameter by less than `tol` within `max_iters` passes.
+  /// The refit of the returned parameters moves `kappa`, `theta` and `sigma` by less than `tol` of
+  /// each and `rho` by less than `tol`: the fixed point is within that over `1 − L`, `L` its rate.
   pub converged: bool,
+  /// `converged`, `iteration cap reached`, or `solver failed` where a refit is not a number.
+  pub message: String,
 }
 
-/// Damped CEKF/NMLE fixed point; `Err` below 4 prices, a bad price or step, a failed refit or a
-/// `PriorBounds` exit; panics unless `config` is in its type's ranges.
+/// Damped CEKF/NMLE fixed point, read at the returned parameters; `Err` below 4 prices, a bad
+/// price or step, a failed refit or a `PriorBounds` exit; panics unless `config` is in range.
 pub fn fit_heston_nmle_cekf(
   prices: ArrayView1<'_, f64>,
   config: HestonNmleCekfConfig,
@@ -102,32 +110,27 @@ pub fn fit_heston_nmle_cekf(
   }
   validate_prices(prices)?;
   let mut parameters = config.initial_params;
-  let mut converged = false;
   let mut iterations = 0;
-
-  for iteration in 0..config.max_iters {
-    let (variance_path, _) = cekf_pass(prices, parameters, &config)?;
+  let (stop, variance_path, covariance_path) = loop {
+    let (variance_path, covariance_path) = cekf_pass(prices, parameters, &config)?;
     let nmle = fit_heston_nmle_with_delta(prices, variance_path.view(), config.r, config.delta)
       .map_err(|_| StatsError::Numerical {
         stage: "batch variance path",
       })?;
-    let updated = HestonNmleCekfParams::from(nmle).projected_batch();
-    let blended = blend_params(parameters, updated, config.param_damping).projected_batch();
-    let max_difference = (blended.kappa - parameters.kappa)
-      .abs()
-      .max((blended.theta - parameters.theta).abs())
-      .max((blended.sigma - parameters.sigma).abs())
-      .max((blended.rho - parameters.rho).abs());
-
-    parameters = blended;
-    iterations = iteration + 1;
-    if max_difference < config.tol {
-      converged = true;
-      break;
-    }
-  }
-
-  let (variance_path, covariance_path) = cekf_pass(prices, parameters, &config)?;
+    let refit = HestonNmleCekfParams::from(nmle).projected_batch();
+    let moved = residual(parameters, refit);
+    let stop = match () {
+      _ if moved.is_nan() => Stop::Search(SolverStop::Failed),
+      _ if moved < config.tol => Stop::Converged,
+      _ if iterations == config.max_iters => Stop::Capped,
+      _ => {
+        parameters = blend_params(parameters, refit, config.param_damping).projected_batch();
+        iterations += 1;
+        continue;
+      }
+    };
+    break (stop, variance_path, covariance_path);
+  };
   Ok(HestonNmleCekfFit {
     params: HestonMleFit {
       v0: variance_path[0],
@@ -139,8 +142,21 @@ pub fn fit_heston_nmle_cekf(
     vol_path: variance_path,
     cov_path: covariance_path,
     iterations,
-    converged,
+    converged: stop.converged(),
+    message: stop.message(&[]),
   })
+}
+
+/// How far the undamped refit `to` is from `at`: relative to `at` for `kappa`, `theta` and
+/// `sigma`, absolute for `rho`, the largest of the four, NaN if any is.
+pub(super) fn residual(at: HestonNmleCekfParams, to: HestonNmleCekfParams) -> f64 {
+  let relative = |from: f64, to: f64| ((to - from) / from).abs();
+  f64::max_or_nan_fold([
+    relative(at.kappa, to.kappa),
+    relative(at.theta, to.theta),
+    relative(at.sigma, to.sigma),
+    (to.rho - at.rho).abs(),
+  ])
 }
 
 pub(super) fn cekf_pass(
