@@ -140,6 +140,18 @@ impl Coordinate {
     self
   }
 
+  /// The logarithm with its high end a limit where the family loses `orphan`, not identified there.
+  pub(crate) fn diverging(mut self, orphan: usize) -> Self {
+    self.limits.push(Limit {
+      at: self.high,
+      word: Word::Unidentified,
+      names: Some(orphan),
+      held: None,
+      link: Some(Link::Log),
+    });
+    self
+  }
+
   fn ends(reach: f64, below: usize, above: usize, link: Option<Link>) -> Self {
     let limit = |at: f64, names: usize| Limit {
       at,

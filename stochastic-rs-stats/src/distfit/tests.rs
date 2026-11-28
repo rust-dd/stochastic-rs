@@ -64,6 +64,39 @@ fn johnson_su_fit_matches_the_scipy_optimum() {
   assert_close(fit.aic, 8.0 - 2.0 * fit.log_likelihood, 1e-9, "aic");
 }
 
+/// An AR(0.9) path of 100 points from splitmix64 normals, whose best Johnson SU law is the
+/// log-normal limit.
+fn ar_path() -> Array1<f64> {
+  let mut state = 3_u64;
+  let mut uniform = || {
+    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+  };
+  let mut x = vec![0.0; 100];
+  for t in 0..100 {
+    let (u1, u2) = (uniform(), uniform());
+    let e = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
+    x[t] = if t == 0 { 0.0 } else { 0.9 * x[t - 1] + e };
+  }
+  Array1::from(x)
+}
+
+/// rc.5's search stopped inside at `−217.8827` as converged, 3.28 under rc.4 at the `1e-6` scale;
+/// the ridge runs on to the log-normal law, which the fit reaches and names.
+#[test]
+fn johnson_su_follows_its_ridge_to_the_log_normal_law() {
+  let fit = fit_johnson_su(ar_path().view()).unwrap();
+  assert!(fit.log_likelihood > -217.75, "{}", fit.log_likelihood);
+  assert!(!fit.converged, "{}", fit.message);
+  assert_eq!(fit.message, "lambda is not identified");
+  let scaled = fit_johnson_su(ar_path().mapv(|v| 1e-6 * v).view()).unwrap();
+  let shifted = scaled.log_likelihood + 100.0 * 1e-6_f64.ln();
+  assert!((shifted - fit.log_likelihood).abs() < 1e-6, "{shifted}");
+}
+
 /// Against `scipy.optimize` Nelder–Mead on `arch`'s `SkewStudent` log-likelihood with location
 /// and scale.
 #[test]
