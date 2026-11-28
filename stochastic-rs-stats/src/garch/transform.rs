@@ -446,7 +446,42 @@ pub(super) fn natural_scales(spec: &GarchSpec, backcast: f64) -> Vec<f64> {
   scales
 }
 
-/// Variance-targeted starts in unconstrained coordinates, one group to a persistence level.
+/// The share of a kind's total that one lag carries in the groups that vary the lags.
+const CARRIED: f64 = 0.9;
+
+/// How a group spreads `α`'s total and `β`'s over their lags: evenly (EGARCH's `β` by halves),
+/// then, for a kind with more than one lag, each of its weights carrying `CARRIED` in turn.
+fn spreads(spec: &GarchSpec) -> Vec<[Vec<f64>; 2]> {
+  let egarch = spec.kind == GarchKind::Egarch;
+  let halving = if egarch { 0.5_f64 } else { 1.0 };
+  let even = [
+    vec![1.0; spec.p],
+    (0..spec.q).map(|k| halving.powi(k as i32)).collect(),
+  ];
+  let carried = |lags: usize, by: usize| {
+    let rest = (1.0 - CARRIED) / (lags - 1) as f64;
+    let share = |k: usize| if k == by { CARRIED } else { rest };
+    (0..lags).map(share).collect::<Vec<_>>()
+  };
+  // EGARCH's weights are `β_k − β_{k+1}` and `β_q`: weight `k` adds its share to `k` lags alike.
+  let ordered = |shares: Vec<f64>| {
+    let lag = |j: usize| (j..shares.len()).map(|k| shares[k] / (k + 1) as f64);
+    (0..shares.len()).map(|j| lag(j).sum()).collect()
+  };
+  let mut spreads = vec![even.clone()];
+  if spec.p > 1 {
+    spreads.extend((0..spec.p).map(|by| [carried(spec.p, by), even[1].clone()]));
+  }
+  if spec.q > 1 {
+    let carried = (0..spec.q).map(|by| carried(spec.q, by));
+    let carried = carried.map(|shares| if egarch { ordered(shares) } else { shares });
+    spreads.extend(carried.map(|beta| [even[0].clone(), beta]));
+  }
+  spreads
+}
+
+/// Variance-targeted starts in unconstrained coordinates, one group to a spread over the lags
+/// and a persistence level.
 pub(super) fn starts(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<Vec<f64>>> {
   const PERSISTENCE: [f64; 4] = [0.80, 0.90, 0.95, 0.98];
   const LEVEL_SHOCK: [f64; 4] = [0.03, 0.08, 0.15, 0.25];
@@ -461,50 +496,44 @@ pub(super) fn starts(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<Vec<
     let groups = PERSISTENCE.iter().map(|&s| level(shocks, &|a| start(a, s)));
     groups.collect::<Vec<_>>()
   };
-  match (spec.kind, spec.q) {
-    (GarchKind::Egarch, 0) => {
-      vec![level(&LOG_SHOCK, &|a| {
-        natural_start(spec, mean, log_backcast, a, 0.0)
-      })]
+  let groups = |lags: [Vec<f64>; 2]| {
+    let natural =
+      |omega: f64, alpha: f64, beta: f64| natural_start(spec, [mean, omega, alpha, beta], &lags);
+    match (spec.kind, spec.q) {
+      (GarchKind::Egarch, 0) => vec![level(&LOG_SHOCK, &|a| natural(log_backcast, a, 0.0))],
+      (GarchKind::Egarch, _) => levels(&LOG_SHOCK, &|a, s| natural((1.0 - s) * log_backcast, a, s)),
+      (_, 0) => vec![level(&ARCH_ONLY, &|a| {
+        natural(backcast * (1.0 - a), a, 0.0)
+      })],
+      _ => levels(&LEVEL_SHOCK, &|a, s| {
+        natural(backcast * (1.0 - s), a, s - a)
+      }),
     }
-    (GarchKind::Egarch, _) => levels(&LOG_SHOCK, &|a, s| {
-      natural_start(spec, mean, (1.0 - s) * log_backcast, a, s)
-    }),
-    (_, 0) => vec![level(&ARCH_ONLY, &|a| {
-      natural_start(spec, mean, backcast * (1.0 - a), a, 0.0)
-    })],
-    _ => levels(&LEVEL_SHOCK, &|a, s| {
-      natural_start(spec, mean, backcast * (1.0 - s), a, s - a)
-    }),
-  }
+  };
+  spreads(spec).into_iter().flat_map(groups).collect()
 }
 
-/// Natural start with the shock total spread evenly over the $\alpha_i$,
-/// the persistence remainder over the $\beta_j$, and every $\gamma_i$ zero.
+/// The natural start at `[μ, ω, Σα, Σβ]`, each total spread over its lags by the shares of
+/// `lags`, and every $\gamma_i$ zero.
 fn natural_start(
   spec: &GarchSpec,
-  mean: f64,
-  omega: f64,
-  alpha_total: f64,
-  beta_total: f64,
+  [mean, omega, alpha, beta]: [f64; 4],
+  lags: &[Vec<f64>; 2],
 ) -> Vec<f64> {
+  let over = |total: f64, shares: &[f64]| {
+    let sum = shares.iter().sum::<f64>();
+    let parts = shares.iter().map(|share| total * share / sum);
+    parts.collect::<Vec<_>>()
+  };
   let mut v = Vec::with_capacity(spec.n_params());
   if spec.mean == MeanSpec::Constant {
     v.push(mean);
   }
   v.push(omega);
-  v.extend(std::iter::repeat_n(alpha_total / spec.p as f64, spec.p));
+  v.extend(over(alpha, &lags[0]));
   if spec.has_gamma() {
     v.extend(std::iter::repeat_n(0.0, spec.p));
   }
-  // EGARCH's lags start non-increasing, each half the one before; the others start equal.
-  let halving = if spec.kind == GarchKind::Egarch {
-    0.5_f64
-  } else {
-    1.0
-  };
-  let shares = (0..spec.q).map(|k| halving.powi(k as i32));
-  let total = shares.clone().sum::<f64>();
-  v.extend(shares.map(|share| beta_total * share / total));
+  v.extend(over(beta, &lags[1]));
   v
 }

@@ -415,6 +415,22 @@ fn a_fit_of_white_noise_leaves_a_bound_its_likelihood_rises_from() {
   ]);
 }
 
+/// GARCH(1,2) at `α = 0.08`, `β = (0.6, 0.3)`, 250 points.
+fn garch12(seed: u64) -> stochastic_rs_stats::garch::GarchFit {
+  let omega = 1e-4 * (1.0 - 0.08 - 0.9);
+  let (mut last, mut before) = (1e-4_f64, 1e-4_f64);
+  let step = |e: f64| {
+    let r = last.sqrt() * e;
+    (before, last) = (last, omega + 0.08 * r * r + 0.6 * last + 0.3 * before);
+    r
+  };
+  let path = mixed(seed + 800, 250)
+    .into_iter()
+    .map(step)
+    .collect::<Array1<f64>>();
+  fit_garch(path.view(), GarchSpec::garch(1, 2)).unwrap()
+}
+
 /// EGARCH(1,1) at `(α, γ, β)` about a log-variance of `ln 1e-4`; white noise where all are zero.
 fn egarch11(
   seed: u64,
@@ -453,4 +469,15 @@ fn an_egarch_fit_reaches_a_maximum_at_a_low_persistence() {
 #[test]
 fn a_gjr_fit_reaches_the_maximum_on_the_second_variance_lag() {
   reaches([(gjr12(4), 808.727_447_292_343_2)]);
+}
+
+/// Samples whose maximum a descent reaches only from a start with one variance lag carrying the
+/// persistence: by `5.9e-4` on a ridge of the bound (seed 46), by `0.25` and `0.24` off it.
+#[test]
+fn a_fit_with_two_variance_lags_starts_with_each_lag_carrying_the_persistence() {
+  reaches([
+    (garch12(46), 864.054_035_021_706_5),
+    (garch12(2027), 809.597_747_520_664),
+    (gjr12(2031), 827.116_408_252_642_6),
+  ]);
 }
