@@ -24,7 +24,7 @@ pub(super) fn swap_node<T: RealExt>(
   place: Place<'_, T>,
   rate: T,
   (fixed_times, fixed_accruals): (&[T], &[T]),
-  float_times: &[T],
+  (start, float_times): (T, &[T]),
   discount: &DiscountCurve<T>,
   method: InterpolationMethod,
   index: usize,
@@ -35,33 +35,33 @@ pub(super) fn swap_node<T: RealExt>(
     .iter()
     .map(|t| discount.discount_factor(*t))
     .collect();
-  let (mut trial, slot, start) = match place {
+  let (mut trial, slot, guess) = match place {
     Place::Next(points) => {
       let (time, previous) = points
         .last()
         .map_or((T::zero(), T::one()), |p| (p.time, p.discount_factor));
       // The forecast curve's forward over the gap taken as the discount curve's.
       let carried = previous * discount.discount_factor(maturity) / discount.discount_factor(time);
-      let start = if carried.is_finite() && carried > T::zero() {
+      let guess = if carried.is_finite() && carried > T::zero() {
         carried
       } else {
         previous
       };
       let node = CurvePoint {
         time: maturity,
-        discount_factor: start,
+        discount_factor: guess,
       };
       let trial = points.iter().copied().chain([node]).collect::<Vec<_>>();
-      (trial, points.len(), start)
+      (trial, points.len(), guess)
     }
     Place::At(curve, slot) => (curve.to_vec(), slot, curve[slot].discount_factor),
   };
   let residual = |p: T| {
     trial[slot].discount_factor = p;
-    let floating = floating_leg_pv(float_times, &discounts, &trial, method);
+    let floating = floating_leg_pv((start, float_times), &discounts, &trial, method);
     (floating - fixed_pv, None)
   };
-  trial_node(start, residual).ok_or_else(|| QuantError::Optimizer {
+  trial_node(guess, residual).ok_or_else(|| QuantError::Optimizer {
     what: "bootstrap",
     reason: format!(
       "no pseudo-discount factor brackets swap quote {index}: it is inconsistent with the earlier pillars"
@@ -85,16 +85,16 @@ fn fixed_leg_pv<T: RealExt>(
   rate * annuity
 }
 
-/// `Σ_i D(t_i) (P_x(t_{i−1}) / P_x(t_i) − 1)` on the given `D(t_i)`, the pseudo-discount factors
-/// read off `points`.
+/// `Σ_i D(t_i) (P_x(t_{i−1}) / P_x(t_i) − 1)` from `t_0 = start` on the given `D(t_i)`, the
+/// pseudo-discount factors read off `points`.
 fn floating_leg_pv<T: RealExt>(
-  float_times: &[T],
+  (start, float_times): (T, &[T]),
   discounts: &[T],
   points: &[CurvePoint<T>],
   method: InterpolationMethod,
 ) -> T {
   let mut pv = T::zero();
-  let mut prev_p = T::one();
+  let mut prev_p = interpolate_discount_factor(points, start, method);
   for (t, d) in float_times.iter().zip(discounts) {
     let p = interpolate_discount_factor(points, *t, method);
     pv += *d * (prev_p / p - T::one());

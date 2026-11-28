@@ -141,3 +141,53 @@ fn rejects_swap_schedules_with_different_maturities() {
     Err(QuantError::InvalidQuote { index: 0, .. })
   ));
 }
+
+/// A swap settling a year forward: its floating leg runs from `P(1)`, and on the curve it builds
+/// `Σᵢ D(tᵢ)(P(tᵢ₋₁)/P(tᵢ) − 1)` from `t₀ = 1` equals `S·Σⱼ D(tⱼ)`, the flat tenor curve recovered.
+#[test]
+fn a_forward_starting_swap_forecasts_from_its_start() {
+  let ois = flat(0.02);
+  let tenor = |t: f64| (-0.025_f64 * t).exp();
+  let fixed = vec![2.0, 3.0, 4.0];
+  let float = (1..=12)
+    .map(|i| 1.0 + 0.25 * f64::from(i))
+    .collect::<Vec<_>>();
+  let (mut floating, mut previous) = (0.0, tenor(1.0));
+  for &t in &float {
+    floating += ois.discount_factor(t) * (previous / tenor(t) - 1.0);
+    previous = tenor(t);
+  }
+  let annuity = fixed.iter().map(|&t| ois.discount_factor(t)).sum::<f64>();
+  let rate = floating / annuity;
+  let quotes = [
+    BootstrapInstrument::Deposit {
+      maturity: 1.0,
+      rate: 1.0 / tenor(1.0) - 1.0,
+    },
+    BootstrapInstrument::SwapWithSchedule {
+      rate,
+      start: 1.0,
+      fixed_times: fixed,
+      fixed_accruals: vec![1.0; 3],
+      float_times: float.clone(),
+    },
+  ];
+  let forecast = forecast_curve(&quotes, &ois).unwrap();
+  let (mut built, mut previous) = (0.0, forecast.discount_factor(1.0));
+  for &t in &float {
+    let p = forecast.discount_factor(t);
+    built += ois.discount_factor(t) * (previous / p - 1.0);
+    previous = p;
+  }
+  assert!(
+    (built - rate * annuity).abs() < 1e-14,
+    "{built} against {}",
+    rate * annuity
+  );
+  let node = forecast.discount_factor(4.0);
+  assert!(
+    (node - tenor(4.0)).abs() < 1e-14,
+    "{node} against {}",
+    tenor(4.0)
+  );
+}
