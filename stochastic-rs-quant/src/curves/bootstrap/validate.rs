@@ -124,7 +124,6 @@ pub(super) fn whole_payments<T: RealExt>(
   })
 }
 
-/// `start` at or after the origin and before `name`'s time `end`.
 fn starts_before<T: RealExt>(start: T, (name, end): (&str, T)) -> Result<(), String> {
   if start >= T::zero() && start < end {
     Ok(())

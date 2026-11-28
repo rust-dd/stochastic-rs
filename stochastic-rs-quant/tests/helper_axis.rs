@@ -31,13 +31,17 @@ use stochastic_rs_quant::market::SwapRateHelper;
 use stochastic_rs_quant::market::build_curve;
 
 const ACT360: DayCountConvention = DayCountConvention::Actual360;
+
 const AXIS: DayCountConvention = DayCountConvention::Actual365Fixed;
+
 const THIRTY360: DayCountConvention = DayCountConvention::Thirty360;
+
 const METHODS: [InterpolationMethod; 3] = [
   InterpolationMethod::LogLinearOnDiscountFactors,
   InterpolationMethod::CubicSplineOnZeroRates,
   InterpolationMethod::MonotoneConvex,
 ];
+
 const EVERY_METHOD: [InterpolationMethod; 4] = [
   InterpolationMethod::LogLinearOnDiscountFactors,
   InterpolationMethod::LinearOnZeroRates,
@@ -283,7 +287,6 @@ fn par_rate(
   (df(start) - df(maturity)) / annuity
 }
 
-/// The times and accruals of the fixed leg a swap helper builds.
 fn fixed_leg(
   helper: &dyn RateHelper<f64>,
   valuation: NaiveDate,
@@ -299,8 +302,8 @@ fn fixed_leg(
   }
 }
 
-/// A T+2 5y swap accrues its first coupon from settlement, `0.5` on 30/360 where the valuation date
-/// gave `182/360`; quoted off a flat curve, its helpers give back that curve and its par rate.
+/// A T+2 5y swap accrues its first coupon from settlement, `0.5` on 30/360, not `182/360` from
+/// the valuation date; quoted off a flat curve, its helpers give back that curve and its par rate.
 #[test]
 fn a_t2_swap_helper_starts_both_legs_at_settlement() {
   let valuation = d(2025, 1, 1);
@@ -344,8 +347,8 @@ fn a_t2_swap_helper_starts_both_legs_at_settlement() {
   }
 }
 
-/// A swap settling a year forward accrues `[1, 1, 1, 1, 1]` on 30/360 where the valuation date gave
-/// `[2, 1, 1, 1, 1]`; its curve solves `D(1) − D(6) = S·Σ αᵢD(tᵢ)`, the local nodes by mpmath.
+/// A swap settling a year forward accrues `[1, 1, 1, 1, 1]` on 30/360, not `[2, 1, 1, 1, 1]` from
+/// the valuation date; its curve solves `D(1) − D(6) = S·Σ αᵢD(tᵢ)`, the local nodes by mpmath.
 #[test]
 fn a_forward_starting_swap_helper_solves_its_own_equation() {
   let valuation = d(2025, 1, 1);
@@ -426,9 +429,9 @@ fn a_swap_helper_settling_at_its_maturity_is_a_precondition() {
 }
 
 /// The `market` bench's seven helpers, starting on the valuation date, build bit for bit the curve
-/// of the instruments they built before their start dates were read.
+/// of their spot instruments (`Deposit`, swaps accruing from the origin).
 #[test]
-fn helpers_starting_on_the_valuation_date_build_the_curve_they_built_before() {
+fn helpers_starting_on_the_valuation_date_build_their_spot_instruments_curve() {
   let valuation = d(2025, 1, 1);
   let m = |months| valuation + chrono::Months::new(months);
   let t = |date| AXIS.year_fraction::<f64>(valuation, date);
@@ -449,11 +452,11 @@ fn helpers_starting_on_the_valuation_date_build_the_curve_they_built_before() {
   let mut helpers: Vec<&dyn RateHelper<f64>> = vec![&deposit];
   helpers.extend(fra_helpers.iter().map(|h| h as &dyn RateHelper<f64>));
   helpers.extend(swaps.iter().map(|(.., h)| h as &dyn RateHelper<f64>));
-  let mut before = vec![BootstrapInstrument::Deposit {
+  let mut spot = vec![BootstrapInstrument::Deposit {
     maturity: t(m(1)),
     rate: 0.03 * ACT360.year_fraction::<f64>(valuation, m(1)) / t(m(1)),
   }];
-  before.extend(fras.map(|(a, b, rate)| BootstrapInstrument::Fra {
+  spot.extend(fras.map(|(a, b, rate)| BootstrapInstrument::Fra {
     start: t(m(a)),
     end: t(m(b)),
     rate: rate * ACT360.year_fraction::<f64>(m(a), m(b)) / (t(m(b)) - t(m(a))),
@@ -463,7 +466,7 @@ fn helpers_starting_on_the_valuation_date_build_the_curve_they_built_before() {
       .frequency(Frequency::SemiAnnual)
       .build()
       .dates;
-    before.push(BootstrapInstrument::SwapWithSchedule {
+    spot.push(BootstrapInstrument::SwapWithSchedule {
       rate: *rate,
       start: 0.0,
       fixed_times: dates[1..].iter().map(|&date| t(date)).collect(),
@@ -481,8 +484,8 @@ fn helpers_starting_on_the_valuation_date_build_the_curve_they_built_before() {
       .collect::<Vec<_>>()
   };
   for method in EVERY_METHOD {
-    let now = build_curve(&helpers, valuation, AXIS, method).unwrap();
-    let then = bootstrap(BootstrapSpec::new(&before, method)).unwrap();
-    assert_eq!(bits(now), bits(then), "{method:?}");
+    let from_helpers = build_curve(&helpers, valuation, AXIS, method).unwrap();
+    let from_spot = bootstrap(BootstrapSpec::new(&spot, method)).unwrap();
+    assert_eq!(bits(from_helpers), bits(from_spot), "{method:?}");
   }
 }

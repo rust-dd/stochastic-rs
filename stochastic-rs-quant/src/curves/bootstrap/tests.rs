@@ -303,7 +303,6 @@ fn a_swap_with_no_pillar_before_it_reads_its_coupons_from_the_origin() {
   }
 }
 
-/// A swap starts at or after the origin and before its first payment; else `InvalidQuote` names it.
 #[test]
 fn a_swap_start_outside_the_origin_and_its_first_payment_is_an_invalid_quote() {
   let swap = |start: f64| BootstrapInstrument::SwapWithSchedule {
