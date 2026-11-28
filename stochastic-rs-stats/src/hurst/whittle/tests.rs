@@ -40,15 +40,26 @@ fn bounded_whittle_cost_and_gradient_use_feasible_parameters() {
 fn bounded_whittle_refinement_returns_feasible_parameters_and_cost() {
   let problem = bounded_problem();
   for initial in [[0.2, 1.0], [0.6, 15.0], [-0.1, -1.0]] {
-    let (h, v, cost, _) = run_lbfgs(&problem, initial[0], initial[1]);
-    assert!((problem.lower[0]..=problem.upper[0]).contains(&h));
-    assert!((problem.lower[1]..=problem.upper[1]).contains(&v));
+    let (at, cost, _) = run_lbfgs(&problem, &initial);
+    assert!((problem.lower[0]..=problem.upper[0]).contains(&at[0]));
+    assert!((problem.lower[1]..=problem.upper[1]).contains(&at[1]));
     assert!(cost.is_finite());
-    assert_eq!(cost, problem.eval(&[h, v]));
+    assert_eq!(cost, problem.eval(&at));
   }
 }
 
 fn simulate_log_rv(true_h: f64, m: usize, n_days: usize, delta: f64, seed: u64) -> Vec<f64> {
+  simulate_log_rv_from(true_h, m, n_days, delta, (seed, 0x7717))
+}
+
+/// Log RV of `m` returns a day on a fractional OU log variance, from a seed for each.
+fn simulate_log_rv_from(
+  true_h: f64,
+  m: usize,
+  n_days: usize,
+  delta: f64,
+  (seed, returns): (u64, u64),
+) -> Vec<f64> {
   let fou = Fou::new(
     true_h,
     0.001,
@@ -61,7 +72,7 @@ fn simulate_log_rv(true_h: f64, m: usize, n_days: usize, delta: f64, seed: u64) 
   );
   let log_vol_sq: Array1<f64> = fou.sample();
   let mut log_rv = vec![0.0_f64; n_days];
-  let mut normals = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(0x7717));
+  let mut normals = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(returns));
   for day in 0..n_days {
     let sigma = log_vol_sq[day].exp().sqrt();
     let dt = delta / m as f64;
@@ -240,4 +251,62 @@ fn the_fit_says_its_search_converged() {
     Array1::from_iter((0..300).map(|i| ((i * 37 % 101) as f64 / 101.0 - 0.5) + 0.01 * i as f64));
   let fit = Whittle::new(1, 1.0 / 250.0).fit(log_rv.view()).unwrap();
   assert!(fit.converged, "{fit:?}");
+  assert_eq!(fit.message, "converged");
+}
+
+/// On this path the corrections lift the refined objective above the grid's uncorrected one, for
+/// which rc.5 kept the grid's point, `H = 0.21`, as converged: the refined point is the estimate.
+#[test]
+fn the_refined_point_is_kept_whatever_the_grid_reads() {
+  let (m, delta) = (72, 1.0 / 250.0);
+  let log_rv = simulate_log_rv_from(0.2, m, 250, delta, (22, 0x7717 + 22));
+  let fit = Whittle::new(m, delta)
+    .fit(ArrayView1::from(&log_rv))
+    .unwrap();
+  assert!(fit.converged, "{fit:?}");
+  assert!((fit.hurst - 0.2117).abs() < 5e-4, "{fit:?}");
+}
+
+/// At an estimate the periodogram over the fitted density has mean one: the sum over the
+/// frequencies is a log-likelihood in the density's own normalisation, with no further factor.
+#[test]
+fn the_periodogram_over_the_fitted_density_has_unit_mean() {
+  let (m, delta) = (72, 1.0 / 250.0);
+  let log_rv = simulate_log_rv_from(0.2, m, 250, delta, (22, 0x7717 + 22));
+  let fit = Whittle::new(m, delta)
+    .fit(ArrayView1::from(&log_rv))
+    .unwrap();
+  let y = (1..250).map(|i| log_rv[i] - log_rv[i - 1]);
+  let y = y.collect::<Vec<_>>();
+  let v = fit.eta * delta.powf(fit.hurst);
+  let ratios = periodogram(&y, y.len() / 2)
+    .into_iter()
+    .enumerate()
+    .map(|(j, i)| {
+      let lambda = 2.0 * PI * (j + 1) as f64 / y.len() as f64;
+      i / spectral_density(lambda, fit.hurst, v, m, 500)
+    });
+  let ratios = ratios.collect::<Vec<_>>();
+  let mean = ratios.iter().sum::<f64>() / ratios.len() as f64;
+  assert!((mean - 1.0).abs() < 0.02, "{mean}");
+}
+
+/// A search that ends on its iteration cap or without progress is worded as it stopped, with no
+/// walk beside it; a converged one off its optimum on a bound names the bound.
+#[test]
+fn a_search_that_did_not_converge_keeps_its_word() {
+  let problem = bounded_problem();
+  let names = ["hurst", "nu"];
+  for (search, words) in [
+    (SolverStop::IterationCap, "iteration cap reached"),
+    (SolverStop::NoProgress, "no numerical progress"),
+  ] {
+    let (stop, best) = verdict(&problem, &[0.2, 1.0], search);
+    assert_eq!(stop.message(&names), words);
+    assert_eq!(best, [0.2, 1.0]);
+  }
+  let (at, _, _) = run_lbfgs(&problem, &[0.2, 1.0]);
+  let (stop, best) = verdict(&problem, &[at[0], 12.0], SolverStop::Converged);
+  assert_eq!(stop.message(&names), "stopped at the bound of nu");
+  assert!(best[1] < 12.0, "{best:?}");
 }

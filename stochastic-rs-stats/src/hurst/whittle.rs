@@ -8,6 +8,7 @@
 //! $$
 //!
 //! §3.2's Paxson spectral sum, the low-frequency terms `A¹`, `A²` (eq. 16), L-BFGS-B from a grid.
+//! Eq. (8)'s `n U_n` is the sum over the Fourier frequencies, the unit the fit's verdict reads.
 //!
 //! Reference: Fukasawa, Takabatake & Westphal (2019), "Is Volatility Rough?", arXiv:1905.04852
 
@@ -29,8 +30,15 @@ use crate::StatsError;
 use crate::input::as_slice_or_copy;
 use crate::input::reject_constant;
 use crate::input::validate;
+use crate::optim::SolverStop;
+use crate::optim::certificate::Axis;
+use crate::optim::certificate::Stop;
+use crate::optim::certificate::beside;
 use crate::optim::lbfgsb;
 use crate::optim::more_thuente;
+
+/// Searches from the point of a gain the check finds beside an estimate, `fit_mle`'s count.
+const RESEATS: usize = 3;
 
 /// Estimation result from the adapted Whittle estimator.
 #[derive(Clone, Debug)]
@@ -39,8 +47,12 @@ pub struct FukasawaFit {
   pub eta: f64,
   pub neg_log_lik: f64,
   pub nobs: usize,
-  /// L-BFGS-B, from the grid's best point, stopped on a tolerance and not on its 200 iterations.
+  /// L-BFGS-B stopped on a tolerance, and no step along `H` or `ν = η δ^H` gains `1e-7` in the
+  /// Whittle log-likelihood, the objective times its count of frequencies: stationary, not global.
   pub converged: bool,
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst` (or `nu`),
+  /// `iteration cap reached`, `no numerical progress`…
+  pub message: String,
 }
 
 /// Whittle config: intraday bars `m`, day fraction `δ`, numerical constants. The default is daily
@@ -254,7 +266,9 @@ fn correction_a2(gamma_buf: &[f64], psi: f64, h: f64, v: f64, j_max: usize) -> f
   sum / (2.0 * pi)
 }
 
-fn whittle_objective(
+/// `Σ_j [ln g(λ_j) + I(λ_j)/g(λ_j)]` over the Fourier frequencies from `psi` on where `g` has a
+/// logarithm, and their count: eq. (8)'s `n U_n`, the Whittle log-likelihood's negative.
+fn whittle_sum(
   pgram: &[f64],
   h: f64,
   v: f64,
@@ -262,7 +276,7 @@ fn whittle_objective(
   n: usize,
   psi: f64,
   k_trunc: usize,
-) -> f64 {
+) -> (f64, usize) {
   let pi = std::f64::consts::PI;
   let nf = n as f64;
   let mut sum = 0.0;
@@ -278,6 +292,19 @@ fn whittle_objective(
       count += 1;
     }
   }
+  (sum, count)
+}
+
+fn whittle_objective(
+  pgram: &[f64],
+  h: f64,
+  v: f64,
+  m: usize,
+  n: usize,
+  psi: f64,
+  k_trunc: usize,
+) -> f64 {
+  let (sum, count) = whittle_sum(pgram, h, v, m, n, psi, k_trunc);
   if count > 0 {
     sum / count as f64
   } else {
@@ -373,17 +400,48 @@ impl Constraints for WhittleProblem {
   }
 }
 
-fn run_lbfgs(problem: &WhittleProblem, h_init: f64, v_init: f64) -> (f64, f64, f64, bool) {
-  let init = vec![h_init, v_init];
-  let state = FirstOrderState::new(init.clone());
+/// One L-BFGS-B search of at most 200 iterations from `start`: its best point, the objective
+/// there and why it stopped.
+fn run_lbfgs(problem: &WhittleProblem, start: &[f64]) -> (Vec<f64>, f64, SolverStop) {
+  let state = FirstOrderState::new(start.to_vec());
   let result = Executor::new(problem.clone(), lbfgsb(more_thuente()), state)
     .max_iter(200)
     .run()
     .expect("the Whittle box is ordered and its objective infallible");
-  let converged = result.report.termination.is_converged();
+  let stop = SolverStop::from(&result.report.termination);
   // A search that met no finite objective leaves the start, which the caller reports.
-  let best = problem.clamp(result.state.best().map_or(&init, |(best, _)| best));
-  (best[0], best[1], problem.eval(&best), converged)
+  let start = start.to_vec();
+  let best = problem.clamp(result.state.best().map_or(&start, |(best, _)| best));
+  let cost = problem.eval(&best);
+  (best, cost, stop)
+}
+
+/// The stop of a search that ended at `at`: the walks beside it in Whittle log-likelihood, the
+/// objective times its count of frequencies there, where the search converged; and their reading.
+fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, Vec<f64>) {
+  if search != SolverStop::Converged {
+    return (Stop::Search(search), at.to_vec());
+  }
+  let WhittleProblem {
+    pgram,
+    m,
+    n,
+    psi,
+    k_trunc,
+    ..
+  } = problem;
+  let (_, count) = whittle_sum(pgram, at[0], at[1], *m, *n, *psi, *k_trunc);
+  let axes = (0..2).map(|i| Axis {
+    low: problem.lower[i],
+    high: problem.upper[i],
+    scale: 1.0 + at[i].abs(),
+  });
+  let axes = axes.collect::<Vec<_>>();
+  let cost = |p: &[f64]| Some(count as f64 * problem.eval(p)).filter(|cost| cost.is_finite());
+  let read = beside(cost, at, &axes, count);
+  let i = read.along;
+  let stop = read.stop(at[i] <= axes[i].low || at[i] >= axes[i].high);
+  (stop, read.best)
 }
 
 fn run_estimate(
@@ -434,24 +492,34 @@ fn run_estimate(
     lower: vec![0.005, 0.01],
     upper: vec![0.495, 12.0],
   };
-  let (h_r, v_r, nll_r, converged) = run_lbfgs(&problem, best_h, best_v);
-  if nll_r < best_nll {
-    best_nll = nll_r;
-    best_h = h_r;
-    best_v = v_r;
-  }
-  if !best_nll.is_finite() {
+  let (mut at, mut cost, search) = run_lbfgs(&problem, &[best_h, best_v]);
+  if !cost.is_finite() {
     return Err(StatsError::Numerical {
       stage: "whittle objective",
     });
   }
-  let eta = best_v / delta.powf(best_h);
+  let (mut stop, mut gain) = verdict(&problem, &at, search);
+  // A step beside the estimate gains: the search runs again from that step's point, and the
+  // lower objective stays.
+  for _ in 0..RESEATS {
+    if !matches!(stop, Stop::NotStationary | Stop::Bound(_)) {
+      break;
+    }
+    let (next, lower, search) = run_lbfgs(&problem, &gain);
+    if lower >= cost {
+      break;
+    }
+    (at, cost) = (next, lower);
+    (stop, gain) = verdict(&problem, &at, search);
+  }
+  let (hurst, v) = (at[0], at[1]);
   Ok(FukasawaFit {
-    hurst: best_h,
-    eta,
-    neg_log_lik: best_nll,
+    hurst,
+    eta: v / delta.powf(hurst),
+    neg_log_lik: cost,
     nobs: n,
-    converged,
+    converged: stop.converged(),
+    message: stop.message(&["hurst", "nu"]),
   })
 }
 
