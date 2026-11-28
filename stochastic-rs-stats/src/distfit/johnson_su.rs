@@ -72,7 +72,7 @@ fn arc_difference(p: f64, q: f64, d: f64) -> f64 {
 }
 
 /// The search's chart: the scores `z = γ + δ asinh((x − ξ)/λ)` of two points as their half sum and
-/// the logarithm of their difference, then `ξ` and `ln λ`. Both limit laws are ends of `ln λ` alone.
+/// the logarithm of their difference, then `ξ` and `ln λ`. Both limit laws are ends of `ln λ`.
 pub(super) struct Scores {
   pub(super) low: f64,
   pub(super) high: f64,
