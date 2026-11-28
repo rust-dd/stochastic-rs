@@ -26,9 +26,23 @@ use stochastic_rs_distributions::traits::SimdFloatExt;
 use crate::StatsError;
 use crate::input::reject_constant;
 use crate::input::validate;
-use crate::optim::nelder_mead;
+use crate::optim::certificate::Axis;
+use crate::optim::certificate::Stop;
+use crate::optim::certificate::beside;
+use crate::optim::search::Coordinate;
+use crate::optim::search::NO_VALUE;
+use crate::optim::search::simplex_from;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
+
+/// Iterations of one simplex: resampling kinks keep it from an analytic tolerance.
+const CAP: u64 = 250;
+
+/// Simplex restarts from the point of a gain the check finds, `fit_mle`'s count.
+const RESEATS: usize = 3;
+
+/// Other filter streams a gain is read on.
+const STREAMS: u64 = 8;
 
 /// Result of a particle-filter MLE fit of the SV model.
 #[derive(Debug, Clone)]
@@ -41,10 +55,13 @@ pub struct ParticleMleFit {
   pub sigma_eta: f64,
   /// Maximised particle-filter log-likelihood.
   pub log_likelihood: f64,
-  /// Nelder-Mead iterations.
+  /// Nelder-Mead iterations, each restart's included.
   pub iterations: usize,
-  /// The simplex met a `1e-10` spread of its values within 250 iterations, a stall included.
+  /// No simplex ran into its 250 iterations, and no step along one parameter gains `1e-7` on the
+  /// fit's stream and twice the deviation of that step's gain over eight other streams.
   pub converged: bool,
+  /// `converged`, `not stationary` or `iteration cap reached`.
+  pub message: String,
 }
 
 /// Particle-filter log-likelihood of the SV model at $(\mu, \phi, \sigma_\eta)$, a 1-D bootstrap
@@ -136,7 +153,7 @@ pub fn fit_sv_particle_mle<T: FloatExt>(
 
   // Unconstrained reparameterisation: μ free, φ = tanh(p1) ∈ (-1,1),
   // σ_η = exp(p2) > 0.
-  let unpack = |p: &[f64; 3]| -> (f64, f64, f64) { (p[0], p[1].tanh(), p[2].exp()) };
+  let unpack = |p: &[f64]| -> (f64, f64, f64) { (p[0], p[1].tanh(), p[2].exp()) };
 
   // Initial guess: μ from log of sample variance, φ persistent, σ_η modest.
   let sample_var = y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64;
@@ -145,31 +162,72 @@ pub fn fit_sv_particle_mle<T: FloatExt>(
   let sigma0 = 0.3_f64;
   let start = [mu0, phi0.atanh(), sigma0.ln()];
 
-  let neg_ll = |p: &[f64; 3]| -> f64 {
+  let on = |stream: u64, p: &[f64]| -> f64 {
     let (mu, phi, sigma_eta) = unpack(p);
     if !(mu.is_finite() && phi.abs() < 0.9999 && sigma_eta > 0.0 && sigma_eta.is_finite()) {
-      return f64::INFINITY;
+      return NO_VALUE;
     }
-    -sv_pf_loglik(&y, mu, phi, sigma_eta, n_particles, seed)
+    let cost = -sv_pf_loglik(&y, mu, phi, sigma_eta, n_particles, stream);
+    if cost.is_finite() { cost } else { NO_VALUE }
   };
+  let neg_ll = |p: &[f64]| on(seed, p);
   // A subnormal mean square has a finite log, yet `e^{−h}` then overflows at every particle.
-  if !neg_ll(&start).is_finite() {
+  if neg_ll(&start) >= NO_VALUE {
     return Err(StatsError::Numerical {
       stage: "starting point",
     });
   }
 
-  // Resampling kinks keep the simplex from the analytic tolerance, so the iterations are capped.
-  let (p, iters, converged) = nelder_mead(start, 250, neg_ll);
-  let (mu, phi, sigma_eta) = unpack(&p);
+  let coordinates = [(); 3].map(|()| Coordinate::free());
+  let axes = [(); 3].map(|()| Axis {
+    low: f64::NEG_INFINITY,
+    high: f64::INFINITY,
+    scale: 1.0,
+  });
+  let valued = |p: &[f64]| Some(neg_ll(p)).filter(|cost| *cost < NO_VALUE);
+  // The deviation over other streams of what a step gains: one stream's kinks are not a slope.
+  let rough = |from: &[f64], to: &[f64]| {
+    let gains = (1..=STREAMS).map(|k| {
+      let stream = seed.wrapping_add(k.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+      on(stream, from) - on(stream, to)
+    });
+    let gains = gains.collect::<Vec<_>>();
+    let mean = gains.iter().sum::<f64>() / STREAMS as f64;
+    let squares = gains.iter().map(|gain| (gain - mean).powi(2)).sum::<f64>();
+    (squares / (STREAMS - 1) as f64).sqrt()
+  };
+  let (mut at, mut iterations, mut capped) = simplex_from(&neg_ll, &start, &coordinates, 0.1, CAP);
+  let mut stationary = true;
+  for round in 0..=RESEATS {
+    let read = beside(valued, &at, &axes, y.len());
+    stationary = read.gain <= read.bar() || read.gain <= 2.0 * rough(&at, &read.best);
+    if stationary {
+      break;
+    }
+    // The simplex again from the point of the gain, at the check's own first step; the last
+    // round has no search left and keeps that point with its verdict.
+    at = read.best;
+    if round < RESEATS {
+      let step = f64::EPSILON.cbrt();
+      let (next, steps, again) = simplex_from(&neg_ll, &at, &coordinates, step, CAP);
+      (at, iterations, capped) = (next, iterations + steps, capped | again);
+    }
+  }
+  let stop = match (capped, stationary) {
+    (true, _) => Stop::Capped,
+    (false, true) => Stop::Converged,
+    (false, false) => Stop::NotStationary,
+  };
+  let (mu, phi, sigma_eta) = unpack(&at);
 
   Ok(ParticleMleFit {
     mu,
     phi,
     sigma_eta,
-    log_likelihood: -neg_ll(&p),
-    iterations: iters,
-    converged,
+    log_likelihood: -neg_ll(&at),
+    iterations,
+    converged: stop.converged(),
+    message: stop.message(&[]),
   })
 }
 
@@ -205,6 +263,7 @@ mod tests {
     let returns = simulate_sv(mu_t, phi_t, sig_t, 1500, 17);
     let res = fit_sv_particle_mle(returns.view(), 600, 4242).unwrap();
     assert!(res.converged, "PF-MLE optimiser must converge");
+    assert_eq!(res.message, "converged");
     assert!(
       (res.mu - mu_t).abs() < 0.7,
       "μ = {} vs true {mu_t} (>0.7 abs off)",

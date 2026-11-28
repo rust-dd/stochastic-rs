@@ -3,19 +3,8 @@
 
 use crate::traits::RealExt;
 
-/// Nelder–Mead minimiser of a three-parameter objective: `(argmin, iterations, converged)`.
-/// `max_iter` bounds a Monte-Carlo objective, whose resampling kinks never reach the tolerance.
-pub(crate) fn nelder_mead<F: Fn(&[f64; 3]) -> f64>(
-  start: [f64; 3],
-  max_iter: usize,
-  f: F,
-) -> ([f64; 3], usize, bool) {
-  let (p, iters, converged) = nelder_mead_vec(&start, max_iter, |p| f(&[p[0], p[1], p[2]]));
-  ([p[0], p[1], p[2]], iters, converged)
-}
-
-/// Nelder–Mead minimiser in any dimension, with [`nelder_mead`]'s coefficients and `1e-10` spread
-/// tolerance; the initial simplex offsets each coordinate by `0.1`.
+/// Nelder–Mead minimiser in any dimension, to a `1e-10` spread of its values or `max_iter`
+/// iterations; the initial simplex offsets each coordinate by `0.1`.
 pub(crate) fn nelder_mead_vec<F: Fn(&[f64]) -> f64>(
   start: &[f64],
   max_iter: usize,

@@ -152,6 +152,22 @@ fn descent(
   (at, run.iterations as usize + polished, capped)
 }
 
+/// The simplex alone from `start`, its first steps `step` of each scale, to [`SPREAD`] or `cap`
+/// iterations: its point, its iterations and whether it capped. For an objective with no slope.
+pub(crate) fn simplex_from(
+  objective: &dyn Fn(&[f64]) -> f64,
+  start: &[f64],
+  coordinates: &[Coordinate],
+  step: f64,
+  cap: u64,
+) -> (Vec<f64>, usize, bool) {
+  let boxed = boxed(objective, coordinates);
+  let first = simplex(start, coordinates, step);
+  let run = run_nelder_mead_within(Cost(&boxed), first, cap, Spread::Absolute(SPREAD), false);
+  let capped = run.stop == SimplexStop::IterationCap;
+  (run.best, run.iterations as usize, capped)
+}
+
 /// A stage whose point another stage starts from: the simplex alone, and no verdict but whether
 /// it capped.
 pub(crate) fn descend(
