@@ -66,7 +66,8 @@ impl<T: RealExt> OisRateHelper<T> {
     self
   }
 
-  /// Overrides the business day convention of the payment dates.
+  /// Overrides the convention of every schedule date, the settlement's too; a backward one such as
+  /// `Preceding` can move a settlement on the valuation date before it, an `InvalidQuote`.
   pub fn with_convention(mut self, convention: BusinessDayConvention) -> Self {
     self.convention = convention;
     self

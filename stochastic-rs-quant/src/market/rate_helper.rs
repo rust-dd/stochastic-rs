@@ -225,8 +225,8 @@ impl<T: RealExt> SwapRateHelper<T> {
     }
   }
 
-  /// Adjusts the payment dates of the [`Schedule`](crate::calendar::Schedule) (backward
-  /// generation, `ShortFirst` stub) on `calendar` by `convention`.
+  /// Adjusts every schedule date, the settlement too, on `calendar` by `convention`; a backward one
+  /// such as `Preceding` can move a settlement on the valuation date before it, an `InvalidQuote`.
   pub fn with_calendar(
     mut self,
     calendar: SharedCalendar,
@@ -237,8 +237,8 @@ impl<T: RealExt> SwapRateHelper<T> {
     self
   }
 
-  /// Fixed-leg payment dates from `settlement_date` to `maturity_date` at `fixed_frequency`,
-  /// business-day-adjusted when a calendar is set and the raw uniform dates otherwise.
+  /// The settlement and the fixed-leg payment dates, generated backward from `maturity_date` with a
+  /// short first stub, business-day-adjusted when a calendar is set.
   pub fn built_schedule(&self) -> Vec<NaiveDate> {
     let mut builder = ScheduleBuilder::new(self.settlement_date, self.maturity_date)
       .frequency(self.fixed_frequency);
