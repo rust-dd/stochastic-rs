@@ -1,6 +1,7 @@
-//! The tempered stable series at α > 1, where the terms past the `J`-th carry real mean and
-//! variance: each law against its Lévy measure's closed forms, at a short and a long series.
+//! The tempered stable series on both sides of α = 1, where the terms past the `J`-th carry real
+//! mean and variance: each law against its exponent's closed forms, at a short and a long series.
 //!
+//! Reference: Carr, Geman, Madan & Yor (2002), J. Business 75(2), 305–332, DOI 10.1086/338705
 //! Reference: Rosiński (2004), Thm 5.4, preprint of SPA 117(6), mediatum.ub.tum.de/doc/1072618
 //! Reference: Asmussen & Rosiński (2001), J. Appl. Prob. 38(2), 482–493, DOI 10.1239/jap/996986757
 
@@ -89,18 +90,30 @@ fn rapidly_decreasing_tempered_stable_keeps_its_unit_variance_above_one() {
   }
 }
 
-/// CGMY above `Y = 1` carries no drift, so its mean is the exponent's own,
-/// `C Γ(1 − Y)(λ₊^{Y−1} − λ₋^{Y−1}) t`; variance `C Γ(2 − Y)(λ₊^{Y−2} + λ₋^{Y−2}) t`.
+/// The mean rate of the exponent `Σ C Γ(−α)((λ ∓ iu)^α − λ^α)`, `Γ(1 − α)(C₊λ₊^{α−1} −
+/// C₋λ₋^{α−1})`; at `α = 1` it is `C ln(λ₋/λ₊)` for equal scales and a pole otherwise.
+fn exponent_mean(scales: (f64, f64), plus: f64, minus: f64, alpha: f64) -> f64 {
+  if alpha == 1.0 {
+    assert_eq!(scales.0, scales.1, "unequal scales have no mean at α = 1");
+    scales.0 * (minus.ln() - plus.ln())
+  } else {
+    gamma(1.0 - alpha) * (scales.0 * plus.powf(alpha - 1.0) - scales.1 * minus.powf(alpha - 1.0))
+  }
+}
+
+/// The variance rate of the same exponent, `Γ(2 − α)(C₊λ₊^{α−2} + C₋λ₋^{α−2})`.
+fn exponent_variance(scales: (f64, f64), plus: f64, minus: f64, alpha: f64) -> f64 {
+  gamma(2.0 - alpha) * (scales.0 * plus.powf(alpha - 2.0) + scales.1 * minus.powf(alpha - 2.0))
+}
+
+/// CGMY carries no drift at any `Y`: its mean is the exponent's own on both sides of `Y = 1`
+/// and `C ln(G/M) t` at it; a mean-zero law is about thirty standard errors off where nearest.
 #[test]
-fn cgmy_has_the_moments_of_its_exponent_above_one() {
+fn cgmy_has_the_moments_of_its_exponent_across_one() {
   let (c, plus, minus, t) = (0.5_f64, 4.0_f64, 7.0_f64, 1.5_f64);
-  for y in [1.5_f64, 1.0] {
-    let mean = if y == 1.0 {
-      -c * (plus.ln() - minus.ln()) * t
-    } else {
-      c * gamma(1.0 - y) * (plus.powf(y - 1.0) - minus.powf(y - 1.0)) * t
-    };
-    let variance = c * gamma(2.0 - y) * (plus.powf(y - 2.0) + minus.powf(y - 2.0)) * t;
+  for y in [0.5_f64, 0.98, 1.0, 1.02, 1.5] {
+    let mean = exponent_mean((c, c), plus, minus, y) * t;
+    let variance = exponent_variance((c, c), plus, minus, y) * t;
     for j in TERMS {
       mean_and_variance_hold(
         |seed| {
@@ -125,23 +138,20 @@ fn cgmy_has_the_moments_of_its_exponent_above_one() {
   }
 }
 
-/// KoBoL with unequal sides: above `α = 1` the mean is `Γ(1 − α) D (p λ₊^{α−1} − q λ₋^{α−1}) t`,
-/// which the uncentred series reaches only with its remainder; below, the drift makes it zero.
+/// KoBoL with unequal sides carries no drift either: the mean is `Γ(1 − α) D (p λ₊^{α−1} −
+/// q λ₋^{α−1}) t` on both sides of its pole at `α = 1`, here 19.5 at 0.98 and −20.5 at 1.02.
 #[test]
 fn kobol_with_unequal_sides_has_the_moments_of_its_exponent() {
   let (d, plus, minus) = (0.4_f64, 3.0_f64, 5.0_f64);
   for (alpha, p, q) in [
     (1.5_f64, 2.0_f64, 1.0_f64),
     (1.2, 0.5, 1.5),
+    (1.02, 2.0, 1.0),
+    (0.98, 2.0, 1.0),
     (0.5, 2.0, 1.0),
   ] {
-    let mean = if alpha > 1.0 {
-      gamma(1.0 - alpha) * d * (p * plus.powf(alpha - 1.0) - q * minus.powf(alpha - 1.0))
-    } else {
-      0.0
-    };
-    let variance =
-      d * gamma(2.0 - alpha) * (p * plus.powf(alpha - 2.0) + q * minus.powf(alpha - 2.0));
+    let mean = exponent_mean((d * p, d * q), plus, minus, alpha);
+    let variance = exponent_variance((d * p, d * q), plus, minus, alpha);
     for j in TERMS {
       mean_and_variance_hold(
         |seed| {
@@ -163,6 +173,39 @@ fn kobol_with_unequal_sides_has_the_moments_of_its_exponent() {
         mean,
         variance,
         &format!("KoBoL at α = {alpha}, p = {p}, q = {q}, J = {j}"),
+      );
+    }
+  }
+}
+
+/// With equal sides KoBoL is CGMY of `C = D p`, so `α = 1` is admitted and continuous.
+#[test]
+fn kobol_with_equal_sides_is_cgmy_through_alpha_one() {
+  let (d, p, plus, minus) = (0.4_f64, 1.5_f64, 3.0_f64, 5.0_f64);
+  for alpha in [0.98_f64, 1.0, 1.02] {
+    let mean = exponent_mean((d * p, d * p), plus, minus, alpha);
+    let variance = exponent_variance((d * p, d * p), plus, minus, alpha);
+    for j in TERMS {
+      mean_and_variance_hold(
+        |seed| {
+          Kobol::<f64, _>::new(
+            d,
+            p,
+            p,
+            plus,
+            minus,
+            alpha,
+            2,
+            j,
+            None,
+            None,
+            Deterministic::new(seed),
+          )
+          .sample_par(PATHS)
+        },
+        mean,
+        variance,
+        &format!("KoBoL at α = {alpha}, p = q = {p}, J = {j}"),
       );
     }
   }
@@ -228,5 +271,26 @@ fn classical_tempered_stable_matches_its_characteristic_function_above_one() {
     };
     let exponent = (side(plus, 1.0) + side(minus, -1.0)) * c * gamma(-alpha);
     characteristic_function_holds(&sample, u, exponent.exp(), "CTS at α = 1.5");
+  }
+}
+
+/// The whole CGMY law on both sides of `Y = 1`, with no linear term in the exponent (Carr et al.
+/// 2002, Theorem 1): `ln φ(u) = t C Γ(−Y)((M − iu)^Y − M^Y + (G + iu)^Y − G^Y)`.
+#[test]
+fn cgmy_matches_its_characteristic_function_on_both_sides_of_one() {
+  let (c, m, g) = (0.5_f64, 4.0_f64, 7.0_f64);
+  for y in [0.5_f64, 1.5] {
+    let paths = Cgmy::<f64, _>::new(c, m, g, y, 2, 2_048, None, None, Deterministic::new(7))
+      .sample_par(8_192);
+    let sample = terminals(&paths);
+    for u in [0.3, 0.7, 1.5, 2.5] {
+      let iu = Complex64::new(0.0, u);
+      let exponent = ((Complex64::from(m) - iu).powf(y) - m.powf(y)
+        + (Complex64::from(g) + iu).powf(y)
+        - g.powf(y))
+        * c
+        * gamma(-y);
+      characteristic_function_holds(&sample, u, exponent.exp(), &format!("CGMY at Y = {y}"));
+    }
   }
 }

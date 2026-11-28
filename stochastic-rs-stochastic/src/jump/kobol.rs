@@ -7,8 +7,17 @@
 //! D>0,\ p,q>0,\ \lambda_\pm>0,\ \alpha\in(0,2)
 //! $$
 //!
+//! The series carries no drift (`μ = 0`): its mean is `Γ(1 − α) D (p λ₊^{α−1} − q λ₋^{α−1}) t`.
+//! That has a pole at `α = 1` for `p ≠ q`, which `new` refuses; `p = q` gives `D p ln(λ₋/λ₊) t`.
+//!
+//! $$
+//! \ln\mathbb E\,e^{iuX(t)}=tD\,\Gamma(-\alpha)\left(p\left((\lambda_+-iu)^\alpha
+//! -\lambda_+^\alpha\right)+q\left((\lambda_-+iu)^\alpha-\lambda_-^\alpha\right)\right)
+//! $$
+//!
 //! Reference: Koponen (1995), Phys. Rev. E 52(1), 1197–1199, DOI 10.1103/PhysRevE.52.1197
 //! Reference: Boyarchenko & Levendorskiĭ (2000), IJTAF 3(3), 549–552, DOI 10.1142/S0219024900000541
+//! Reference: Boyarchenko & Levendorskiĭ (2023), arXiv:2312.03915, Example 2.2 (the drift `μ`)
 //! Reference: Rosiński (2007), Stoch. Proc. Appl. 117(6), 677–707, DOI 10.1016/j.spa.2006.10.003
 //! Reference: Asmussen & Rosiński (2001), J. Appl. Prob. 38(2), 482–493, DOI 10.1239/jap/996986757
 
@@ -189,24 +198,11 @@ impl<T: FloatExt, S: SeedExt, B> Kobol<T, S, B> {
     self.d * self.p + self.d * self.q
   }
 
-  /// The mean-compensating drift `-Γ(1 - α) (D p λ₊^{α-1} - D q λ₋^{α-1})`, applied only below
-  /// `α = 1`; above it the mean is the exponent's own, `Γ(1 - α) D (p λ₊^{α-1} - q λ₋^{α-1})`.
-  fn drift_rate(&self) -> T {
-    if self.alpha < T::one() {
-      let g1 = gamma(1.0 - self.alpha.to_f64().unwrap());
-      -T::from_f64_fast(g1)
-        * (self.d * self.p * self.lambda_plus.powf(self.alpha - T::one())
-          - self.d * self.q * self.lambda_minus.powf(self.alpha - T::one()))
-    } else {
-      T::zero()
-    }
-  }
-
   /// The series constants, folded once: the arrival rate `α / (D (p + q) T)`, the exponential
   /// draw entering plainly, and the positive side taken with probability `p / (p + q)`.
   fn series_spec(&self) -> crate::euler::EulerSpec<T> {
     crate::euler::EulerSpec::TemperedStableSeries {
-      b_t: self.drift_rate(),
+      b_t: T::zero(),
       rem_sd: T::zero(),
       rate: self.alpha / (self.total_coefficient() * self.t_max()),
       inv_alpha: T::one() / self.alpha,
@@ -286,7 +282,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     let dt = self.dt();
     let w_plus = self.positive_share();
     let c_total = self.total_coefficient();
-    let b_t = self.drift_rate();
 
     KobolSampler {
       n: self.n,
@@ -299,7 +294,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       dt,
       w_plus,
       c_total,
-      b_t,
       uniform: SimdUniform::<T>::new(T::zero(), T::one()).seeded(&self.seed),
       exp: SimdExp::<T>::new(T::one()).seeded(&self.seed),
       seed: self.seed.derive(),
@@ -387,7 +381,6 @@ pub struct KobolSampler<T: FloatExt, S: SeedExt> {
   dt: T,
   w_plus: T,
   c_total: T,
-  b_t: T,
   uniform: Seeded<SimdUniform<T>>,
   exp: Seeded<SimdExp<T>>,
   seed: S,
@@ -405,7 +398,6 @@ impl<T: FloatExt, S: SeedExt> KobolSampler<T, S> {
     let dt = self.dt;
     let w_plus = self.w_plus;
     let c_total = self.c_total;
-    let b_t = self.b_t;
 
     let n_terms = self.j;
     let size = n_terms + 1; // index 0 reserved (Γ0=0)
@@ -415,7 +407,7 @@ impl<T: FloatExt, S: SeedExt> KobolSampler<T, S> {
     let e = Array1::from_shape_fn(size, |_| self.exp.sample());
     let arrivals = Poisson::new(T::one(), Horizon::Events(n_terms), self.seed.derive()).sample();
     let (drift, variance) = self.remainder.rates(arrivals[n_terms].to_f64().unwrap());
-    let drift = b_t + T::from_f64_fast(drift);
+    let drift = T::from_f64_fast(drift);
     let spread = T::from_f64_fast(variance.sqrt());
     let mut tau_raw = Array1::<T>::zeros(size);
     self.uniform.fill_slice(tau_raw.as_slice_mut().unwrap());

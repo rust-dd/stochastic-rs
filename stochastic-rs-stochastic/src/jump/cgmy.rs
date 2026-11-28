@@ -4,11 +4,16 @@
 //! \nu(dx)=C\left(e^{-Mx}x^{-1-Y}\mathbf 1_{x>0}+e^{-G|x|}|x|^{-1-Y}\mathbf 1_{x<0}\right)dx
 //! $$
 //!
-//! The drift `b_T` carries the mean compensator, with its `Γ(1 − Y)`, only for `Y < 1`; else 0.
+//! The series carries no drift, so the law is Carr et al.'s at every `Y`: its mean is
+//! `C Γ(1 − Y)(M^{Y−1} − G^{Y−1}) t`, and `C ln(G/M) t` at `Y = 1`.
+//!
+//! $$
+//! \ln\mathbb E\,e^{iuX(t)}=tC\,\Gamma(-Y)\left((M-iu)^Y-M^Y+(G+iu)^Y-G^Y\right)
+//! $$
 //!
 //! $$
 //! X(t)=\sum_{j=1}^{J}\Big(\Big(\frac{Y\Gamma_j}{2CT}\Big)^{-1/Y}\wedge
-//! E_j\,U_j^{1/Y}\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\{\tau_j\le t\}}+b_T\,t+R_J(t),\quad
+//! E_j\,U_j^{1/Y}\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\{\tau_j\le t\}}+R_J(t),\quad
 //! V_j\in\{+M,-G\},\ P(V_j=+M)=P(V_j=-G)=\tfrac12
 //! $$
 //!
@@ -155,25 +160,11 @@ impl<T: FloatExt, S: SeedExt, B> Cgmy<T, S, B> {
     self.t_max() / T::from_usize_(self.n - 1)
   }
 
-  /// The mean-compensating drift `-C Γ(1 - Y) (G^{Y-1} - M^{Y-1})`, applied only below `Y = 1`;
-  /// at and above it the mean is the exponent's own.
-  fn drift_rate(&self) -> T {
-    if self.alpha < T::one() {
-      let g1 = gamma(1.0 - self.alpha.to_f64().unwrap());
-      -self.c
-        * T::from_f64_fast(g1)
-        * (self.lambda_plus.powf(self.alpha - T::one())
-          - self.lambda_minus.powf(self.alpha - T::one()))
-    } else {
-      T::zero()
-    }
-  }
-
   /// The series constants folded once: the arrival bound's rate `Y / (2 C T)`,
   /// the exponential draw entering plainly, and the two sides equally likely.
   fn series_spec(&self) -> crate::euler::EulerSpec<T> {
     crate::euler::EulerSpec::TemperedStableSeries {
-      b_t: self.drift_rate(),
+      b_t: T::zero(),
       rem_sd: T::zero(),
       rate: self.alpha / (T::from_usize_(2) * self.c * self.t_max()),
       inv_alpha: T::one() / self.alpha,
@@ -251,7 +242,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     // which the seeded streams depend on.
     let t_max = self.t_max();
     let dt = self.dt();
-    let b_t = self.drift_rate();
 
     CgmySampler {
       n: self.n,
@@ -263,7 +253,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       x0: self.x0.unwrap_or(T::zero()),
       t_max,
       dt,
-      b_t,
       uniform: SimdUniform::<T>::new(T::zero(), T::one()).seeded(&self.seed),
       exp: SimdExp::<T>::new(T::one()).seeded(&self.seed),
       seed: self.seed.derive(),
@@ -350,7 +339,6 @@ pub struct CgmySampler<T: FloatExt, S: SeedExt> {
   x0: T,
   t_max: T,
   dt: T,
-  b_t: T,
   uniform: Seeded<SimdUniform<T>>,
   exp: Seeded<SimdExp<T>>,
   seed: S,
@@ -367,7 +355,6 @@ impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
     let t_max = self.t_max;
     let dt = self.dt;
     let c = self.c;
-    let b_t = self.b_t;
 
     let n_terms = self.j;
     let size = n_terms + 1; // index 0 reserved (Γ0=0)
@@ -381,7 +368,7 @@ impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
     // P_j = Γ_j (PPP/Gamma arrival times), P[0]=0, P[1]=Γ_1, ...
     let arrivals = Poisson::new(T::one(), Horizon::Events(n_terms), self.seed.derive()).sample();
     let (drift, variance) = self.remainder.rates(arrivals[n_terms].to_f64().unwrap());
-    let drift = b_t + T::from_f64_fast(drift);
+    let drift = T::from_f64_fast(drift);
     let spread = T::from_f64_fast(variance.sqrt());
 
     // τ_j ~ Unif(0,T)

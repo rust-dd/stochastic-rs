@@ -3,6 +3,7 @@
 
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::special::gamma;
 use stochastic_rs_stochastic::jump::cgmy::Cgmy;
 use stochastic_rs_stochastic::jump::cts::Cts;
 use stochastic_rs_stochastic::jump::kobol::Kobol;
@@ -33,8 +34,8 @@ fn std_at(paths: &[Array1<f32>], at: usize) -> f64 {
     .sqrt()
 }
 
-/// The terminal mean against the terminal spread, not against itself: the drift and the
-/// asymmetric jumps set it near zero, where a ratio would see only noise.
+/// The terminal mean against the terminal spread, not against itself: a standardised law's
+/// mean is zero, where a ratio would see only noise.
 fn mean_agrees(host: &[Array1<f32>], device: &[Array1<f32>], what: &str) {
   let (h, d) = (terminal_mean(host), terminal_mean(device));
   let scale = terminal_std(host);
@@ -66,6 +67,12 @@ fn law_agrees(host: &[Array1<f32>], device: &[Array1<f32>], x0: f32, what: &str)
   );
 }
 
+/// The mean of the exponent `Σ C Γ(−α)((λ ∓ iu)^α − λ^α)` at `t = 1`, which `Cgmy` and `Kobol`
+/// carry undrifted: `Γ(1 − α)(C₊λ₊^{α−1} − C₋λ₋^{α−1})`.
+fn exponent_mean(scales: (f64, f64), plus: f64, minus: f64, alpha: f64) -> f64 {
+  gamma(1.0 - alpha) * (scales.0 * plus.powf(alpha - 1.0) - scales.1 * minus.powf(alpha - 1.0))
+}
+
 #[test]
 fn cgmy_agrees_with_the_cpu_law() {
   let build = || {
@@ -85,6 +92,12 @@ fn cgmy_agrees_with_the_cpu_law() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "CGMY");
+  agrees(
+    exponent_mean((1.0, 1.0), 2.0, 6.0, 0.5),
+    terminal_mean(&device),
+    0.06,
+    "CGMY: the exponent's mean",
+  );
 }
 
 #[test]
@@ -128,6 +141,12 @@ fn kobol_agrees_with_the_cpu_law() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "Kobol");
+  agrees(
+    exponent_mean((2.0, 1.0), 3.0, 3.0, 0.5),
+    terminal_mean(&device),
+    0.06,
+    "Kobol: the exponent's mean",
+  );
 }
 
 #[test]
@@ -200,6 +219,12 @@ fn kobol_with_unequal_sides_agrees_with_the_cpu_law_above_one() {
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
   law_agrees(&host, &device, 0.0, "Kobol at α = 1.5");
+  agrees(
+    exponent_mean((0.8, 0.4), 3.0, 5.0, 1.5),
+    terminal_mean(&device),
+    0.06,
+    "Kobol at α = 1.5: the exponent's mean",
+  );
 }
 
 /// A grid longer than the kernels' series cells samples on the host, and is
