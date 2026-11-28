@@ -132,17 +132,17 @@ fn simplex(from: &[f64], coordinates: &[Coordinate], step: f64) -> Vec<Vec<f64>>
   simplex
 }
 
-/// The simplex from `start` to `spread`, and the finisher where it capped or `finished`: the
-/// point, the iterations, and whether the simplex ran into its cap.
+/// The simplex from `start` to `spread` or `cap` iterations, and the finisher where it capped or
+/// `finished`: the point, the iterations, and whether the simplex ran into its cap.
 fn descent(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
   start: &[f64],
   coordinates: &[Coordinate],
-  (spread, finished): (Spread, bool),
+  ((spread, finished), cap): ((Spread, bool), u64),
 ) -> (Vec<f64>, usize, bool) {
   let first = simplex(start, coordinates, STEP);
-  let run = run_nelder_mead_within(Cost(boxed), first, CAP, spread, false);
+  let run = run_nelder_mead_within(Cost(boxed), first, cap, spread, false);
   let capped = run.stop == SimplexStop::IterationCap;
   let (at, polished) = if capped || finished {
     finish(boxed, run.best)
@@ -163,7 +163,7 @@ pub(crate) fn descend(
   let boxed = boxed(&objective, coordinates);
   let stop = (Spread::Absolute(SPREAD), false);
   let start = best_start(starts, &boxed).expect("a non-empty starting grid");
-  descent(&boxed, &finish, start, coordinates, stop)
+  descent(&boxed, &finish, start, coordinates, (stop, CAP))
 }
 
 /// The minimum of `objective`, a sum of `terms` and [`NO_VALUE`] where it has none: the best
@@ -184,6 +184,7 @@ pub(crate) fn minimise(
     coordinates,
     parameters: &parameters,
     terms,
+    cap: CAP,
   };
   let picks = groups.iter().map(|group| costed_start(*group, &boxed));
   let picks = picks
@@ -218,6 +219,27 @@ pub(crate) fn minimise(
   Found { iterations, ..kept }
 }
 
+/// [`minimise`] from one start alone, its simplex held to `cap` iterations: for a fit that reads
+/// each of its starts.
+pub(crate) fn minimise_from(
+  objective: impl Fn(&[f64]) -> f64,
+  finish: impl Finish,
+  start: &[f64],
+  cap: u64,
+  coordinates: &[Coordinate],
+  terms: usize,
+) -> Found {
+  let boxed = boxed(&objective, coordinates);
+  let own = chart::own(coordinates);
+  let chart = Chart {
+    coordinates,
+    parameters: &own.iter().collect::<Vec<_>>(),
+    terms,
+    cap,
+  };
+  restarting(&boxed, &finish, start, &chart)
+}
+
 /// The lowest end the simplex alone reaches from the starts of `cover`, its cost first, and the
 /// iterations of them all: a start beside the groups earns a search only by ending below them.
 fn lowest_end(
@@ -228,7 +250,8 @@ fn lowest_end(
 ) -> (Option<(f64, Vec<f64>)>, usize) {
   let mut iterations = 0;
   let ends = cover.iter().map(|start| {
-    let (at, steps, _) = descent(boxed, finish, start, coordinates, simplex_stop(coordinates));
+    let stop = (simplex_stop(coordinates), CAP);
+    let (at, steps, _) = descent(boxed, finish, start, coordinates, stop);
     iterations += steps;
     (boxed(&at), at)
   });
@@ -246,12 +269,13 @@ fn simplex_stop(coordinates: &[Coordinate]) -> (Spread, bool) {
   }
 }
 
-/// What a search reads of its family: the coordinates, the parameters of their limits, and the
-/// objective's count of terms.
+/// What a search reads of its family: the coordinates, the parameters of their limits, the
+/// objective's count of terms, and its simplex's iteration cap.
 struct Chart<'a> {
   coordinates: &'a [Coordinate],
   parameters: &'a [&'a Parameter<'a>],
   terms: usize,
+  cap: u64,
 }
 
 /// One descent from `start`, begun again from a lower point a limit's path or parameter shows.
@@ -297,7 +321,7 @@ fn search(
 ) -> (Found, Option<Vec<f64>>) {
   let (coordinates, terms) = (chart.coordinates, chart.terms);
   let valued = |p: &[f64]| Some(boxed(p)).filter(|cost| *cost < NO_VALUE);
-  let stop = simplex_stop(coordinates);
+  let stop = (simplex_stop(coordinates), chart.cap);
   let (mut at, mut iterations, capped) = descent(boxed, finish, start, coordinates, stop);
   let axes = coordinates.iter().map(|c| Axis {
     low: c.low,
