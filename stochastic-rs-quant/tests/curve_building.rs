@@ -395,15 +395,6 @@ fn a_quote_that_gives_no_pillar_is_an_error_at_its_index() {
       other => panic!("{:?}: {other:?}", quotes[1]),
     }
   }
-  let lone = [BootstrapInstrument::Fra {
-    start: 0.25,
-    end: 0.5,
-    rate: 0.03,
-  }];
-  assert!(matches!(
-    bootstrap(BootstrapSpec::new(&lone, method)),
-    Err(QuantError::InvalidQuote { index: 0, .. })
-  ));
 
   let ois = flat(0.02);
   let dual_bad = [

@@ -144,7 +144,6 @@ def test_a_bootstrap_quote_that_gives_no_pillar_raises_value_error():
         ("rate must satisfy", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [(0.5, NAN)], [], [])),
         ("quote 1 cannot be used: start must satisfy", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [(0.25, 0.03)], [(NAN, 0.5, 0.03)], [])),
         ("quote 1 cannot be used: rate must satisfy", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [(0.25, 0.03)], [(0.25, 0.5, NAN)], [])),
-        ("no earlier pillar", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [], [(0.25, 0.5, 0.03)], [])),
         ("fixed_times must satisfy", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [], [], [(0.03, [], [])])),
         ("float_times must end at the maturity", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [], [], [(0.03, [1.0, 2.0], [0.5, 1.0, 1.5])])),
         ("no pseudo-discount factor brackets swap quote 1", lambda: sr.DiscountCurve.bootstrap_forecast(ois, [(0.5, 0.03)], [], [(-5.0, [1.0], [0.5, 1.0])])),
@@ -152,6 +151,12 @@ def test_a_bootstrap_quote_that_gives_no_pillar_raises_value_error():
     for message, build in cases:
         with pytest.raises(ValueError, match=message):
             build()
+
+
+def test_a_fra_with_no_pillar_before_it_reads_its_start_from_the_origin():
+    forecast = sr.DiscountCurve.bootstrap_forecast(flat(0.02), [], [(0.25, 0.5, 0.03)], [])
+    ratio = forecast.discount_factor(0.25) / forecast.discount_factor(0.5)
+    assert_close([ratio, forecast.discount_factor(0.5)], [1.0075, 1.0075 ** -2], NODE_ABS)
 
 
 def test_a_discount_curve_needs_distinct_times_from_the_origin_on():

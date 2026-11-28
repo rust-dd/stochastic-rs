@@ -250,7 +250,7 @@ fn single_curve_node<T: RealExt>(
 }
 
 /// The node at `maturity` that solves `equation`: its direct formula where every read sits at or
-/// before the last pillar, else its root on the curve that holds it, from the direct value.
+/// before the last pillar (the origin before the first), else its root on the curve holding it.
 fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
   place: Place<'_, T>,
   maturity: T,
@@ -262,58 +262,54 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
     Place::Next(points) => points,
     Place::At(curve, slot) => return node_at(curve, slot, method, quote, equation),
   };
-  let read = |t: T| pillar_read(points, t, method, quote);
-  let past = |t: T| points.last().is_some_and(|last| t > last.time);
-  let start = read(equation.start)?;
+  let origin = CurvePoint {
+    time: T::zero(),
+    discount_factor: T::one(),
+  };
+  let last = points.last().copied().unwrap_or(origin);
+  let read = |t: T| interpolate_discount_factor(points, t, method);
+  let past = |t: T| t > last.time;
+  let start = read(equation.start);
   let (mut annuity, mut coupons, mut known) = (T::zero(), 0, (T::zero(), 0));
   for (t, accrual) in equation.coupons.clone() {
-    annuity += accrual * read(t)?;
+    annuity += accrual * read(t);
     coupons += 1;
     if !past(t) {
       known = (annuity, coupons);
     }
   }
   let direct = equation.value(start, annuity) / equation.slope();
-  let gapped = past(equation.start) || known.1 < coupons;
-  let mut reads = match points.last() {
-    Some(last) if gapped => {
-      let node = CurvePoint {
-        time: maturity,
-        discount_factor: direct,
-      };
-      match Segment::new(last, &node, method) {
-        Some(segment) => Reads::Local {
-          segment,
-          start: (!past(equation.start)).then_some(start),
-          known: known.0,
-          skip: known.1,
-        },
-        None => Reads::Whole {
-          trial: points.iter().copied().chain([node]).collect(),
-          slot: points.len(),
-          method,
-        },
-      }
-    }
-    _ => Reads::Fixed { start, annuity },
-  };
-  match points.last() {
-    Some(last) if gapped => {
-      let guess = if direct.is_finite() && direct > T::zero() {
-        direct
-      } else {
-        last.discount_factor
-      };
-      let residual = |x: T| {
-        let (start, annuity, slopes) = reads.at(&equation, x);
-        let slope =
-          slopes.map(|(start, annuity)| equation.value(start, annuity) - equation.slope());
-        (equation.value(start, annuity) - equation.slope() * x, slope)
-      };
-      trial_node(guess, residual).ok_or_else(|| no_root(quote))
-    }
-    _ => Ok(direct),
+  if !past(equation.start) && known.1 == coupons {
+    return Ok(direct);
   }
+  let node = CurvePoint {
+    time: maturity,
+    discount_factor: direct,
+  };
+  let mut reads = match Segment::new(&last, &node, method) {
+    Some(segment) => Reads::Local {
+      segment,
+      start: (!past(equation.start)).then_some(start),
+      known: known.0,
+      skip: known.1,
+    },
+    None => Reads::Whole {
+      trial: points.iter().copied().chain([node]).collect(),
+      slot: points.len(),
+      method,
+    },
+  };
+  let guess = if direct.is_finite() && direct > T::zero() {
+    direct
+  } else {
+    last.discount_factor
+  };
+  let residual = |x: T| {
+    let (start, annuity, slopes) = reads.at(&equation, x);
+    let slope = slopes.map(|(start, annuity)| equation.value(start, annuity) - equation.slope());
+    (equation.value(start, annuity) - equation.slope() * x, slope)
+  };
+  trial_node(guess, residual).ok_or_else(|| no_root(quote))
 }
 
 /// `equation`'s root in its slot of the whole `curve`, from the node there.
@@ -345,8 +341,6 @@ fn no_root(quote: usize) -> QuantError {
 
 /// An equation's reads on the curve that holds its node.
 enum Reads<T: RealExt> {
-  /// Every read at or before the last pillar.
-  Fixed { start: T, annuity: T },
   /// A local method: the reads at or before the last pillar taken once, the rest on its segment.
   Local {
     segment: Segment<T>,
@@ -371,7 +365,6 @@ impl<T: RealExt> Reads<T> {
     x: T,
   ) -> (T, T, Option<(T, T)>) {
     match self {
-      Reads::Fixed { start, annuity } => (*start, *annuity, Some((T::zero(), T::zero()))),
       Reads::Local {
         segment,
         start,
@@ -416,25 +409,6 @@ impl<T: RealExt> Reads<T> {
 /// Hull's convexity adjustment `σ²·t₁·t₂/2`, a futures rate less it being the forward's.
 pub(crate) fn futures_convexity<T: RealExt>(sigma: T, start: T, end: T) -> T {
   T::from_f64_fast(0.5) * sigma * sigma * start * end
-}
-
-/// The curve built so far at `t`; `InvalidQuote` when `t > 0` is read before any pillar exists.
-fn pillar_read<T: RealExt>(
-  points: &[CurvePoint<T>],
-  t: T,
-  method: InterpolationMethod,
-  index: usize,
-) -> Result<T, QuantError> {
-  if t == T::zero() {
-    return Ok(T::one());
-  }
-  if points.is_empty() {
-    return Err(QuantError::InvalidQuote {
-      index,
-      reason: format!("no earlier pillar gives the discount factor at t = {t:?}"),
-    });
-  }
-  Ok(interpolate_discount_factor(points, t, method))
 }
 
 #[cfg(test)]
