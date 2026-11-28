@@ -211,12 +211,12 @@ impl<T: FloatExt, S: SeedExt, B> Cfou<T, S, B> {
     self.n
   }
 
-  /// Initial value of the real part `X_1(0)`.
+  /// Initial value of the real part `X_1(0)`; `None` starts at zero.
   pub fn x1_0(&self) -> Option<T> {
     self.x1_0
   }
 
-  /// Initial value of the imaginary part `X_2(0)`.
+  /// Initial value of the imaginary part `X_2(0)`; `None` starts at zero.
   pub fn x2_0(&self) -> Option<T> {
     self.x2_0
   }

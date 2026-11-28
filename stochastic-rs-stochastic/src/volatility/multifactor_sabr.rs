@@ -36,9 +36,10 @@ use crate::traits::ProcessExt;
 /// `nu` term structures. See module docs for the SDE and discretisation.
 #[derive(Debug, Clone)]
 pub struct MultifactorSabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$.
+  /// Initial volatility level $\alpha_0$; `None` starts at zero, which freezes the volatility at
+  /// zero and the forward at `f0` for the whole path.
   pub alpha0: Option<T>,
   /// `K` sorted time breakpoints in $(0, T)$, making `K + 1` buckets; empty is the static SABR
   /// with the single bucket's coefficients.

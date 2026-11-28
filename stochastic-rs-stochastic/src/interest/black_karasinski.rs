@@ -40,8 +40,8 @@ pub struct BlackKarasinski<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub sigma: T,
   /// Number of points sampled along the path.
   pub n: usize,
-  /// Initial short rate r₀, `> 0` so that `ln(r0)` is defined; every later point is an `exp` and
-  /// positive whatever `r0`.
+  /// Initial short rate r₀, `> 0` so that `ln(r0)` is defined; `None` starts at one, not zero.
+  /// Every later point is an `exp`, positive whatever `r0`.
   pub r0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,

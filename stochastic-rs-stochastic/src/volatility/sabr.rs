@@ -36,9 +36,10 @@ pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub rho: T,
   /// Number of points sampled along the SABR path.
   pub n: usize,
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$.
+  /// Initial volatility level $\alpha_0$; `None` starts at zero, which freezes the volatility at
+  /// zero and the forward at `f0` for the whole path.
   pub alpha0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
