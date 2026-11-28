@@ -219,6 +219,7 @@ pub fn fit_diffusion_qmle<T: FloatExt>(
     neg_ll,
     by_differences,
     &[&[start.to_vec()]],
+    &[],
     &coordinates,
     &[],
     x.len() - 1,

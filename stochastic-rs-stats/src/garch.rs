@@ -245,6 +245,7 @@ pub fn fit_garch<T: FloatExt>(
     objective,
     by_differences,
     &groups,
+    &[],
     &coordinates,
     &weights,
     n,

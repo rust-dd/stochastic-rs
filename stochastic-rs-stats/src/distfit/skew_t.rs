@@ -85,6 +85,7 @@ pub fn fit_skew_t<T: FloatExt>(data: ArrayView1<T>) -> Result<SkewTFit, StatsErr
     objective,
     by_differences,
     &[&starts],
+    &[],
     &coordinates,
     &[],
     x.len(),
