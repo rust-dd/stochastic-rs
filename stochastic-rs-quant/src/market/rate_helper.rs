@@ -256,15 +256,18 @@ impl<T: RealExt> SwapRateHelper<T> {
     }
   }
 
-  /// Year fraction of each fixed-leg payment from [`settlement_date`](Self::settlement_date);
-  /// the leading settlement entry is skipped, so there is one entry per payment.
+  /// Year fraction on `day_count` of each fixed-leg payment from the adjusted settlement date,
+  /// where both legs start.
   pub fn payment_times(&self) -> Vec<T> {
     let dates = self.built_schedule();
     dates
-      .iter()
-      .skip(1)
-      .map(|&d| self.day_count.year_fraction(self.settlement_date, d))
-      .collect()
+      .split_first()
+      .map_or_else(Vec::new, |(&start, payments)| {
+        payments
+          .iter()
+          .map(|&date| self.day_count.year_fraction(start, date))
+          .collect()
+      })
   }
 }
 
@@ -528,8 +531,6 @@ mod tests {
     use crate::calendar::Calendar;
     use crate::calendar::HolidayCalendar;
 
-    // TARGET with ModifiedFollowing rolls the 1 January payment, so the schedule is non-uniform
-    // and must route through `SwapWithSchedule`.
     let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).expect("2025-01-01 valid");
     let mat = months_later(val_date, 24);
     let q = Arc::new(SimpleQuote::<f64>::new(0.04));
@@ -546,10 +547,10 @@ mod tests {
       BusinessDayConvention::ModifiedFollowing,
     );
 
-    // Calendar-aware payment_times must be strictly increasing and >= the
-    // raw uniform 6m grid (because of MF rollover on holidays).
-    let times: Vec<f64> = helper.payment_times();
+    // TARGET rolls the 1 January settlement to the 2nd: the legs and the payment times start there.
+    let times = helper.payment_times();
     assert_eq!(times.len(), 4, "semi-annual 2y → 4 fixed-leg payments");
+    assert_eq!(times[0], 180.0 / 365.0);
     for w in times.windows(2) {
       assert!(w[0] < w[1], "payment_times must be strictly increasing");
     }
@@ -559,10 +560,14 @@ mod tests {
       .unwrap()
     {
       BootstrapInstrument::SwapWithSchedule {
-        rate, fixed_times, ..
+        rate,
+        fixed_times,
+        fixed_accruals,
+        ..
       } => {
         assert!((rate - 0.04).abs() < 1e-12);
         assert_eq!(fixed_times.len(), 4);
+        assert_eq!(fixed_accruals[0], times[0]);
       }
       other => panic!("expected SwapWithSchedule, got {other:?}"),
     }
