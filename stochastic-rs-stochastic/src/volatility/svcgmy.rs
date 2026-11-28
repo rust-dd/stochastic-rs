@@ -1,31 +1,42 @@
 //! CGMY on a CIR clock: `rho` is a loading on `v_t`, not a correlation, and may leave [-1, 1].
+//! `Z` is Kim's standard CGMY process, mean zero and unit variance, independent of `v`.
 //!
 //! $$
 //! L_t = Z_{V_t} + \rho v_t, \quad V_t = \int_0^t v_s ds,\qquad
 //! dv_t=\kappa(\eta-v_t)dt+\zeta\sqrt{v_t}dW_t.
 //! $$
 //!
-//! $Z$ is a standard Cgmy independent of $v$, on `t_m = mΔt` by Algorithm 1 (`j = 1..J`, `Γ0 = 0`).
+//! $$
+//! \hat L_{t_m}=Y_{t_m}+\rho v_{t_m},\quad
+//! E\,e^{iu(Y_{t_m}-Y_{t_{m-1}})}\big|_v=e^{v_{t_{m-1}}\Delta t\,\psi(u)},\quad
+//! \psi(u)=\frac{iu(\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1})}
+//! {(\alpha-1)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})}
+//! +\frac{(\lambda_+-iu)^\alpha-\lambda_+^\alpha+(\lambda_-+iu)^\alpha-\lambda_-^\alpha}
+//! {\alpha(\alpha-1)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})}
+//! $$
 //!
-//! Reference: Kim (2021), JRFM 14(2), 77, Algorithm 1, DOI 10.3390/jrfm14020077
+//! Reference: Kim (2021), JRFM 14(2), 77, eq. (3), (7)–(9), Algorithm 1, DOI 10.3390/jrfm14020077
 //! Reference: Glasserman (2003), §3.4.1 (the exact CIR step), DOI 10.1007/978-0-387-21617-1
 
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::exp::SimdExp;
-use stochastic_rs_distributions::non_central_chi_squared::SimdNonCentralChiSquared;
+use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
-use stochastic_rs_distributions::uniform::SimdUniform;
 
 use crate::device::Cpu;
-use crate::params::Horizon;
-use crate::process::poisson::Poisson;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+
+mod device;
+mod remainder;
+mod sampler;
+#[cfg(test)]
+mod tests;
+
+use remainder::StepRemainder;
+pub use sampler::SvcgmySampler;
 
 /// Cgmy Stochastic Volatility process (CGMYSV)
 ///
@@ -48,7 +59,8 @@ pub struct Svcgmy<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub rho: T,
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,
-  /// Truncation level J (number of series terms)
+  /// Series terms; the rest enter each step as a normal of their mean and variance, so the two
+  /// moments hold at any `j` and the law's shape once the last term is small.
   pub j: usize,
   /// Initial value; `None` starts at zero.
   pub x0: Option<T>,
@@ -199,83 +211,34 @@ impl<T: FloatExt, S: SeedExt, B> Svcgmy<T, S, B> {
       / (T::from_f64_fast(gamma(2.0 - self.alpha.to_f64().unwrap()))
         * (self.lambda_plus.powf(self.alpha - two) + self.lambda_minus.powf(self.alpha - two)))
   }
-}
 
-impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>
-  for Svcgmy<T, S, B>
-{
-  /// The host's constants folded once: the arrival bound's rate at unit
-  /// variance, the drift per unit variance, and the CIR step's `2c` and decay.
-  fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    let two = T::from_usize_(2);
-    let ek = (-self.kappa * self.dt()).exp();
-    let c = clock_constant(self.kappa, self.zeta, self.dt());
-    let bcoef = -(self.lambda_plus.powf(self.alpha - T::one())
-      - self.lambda_minus.powf(self.alpha - T::one()))
-      / ((T::one() - self.alpha)
-        * (self.lambda_plus.powf(self.alpha - two) + self.lambda_minus.powf(self.alpha - two)));
-    crate::euler::EulerSpec::StochasticVolatilityCgmy {
-      rate0: self.alpha / (two * self.tempering_constant() * self.t_max()),
-      inv_alpha: T::one() / self.alpha,
-      lambda_plus: self.lambda_plus,
-      lambda_minus: self.lambda_minus,
-      bcoef,
-      twoc: two * c,
-      ek,
-      rho: self.rho,
-    }
+  /// Kim's `b_m` per unit variance, `−(λ₊^{α−1} − λ₋^{α−1}) / ((1 − α)(λ₊^{α−2} + λ₋^{α−2}))`,
+  /// through `expm1_over`: at `α = 1` it is `ln(λ₊/λ₋) / (λ₊^{-1} + λ₋^{-1})`, not `0/0`.
+  fn compensator(&self) -> T {
+    let f = |v: T| v.to_f64().unwrap();
+    let (alpha, plus, minus) = (f(self.alpha), f(self.lambda_plus), f(self.lambda_minus));
+    let slope = |lambda: f64| lambda.ln() * expm1_over((alpha - 1.0) * lambda.ln());
+    T::from_f64_fast(
+      (slope(plus) - slope(minus)) / (plus.powf(alpha - 2.0) + minus.powf(alpha - 2.0)),
+    )
   }
 
-  /// The jump part starts at `x0 − ρ v0`, so the reported log-price starts
-  /// at `x0`; the variance at `v0`.
-  fn initial_state(&self) -> [T; 4] {
-    [
-      self.x0.unwrap_or(T::zero()) - self.rho * self.v0,
-      self.v0,
-      T::zero(),
-      T::zero(),
-    ]
+  /// The arrival bound's rate at unit variance, `α / (2 C T)`.
+  fn unit_rate(&self) -> T {
+    self.alpha / (T::from_usize_(2) * self.tempering_constant() * self.t_max())
   }
 
-  fn grid_points(&self) -> usize {
-    self.n
-  }
-
-  fn horizon(&self) -> T {
-    self.t_max()
-  }
-
-  fn time_step(&self) -> T {
-    self.dt()
-  }
-
-  /// The central χ²(df − 1) of the exact CIR step, a gamma of shape `(df − 1) / 2` and scale two;
-  /// none at exactly one degree of freedom, where the step is the shifted normal's square alone.
-  fn gamma_draws(&self) -> Option<crate::euler::GammaDraws<T>> {
-    let df = self.degrees_of_freedom();
-    (df > T::one()).then(|| crate::euler::GammaDraws {
-      first: (
-        (df - T::one()) / T::from_usize_(2),
-        T::from_usize_(2),
-        T::zero(),
-      ),
-      second: None,
-    })
-  }
-
-  /// One term per series index, as many as the host draws.
-  fn series_terms(&self) -> Option<u32> {
-    Some(self.j as u32)
-  }
-
-  fn device_seed(&self) -> u64 {
-    crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+  /// What `Z`'s series drops past an arrival, at any variance, with `b_m` in its drift.
+  fn remainder(&self) -> StepRemainder {
+    let f = |v: T| v.to_f64().unwrap();
+    StepRemainder::new(
+      f(self.alpha),
+      f(self.lambda_plus),
+      f(self.lambda_minus),
+      f(self.tempering_constant()),
+      f(self.unit_rate()),
+      f(self.compensator()),
+    )
   }
 }
 
@@ -309,6 +272,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       x0: self.x0.unwrap_or(T::zero()),
       v0: self.v0,
       t: self.t,
+      c_norm: self.tempering_constant(),
+      remainder: self.remainder(),
       seed: self.seed.derive(),
     }
   }
@@ -365,207 +330,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 }
 
-/// Reusable [`Svcgmy`] sampling state: the scalar parameters and the seed source. The Cir driver,
-/// the series draws and the arrival-time generator are rebuilt per fill, in a pinned order.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct SvcgmySampler<T: FloatExt, S: SeedExt> {
-  lambda_plus: T,
-  lambda_minus: T,
-  alpha: T,
-  kappa: T,
-  eta: T,
-  zeta: T,
-  rho: T,
-  n: usize,
-  j: usize,
-  x0: T,
-  v0: T,
-  t: Option<T>,
-  seed: S,
-}
-
-impl<T: FloatExt, S: SeedExt> SvcgmySampler<T, S> {
-  fn fill_paths(&mut self, x: &mut [T], v: &mut [T]) {
-    if self.n == 0 {
-      return;
-    }
-    let t_max = self.t.unwrap_or(T::one());
-    let dt = t_max / T::from_usize_(self.n - 1);
-
-    let mut y = Array1::<T>::zeros(self.n);
-
-    x[0] = self.x0;
-    v[0] = self.v0;
-    // y = L - rho * v  =>  L = y + rho * v
-    y[0] = x[0] - self.rho * v[0];
-
-    let f2 = T::from_usize_(2);
-
-    // C = (Γ(2-α) (λ+^(α-2) + λ-^(α-2)))^{-1}
-    let g = gamma(2.0 - self.alpha.to_f64().unwrap());
-    let c_norm = T::one()
-      / (T::from_f64_fast(g)
-        * (self.lambda_plus.powf(self.alpha - f2) + self.lambda_minus.powf(self.alpha - f2)));
-
-    // Cir exact-step constants (paper)
-    let exp_kdt = (-self.kappa * dt).exp();
-    let c = clock_constant(self.kappa, self.zeta, dt);
-    let df = T::from_usize_(4) * self.kappa * self.eta / self.zeta.powi(2);
-
-    // 1) Simulate v on the grid via noncentral chi-square
-    let mut nchi2 = SimdNonCentralChiSquared::<T>::new(df).seeded(&self.seed);
-    for i in 1..self.n {
-      let ncp = f2 * c * v[i - 1] * exp_kdt;
-      v[i] = nchi2.sample_ncp(ncp) / (f2 * c);
-    }
-
-    // 2) Series random variables (Algorithm 1 uses j=1..J with Γ0=0)
-    let n_terms = self.j;
-    let size = n_terms + 1; // index 0 is reserved (Γ0=0)
-
-    let mut uniform = SimdUniform::<T>::new(T::zero(), T::one()).seeded(&self.seed);
-    let mut exp = SimdExp::<T>::new(T::one()).seeded(&self.seed);
-
-    // U_j ~ Unif(0,1), E_j ~ Exp(1), τ_j ~ Unif(0,T)
-    let mut u = Array1::<T>::zeros(size);
-    uniform.fill_slice(u.as_slice_mut().unwrap());
-    let e = Array1::from_shape_fn(size, |_| exp.sample());
-    let mut tau_raw = Array1::<T>::zeros(size);
-    uniform.fill_slice(tau_raw.as_slice_mut().unwrap());
-    let tau = tau_raw * t_max;
-
-    // Γ_0=0, Γ_j = Γ_{j-1} + E'_j, from the Poisson generator's arrival times. The seed is
-    // derived so that Γ_j is reproducible and differs path to path; it is this chunk's own basis.
-    let arrivals = Poisson::new(T::one(), Horizon::Events(n_terms), self.seed.derive()).sample();
-
-    // c(τ_j) = C * v_{k-1} where (k-1)dt < τ_j <= k dt
-    let mut c_tau = Array1::<T>::zeros(size);
-    for j in 1..size {
-      let tau_j = tau[j];
-      let k = ((tau_j / dt).ceil()).min(T::from_usize_(self.n - 1));
-      let v_km1 = if k == T::zero() {
-        v[0]
-      } else {
-        v[k.to_usize().unwrap() - 1]
-      };
-      c_tau[j] = c_norm * v_km1;
-    }
-
-    // 3) Build Y on the grid (Algorithm 1)
-    for i in 1..self.n {
-      // b_m = - v_{m-1} (λ+^(α-1) - λ-^(α-1)) / ((1-α)(λ+^(α-2)+λ-^(α-2)))
-      let numerator = v[i - 1]
-        * (self.lambda_plus.powf(self.alpha - T::one())
-          - self.lambda_minus.powf(self.alpha - T::one()));
-      let denominator = (T::one() - self.alpha)
-        * (self.lambda_plus.powf(self.alpha - f2) + self.lambda_minus.powf(self.alpha - f2));
-      let b = -numerator / denominator;
-
-      let mut jump_component = T::zero();
-
-      let t_1 = T::from_usize_(i - 1) * dt;
-      let t = T::from_usize_(i) * dt;
-
-      for j in 1..=n_terms {
-        if tau[j] > t_1 && tau[j] <= t {
-          // V_j is chosen as λ+ or -λ- with prob 1/2
-          let v_j = if uniform.sample() < T::from_f64_fast(0.5) {
-            self.lambda_plus
-          } else {
-            -self.lambda_minus
-          };
-
-          // min term: ((α Γ_j)/(2 c(τ_j) T))^{-1/α}  ∧  E_j U_j^{1/α} / |V_j|
-          let num = self.alpha * arrivals[j];
-          let den = f2 * c_tau[j] * t_max;
-          let term1 = (num / den).powf(-T::one() / self.alpha);
-
-          let term2 = e[j] * u[j].powf(T::one() / self.alpha) / v_j.abs();
-          let min_term = term1.min(term2);
-
-          jump_component += min_term * (v_j / v_j.abs());
-        }
-      }
-
-      y[i] = y[i - 1] + jump_component + b * dt;
-    }
-
-    // 4) L ≈ Y + ρ v  (paper Eq. (7))
-    for i in 1..self.n {
-      x[i] = y[i] + self.rho * v[i];
-    }
-  }
-}
-
-impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for SvcgmySampler<T, S> {}
-
-impl<T: FloatExt, S: SeedExt> PathSampler<T> for SvcgmySampler<T, S> {
-  type Output = [Array1<T>; 2];
-
-  fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
-    let [x, v] = out;
-    self.fill_paths(
-      x.as_slice_mut().expect("Svcgmy output must be contiguous"),
-      v.as_slice_mut().expect("Svcgmy output must be contiguous"),
-    );
-  }
-
-  fn sample(&mut self) -> [Array1<T>; 2] {
-    let mut x = Array1::<T>::zeros(self.n);
-    let mut v = Array1::<T>::zeros(self.n);
-    self.fill_paths(
-      x.as_slice_mut().expect("contiguous"),
-      v.as_slice_mut().expect("contiguous"),
-    );
-    [x, v]
-  }
-}
-
 py_process_2x1d!(PySvcgmy, Svcgmy,
   sig: (lambda_plus, lambda_minus, alpha, kappa, eta, zeta, rho, n, j, x0=None, *, v0, t=None, seed=None, dtype=None),
   params: (lambda_plus: f64, lambda_minus: f64, alpha: f64, kappa: f64, eta: f64, zeta: f64, rho: f64, n: usize, j: usize, x0: Option<f64>, v0: f64, t: Option<f64>),
   device
 );
-
-#[cfg(test)]
-mod tests {
-  use stochastic_rs_core::simd_rng::Deterministic;
-
-  use super::*;
-
-  fn model<T: FloatExt>(kappa: f64, eta: f64, n: usize) -> Svcgmy<T, Deterministic> {
-    let f = T::from_f64_fast;
-    Svcgmy::new(
-      f(3.0),
-      f(2.0),
-      f(0.7),
-      f(kappa),
-      f(eta),
-      f(0.3),
-      f(-0.3),
-      n,
-      32,
-      None,
-      f(0.04),
-      Some(T::one()),
-      Deterministic::new(5),
-    )
-  }
-
-  #[test]
-  fn a_small_clock_rate_stays_finite_in_single_precision() {
-    let [x, v] = model::<f32>(1e-3, 0.04, 200_001).sample();
-    assert!(
-      x.iter().chain(v.iter()).all(|a| a.is_finite()),
-      "kappa·dt = 5e-9 rounds 1 − e^{{-kappa·dt}} to 0 in f32"
-    );
-  }
-
-  #[test]
-  fn a_zero_long_run_variance_is_the_zero_degree_clock() {
-    let [x, v] = model::<f64>(1.0, 0.0, 65).sample();
-    assert!(x.iter().chain(v.iter()).all(|a| a.is_finite()));
-    assert!(v.iter().all(|a| *a >= 0.0));
-  }
-}
