@@ -80,6 +80,29 @@ fn futures_ladder() -> Vec<BootstrapInstrument<f64>> {
   ]
 }
 
+/// Swaps settling after the origin: two days after it, before the first pillar, and a year after.
+fn forward_ladder() -> Vec<BootstrapInstrument<f64>> {
+  let lag = 2.0 / 365.0;
+  let swap = |rate: f64, start: f64, fixed_times: Vec<f64>| {
+    let fixed_accruals = vec![1.0; fixed_times.len()];
+    BootstrapInstrument::SwapWithSchedule {
+      rate,
+      start,
+      fixed_times,
+      fixed_accruals,
+      float_times: Vec::new(),
+    }
+  };
+  vec![
+    BootstrapInstrument::Deposit {
+      maturity: 1.0,
+      rate: 0.03,
+    },
+    swap(0.032, lag, vec![1.0 + lag, 2.0 + lag]),
+    swap(0.035, 1.0, vec![2.0, 3.0, 4.0, 5.0, 6.0]),
+  ]
+}
+
 /// The quote's rate, a future's as `(100 − price) / 100`.
 fn quoted(quote: &BootstrapInstrument<f64>) -> f64 {
   match quote {
@@ -115,6 +138,7 @@ fn implied(curve: &DiscountCurve<f64>, quote: &BootstrapInstrument<f64>) -> f64 
       (1.0 - d(*maturity)) / (coupons + delta * d(*maturity))
     }
     BootstrapInstrument::SwapWithSchedule {
+      start,
       fixed_times,
       fixed_accruals,
       ..
@@ -124,7 +148,7 @@ fn implied(curve: &DiscountCurve<f64>, quote: &BootstrapInstrument<f64>) -> f64 
         .zip(fixed_accruals)
         .map(|(&t, accrual)| accrual * d(t))
         .sum::<f64>();
-      (1.0 - d(fixed_times[fixed_times.len() - 1])) / annuity
+      (d(*start) - d(fixed_times[fixed_times.len() - 1])) / annuity
     }
     _ => unreachable!("{quote:?}"),
   }
@@ -147,6 +171,7 @@ fn every_quote_reprices_on_the_curve_it_built() {
     ("bench", bench_ladder()),
     ("steep", steep_ladder()),
     ("futures", futures_ladder()),
+    ("forward", forward_ladder()),
   ] {
     for method in METHODS {
       let miss = worst_miss_bp(&quotes, method);
@@ -179,30 +204,38 @@ fn every_forecast_swap_reprices_on_the_curve_it_built() {
       (1..=4 * years).map(|i| 0.25 * i as f64).collect(),
     ));
   }
+  quotes.push(BootstrapInstrument::SwapWithSchedule {
+    rate: 0.029,
+    start: 1.0,
+    fixed_times: vec![2.0, 3.0, 4.0],
+    fixed_accruals: vec![1.0; 3],
+    float_times: (5..=16).map(|i| 0.25 * i as f64).collect(),
+  });
   for method in METHODS {
     let spec = BootstrapSpec::new(&quotes, method).discounting_with(&ois);
     let forecast = bootstrap(spec).unwrap();
     for quote in &quotes[1..] {
       let BootstrapInstrument::SwapWithSchedule {
         rate,
+        start,
         fixed_times,
+        fixed_accruals,
         float_times,
-        ..
       } = quote
       else {
         unreachable!()
       };
-      let (mut floating, mut previous) = (0.0, 1.0);
+      let (mut floating, mut previous) = (0.0, forecast.discount_factor(*start));
       for &t in float_times {
         let p = forecast.discount_factor(t);
         floating += ois.discount_factor(t) * (previous / p - 1.0);
         previous = p;
       }
-      let (mut annuity, mut start) = (0.0, 0.0);
-      for &t in fixed_times {
-        annuity += (t - start) * ois.discount_factor(t);
-        start = t;
-      }
+      let annuity = fixed_times
+        .iter()
+        .zip(fixed_accruals)
+        .map(|(&t, accrual)| accrual * ois.discount_factor(t))
+        .sum::<f64>();
       let miss = (floating / annuity - rate).abs() * 1e4;
       assert!(miss < 1e-9, "{method:?}, {quote:?}: {miss:e} bp");
     }
