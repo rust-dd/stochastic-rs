@@ -647,6 +647,12 @@ pub enum EulerSpec<T: FloatExt> {
     twoc: T,
     ek: T,
     rho: T,
+    /// The arrival past which no term is kept; `cnorm` is the scale `C` of the terms' remainder.
+    gcut: T,
+    cnorm: T,
+    /// `Γ(2 − α)`, and `(α − Γ(2 − α)) / (1 − α)`, which is `γ − 1` at `α = 1`.
+    gamma2: T,
+    kappa1: T,
   },
   /// The two-dimensional Wishart process by its exact step: row-major `m = exp(Δt b)`, the
   /// extended Cholesky factor `θ` of `q / Δt` and its inverse, and whether the noise has rank two.

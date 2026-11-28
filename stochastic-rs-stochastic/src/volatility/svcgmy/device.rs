@@ -1,23 +1,47 @@
-//! What a device launch of [`Svcgmy`] takes: family 115's constants and its two-slot state.
+//! What a device launch of [`Svcgmy`] takes: family 115's constants and its two-slot state. The
+//! kernels cannot read a path's `Γ_J`, so their series stops at one arrival level for every path.
 
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::special::gamma;
 
 use super::Svcgmy;
 use super::clock_constant;
+use super::remainder::centring;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// How often a path's `Γ_{J+1}` may fall below the device's arrival level, leaving a kept term out.
+const MISSED_TERM: f64 = 1e-6;
+
+/// The level `g` with `P(Γ_{J+1} ≤ g) ≤ 10⁻⁶` by the Chernoff bound of a `Gamma(k, 1)`'s lower
+/// tail, `exp(−k (u − 1 − ln u))` at `g = k u`, `k = J + 1`: every point before `g` is a kept term.
+pub(super) fn arrival_cut(terms: usize) -> f64 {
+  let k = (terms + 1) as f64;
+  let level = -MISSED_TERM.ln();
+  let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+  for _ in 0..80 {
+    let u = 0.5 * (lo + hi);
+    if k * (u - 1.0 - u.ln()) > level {
+      lo = u;
+    } else {
+      hi = u;
+    }
+  }
+  k * lo
+}
+
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>
   for Svcgmy<T, S, B>
 {
-  /// The host's constants folded once: the arrival bound's rate at unit
-  /// variance, the drift per unit variance, and the CIR step's `2c` and decay.
+  /// The host's constants folded once: the arrival bound's rate at unit variance, the drift per
+  /// unit variance, the CIR step's `2c` and decay, and what the remainder's closed forms read.
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let two = T::from_usize_(2);
     let ek = (-self.kappa * self.dt()).exp();
     let c = clock_constant(self.kappa, self.zeta, self.dt());
+    let alpha = self.alpha.to_f64().unwrap();
     crate::euler::EulerSpec::StochasticVolatilityCgmy {
       rate0: self.unit_rate(),
       inv_alpha: T::one() / self.alpha,
@@ -27,6 +51,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       twoc: two * c,
       ek,
       rho: self.rho,
+      gcut: T::from_f64_fast(arrival_cut(self.j)),
+      cnorm: self.tempering_constant(),
+      gamma2: T::from_f64_fast(gamma(2.0 - alpha)),
+      kappa1: T::from_f64_fast(centring(alpha)),
     }
   }
 
@@ -67,7 +95,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     })
   }
 
-  /// One term per series index, as many as the host draws.
+  /// One term per series index, as many as the host draws; the kernel keeps those before `gcut`.
   fn series_terms(&self) -> Option<u32> {
     Some(self.j as u32)
   }

@@ -73,7 +73,20 @@ fn live_series_size_reads_the_variance_slot() {
   assert!(Family::StochasticVolatilityCgmy.series_live());
   assert!(!Family::TemperedStableSeries.series_live());
   let (rate0, alpha, lp, lm) = (0.25_f64, 0.5_f64, 2.0_f64, 6.0_f64);
-  let params = [rate0, 1.0 / alpha, lp, lm, -0.1, 400.0, 0.98, 0.3];
+  let params = [
+    rate0,
+    1.0 / alpha,
+    lp,
+    lm,
+    -0.1,
+    400.0,
+    0.98,
+    0.3,
+    8.0,
+    0.4,
+    0.9,
+    -0.8,
+  ];
   let (gj, ej, uj, uv): (f64, f64, f64, f64) = (2.0, 1.5, 0.3, 0.2);
   for v in [0.04_f64, 0.16_f64] {
     let cap = (gj * rate0 / v).powf(-1.0 / alpha);

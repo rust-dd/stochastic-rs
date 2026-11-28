@@ -370,6 +370,64 @@ fn stochastic_volatility_cgmy_agrees_with_the_cpu_law() {
     (h - d).abs() < 0.05 * scale,
     "SV-CGMY terminal log-price: host {h}, device {d} against a range of {scale}"
   );
+  standard_given_the_clock(&device, 0.3, 0.04, "SV-CGMY on the device");
+}
+
+/// `Y_T / √V̂` per path, the jump part `L̂ − ρ (v − v0)` over the root of its clock
+/// `Δt Σ v_{t_k}`: mean 0 and variance 1 by Kim's law, within five standard errors.
+fn standard_given_the_clock(paths: &[[Array1<f32>; 2]], rho: f64, v0: f64, what: &str) {
+  let last = paths[0][0].len() - 1;
+  let w: Vec<f64> = paths
+    .iter()
+    .map(|[x, v]| {
+      let clock = v.iter().take(last).map(|&a| a as f64).sum::<f64>() / last as f64;
+      (x[last] as f64 - rho * (v[last] as f64 - v0)) / clock.sqrt()
+    })
+    .collect();
+  let n = w.len() as f64;
+  let mean = w.iter().sum::<f64>() / n;
+  let m2 = w.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / n;
+  let m4 = w.iter().map(|a| (a - mean).powi(4)).sum::<f64>() / n;
+  let (mean_se, spread_se) = ((m2 / n).sqrt(), ((m4 - m2 * m2) / n).sqrt());
+  assert!(
+    mean.abs() < 5.0 * mean_se,
+    "{what}: mean given the clock {mean} ± {mean_se}, the law says 0"
+  );
+  assert!(
+    (m2 - 1.0).abs() < 5.0 * spread_se,
+    "{what}: variance given the clock {m2} ± {spread_se}, the law says 1"
+  );
+}
+
+/// Above `α = 1` the series alone has mean −0.70 and variance 0.76 at `J = 256`. The three
+/// lengths put the device's cut past both tempering lengths, between them and before both.
+#[test]
+fn stochastic_volatility_cgmy_carries_its_remainder_above_one() {
+  let build = |j: usize| {
+    Svcgmy::<f32, _>::new(
+      2.0,
+      6.0,
+      1.5,
+      2.0,
+      1.0,
+      1.0,
+      0.3,
+      65,
+      j,
+      Some(0.0),
+      1.0,
+      Some(1.0),
+      Deterministic::new(241),
+    )
+  };
+  for j in [2, 16, 256] {
+    let device = build(j).on::<Device>().sample_par(3 * M);
+    assert!(
+      device.iter().all(|p| p[0].iter().all(|a| a.is_finite())),
+      "a device path left the reals at J = {j}"
+    );
+    standard_given_the_clock(&device, 0.3, 1.0, &format!("SV-CGMY at α = 1.5, J = {j}"));
+  }
 }
 
 /// Below one degree of freedom the host draws the variance from a Poisson mixture the kernels

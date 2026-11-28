@@ -1,8 +1,17 @@
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::exp::SimdExp;
+use stochastic_rs_distributions::normal::SimdNormal;
+use stochastic_rs_distributions::uniform::SimdUniform;
 
+use super::device::arrival_cut;
 use super::remainder::centring;
 use super::*;
 use crate::euler::EulerSpec;
+use crate::euler::EulerSystem;
+use crate::euler::families::Family;
+use crate::euler::families::host_series;
+use crate::euler::families::host_step;
 use crate::jump::series_remainder::SeriesRemainder;
 
 fn model<T: FloatExt>(kappa: f64, eta: f64, n: usize) -> Svcgmy<T, Deterministic> {
@@ -75,6 +84,31 @@ fn the_compensator_passes_through_alpha_one() {
   }
 }
 
+/// `P(Γ_{J+1} ≤ g) = P(Poisson(g) > J)` at the device's level, from the Poisson masses.
+fn missed_term(terms: usize) -> f64 {
+  let g = arrival_cut(terms);
+  let mut mass = (-g).exp();
+  let mut tail = 0.0;
+  for i in 1..terms + 400 {
+    mass *= g / i as f64;
+    if i > terms {
+      tail += mass;
+    }
+  }
+  tail
+}
+
+/// The device's series stops where a path's next arrival is still ahead but once in a million,
+/// and a long series keeps most of its terms.
+#[test]
+fn the_arrival_cut_stays_below_the_next_arrival() {
+  for terms in [0, 1, 2, 8, 64, 256, 512] {
+    let miss = missed_term(terms);
+    assert!(miss > 0.0 && miss <= 1e-6, "J = {terms}: {miss}");
+  }
+  assert!(arrival_cut(256) > 0.7 * 256.0 && arrival_cut(512) > 0.78 * 512.0);
+}
+
 #[test]
 fn the_centring_constant_is_continuous_at_alpha_one() {
   let euler = 0.577_215_664_901_532_9_f64;
@@ -85,6 +119,48 @@ fn the_centring_constant_is_continuous_at_alpha_one() {
     assert!((outside - (euler - 1.0 - slope * delta)).abs() < 1e-7);
     assert!((inside - (euler - 1.0 - slope * delta / 4.0)).abs() < 1e-9);
   }
+}
+
+/// Family 115's step from `(y, v)`: the cell's terms, the gamma draw and the two normals.
+fn device_step<T: FloatExt>(params: &[T], state: [T; 2], dt: T, sj: T, noise: [T; 2]) -> [T; 2] {
+  let z = T::zero();
+  let mut out = [z; 4];
+  host_step(
+    Family::StochasticVolatilityCgmy,
+    &[state[0], state[1], z, z],
+    params,
+    dt,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    sj,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    z,
+    &[noise[0], noise[1], z, z],
+    &mut out,
+  );
+  [out[0], out[1]]
 }
 
 /// A process of the remainder cases: `κ = 2`, `η = v0 = 1`, `ζ = 1`, `T = 2`.
@@ -175,5 +251,187 @@ fn the_step_remainder_is_the_generic_one_at_the_steps_scale() {
         }
       }
     }
+  }
+}
+
+/// The declared drift and variance of one step at variance `v`, against the generic closed
+/// forms past the device's arrival level; the worst error over the variances, on the law's scale.
+fn declared_remainder_error<T: FloatExt>(plus: f64, minus: f64, alpha: f64, j: usize) -> f64 {
+  let f = T::from_f64_fast;
+  let process = remainder_case::<T>(plus, minus, alpha, j);
+  let (_, params) = process.euler_spec().encode();
+  let remainder = generic_remainder(&process);
+  let level = arrival_cut(j);
+  let g = |v: T| v.to_f64().unwrap();
+  let (compensator, drift_scale) = (g(process.compensator()), drift_scale(&process));
+  let mut worst = 0.0_f64;
+  for v in VARIANCES {
+    let v = g(f(v));
+    let (drift, variance) = remainder.rates(level / v);
+    let still = device_step(
+      &params,
+      [T::zero(), f(v)],
+      T::one(),
+      T::zero(),
+      [T::zero(); 2],
+    );
+    let moved = device_step(
+      &params,
+      [T::zero(), f(v)],
+      T::one(),
+      T::zero(),
+      [T::zero(), T::one()],
+    );
+    let declared_drift = g(still[0]);
+    let declared_variance = (g(moved[0]) - declared_drift).powi(2);
+    worst = worst
+      .max((declared_drift - (compensator + drift) * v).abs() / (drift_scale * v))
+      .max((declared_variance - variance * v).abs() / v);
+  }
+  worst
+}
+
+/// The kernels' step carries the host's own closed forms on both sides of the switch at `x = 1`.
+/// The errors are the series' and the fraction's ends: `1.2e-8` at worst here, `3.8e-7` in `f32`.
+#[test]
+fn the_declared_step_has_the_remainder_of_the_closed_forms() {
+  for (plus, minus) in TEMPERINGS {
+    for alpha in ACTIVITIES {
+      for j in [2, 64, 512] {
+        let double = declared_remainder_error::<f64>(plus, minus, alpha, j);
+        assert!(
+          double < 1e-7,
+          "λ = ({plus}, {minus}), α = {alpha}, J = {j}: {double}"
+        );
+        let single = declared_remainder_error::<f32>(plus, minus, alpha, j);
+        assert!(
+          single < 5e-6,
+          "f32, λ = ({plus}, {minus}), α = {alpha}, J = {j}: {single}"
+        );
+      }
+    }
+  }
+}
+
+/// A term arriving past the device's level is not kept, whatever its size.
+#[test]
+fn the_declared_series_stops_at_the_arrival_cut() {
+  let process = model::<f64>(1.0, 0.25, 9);
+  let (_, params) = process.euler_spec().encode();
+  let level = arrival_cut(32);
+  let size = |arrival: f64| {
+    host_series(
+      Family::StochasticVolatilityCgmy,
+      &[0.0, 0.04, 0.0, 0.0],
+      &params,
+      0.125,
+      arrival,
+      1.5,
+      0.3,
+      0.2,
+    )
+    .expect("a series family")
+  };
+  assert!(size(0.999 * level) > 0.0);
+  assert_eq!(size(1.001 * level), 0.0);
+}
+
+/// The mean and variance of `values`, each over its standard error from the sample's own moments.
+fn standard_scores(values: &[f64]) -> (f64, f64) {
+  let n = values.len() as f64;
+  let mean = values.iter().sum::<f64>() / n;
+  let m2 = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n;
+  let m4 = values.iter().map(|v| (v - mean).powi(4)).sum::<f64>() / n;
+  (
+    mean / (m2 / n).sqrt(),
+    (m2 - 1.0) / ((m4 - m2 * m2) / n).sqrt(),
+  )
+}
+
+/// The device's law without a device: the declared step and term size on host draws, one
+/// degree of freedom so the clock needs no gamma. Returns `Y_T / √V̂` per path.
+fn declared_paths(alpha: f64, j: usize, paths: usize, seed: u64) -> Vec<f64> {
+  const N: usize = 5;
+  let process = Svcgmy::<f64, _>::new(
+    2.0,
+    6.0,
+    alpha,
+    1.0,
+    0.25,
+    1.0,
+    0.0,
+    N,
+    j,
+    None,
+    0.6,
+    Some(1.0),
+    Deterministic::new(seed),
+  );
+  assert!(process.gamma_draws().is_none());
+  let (_, params) = process.euler_spec().encode();
+  let dt = 1.0 / (N - 1) as f64;
+  let seed = Deterministic::new(seed);
+  let mut normal = SimdNormal::<f64>::new(0.0, dt.sqrt()).seeded(&seed);
+  let mut exp = SimdExp::<f64>::new(1.0).seeded(&seed);
+  let mut uniform = SimdUniform::<f64>::new(0.0, 1.0).seeded(&seed);
+  (0..paths)
+    .map(|_| {
+      let mut arrival = 0.0;
+      let terms = (0..j)
+        .map(|_| {
+          arrival += exp.sample();
+          let cell = ((uniform.sample() * (N - 1) as f64).ceil() as usize).clamp(1, N - 1);
+          (
+            cell,
+            arrival,
+            exp.sample(),
+            uniform.sample(),
+            uniform.sample(),
+          )
+        })
+        .collect::<Vec<_>>();
+      let [mut y, mut v, ..] = process.initial_state();
+      let mut clock = 0.0;
+      for step in 1..N {
+        let state = [y, v, 0.0, 0.0];
+        let sj = terms
+          .iter()
+          .filter(|term| term.0 == step)
+          .map(|&(_, gj, ej, uj, uv)| {
+            host_series(
+              Family::StochasticVolatilityCgmy,
+              &state,
+              &params,
+              dt,
+              gj,
+              ej,
+              uj,
+              uv,
+            )
+            .expect("a series family")
+          })
+          .sum::<f64>();
+        clock += v * dt;
+        [y, v] = device_step(&params, [y, v], dt, sj, [normal.sample(), normal.sample()]);
+      }
+      y / clock.sqrt()
+    })
+    .collect()
+}
+
+/// Given the clock the declared family's jump part has mean 0 and variance 1 at a short and a
+/// long series, on both sides of `α = 1`: the kept terms and the remainder at each step's variance.
+#[test]
+fn the_declared_family_is_standard_given_its_clock() {
+  for (alpha, j) in [(1.5, 8), (1.5, 256), (0.5, 8), (0.5, 64), (1.0, 32)] {
+    let (mean, variance) = standard_scores(&declared_paths(alpha, j, 16_384, 97));
+    assert!(
+      mean.abs() < 5.0,
+      "α = {alpha}, J = {j}: mean {mean:.1} standard errors off"
+    );
+    assert!(
+      variance.abs() < 5.0,
+      "α = {alpha}, J = {j}: variance {variance:.1} standard errors off"
+    );
   }
 }
