@@ -29,8 +29,8 @@ pub struct HmmFit {
   pub iterations: usize,
   /// Log-likelihood of the parameters the model holds on return.
   pub log_likelihood: f64,
-  /// Aitken's estimate of the log-likelihood EM has left to gain is `tol` or less and no state is
-  /// on the variance floor. The estimate holds at EM's linear rate: a plateau can pass it.
+  /// Aitken's estimate of the log-likelihood EM had left before its last update is `tol` or less
+  /// and no state is on the variance floor. It holds at EM's linear rate: a plateau can pass it.
   pub converged: bool,
   /// `converged`, `iteration cap reached` or `stopped at the bound of std[i]`.
   pub message: String,

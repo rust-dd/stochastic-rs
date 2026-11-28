@@ -132,8 +132,8 @@ impl GaussianHmm {
   }
 }
 
-/// Whether EM has `tol` or the sum's rounding at most left to gain after the last of three
-/// log-likelihoods: Aitken's `Δ a / (1 − a)` at the rate `a` of the two gains, a rate in `[0, 1)`.
+/// Whether EM had `tol` or the sum's rounding at most left to gain before the last of three
+/// log-likelihoods: Aitken's `Δ / (1 − a)` at the rate `a` of the two gains, a rate in `[0, 1)`.
 fn settled(recent: [f64; 3], tol: f64, rounding: f64) -> bool {
   let (before, last) = (recent[1] - recent[0], recent[2] - recent[1]);
   if before.is_nan() {
@@ -143,7 +143,7 @@ fn settled(recent: [f64; 3], tol: f64, rounding: f64) -> bool {
     return true;
   }
   let rate = last / before;
-  (0.0..1.0).contains(&rate) && last * rate / (1.0 - rate) <= tol.max(rounding)
+  (0.0..1.0).contains(&rate) && last / (1.0 - rate) <= tol.max(rounding)
 }
 
 #[cfg(test)]
