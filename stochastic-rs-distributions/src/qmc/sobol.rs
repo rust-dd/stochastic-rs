@@ -28,26 +28,30 @@ const JOE_KUO_TABLE: &str = include_str!("joe_kuo_6_21201.txt");
 /// Highest dimension the embedded table covers.
 pub const MAX_DIMENSIONS: usize = 21_201;
 
-/// Primitive-polynomial data of one dimension: degree `s`, the middle
-/// coefficients `a`, and the `s` initial direction numbers.
+/// The table below its header line.
+const ROWS: &str = {
+  let bytes = JOE_KUO_TABLE.as_bytes();
+  let mut header = 0;
+  while bytes[header] != b'\n' {
+    header += 1;
+  }
+  match std::str::from_utf8(bytes.split_at(header + 1).1) {
+    Ok(rows) => rows,
+    Err(_) => panic!("Joe-Kuo table: a header that ends inside a character"),
+  }
+};
+
+/// Primitive-polynomial data of one dimension: degree `s`, the middle coefficients `a`, and the
+/// `s` initial direction numbers, the first `s` of `m`.
 struct Polynomial {
   s: u32,
   a: u32,
-  m: Vec<u32>,
+  m: [u32; BITS],
 }
 
-/// One row of the table, parsed when first read: its polynomial, the text below it, and the row
-/// below, so that a sequence in `d` dimensions parses `d - 1` lines and not the table.
-struct Row {
-  polynomial: Polynomial,
-  below: &'static str,
-  next: OnceLock<Box<Row>>,
-}
-
-impl Row {
-  /// The row of dimension `d`, the first line of `text`.
-  fn parse(text: &'static str, d: usize) -> Box<Self> {
-    let (line, below) = text.split_once('\n').unwrap_or((text, ""));
+impl Polynomial {
+  /// The polynomial of dimension `d` from its line of the table.
+  fn parse(line: &str, d: usize) -> Self {
     let mut fields = line.split_whitespace().map(|v| v.parse::<u32>().ok());
     let mut field = |name: &str| {
       let value = fields.next().flatten();
@@ -59,16 +63,41 @@ impl Row {
       "Joe-Kuo table: dimensions must be consecutive"
     );
     let (s, a) = (field("s"), field("a"));
-    let m = fields.map(|v| v.expect("Joe-Kuo table: m_i"));
-    let m = m.collect::<Vec<_>>();
+    let (mut m, mut count) = ([0; BITS], 0);
+    for value in fields {
+      assert!(
+        count < BITS,
+        "Joe-Kuo table: dimension {d} has over {BITS} m_i"
+      );
+      m[count] = value.expect("Joe-Kuo table: m_i");
+      count += 1;
+    }
     assert_eq!(
-      m.len(),
-      s as usize,
-      "Joe-Kuo table: dimension {d} carries {} of {s} m_i",
-      m.len()
+      count, s as usize,
+      "Joe-Kuo table: dimension {d} carries {count} of {s} m_i"
     );
+    Self { s, a, m }
+  }
+
+  fn direction_numbers(&self) -> [u32; BITS] {
+    compute_direction_numbers(self.s, self.a, &self.m[..self.s as usize])
+  }
+}
+
+/// One row of the table, read when first reached: its direction numbers, the text below it and
+/// the row below, so that a sequence in `d` dimensions parses `d - 1` lines and not the table.
+struct Row {
+  numbers: [u32; BITS],
+  below: &'static str,
+  next: OnceLock<Box<Row>>,
+}
+
+impl Row {
+  /// The row of dimension `d`, the first line of `text`.
+  fn parse(text: &'static str, d: usize) -> Box<Self> {
+    let (line, below) = text.split_once('\n').unwrap_or((text, ""));
     Box::new(Self {
-      polynomial: Polynomial { s, a, m },
+      numbers: Polynomial::parse(line, d).direction_numbers(),
       below,
       next: OnceLock::new(),
     })
@@ -78,12 +107,11 @@ impl Row {
 /// The table's first row, of dimension 2: the head of the rows read so far.
 static TABLE: OnceLock<Box<Row>> = OnceLock::new();
 
-/// The rows of `table` under `head` from dimension 2 on, each parsed as it is first reached.
+/// The rows of `text` under `head` from dimension 2 on, each parsed as it is first reached.
 fn rows(
   head: &'static OnceLock<Box<Row>>,
-  table: &'static str,
+  mut text: &'static str,
 ) -> impl Iterator<Item = &'static Row> {
-  let (_, mut text) = table.split_once('\n').expect("Joe-Kuo table: a header");
   let (mut cell, mut d) = (head, 1);
   std::iter::from_fn(move || {
     d += 1;
@@ -133,9 +161,7 @@ fn direction_numbers(n_dims: usize) -> Vec<[u32; BITS]> {
   );
   let mut direction = Vec::with_capacity(n_dims);
   direction.push(first_dimension());
-  let polynomials = rows(&TABLE, JOE_KUO_TABLE).map(|row| &row.polynomial);
-  let numbers = polynomials.map(|p| compute_direction_numbers(p.s, p.a, &p.m));
-  direction.extend(numbers.take(n_dims - 1));
+  direction.extend(rows(&TABLE, ROWS).take(n_dims - 1).map(|row| row.numbers));
   direction
 }
 
@@ -267,59 +293,48 @@ mod tests {
     }
   }
 
-  /// The parsed table carries the file's rows verbatim: dimension 3 is `x² + x + 1` with
-  /// `m = (1, 3)`, the last row a degree-18 polynomial with its 18 initial numbers.
+  /// A line parses to the file's numbers: dimension 3 is `x² + x + 1` with `m = (1, 3)`, the
+  /// last a degree-18 polynomial with its 18 initial numbers.
   #[test]
-  fn parsed_table_matches_the_joe_kuo_file() {
-    let table = rows(&TABLE, JOE_KUO_TABLE).map(|row| &row.polynomial);
-    let table = table.take(MAX_DIMENSIONS - 1).collect::<Vec<_>>();
+  fn a_parsed_line_matches_the_joe_kuo_file() {
+    let parsed = |d: usize| {
+      let line = ROWS.lines().nth(d - 2).unwrap();
+      let p = Polynomial::parse(line, d);
+      (p.s, p.a, p.m[..p.s as usize].to_vec())
+    };
+    assert_eq!(parsed(2), (1, 0, vec![1]));
+    assert_eq!(parsed(3), (2, 1, vec![1, 3]));
+    assert_eq!(parsed(4), (3, 1, vec![1, 3, 1]));
     assert_eq!(
-      (table[0].s, table[0].a, table[0].m.as_slice()),
-      (1, 0, &[1][..])
-    );
-    assert_eq!(
-      (table[1].s, table[1].a, table[1].m.as_slice()),
-      (2, 1, &[1, 3][..])
-    );
-    assert_eq!(
-      (table[2].s, table[2].a, table[2].m.as_slice()),
-      (3, 1, &[1, 3, 1][..])
-    );
-    let last = table[MAX_DIMENSIONS - 2];
-    assert_eq!(
-      (last.s, last.a, last.m.as_slice()),
+      parsed(MAX_DIMENSIONS),
       (
         18,
         131_059,
-        &[
+        vec![
           1, 1, 7, 11, 15, 7, 37, 239, 337, 245, 1557, 3681, 7357, 9639, 27367, 26869, 114_603,
           86_317
-        ][..]
+        ]
       )
     );
   }
 
-  /// Reads that each go further down one table, the last to its end, give the rows of a parse of
-  /// every line, and none parses a line below the last row it was asked for.
+  /// Reads that each go further down one table, the last to its end, give the numbers of a parse
+  /// of every line, and none parses a line below the last row it was asked for.
   #[test]
   fn rows_read_on_demand_are_those_of_a_full_parse() {
-    let numbers = |line: &str| {
+    let numbers = |(row, line): (usize, &str)| {
       let fields = line.split_whitespace().map(|v| v.parse::<u32>().unwrap());
-      fields.collect::<Vec<_>>()
+      let fields = fields.collect::<Vec<_>>();
+      assert_eq!(fields[0] as usize, row + 2);
+      compute_direction_numbers(fields[1], fields[2], &fields[3..])
     };
-    let full = JOE_KUO_TABLE.lines().skip(1).map(numbers);
+    let full = JOE_KUO_TABLE.lines().skip(1).enumerate().map(numbers);
     let full = full.collect::<Vec<_>>();
     assert_eq!(full.len(), MAX_DIMENSIONS - 1);
     let table = Box::leak(Box::<OnceLock<Box<Row>>>::default());
     for asked in [1, 4, MAX_DIMENSIONS - 1] {
-      let read = rows(table, JOE_KUO_TABLE).take(asked).collect::<Vec<_>>();
-      for (d, (row, line)) in read.iter().zip(&full).enumerate() {
-        let p = &row.polynomial;
-        assert_eq!(
-          ([d as u32 + 2, p.s, p.a].as_slice(), &p.m[..]),
-          line.split_at(3)
-        );
-      }
+      let read = rows(table, ROWS).take(asked).collect::<Vec<_>>();
+      assert!(read.iter().map(|row| &row.numbers).eq(&full[..asked]));
       let last = read[asked - 1];
       assert!(last.next.get().is_none());
       assert_eq!(last.below.is_empty(), asked == MAX_DIMENSIONS - 1);
