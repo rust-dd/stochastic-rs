@@ -15,6 +15,8 @@
 //! the first weight keeping the rest. `μ` and EGARCH's `ω` are free.
 //! EGARCH(1,1)'s region is Straumann & Mikosch's (2006, Example 3.8); above it the crate's own.
 
+use stochastic_rs_distributions::qmc::SobolSeq;
+
 use super::GarchKind;
 use super::GarchSpec;
 use super::MeanSpec;
@@ -335,9 +337,13 @@ fn chart_of(spec: &GarchSpec, theta: &[f64], weights: &[f64]) -> Option<Vec<f64>
   Some(chart)
 }
 
+/// The count of the family's weights, the dimension of its region.
+fn dimension(spec: &GarchSpec) -> usize {
+  spec.p * if spec.has_gamma() { 2 } else { 1 } + spec.q
+}
+
 /// The family's weights as the parameters of its bounds: a step along one holds the others.
 pub(super) fn weights(spec: GarchSpec) -> Vec<Parameter<'static>> {
-  let gamma = if spec.has_gamma() { spec.p } else { 0 };
   let weight = |k: usize| Parameter {
     of: Box::new(move |theta: &[f64]| weights_of(&spec, theta)[k]),
     moved: Box::new(move |theta: &[f64], to: f64| {
@@ -351,7 +357,77 @@ pub(super) fn weights(spec: GarchSpec) -> Vec<Parameter<'static>> {
       scale: 1.0,
     },
   };
-  (0..spec.p + gamma + spec.q).map(weight).collect()
+  (0..dimension(&spec)).map(weight).collect()
+}
+
+/// Sobol's first three points put every coordinate of a cube at ½, ¾ and ¼.
+const COVER: usize = 3;
+
+/// Starts beside the groups that cover the region: Sobol's first points of the unit cube of the
+/// totals and their splits. ARCH-only orders, which the design was not measured on, have none.
+pub(super) fn cover(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<f64>> {
+  if spec.q == 0 {
+    return Vec::new();
+  }
+  let cube = SobolSeq::new(dimension(spec)).sample::<f64>(COVER);
+  let starts = cube.rows().into_iter().filter_map(|place| {
+    let weights = covered(spec, &place.to_vec());
+    targeted(spec, mean, backcast, &weights)
+  });
+  starts.collect()
+}
+
+/// A total and its parts from `u.len()` cube coordinates: the first is the total, and the rest
+/// split it uniformly over the simplex of its shares.
+fn split_total(u: &[f64]) -> Vec<f64> {
+  let Some((total, splits)) = u.split_first() else {
+    return Vec::new();
+  };
+  let m = splits.len() + 1;
+  let (mut shares, mut rest) = (Vec::with_capacity(m), 1.0);
+  for (k, split) in splits.iter().enumerate() {
+    let share = rest * (1.0 - (1.0 - split).powf(1.0 / (m - 1 - k) as f64));
+    shares.push(share);
+    rest -= share;
+  }
+  shares.push(rest);
+  shares.iter().map(|share| total * share).collect()
+}
+
+/// The weights at a point of the unit cube: the persistence and its split; for EGARCH a news
+/// total up to one and its split, then `Σβ` and its split over the lags the ordered steps add to.
+fn covered(spec: &GarchSpec, u: &[f64]) -> Vec<f64> {
+  let p = spec.p;
+  if spec.kind == GarchKind::Egarch {
+    let steps = split_total(&u[2 * p..]).into_iter().enumerate();
+    let steps = steps.map(|(k, share)| share / (k + 1) as f64);
+    split_total(&u[..2 * p]).into_iter().chain(steps).collect()
+  } else {
+    let halves = if spec.has_gamma() { 2 * p } else { 0 };
+    let shares = split_total(u).into_iter().enumerate();
+    let weight = |(k, share): (usize, f64)| if k < halves { 2.0 * share } else { share };
+    shares.map(weight).collect()
+  }
+}
+
+/// The chart's point of `weights` at the sample mean and the variance-targeted level.
+fn targeted(spec: &GarchSpec, mean: f64, backcast: f64, weights: &[f64]) -> Option<Vec<f64>> {
+  let p = spec.p;
+  let mut level = Vec::with_capacity(2);
+  if spec.mean == MeanSpec::Constant {
+    level.push(mean);
+  }
+  if spec.kind == GarchKind::Egarch {
+    let steps = weights[2 * p..].iter().enumerate();
+    let persistence = steps.map(|(k, v)| v * (k + 1) as f64).sum::<f64>();
+    level.push((1.0 - persistence) * backcast.ln());
+  } else {
+    let halves = if spec.has_gamma() { 2 * p } else { 0 };
+    let shares = weights.iter().enumerate();
+    let shares = shares.map(|(k, w)| if k < halves { 0.5 * w } else { *w });
+    level.push((backcast * (1.0 - shares.sum::<f64>())).ln());
+  }
+  chart_of(spec, &level, weights)
 }
 
 /// Typical magnitude of each natural parameter, the scale of its finite-difference step:

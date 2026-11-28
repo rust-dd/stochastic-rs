@@ -414,3 +414,43 @@ fn a_fit_of_white_noise_leaves_a_bound_its_likelihood_rises_from() {
     (egarch(noise(630, 2_000, scale), 1), 6_344.829_926_108_22),
   ]);
 }
+
+/// EGARCH(1,1) at `(α, γ, β)` about a log-variance of `ln 1e-4`; white noise where all are zero.
+fn egarch11(
+  seed: u64,
+  n: usize,
+  [alpha, gamma, beta]: [f64; 3],
+) -> stochastic_rs_stats::garch::GarchFit {
+  let level = 1e-4_f64.ln();
+  let mut log_h = level;
+  let step = |z: f64| {
+    let r = (0.5 * log_h).exp() * z;
+    let news = alpha * (z.abs() - (2.0 / std::f64::consts::PI).sqrt());
+    log_h = level * (1.0 - beta) + news + gamma * z + beta * log_h;
+    r
+  };
+  let path = mixed(seed + 600, n).into_iter().map(step);
+  egarch(path.collect::<Array1<f64>>(), 1)
+}
+
+/// Samples whose maximum lies at a persistence under `0.6`, below every level the groups start
+/// at: EGARCH(1,1) on its law (seed 16) and on white noise (seeds 18, 39; 42 at 2,000 points).
+#[test]
+fn an_egarch_fit_reaches_a_maximum_at_a_low_persistence() {
+  let noise = [0.0; 3];
+  reaches([
+    (
+      egarch11(16, 250, [0.15, -0.08, 0.95]),
+      810.950_888_418_184_3,
+    ),
+    (egarch11(18, 250, noise), 816.764_040_730_383_7),
+    (egarch11(39, 250, noise), 796.107_564_882_445_6),
+    (egarch11(42, 2_000, noise), 6_407.290_316_212_889),
+  ]);
+}
+
+/// A sample whose maximum has `β₂ = 0.83` at `β₁ = 0`, `0.785` above the one at `β₁ = 0.90`.
+#[test]
+fn a_gjr_fit_reaches_the_maximum_on_the_second_variance_lag() {
+  reaches([(gjr12(4), 808.727_447_292_343_2)]);
+}
