@@ -73,10 +73,13 @@ pub(super) fn ladder(rng: &mut Lcg, case: usize) -> Ladder {
 }
 
 /// The quote `curve` implies for `quote`, by the quote's own definition, beside the quote.
-pub(super) fn implied(curve: &DiscountCurve<f64>, quote: &BootstrapInstrument<f64>) -> (f64, f64) {
+pub(super) fn implied<T: RealExt>(
+  curve: &DiscountCurve<T>,
+  quote: &BootstrapInstrument<T>,
+) -> (T, T) {
   match *quote {
     BootstrapInstrument::Deposit { maturity, rate } => (
-      (1.0 / curve.discount_factor(maturity) - 1.0) / maturity,
+      (T::one() / curve.discount_factor(maturity) - T::one()) / maturity,
       rate,
     ),
     BootstrapInstrument::Swap {
@@ -89,8 +92,11 @@ pub(super) fn implied(curve: &DiscountCurve<f64>, quote: &BootstrapInstrument<f6
 }
 
 /// The largest distance of `curve`'s implied quotes from `quotes`.
-pub(super) fn worst_miss(curve: &DiscountCurve<f64>, quotes: &[BootstrapInstrument<f64>]) -> f64 {
-  f64::max_or_nan_fold(quotes.iter().map(|quote| {
+pub(super) fn worst_miss<T: RealExt>(
+  curve: &DiscountCurve<T>,
+  quotes: &[BootstrapInstrument<T>],
+) -> T {
+  T::max_or_nan_fold(quotes.iter().map(|quote| {
     let (implied, rate) = implied(curve, quote);
     (implied - rate).abs()
   }))

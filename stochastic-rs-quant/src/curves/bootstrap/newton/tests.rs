@@ -390,3 +390,139 @@ fn newton_lands_on_the_sweeps_forecast_curve() {
     assert!(apart <= 2.0 * TOLERANCE, "{method:?}: {apart:e}");
   }
 }
+
+/// In `f32` too the sweeps stop halving on these ladders and Newton reprices them; its floor,
+/// `2^10·ε` of a unit notional, leaves a long swap under `1e-5` off.
+#[test]
+fn newton_reprices_uneven_ladders_in_f32() {
+  let example = [0.05, 0.0501, 0.0501, 0.0499, 0.0498, 0.0496];
+  for (rates, method) in [
+    (&example[..], InterpolationMethod::CubicSplineOnZeroRates),
+    (FLAT[0].1, InterpolationMethod::MonotoneConvex),
+  ] {
+    let quotes = deposit_then_swaps::<f32>(&UNEVEN, rates);
+    let spec = BootstrapSpec::new(&quotes, method);
+    let (mut points, order) = first_pass(spec, None).unwrap();
+    let numbered = order
+      .iter()
+      .map(|&index| (&quotes[index], index))
+      .collect::<Vec<_>>();
+    let tolerance = 1024.0 * f32::EPSILON;
+    assert!(
+      !settles(&mut points, &numbered, None, method, tolerance),
+      "{method:?}"
+    );
+    let curve = bootstrap(spec).unwrap_or_else(|error| panic!("{method:?}: {error}"));
+    let miss = worst_miss(&curve, &quotes);
+    assert!(miss < 1e-5, "{method:?}: {miss:e}");
+  }
+}
+
+fn forecast_ladder(rates: &[f64]) -> Vec<BootstrapInstrument<f64>> {
+  let deposit = BootstrapInstrument::Deposit {
+    maturity: UNEVEN[0],
+    rate: rates[0],
+  };
+  let swaps = UNEVEN[1..]
+    .iter()
+    .zip(&rates[1..])
+    .map(|(&maturity, &rate)| {
+      let times = (1..=(2.0 * maturity) as u32)
+        .map(|i| 0.5 * f64::from(i))
+        .collect::<Vec<_>>();
+      BootstrapInstrument::swap_on_times(rate, times.clone(), times)
+    });
+  std::iter::once(deposit).chain(swaps).collect()
+}
+
+/// The par rate of a schedule swap's floating leg forecast on `curve` and discounted on `ois`, less
+/// its quote.
+fn forecast_miss(
+  curve: &DiscountCurve<f64>,
+  ois: &DiscountCurve<f64>,
+  quote: &BootstrapInstrument<f64>,
+) -> f64 {
+  let BootstrapInstrument::SwapWithSchedule {
+    rate,
+    start,
+    fixed_times,
+    fixed_accruals,
+    float_times,
+  } = quote
+  else {
+    unreachable!("a forecast ladder's swaps carry their schedules");
+  };
+  let (mut floating, mut previous) = (0.0, curve.discount_factor(*start));
+  for &time in float_times {
+    let next = curve.discount_factor(time);
+    floating += ois.discount_factor(time) * (previous / next - 1.0);
+    previous = next;
+  }
+  let annuity = fixed_times
+    .iter()
+    .zip(fixed_accruals)
+    .map(|(&time, &accrual)| accrual * ois.discount_factor(time))
+    .sum::<f64>();
+  floating / annuity - rate
+}
+
+/// Against a discount curve too the uneven pillars' sweeps stop halving: `bootstrap` hands the
+/// forecast curve to Newton, and each swap's floating leg comes back to its fixed leg.
+#[test]
+fn a_forecast_ladder_whose_sweeps_stop_halving_builds_through_newton() {
+  let ois = DiscountCurve::from_zero_rates(
+    array![0.25, 1.0, 5.0, 10.0, 30.0].view(),
+    array![0.045, 0.046, 0.047, 0.048, 0.048].view(),
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  );
+  let quotes = forecast_ladder(&[0.05, 0.0501, 0.0501, 0.0499, 0.0498, 0.0496]);
+  let method = InterpolationMethod::CubicSplineOnZeroRates;
+  let spec = BootstrapSpec::new(&quotes, method).discounting_with(&ois);
+  let (mut points, order) = first_pass(spec, None).unwrap();
+  let numbered = order
+    .iter()
+    .map(|&index| (&quotes[index], index))
+    .collect::<Vec<_>>();
+  assert!(!settles(
+    &mut points,
+    &numbered,
+    Some(&ois),
+    method,
+    TOLERANCE
+  ));
+  let curve = bootstrap(spec).unwrap();
+  assert!(worst_miss(&curve, &quotes[..1]) < 1e-13);
+  for quote in &quotes[1..] {
+    let miss = forecast_miss(&curve, &ois, quote).abs();
+    assert!(miss < 1e-13, "{quote:?}: {miss:e}");
+  }
+}
+
+/// The long swaps share their floating periods to 29.5 years, which fixes `P(29.5)/P(30)` at
+/// `1 + (S(30)·A(30) − S(29.5)·A(29.5)) / D(30)`: negative here, so no forecast curve exists.
+#[test]
+fn a_forecast_ladder_with_no_curve_names_the_solve() {
+  let ois = DiscountCurve::from_zero_rates(
+    array![0.25, 1.0, 5.0, 10.0, 30.0].view(),
+    array![0.0785, 0.0786, 0.0792, 0.0799, 0.0827].view(),
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  );
+  let quotes = forecast_ladder(&[0.075, 0.0709, 0.0661, 0.0705, 0.0756, 0.067]);
+  let annuity = |maturity: f64| {
+    (1..=(2.0 * maturity) as u32)
+      .map(|i| 0.5 * ois.discount_factor(0.5 * f64::from(i)))
+      .sum::<f64>()
+  };
+  let ratio = 1.0 + (0.067 * annuity(30.0) - 0.0756 * annuity(29.5)) / ois.discount_factor(30.0);
+  assert!(ratio < -0.05, "{ratio}");
+  let spec =
+    BootstrapSpec::new(&quotes, InterpolationMethod::CubicSplineOnZeroRates).discounting_with(&ois);
+  assert!(first_pass(spec, None).is_ok());
+  match bootstrap(spec) {
+    Err(QuantError::Optimizer { what, reason }) => assert!(
+      what == "bootstrap" && reason.starts_with(NO_CURVE),
+      "{reason}"
+    ),
+    other => panic!("{other:?}"),
+  }
+}
