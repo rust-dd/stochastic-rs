@@ -32,6 +32,25 @@ pub(super) fn arrival_cut(terms: usize) -> f64 {
   k * lo
 }
 
+/// The longest series a device runs: past it the level that reaches `j` takes more draws than
+/// the kernels' 512 cells hold.
+pub(super) const DEVICE_TERMS: usize = 402;
+
+/// The fewest draws whose arrival level reaches `terms`, by bisection, as the level grows with the
+/// draws: a device then keeps on average as many terms as the host. Capped at the kernels' cells.
+pub(super) fn drawn_terms(terms: usize) -> usize {
+  let (mut short, mut enough) = (terms, crate::euler::SERIES_SLOTS);
+  while short < enough {
+    let mid = short + (enough - short) / 2;
+    if arrival_cut(mid) >= terms as f64 {
+      enough = mid;
+    } else {
+      short = mid + 1;
+    }
+  }
+  enough
+}
+
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>
   for Svcgmy<T, S, B>
 {
@@ -51,7 +70,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       twoc: two * c,
       ek,
       rho: self.rho,
-      gcut: T::from_f64_fast(arrival_cut(self.j)),
+      gcut: T::from_f64_fast(arrival_cut(drawn_terms(self.j))),
       cnorm: self.tempering_constant(),
       gamma2: T::from_f64_fast(gamma(2.0 - alpha)),
       kappa1: T::from_f64_fast(centring(alpha)),
@@ -95,9 +114,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     })
   }
 
-  /// One term per series index, as many as the host draws; the kernel keeps those before `gcut`.
+  /// The draws whose level `gcut` reaches `j`; the kernel keeps those before it.
   fn series_terms(&self) -> Option<u32> {
-    Some(self.j as u32)
+    Some(drawn_terms(self.j) as u32)
   }
 
   fn device_seed(&self) -> u64 {

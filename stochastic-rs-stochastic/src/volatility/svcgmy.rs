@@ -323,10 +323,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 
   /// What a device runs: at least one degree of freedom in the exact variance step (below it the
-  /// host draws a Poisson mixture the kernels do not carry) and series terms that fit the slots.
+  /// host draws a Poisson mixture the kernels do not carry) and a level for `j` the cells reach.
   fn device_fallback(&self) -> Option<&'static str> {
-    (!(self.degrees_of_freedom() >= T::one() && self.j <= crate::euler::SERIES_SLOTS))
-      .then_some("degrees of freedom below one, or a series past the kernels' cells")
+    (!(self.degrees_of_freedom() >= T::one() && self.j <= device::DEVICE_TERMS))
+      .then_some("degrees of freedom below one, or more than 402 series terms")
   }
 }
 

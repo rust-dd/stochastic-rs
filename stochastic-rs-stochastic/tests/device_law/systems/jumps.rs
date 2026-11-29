@@ -374,16 +374,22 @@ fn stochastic_volatility_cgmy_agrees_with_the_cpu_law() {
 }
 
 /// `Y_T / √V̂` per path, the jump part `L̂ − ρ (v − v0)` over the root of its clock
-/// `Δt Σ v_{t_k}`: mean 0 and variance 1 by Kim's law, within five standard errors.
-fn standard_given_the_clock(paths: &[[Array1<f32>; 2]], rho: f64, v0: f64, what: &str) {
+/// `Δt Σ v_{t_k}`, on a unit horizon.
+fn given_the_clock(paths: &[[Array1<f32>; 2]], rho: f64, v0: f64) -> Vec<f64> {
   let last = paths[0][0].len() - 1;
-  let w = paths
+  paths
     .iter()
     .map(|[x, v]| {
       let clock = v.iter().take(last).map(|&a| a as f64).sum::<f64>() / last as f64;
       (x[last] as f64 - rho * (v[last] as f64 - v0)) / clock.sqrt()
     })
-    .collect::<Vec<_>>();
+    .collect()
+}
+
+/// The jump part over the root of its clock has mean 0 and variance 1 by Kim's law, within five
+/// standard errors.
+fn standard_given_the_clock(paths: &[[Array1<f32>; 2]], rho: f64, v0: f64, what: &str) {
+  let w = given_the_clock(paths, rho, v0);
   let n = w.len() as f64;
   let mean = w.iter().sum::<f64>() / n;
   let m2 = w.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / n;
@@ -420,13 +426,60 @@ fn stochastic_volatility_cgmy_carries_its_remainder_above_one() {
       Deterministic::new(241),
     )
   };
-  for j in [2, 16, 256] {
+  for j in [1, 3, 256] {
     let device = build(j).on::<Device>().sample_par(3 * M);
     assert!(
       device.iter().all(|p| p[0].iter().all(|a| a.is_finite())),
       "a device path left the reals at J = {j}"
     );
     standard_given_the_clock(&device, 0.3, 1.0, &format!("SV-CGMY at α = 1.5, J = {j}"));
+  }
+}
+
+/// The sample's third cumulant and its standard error from its own moments,
+/// `Var m₃ = (m₆ − m₃² − 6 m₄ m₂ + 9 m₂³) / P`.
+fn third_cumulant(w: &[f64]) -> (f64, f64) {
+  let n = w.len() as f64;
+  let mean = w.iter().sum::<f64>() / n;
+  let moment = |p: i32| w.iter().map(|a| (a - mean).powi(p)).sum::<f64>() / n;
+  let (m2, m3, m4, m6) = (moment(2), moment(3), moment(4), moment(6));
+  (
+    m3,
+    ((m6 - m3 * m3 - 6.0 * m4 * m2 + 9.0 * m2.powi(3)) / n).sqrt(),
+  )
+}
+
+/// A device keeps on average as many terms as the host, so a short series has the host's shape:
+/// at `α = 0.2` the third cumulants of `Y_T / √V̂` agree within five standard errors.
+#[test]
+fn a_short_stochastic_volatility_cgmy_series_has_the_hosts_shape() {
+  const PATHS: usize = 400_000;
+  let build = |j: usize| {
+    Svcgmy::<f32, _>::new(
+      2.0,
+      6.0,
+      0.2,
+      2.0,
+      1.0,
+      1.0,
+      0.3,
+      17,
+      j,
+      Some(0.0),
+      1.0,
+      Some(1.0),
+      Deterministic::new(263),
+    )
+  };
+  for j in [8, 64] {
+    let (host, host_se) = third_cumulant(&given_the_clock(&build(j).sample_par(PATHS), 0.3, 1.0));
+    let device = build(j).on::<Device>().sample_par(PATHS);
+    let (device, device_se) = third_cumulant(&given_the_clock(&device, 0.3, 1.0));
+    let band = 5.0 * host_se.hypot(device_se);
+    assert!(
+      (host - device).abs() < band,
+      "J = {j}: third cumulant given the clock, host {host}, device {device} (band {band})"
+    );
   }
 }
 
@@ -451,5 +504,30 @@ fn a_thin_variance_keeps_the_stochastic_volatility_cgmy_on_the_host() {
       Deterministic::new(239),
     )
   };
+  assert_eq!(build().on::<Device>().sample_par(8), build().sample_par(8));
+}
+
+/// Past 402 terms the level that reaches `j` takes more draws than the kernels' cells hold, so
+/// the device build samples on the host and is the host build to the bit.
+#[test]
+fn a_long_series_keeps_the_stochastic_volatility_cgmy_on_the_host() {
+  let build = || {
+    Svcgmy::<f32, _>::new(
+      2.0,
+      6.0,
+      0.5,
+      2.0,
+      0.04,
+      0.2,
+      0.3,
+      64,
+      403,
+      Some(0.0),
+      0.04,
+      Some(1.0),
+      Deterministic::new(269),
+    )
+  };
+  assert!(!build().on::<Device>().device_ready());
   assert_eq!(build().on::<Device>().sample_par(8), build().sample_par(8));
 }

@@ -5,6 +5,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::uniform::SimdUniform;
 
 use super::device::arrival_cut;
+use super::device::drawn_terms;
 use super::remainder::centring;
 use super::*;
 use crate::euler::EulerSpec;
@@ -107,6 +108,34 @@ fn the_arrival_cut_stays_below_the_next_arrival() {
     assert!(miss > 0.0 && miss <= 1e-6, "J = {terms}: {miss}");
   }
   assert!(arrival_cut(256) > 0.7 * 256.0 && arrival_cut(512) > 0.78 * 512.0);
+}
+
+/// A device draws the fewest terms whose level reaches `j`, so it keeps on average as many as the
+/// host; past 402 the kernels' cells cannot hold them and the process stays on the host.
+#[test]
+fn a_device_draws_the_terms_its_level_needs_to_reach_j() {
+  for j in [0, 1, 2, 8, 64, 256, 402] {
+    let process = remainder_case::<f64>(2.0, 6.0, 1.5, j);
+    let drawn = process.series_terms().expect("a series family") as usize;
+    let EulerSpec::StochasticVolatilityCgmy { gcut, .. } = process.euler_spec() else {
+      unreachable!("family 115's spec")
+    };
+    assert!(
+      gcut >= j as f64 && gcut == arrival_cut(drawn),
+      "J = {j}: {drawn} draws reach {gcut}"
+    );
+    assert!(
+      drawn == j || arrival_cut(drawn - 1) < j as f64,
+      "J = {j}: fewer than {drawn} draws reach it"
+    );
+    assert!(process.device_ready(), "J = {j} runs on a device");
+  }
+  assert!(arrival_cut(crate::euler::SERIES_SLOTS) < 403.0);
+  assert!(
+    remainder_case::<f64>(2.0, 6.0, 1.5, 403)
+      .device_fallback()
+      .is_some()
+  );
 }
 
 #[test]
@@ -261,7 +290,7 @@ fn declared_remainder_error<T: FloatExt>(plus: f64, minus: f64, alpha: f64, j: u
   let process = remainder_case::<T>(plus, minus, alpha, j);
   let (_, params) = process.euler_spec().encode();
   let remainder = generic_remainder(&process);
-  let level = arrival_cut(j);
+  let level = arrival_cut(drawn_terms(j));
   let g = |v: T| v.to_f64().unwrap();
   let (compensator, drift_scale) = (g(process.compensator()), drift_scale(&process));
   let mut worst = 0.0_f64;
@@ -318,7 +347,7 @@ fn the_declared_step_has_the_remainder_of_the_closed_forms() {
 fn the_declared_series_stops_at_the_arrival_cut() {
   let process = model::<f64>(1.0, 0.25, 9);
   let (_, params) = process.euler_spec().encode();
-  let level = arrival_cut(32);
+  let level = arrival_cut(drawn_terms(32));
   let size = |arrival: f64| {
     host_series(
       Family::StochasticVolatilityCgmy,
@@ -369,6 +398,7 @@ fn declared_paths(alpha: f64, j: usize, paths: usize, seed: u64) -> Vec<f64> {
   );
   assert!(process.gamma_draws().is_none());
   let (_, params) = process.euler_spec().encode();
+  let drawn = process.series_terms().expect("a series family") as usize;
   let dt = 1.0 / (N - 1) as f64;
   let seed = Deterministic::new(seed);
   let mut normal = SimdNormal::<f64>::new(0.0, dt.sqrt()).seeded(&seed);
@@ -377,7 +407,7 @@ fn declared_paths(alpha: f64, j: usize, paths: usize, seed: u64) -> Vec<f64> {
   (0..paths)
     .map(|_| {
       let mut arrival = 0.0;
-      let terms = (0..j)
+      let terms = (0..drawn)
         .map(|_| {
           arrival += exp.sample();
           let cell = ((uniform.sample() * (N - 1) as f64).ceil() as usize).clamp(1, N - 1);
