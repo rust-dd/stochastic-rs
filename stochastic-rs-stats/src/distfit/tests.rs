@@ -2,6 +2,7 @@ use ndarray::Array1;
 
 use super::*;
 use crate::StatsError;
+use crate::optim::certificate::bar;
 
 /// Integer LCG uniforms, bit-identical to the Python generator behind the
 /// reference optima below.
@@ -64,10 +65,9 @@ fn johnson_su_fit_matches_the_scipy_optimum() {
   assert_close(fit.aic, 8.0 - 2.0 * fit.log_likelihood, 1e-9, "aic");
 }
 
-/// An AR(0.9) path of 100 points from splitmix64 normals, whose best Johnson SU law is the
-/// log-normal limit.
-fn ar_path() -> Array1<f64> {
-  let mut state = 3_u64;
+/// Box–Muller normals from splitmix64 uniforms, so that every build reads one sample.
+fn normals(seed: u64, n: usize) -> Vec<f64> {
+  let mut state = seed;
   let mut uniform = || {
     state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = state;
@@ -75,13 +75,51 @@ fn ar_path() -> Array1<f64> {
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
   };
-  let mut x = vec![0.0; 100];
-  for t in 0..100 {
+  let normal = |_| {
     let (u1, u2) = (uniform(), uniform());
-    let e = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
-    x[t] = if t == 0 { 0.0 } else { 0.9 * x[t - 1] + e };
-  }
-  Array1::from(x)
+    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+  };
+  (0..n).map(normal).collect()
+}
+
+/// Eleven kinds of series on one draw of normals, from a random walk to a level of `1e8` under
+/// noise of `1e-7`, whose spread is a few spacings of the doubles there.
+fn families(seed: u64, n: usize) -> Vec<(&'static str, Vec<f64>)> {
+  let e = normals(seed, n);
+  let ar = |phi: f64| {
+    let mut x = vec![0.0; n];
+    for t in 1..n {
+      x[t] = phi * x[t - 1] + e[t];
+    }
+    x
+  };
+  let of = |x: &[f64], map: &dyn Fn(usize, f64) -> f64| {
+    let mapped = x.iter().enumerate().map(|(t, v)| map(t, *v));
+    mapped.collect::<Vec<_>>()
+  };
+  let walk = e.iter().scan(0.0, |sum, v| {
+    *sum += v;
+    Some(*sum)
+  });
+  let (walk, ar5) = (walk.collect::<Vec<_>>(), ar(0.5));
+  vec![
+    ("walk", walk.clone()),
+    ("ar0.5", ar5.clone()),
+    ("ar0.9", ar(0.9)),
+    ("ar0.99", ar(0.99)),
+    ("noise", e.clone()),
+    ("trend+ar", of(&ar5, &|t, v| 0.05 * t as f64 + v)),
+    ("prices", of(&walk, &|_, v| 100.0 * (0.01 * v).exp())),
+    ("level 1e3", of(&ar5, &|_, v| 1e3 + v)),
+    ("level 1e8 noise 1e-7", of(&e, &|_, v| 1e8 + 1e-7 * v)),
+    ("ou-like", of(&ar(0.97), &|_, v| 0.04 + 0.002 * v)),
+    ("positive", of(&ar(0.9), &|_, v| 0.05 * (0.2 * v).exp())),
+  ]
+}
+
+/// An AR(0.9) path of 100 points, whose best Johnson SU law is the log-normal limit.
+fn ar_path() -> Array1<f64> {
+  Array1::from(families(3, 100).swap_remove(2).1)
 }
 
 /// rc.5's search stopped inside at `−217.8827` as converged, 3.28 under rc.4 at the `1e-6` scale;
@@ -95,6 +133,37 @@ fn johnson_su_follows_its_ridge_to_the_log_normal_law() {
   let scaled = fit_johnson_su(ar_path().mapv(|v| 1e-6 * v).view()).unwrap();
   let shifted = scaled.log_likelihood + 100.0 * 1e-6_f64.ln();
   assert!((shifted - fit.log_likelihood).abs() < 1e-6, "{shifted}");
+}
+
+/// The parameters a fit returns carry the log-likelihood it reports, at a limit of the family
+/// too: their density summed over the sample is that likelihood within the first-order check's bar.
+#[test]
+fn johnson_su_parameters_reproduce_the_reported_log_likelihood() {
+  for seed in 1..=3 {
+    for (name, series) in families(seed, 50) {
+      let fit = fit_johnson_su(Array1::from(series.clone()).view()).unwrap();
+      let level = (fit.delta / fit.lambda).ln() - 0.5 * (2.0 * std::f64::consts::PI).ln();
+      let density = |v: &f64| {
+        let u = (v - fit.xi) / fit.lambda;
+        level - u.hypot(1.0).ln() - 0.5 * (fit.gamma + fit.delta * u.asinh()).powi(2)
+      };
+      let (own, reported) = (series.iter().map(density).sum::<f64>(), fit.log_likelihood);
+      assert!(
+        (own - reported).abs() <= bar(reported, 50),
+        "{name}, seed {seed}: {own} against {reported}, {}",
+        fit.message
+      );
+    }
+  }
+}
+
+/// The best Johnson SU law of these 250 normal values lies on a log-normal branch, `0.83` above
+/// what the starts at the sample's centre reach: a start on each branch finds it.
+#[test]
+fn johnson_su_reaches_a_log_normal_branch_from_its_own_starts() {
+  let y = Array1::from_iter(normals(1014, 250).iter().map(|z| 0.01 + 0.02 * z));
+  let fit = fit_johnson_su(y.view()).unwrap();
+  assert!(fit.log_likelihood > 634.69, "{}", fit.log_likelihood);
 }
 
 /// Against `scipy.optimize` Nelder–Mead on `arch`'s `SkewStudent` log-likelihood with location

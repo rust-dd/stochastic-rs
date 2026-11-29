@@ -10,11 +10,25 @@ use super::sample;
 use crate::StatsError;
 use crate::evt::gpd::fit_in_data_units;
 use crate::evt::gpd::information_inverse;
+use crate::optim::certificate::bar;
 use crate::optim::search::Coordinate;
+use crate::optim::search::Found;
 use crate::optim::search::NO_VALUE;
 use crate::optim::search::by_differences;
 use crate::optim::search::minimise;
 use crate::traits::FloatExt;
+use crate::traits::RealExt;
+
+/// Spreads about the mean that hold `ξ`, `ε^{−1/4}`: `γ` and `δ` grow fifty times as fast, and
+/// their rounding enters each score. A law past them is normal to `n/9e7` in log-likelihood.
+const REACH: f64 = 8192.0;
+
+/// Spreads past an end of the sample at which a log-normal branch's starts put their threshold.
+const BEYOND: [f64; 3] = [1.0, 3.0, 10.0];
+
+/// `e`-folds under the spread of a branch start's `λ`: past `ln(1/√ε)` the law is its log-normal
+/// limit to the rounding of a likelihood.
+const BRANCH_FOLDS: f64 = 18.0;
 
 /// Johnson SU maximum-likelihood fit.
 #[derive(Debug, Clone)]
@@ -42,10 +56,10 @@ pub struct JohnsonSuFit {
   /// Iterations of the simplex and of every L-BFGS polish and refit at a limit.
   pub iterations: usize,
   /// No step along one parameter of the search gains `1e-7` in log-likelihood, and neither limit
-  /// law, the normal or the log-normal, fits as well: stationary, not global.
+  /// law fitted from the estimate, normal or log-normal, fits as well: stationary, not global.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `delta is not identified` (the normal law fits as
-  /// well), `lambda is not identified` (the log-normal does), `iteration cap reached`…
+  /// well), `lambda is not identified` (the log-normal does), `stopped at the bound of xi`…
   pub message: String,
 }
 
@@ -96,6 +110,24 @@ impl Scores {
     [p[0] - delta * (low + 0.5 * span), delta, xi, lambda]
   }
 
+  /// The chart's point of the log-normal law of `|x − threshold|` by the moments of its logarithm,
+  /// at `lambda`: a start on the branch whose limit that law is.
+  fn log_normal(&self, x: &[f64], threshold: f64, lambda: f64) -> Vec<f64> {
+    let side = (self.low - threshold).signum();
+    let log = |v: f64| (v - threshold).abs().ln();
+    let n = x.len() as f64;
+    let mean = x.iter().map(|v| log(*v)).sum::<f64>() / n;
+    let sd = (x.iter().map(|v| (log(*v) - mean).powi(2)).sum::<f64>() / n).sqrt();
+    let (low, high) = (log(self.low), log(self.high));
+    let half_sum = side * (0.5 * (low + high) - mean) / sd;
+    vec![
+      half_sum,
+      (side * (high - low) / sd).ln(),
+      threshold,
+      lambda.ln(),
+    ]
+  }
+
   /// The chart's point of `[γ, δ, ξ, λ]`.
   pub(super) fn point(&self, [gamma, delta, xi, lambda]: [f64; 4]) -> Vec<f64> {
     let (low, span) = self.arcs(xi, lambda);
@@ -141,22 +173,39 @@ pub fn fit_johnson_su<T: FloatExt>(data: ArrayView1<T>) -> Result<JohnsonSuFit, 
       starts.push(scores.point([gamma0, delta0, mean, sd]));
     }
   }
+  // A group of starts on each log-normal branch, the threshold past that end of the sample.
+  let branch = |end: f64, side: f64| {
+    BEYOND
+      .map(|spreads| scores.log_normal(&x, end + side * spreads * sd, sd * (-BRANCH_FOLDS).exp()))
+  };
+  let below = branch(f64::min_or_nan_fold(x.iter().copied()), -1.0);
+  let above = branch(f64::max_or_nan_fold(x.iter().copied()), 1.0);
   let coordinates = [
     Coordinate::free(),
     Coordinate::log(starts[4][1]),
-    Coordinate::location(mean, sd),
+    Coordinate::location_within(mean, sd, REACH),
     // `λ → ∞` at `δ/λ` is the normal law; `λ → 0` the log-normal, which tells `γ − δ ln λ` alone.
     Coordinate::log(sd.ln()).diverging(1).vanishing(3),
   ];
-  let found = minimise(
-    objective,
-    by_differences,
-    &[&starts],
-    &[],
-    &coordinates,
-    &[],
-    x.len(),
-  );
+  let search = |groups: &[&[Vec<f64>]]| {
+    minimise(
+      objective,
+      by_differences,
+      groups,
+      &[],
+      &coordinates,
+      &[],
+      x.len(),
+    )
+  };
+  // The fit from the sample's centre stands unless a branch's ends lower by the check's bar.
+  let (centre, branches) = (search(&[&starts]), search(&[&below, &above]));
+  let cost = objective(&centre.at);
+  let lower = objective(&branches.at) < cost - bar(cost, x.len());
+  let found = Found {
+    iterations: centre.iterations + branches.iterations,
+    ..if lower { branches } else { centre }
+  };
   let natural = scores.natural(&found.at);
   let log_likelihood = -scores.cost(&x, &found.at);
   let nll = |p: &[f64]| log_density(&x, p[0], p[1], p[2], p[3]);
