@@ -377,13 +377,13 @@ fn stochastic_volatility_cgmy_agrees_with_the_cpu_law() {
 /// `Δt Σ v_{t_k}`: mean 0 and variance 1 by Kim's law, within five standard errors.
 fn standard_given_the_clock(paths: &[[Array1<f32>; 2]], rho: f64, v0: f64, what: &str) {
   let last = paths[0][0].len() - 1;
-  let w: Vec<f64> = paths
+  let w = paths
     .iter()
     .map(|[x, v]| {
       let clock = v.iter().take(last).map(|&a| a as f64).sum::<f64>() / last as f64;
       (x[last] as f64 - rho * (v[last] as f64 - v0)) / clock.sqrt()
     })
-    .collect();
+    .collect::<Vec<_>>();
   let n = w.len() as f64;
   let mean = w.iter().sum::<f64>() / n;
   let m2 = w.iter().map(|a| (a - mean).powi(2)).sum::<f64>() / n;
