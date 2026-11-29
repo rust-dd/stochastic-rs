@@ -334,7 +334,7 @@ fn declared_remainder_error<T: FloatExt>(plus: f64, minus: f64, alpha: f64, j: u
 }
 
 /// The kernels' step carries the host's own closed forms on both sides of the switch at `x = 1`,
-/// to `2.8e-8` over `v` in `[1e-8, 1e4]`, and in `f32` to `1.5e-6`, `3.7e-6` at `α = 1.95`.
+/// to `2.8e-8` over `v` in `[1e-8, 1e4]`, and in `f32` to a few `1e-6`.
 #[test]
 fn the_declared_step_has_the_remainder_of_the_closed_forms() {
   for (plus, minus) in TEMPERINGS {

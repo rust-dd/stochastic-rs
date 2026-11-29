@@ -436,8 +436,7 @@ fn stochastic_volatility_cgmy_carries_its_remainder_above_one() {
   }
 }
 
-/// The sample's third cumulant and its standard error from its own moments,
-/// `Var m₃ = (m₆ − m₃² − 6 m₄ m₂ + 9 m₂³) / P`.
+/// The sample's third cumulant and its standard error from its own moments.
 fn third_cumulant(w: &[f64]) -> (f64, f64) {
   let n = w.len() as f64;
   let mean = w.iter().sum::<f64>() / n;
