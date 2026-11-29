@@ -6,6 +6,8 @@ use stochastic_rs_distributions::uniform::SimdUniform;
 
 use super::device::arrival_cut;
 use super::device::drawn_terms;
+use super::remainder::SERIES_BOUNDS;
+use super::remainder::SERIES_TERMS;
 use super::remainder::centring;
 use super::*;
 use crate::euler::EulerSpec;
@@ -281,6 +283,17 @@ fn the_step_remainder_is_the_generic_one_at_the_steps_scale() {
       }
     }
   }
+}
+
+/// Each series length keeps its first dropped term, `x^k / k!`, under `1e-17` up to its bound,
+/// and the longest to the switch at `x = 3`.
+#[test]
+fn the_series_lengths_reach_their_bounds() {
+  let first_dropped = |x: f64, k: usize| (1..=k).fold(1.0, |term, i| term * x / i as f64);
+  for (i, &bound) in SERIES_BOUNDS.iter().enumerate() {
+    assert!(first_dropped(bound, 4 * (i + 1)) < 1e-17, "bound {bound}");
+  }
+  assert!(first_dropped(3.0, SERIES_TERMS) < 1e-17);
 }
 
 /// The declared drift and variance of one step at variance `v`, against the generic closed

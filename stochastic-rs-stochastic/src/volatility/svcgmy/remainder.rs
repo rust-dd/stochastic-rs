@@ -41,7 +41,11 @@ use stochastic_rs_distributions::special::gamma;
 use crate::traits::RealExt;
 
 /// Terms of the two power series: at the switch `3^k / k!` is below `1e-18` by the last.
-const SERIES_TERMS: usize = 36;
+pub(super) const SERIES_TERMS: usize = 32;
+
+/// Below the `i`-th bound `4 (i + 1)` terms leave the first dropped one, `x^k / k!`, under `1e-17`;
+/// past the last every term is kept.
+pub(super) const SERIES_BOUNDS: [f64; 7] = [1.2e-4, 2.8e-2, 0.2, 0.58, 1.17, 1.91, 2.79];
 
 /// Where the fraction takes over from the series, as `ln x`.
 const LN_SWITCH: f64 = 1.098_612_288_668_109_8;
@@ -150,7 +154,9 @@ impl StepRemainder {
       return (0.0, 0.0);
     }
     let x = ln_x.exp();
-    let sum = |series: &[f64; SERIES_TERMS]| series.iter().rev().fold(0.0, |s, c| c - x * s);
+    let terms = 4 * (1 + SERIES_BOUNDS.partition_point(|&bound| bound < x));
+    let sum =
+      |series: &[f64; SERIES_TERMS]| series[..terms].iter().rev().fold(0.0, |s, c| c - x * s);
     let lead = ((2.0 - self.alpha) * ln_x).exp();
     let bracket = self.alpha * self.power_quotient(ln_x) + self.centring;
     (
