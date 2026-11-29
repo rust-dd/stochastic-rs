@@ -480,3 +480,22 @@ fn a_fit_with_two_variance_lags_starts_with_each_lag_carrying_the_persistence() 
     (gjr12(2031), 827.116_408_252_642_6),
   ]);
 }
+
+/// A random walk of 100 steps, fitted at `α̂ = 1` and `β̂ = 0`: two bounds, named at any scale.
+#[test]
+fn a_garch_fit_in_a_corner_names_each_bound_it_rests_on() {
+  let mut level = 0.0;
+  let steps = mixed(2, 100).into_iter().map(|step| {
+    level += step;
+    level
+  });
+  let walk = steps.collect::<Vec<_>>();
+  for scale in [1e-6, 1.0, 1e6] {
+    let sample = Array1::from_iter(walk.iter().map(|v| v * scale));
+    let fit = fit_garch(sample.view(), GarchSpec::garch(1, 1)).unwrap();
+    assert_eq!(
+      fit.message, "stopped at the bound of beta[1] and persistence",
+      "at a scale of {scale}"
+    );
+  }
+}

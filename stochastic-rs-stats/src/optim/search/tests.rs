@@ -211,6 +211,18 @@ fn a_held_pin_ends_on_its_limit_or_its_room_short_of_it() {
   assert_eq!(pin_end(limit, 0, &[32.0, 0.0], &coordinates), 14.0);
 }
 
+/// A cost that falls to the low end of two shares: a corner, whose stop names each bound.
+#[test]
+fn a_point_resting_on_two_bounds_names_both() {
+  let coordinates = [0, 1].map(|i| Coordinate::share(LOGIT, i, i));
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let found = search(|p| 10.0 + share(p[0]) + share(p[1]), &coordinates);
+  assert_eq!(
+    found.stop.message(&["a", "b"]),
+    "stopped at the bound of a and b"
+  );
+}
+
 /// A split whose weights no one declares would have limits that no parameter reads.
 #[test]
 #[should_panic(expected = "a split's weights are declared")]

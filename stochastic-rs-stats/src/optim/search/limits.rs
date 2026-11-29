@@ -74,8 +74,9 @@ pub(super) type Placed<'a> = (usize, &'a Limit);
 
 /// What the fits at the limits of a point show.
 pub(super) struct Fits<'a> {
-  /// The limit whose fit is the best of those within [`AT_LIMIT`] of the point's cost.
-  pub(super) as_well: Option<Placed<'a>>,
+  /// The limits whose fits are within [`AT_LIMIT`] of the point's cost and `bar` of the best of
+  /// them, that one first.
+  pub(super) as_well: Vec<Placed<'a>>,
   pub(super) iterations: usize,
   /// A fit on a pin's way that is more than `bar` below the answer.
   pub(super) lower: Option<Vec<f64>>,
@@ -91,6 +92,7 @@ pub(super) fn fitting<'a>(
 ) -> Fits<'a> {
   let (here, mut iterations) = (boxed(at), 0);
   let mut best = (here + AT_LIMIT, None, at.clone());
+  let mut fits = Vec::new();
   let mut inside = (f64::INFINITY, at.clone());
   let read = screened(boxed, at, coordinates);
   for (i, coordinate) in coordinates.iter().enumerate().filter(|(i, _)| read[*i]) {
@@ -119,6 +121,9 @@ pub(super) fn fitting<'a>(
         }
       }
       let cost = boxed(&fit);
+      if cost <= here + AT_LIMIT {
+        fits.push((cost, (i, limit)));
+      }
       if cost <= best.0 && (best.1.is_none() || cost < best.0) {
         best = (cost, Some((i, limit)), fit);
       }
@@ -128,40 +133,62 @@ pub(super) fn fitting<'a>(
     *at = best.2;
   }
   let answer = best.0.min(here);
+  // A corner's bounds fit alike to the rounding of their sums: each that ties the best is named.
+  let ties = fits.into_iter().filter(|(cost, _)| *cost <= best.0 + bar);
+  let ties = ties.map(|(_, placed)| placed);
+  let other = ties.filter(|placed| best.1.is_none_or(|best| !same(best, *placed)));
   Fits {
-    as_well: best.1,
+    as_well: best.1.into_iter().chain(other).collect(),
     iterations,
     lower: (inside.0 < answer - bar).then_some(inside.1),
   }
 }
 
-/// The stop of a point a limit fits as well as, or that is within the check's first step of a
-/// bound: no estimate, a limit, in the family's word for it where it declares one.
+fn same(a: Placed, b: Placed) -> bool {
+  a.0 == b.0 && std::ptr::eq(a.1, b.1)
+}
+
+/// The stop of a point whose limits `as_well` fit as well, the best first, or that is within the
+/// check's first step of a bound: the first's word, and for a bound every bound among them.
 pub(super) fn named(
-  as_well: Option<Placed>,
+  as_well: &[Placed],
   at: &[f64],
   coordinates: &[Coordinate],
   weights: &[Parameter],
 ) -> Option<Stop> {
-  let stop = |(i, limit): Placed| {
-    let names = limit.names(i, weights);
-    if limit.bounds() {
-      Stop::Bound(names)
-    } else {
-      Stop::Unidentified(names[0])
+  let rests =
+    |i: usize, end: f64| (at[i] - end).abs() <= f64::EPSILON.cbrt() * coordinates[i].scale;
+  let read = |(i, limit): Placed| (limit.bounds(), limit.names(i, weights));
+  let best = as_well.first().map(|best| read(*best));
+  let mut all = best.into_iter().collect::<Vec<_>>();
+  for (i, c) in coordinates.iter().enumerate() {
+    let fits = |limit: &Limit| as_well.iter().any(|placed| same(*placed, (i, limit)));
+    let here = c
+      .limits
+      .iter()
+      .filter(|limit| rests(i, limit.at) || fits(limit));
+    all.extend(here.map(|limit| read((i, limit))));
+    // An end of the box that no limit is declared at is the coordinate's own bound.
+    let mut ends = [c.low, c.high].into_iter();
+    let own = ends.any(|end| c.limit(end).is_none() && rests(i, end));
+    all.extend(own.then(|| (true, vec![i])));
+  }
+  let (bound, first) = all.first()?;
+  if !bound {
+    return Some(Stop::Unidentified(first[0]));
+  }
+  let mut bounds = Vec::new();
+  for name in all
+    .iter()
+    .filter(|(bound, _)| *bound)
+    .flat_map(|(_, names)| names)
+  {
+    if !bounds.contains(name) {
+      bounds.push(*name);
     }
-  };
-  let near = |c: &Coordinate| f64::EPSILON.cbrt() * c.scale;
-  let resting = || {
-    (at.iter().zip(coordinates).enumerate()).find_map(|(i, (v, c))| {
-      let end = [c.low, c.high]
-        .into_iter()
-        .find(|end| (v - end).abs() <= near(c))?;
-      Some(
-        c.limit(end)
-          .map_or(Stop::bound(i), |limit| stop((i, limit))),
-      )
-    })
-  };
-  as_well.map(stop).or_else(resting)
+  }
+  // The family's weights first, in its order, then the other bounds as they were read.
+  let declared = |name: &usize| weights.iter().position(|weight| weight.names == *name);
+  bounds.sort_by_key(|name| declared(name).unwrap_or(weights.len()));
+  Some(Stop::Bound(bounds))
 }

@@ -379,7 +379,7 @@ fn search(
     let fits = fitting(boxed, finish, &mut at, coordinates, found.bar());
     iterations += fits.iterations;
     lower = fits.lower;
-    let named = named(fits.as_well, &at, coordinates, chart.weights);
+    let named = named(&fits.as_well, &at, coordinates, chart.weights);
     stop = named.unwrap_or(if capped { Stop::Capped } else { stop });
   }
   let released = released(boxed, &at, chart);

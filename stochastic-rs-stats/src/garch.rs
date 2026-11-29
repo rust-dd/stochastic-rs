@@ -207,8 +207,8 @@ pub struct GarchFit {
   /// No step along a coordinate of the search, or along a parameter that is zero at a limit, gains
   /// `1e-7` in log-likelihood, and no limit within 36 model standard errors fits as well: local.
   pub converged: bool,
-  /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>`,
-  /// `<name> is not identified`, `iteration cap reached`, …
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>` (each bound the
+  /// fit rests on, joined by `and`), `<name> is not identified`, `iteration cap reached`, …
   pub message: String,
   /// Number of observations.
   pub nobs: usize,
