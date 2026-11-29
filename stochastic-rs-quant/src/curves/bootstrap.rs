@@ -9,6 +9,9 @@
 //! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548
 
+#[cfg(test)]
+mod ladders;
+mod newton;
 mod segment;
 mod solve;
 mod spec;
@@ -30,7 +33,7 @@ use crate::QuantError;
 use crate::traits::RealExt;
 
 /// A curve with one pillar per instrument that reprices every quote. `InsufficientData` for no
-/// instrument, `InvalidQuote` for one that gives no pillar, `Optimizer` if its nodes don't settle.
+/// instrument, `InvalidQuote` for one that gives no pillar, `Optimizer` where no curve is found.
 pub fn bootstrap<T: RealExt>(spec: BootstrapSpec<'_, T>) -> Result<DiscountCurve<T>, QuantError> {
   bootstrap_numbered(spec, None)
 }
@@ -46,7 +49,13 @@ pub(crate) fn bootstrap_numbered<T: RealExt>(
       .iter()
       .map(|&index| (&spec.instruments[index], number(numbers, index)))
       .collect::<Vec<_>>();
-    sweep::reprice_together(&mut points, &quotes, spec.discount, spec.method)?;
+    // `2^10·ε` of a node: inside QuantLib's `1e-12` in `f64`, ten times a re-solve's jitter.
+    let tolerance = T::from_f64_fast(1024.0) * T::machine_epsilon();
+    let first = points.clone();
+    if !sweep::settles(&mut points, &quotes, spec.discount, spec.method, tolerance) {
+      points = first;
+      newton::reprice_together(&mut points, &quotes, spec.discount, spec.method, tolerance)?;
+    }
   }
   Ok(DiscountCurve::new(points, spec.method))
 }
@@ -115,12 +124,13 @@ fn first_pass<T: RealExt>(
   Ok((points, order))
 }
 
-/// Where a quote's node is solved: past the pillars built so far, or in its slot of the whole
-/// curve, every other pillar held.
+/// What a quote answers on a curve: its node past the pillars built so far, its node in its slot
+/// of the whole curve with every other pillar held, or its miss on the whole curve as it stands.
 #[derive(Clone, Copy)]
 pub(in crate::curves) enum Place<'a, T: RealExt> {
   Next(&'a [CurvePoint<T>]),
   At(&'a [CurvePoint<T>], usize),
+  Miss(&'a [CurvePoint<T>], usize),
 }
 
 /// The node that reprices `instrument` at `place`; `InvalidQuote` unless it is finite and positive.
@@ -131,7 +141,29 @@ fn quote_node<T: RealExt>(
   method: InterpolationMethod,
   quote: usize,
 ) -> Result<T, QuantError> {
-  let discount_factor = match (instrument, discount) {
+  let discount_factor = answer(place, instrument, discount, method, quote)?;
+  if discount_factor.is_finite() && discount_factor > T::zero() {
+    Ok(discount_factor)
+  } else {
+    Err(QuantError::InvalidQuote {
+      index: quote,
+      reason: format!(
+        "the quote implies a discount factor that is not finite and positive, got {discount_factor:?}"
+      ),
+    })
+  }
+}
+
+/// `instrument`'s answer at `place`: a node, or for `Place::Miss` its floating leg less its fixed
+/// leg at the quoted rate, per unit notional.
+fn answer<T: RealExt>(
+  place: Place<'_, T>,
+  instrument: &BootstrapInstrument<T>,
+  discount: Option<&DiscountCurve<T>>,
+  method: InterpolationMethod,
+  quote: usize,
+) -> Result<T, QuantError> {
+  match (instrument, discount) {
     (
       BootstrapInstrument::SwapWithSchedule {
         rate,
@@ -149,18 +181,8 @@ fn quote_node<T: RealExt>(
       discount,
       method,
       quote,
-    )?,
-    _ => single_curve_node(place, instrument, method, quote)?,
-  };
-  if discount_factor.is_finite() && discount_factor > T::zero() {
-    Ok(discount_factor)
-  } else {
-    Err(QuantError::InvalidQuote {
-      index: quote,
-      reason: format!(
-        "the quote implies a discount factor that is not finite and positive, got {discount_factor:?}"
-      ),
-    })
+    ),
+    _ => single_curve_node(place, instrument, method, quote),
   }
 }
 
@@ -262,7 +284,14 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
 ) -> Result<T, QuantError> {
   let points = match place {
     Place::Next(points) => points,
-    Place::At(curve, slot) => return node_at(curve, slot, method, quote, equation),
+    Place::At(curve, slot) => {
+      let residual = on_whole_curve(curve, slot, method, equation);
+      return trial_node(curve[slot].discount_factor, residual).ok_or_else(|| no_root(quote));
+    }
+    Place::Miss(curve, slot) => {
+      let mut residual = on_whole_curve(curve, slot, method, equation);
+      return Ok(residual(curve[slot].discount_factor).0);
+    }
   };
   let origin = CurvePoint {
     time: T::zero(),
@@ -314,24 +343,22 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
   trial_node(guess, residual).ok_or_else(|| no_root(quote))
 }
 
-/// `equation`'s root in its slot of the whole `curve`, from the node there.
-fn node_at<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
+/// `equation`'s value against the node in `slot` of the whole `curve`, every other pillar held.
+fn on_whole_curve<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
   curve: &[CurvePoint<T>],
   slot: usize,
   method: InterpolationMethod,
-  quote: usize,
   equation: Equation<T, C>,
-) -> Result<T, QuantError> {
+) -> impl FnMut(T) -> (T, Option<T>) {
   let mut reads = Reads::Whole {
     trial: curve.to_vec(),
     slot,
     method,
   };
-  let residual = |x: T| {
+  move |x: T| {
     let (start, annuity, _) = reads.at(&equation, x);
     (equation.value(start, annuity) - equation.slope() * x, None)
-  };
-  trial_node(curve[slot].discount_factor, residual).ok_or_else(|| no_root(quote))
+  }
 }
 
 fn no_root(quote: usize) -> QuantError {
