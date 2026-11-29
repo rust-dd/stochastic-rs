@@ -23,6 +23,27 @@ use crate::traits::RealExt;
 /// `2^10·ε`, the move of a node that ends either solve.
 const TOLERANCE: f64 = 1024.0 * f64::EPSILON;
 
+const UNEVEN: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 29.5, 30.0];
+
+const PAIRED: [f64; 8] = [0.5, 1.0, 4.5, 5.0, 14.5, 15.0, 29.5, 30.0];
+
+fn deposit_then_swaps<T: RealExt>(times: &[f64], rates: &[f64]) -> Vec<BootstrapInstrument<T>> {
+  let deposit = BootstrapInstrument::Deposit {
+    maturity: T::from_f64_fast(times[0]),
+    rate: T::from_f64_fast(rates[0]),
+  };
+  let swaps = times
+    .iter()
+    .zip(rates)
+    .skip(1)
+    .map(|(&maturity, &rate)| BootstrapInstrument::Swap {
+      maturity: T::from_f64_fast(maturity),
+      rate: T::from_f64_fast(rate),
+      frequency: Frequency::SemiAnnual,
+    });
+  std::iter::once(deposit).chain(swaps).collect()
+}
+
 /// The uneven ladders the first pass builds under `method`, with their case numbers.
 fn uneven(method: InterpolationMethod) -> Vec<(usize, Ladder)> {
   let mut rng = Lcg(7);
@@ -93,24 +114,8 @@ const NO_CURVE: &str = "Newton on every node found no curve that reprices the qu
 /// `1.9e-3` of a unit notional off under the cubic spline, which has no curve; monotone convex has.
 #[test]
 fn a_ladder_with_no_curve_names_the_solve_and_not_a_quote() {
-  let swaps = [
-    (1.0, 0.0724),
-    (1.5, 0.0722),
-    (2.0, 0.0714),
-    (29.5, 0.0717),
-    (30.0, 0.0727),
-  ];
-  let deposit = BootstrapInstrument::Deposit {
-    maturity: 0.5,
-    rate: 0.0735,
-  };
-  let quotes = std::iter::once(deposit)
-    .chain(swaps.map(|(maturity, rate)| BootstrapInstrument::Swap {
-      maturity,
-      rate,
-      frequency: Frequency::SemiAnnual,
-    }))
-    .collect::<Vec<_>>();
+  let rates = [0.0735, 0.0724, 0.0722, 0.0714, 0.0717, 0.0727];
+  let quotes = deposit_then_swaps::<f64>(&UNEVEN, &rates);
   let cubic = BootstrapSpec::new(&quotes, InterpolationMethod::CubicSplineOnZeroRates);
   assert!(first_pass(cubic, None).is_ok());
   match bootstrap(cubic) {
@@ -128,6 +133,188 @@ fn a_ladder_with_no_curve_names_the_solve_and_not_a_quote() {
   ))
   .unwrap();
   assert!(worst_miss(&convex, &quotes) < 1e-13);
+}
+
+/// Equal par quotes across a gap make two discrete forwards equal, which puts monotone convex's
+/// curve where the four regions of Hagan & West's `g` meet.
+const FLAT: [(&[f64], &[f64]); 9] = [
+  (&UNEVEN, &[0.03, 0.03, 0.03, 0.031, 0.031, 0.031]),
+  (&UNEVEN, &[0.03, 0.03, 0.03, 0.0301, 0.0301, 0.0301]),
+  (&UNEVEN, &[0.05, 0.05, 0.05, 0.0525, 0.0525, 0.0525]),
+  (&UNEVEN, &[0.02, 0.025, 0.03, 0.035, 0.035, 0.035]),
+  (&UNEVEN, &[0.04, 0.04, 0.039, 0.038, 0.038, 0.038]),
+  (&UNEVEN, &[0.03, 0.03, 0.03, 0.03, 0.0300001, 0.0300001]),
+  (
+    &[0.5, 1.0, 2.0, 9.5, 10.0],
+    &[0.03, 0.03, 0.031, 0.031, 0.031],
+  ),
+  (&[0.5, 1.0, 10.0, 10.5], &[0.03, 0.031, 0.031, 0.031]),
+  (
+    &[0.5, 1.0, 2.0, 19.5, 20.0],
+    &[0.03, 0.03, 0.031, 0.031, 0.031],
+  ),
+];
+
+/// The par quotes of monotone-convex curves whose node forwards sit on a bound of Hagan & West's
+/// (60)–(62), `0` or `2·f_d`, or on a flat stretch, exactly or within a relative `1e-7`.
+const KINKS: [(&[f64], &[f64]); 10] = [
+  (
+    &PAIRED,
+    &[
+      0.01977076899073582,
+      0.023107276301193854,
+      0.031420348911258084,
+      0.03158157971434928,
+      0.038751815491125906,
+      0.037848467951053,
+      0.044117089722940456,
+      0.04465191129012899,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.018214374872909556,
+      0.019688058208815733,
+      0.03416516674214164,
+      0.044265961808775865,
+      0.04423572707903498,
+      0.043768448723500684,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.02955136324101737,
+      0.029551363375427086,
+      0.02955136374939396,
+      0.029551364278427358,
+      0.029551363151437058,
+      0.029551363181979973,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.02968034133788633,
+      0.027356122906456854,
+      0.02895124539065659,
+      0.03229307760551173,
+      0.04402878545959909,
+      0.04441290565416543,
+    ],
+  ),
+  (
+    &PAIRED,
+    &[
+      0.01517473396456337,
+      0.04551986752302976,
+      0.0724886492060949,
+      0.07530473622124916,
+      0.09971130806718817,
+      0.10040117170831722,
+      0.10569545794997365,
+      0.10552480311431757,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.010219156087827308,
+      0.02043804673929286,
+      0.017060688268818652,
+      0.020438046739293707,
+      0.016646134014643415,
+      0.016414447248516928,
+    ],
+  ),
+  (
+    &PAIRED,
+    &[
+      0.009562987968541492,
+      0.006375327998714184,
+      0.004319453704914267,
+      0.004198320846985585,
+      0.03782346107351351,
+      0.039767873532503835,
+      0.059716294269640494,
+      0.05985394155841503,
+    ],
+  ),
+  (
+    &PAIRED,
+    &[
+      0.02945447492475939,
+      0.08833196372041632,
+      0.10906393869790677,
+      0.10732376175867625,
+      0.07138550120523976,
+      0.07083276638894877,
+      0.05471607579957252,
+      0.054145893017917175,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.028706814921600543,
+      0.03434783087804736,
+      0.03446177132237536,
+      0.03545741006414879,
+      0.04585340549693538,
+      0.04623722892281548,
+    ],
+  ),
+  (
+    &UNEVEN,
+    &[
+      0.005917279896661132,
+      0.017751581473791512,
+      0.02465336553745556,
+      0.026921595367326405,
+      0.04043945019075233,
+      0.04082147873343818,
+    ],
+  ),
+];
+
+fn monotone_convex_failures(ladders: &[(&[f64], &[f64])]) -> Vec<String> {
+  ladders
+    .iter()
+    .filter_map(|&(times, rates)| {
+      let quotes = deposit_then_swaps::<f64>(times, rates);
+      match bootstrap(BootstrapSpec::new(
+        &quotes,
+        InterpolationMethod::MonotoneConvex,
+      )) {
+        Ok(curve) => {
+          let miss = worst_miss(&curve, &quotes);
+          (miss.is_nan() || miss >= 1e-13).then(|| format!("{rates:?}: {miss:e}"))
+        }
+        Err(error) => Some(format!("{rates:?}: {error}")),
+      }
+    })
+    .collect()
+}
+
+#[test]
+fn a_flat_stretch_under_monotone_convex_builds_and_reprices() {
+  let failures = monotone_convex_failures(&FLAT);
+  assert!(
+    failures.is_empty(),
+    "{} of 9: {failures:#?}",
+    failures.len()
+  );
+}
+
+#[test]
+fn a_curve_on_monotone_convex_bounds_builds_and_reprices() {
+  let failures = monotone_convex_failures(&KINKS);
+  assert!(
+    failures.is_empty(),
+    "{} of 10: {failures:#?}",
+    failures.len()
+  );
 }
 
 /// The sweeps' nodes and Newton's from one first pass, where the sweeps settle: how far apart the
