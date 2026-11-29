@@ -133,7 +133,7 @@ pub fn fit_heston_nmle_cekf(
         });
         match () {
           _ if now.iter().any(|moved| moved.is_nan()) => Stop::Search(SolverStop::Failed),
-          _ if (left < config.tol || capped) && refit.rho.abs() == BATCH_RHO_MAX => Stop::Bound(3),
+          _ if (left < config.tol || capped) && refit.rho.abs() == BATCH_RHO_MAX => Stop::bound(3),
           _ if left < config.tol => Stop::Converged,
           _ if capped => Stop::Capped,
           _ => {

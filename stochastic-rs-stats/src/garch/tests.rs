@@ -376,7 +376,7 @@ fn the_cover_and_the_groups_are_those_declared() {
     [mean, 0.25, 0.1875, 0.5625],
     [mean, 0.75, 0.1875, 0.0625],
   ];
-  let cover = transform::cover(&spec, mean, 1.0);
+  let cover = starts::cover(&spec, mean, 1.0);
   assert_eq!(cover.len(), declared.len());
   for (start, want) in cover.iter().zip(&declared) {
     let natural = transform::to_natural(&spec, start);
@@ -386,8 +386,8 @@ fn the_cover_and_the_groups_are_those_declared() {
   }
   for kind in [GarchSpec::garch, GarchSpec::gjr, GarchSpec::egarch] {
     let arch = kind(2, 0);
-    assert!(transform::cover(&arch, mean, 1.0).is_empty(), "{arch:?}");
-    let groups = |p: usize, q: usize| transform::starts(&kind(p, q), mean, 1.0).len();
+    assert!(starts::cover(&arch, mean, 1.0).is_empty(), "{arch:?}");
+    let groups = |p: usize, q: usize| starts::starts(&kind(p, q), mean, 1.0).len();
     let counts = [groups(1, 1), groups(1, 2), groups(2, 1)];
     assert_eq!(counts, [4, 12, 12], "{:?}", arch.kind);
   }

@@ -420,7 +420,7 @@ fn run_lbfgs(problem: &WhittleProblem, start: &[f64]) -> (Vec<f64>, f64, SolverS
 fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, Option<Vec<f64>>) {
   let held = |i: &usize| at[*i] <= problem.lower[*i] || at[*i] >= problem.upper[*i];
   if search != SolverStop::Converged {
-    let stop = (0..2).find(held).map_or(Stop::Search(search), Stop::Bound);
+    let stop = (0..2).find(held).map_or(Stop::Search(search), Stop::bound);
     return (stop, None);
   }
   let WhittleProblem {
@@ -443,7 +443,7 @@ fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, O
   // A bound that a walk gains off is named ahead of one the estimate only rests on.
   let stop = match read.stop(held(&read.along)) {
     Stop::Bound(i) => Stop::Bound(i),
-    stop => (0..2).find(held).map_or(stop, Stop::Bound),
+    stop => (0..2).find(held).map_or(stop, Stop::bound),
   };
   (stop, (read.gain > read.bar()).then_some(read.best))
 }

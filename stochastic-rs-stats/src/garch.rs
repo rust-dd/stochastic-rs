@@ -35,6 +35,7 @@
 
 mod inference;
 mod recursion;
+mod starts;
 #[cfg(test)]
 mod tests;
 mod transform;
@@ -236,12 +237,13 @@ pub fn fit_garch<T: FloatExt>(
     returns: r.clone(),
     backcast,
   };
-  let starts = transform::starts(&spec, mean, backcast);
+  let starts = starts::starts(&spec, mean, backcast);
   let groups = starts.iter().map(Vec::as_slice).collect::<Vec<_>>();
-  let (coordinates, words) = transform::coordinates(&spec, mean, backcast);
+  let coordinates = transform::coordinates(&spec, mean, backcast);
+  let (words, named) = transform::words(&spec);
   let objective = |theta: &[f64]| problem.objective(theta);
-  let weights = transform::weights(spec);
-  let cover = transform::cover(&spec, mean, backcast);
+  let weights = transform::weights(spec, &named);
+  let cover = starts::cover(&spec, mean, backcast);
   let found = minimise(
     objective,
     by_differences,

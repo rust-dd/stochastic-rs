@@ -1,3 +1,5 @@
+use super::limits::pin_end;
+use super::limits::screened;
 use super::*;
 
 fn search(objective: impl Fn(&[f64]) -> f64, coordinates: &[Coordinate]) -> Found {
@@ -207,6 +209,39 @@ fn a_held_pin_ends_on_its_limit_or_its_room_short_of_it() {
   let (limit, low) = (&coordinates[0].limits[0], coordinates[0].low);
   assert_eq!(pin_end(limit, 0, &[32.0, -30.0], &coordinates), low);
   assert_eq!(pin_end(limit, 0, &[32.0, 0.0], &coordinates), 14.0);
+}
+
+/// A split whose weights no one declares would have limits that no parameter reads.
+#[test]
+#[should_panic(expected = "a split's weights are declared")]
+fn a_split_whose_weights_are_not_declared_is_refused() {
+  search(
+    |p| p[0] * p[0],
+    &[Coordinate::split(LOGIT, vec![0], vec![1])],
+  );
+}
+
+/// One walk along a share reads both of its ends: at the high one the share's own logit rounds
+/// to `36.04`, past the box, and the point is held on it.
+#[test]
+fn a_share_is_walked_once_and_read_at_both_ends() {
+  let coordinates = [Coordinate::share(LOGIT, 0, 0)];
+  let own = chart::own(&coordinates);
+  assert_eq!(own.len(), 1);
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let cost = |p: &[f64]| 10.0 + (share(p[0]) - 0.5).powi(2);
+  let boxed = boxed(&cost, &coordinates);
+  let chart = Chart {
+    coordinates: &coordinates,
+    parameters: &own.iter().collect::<Vec<_>>(),
+    weights: &[],
+    terms: 1000,
+    cap: CAP,
+  };
+  for end in [-LOGIT, LOGIT] {
+    let lower = released(&boxed, &[end], &chart).expect("a gain off the end");
+    assert!(boxed(&lower) < boxed(&[end]) - 1e-7, "{lower:?}");
+  }
 }
 
 /// A stage that ran into its cap hands on no converged point, and says so.

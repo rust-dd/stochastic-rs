@@ -15,8 +15,6 @@
 //! the first weight keeping the rest. `μ` and EGARCH's `ω` are free.
 //! EGARCH(1,1)'s region is Straumann & Mikosch's (2006, Example 3.8); above it the crate's own.
 
-use stochastic_rs_distributions::qmc::SobolSeq;
-
 use super::GarchKind;
 use super::GarchSpec;
 use super::MeanSpec;
@@ -68,245 +66,98 @@ fn breaks(weights: &[f64]) -> Vec<f64> {
     .collect()
 }
 
+/// The total a stick splits and the stick at `theta`: the persistence, or EGARCH's news total.
+fn sticks(spec: &GarchSpec, theta: &[f64]) -> (f64, Vec<f64>) {
+  let i = usize::from(spec.mean == MeanSpec::Constant);
+  if spec.kind == GarchKind::Egarch {
+    let total = theta[i + 1].exp();
+    (total, stick(&theta[i + 2..i + 1 + 2 * spec.p]))
+  } else {
+    let total = sigmoid(theta[i + 1]);
+    (total, stick(&theta[i + 2..i + 1 + dimension(spec)]))
+  }
+}
+
+/// EGARCH's `β₁` at `theta`, each lag over it, and the logits of the ratios `β_{k+1}/β_k`.
+fn ordered<'a>(spec: &GarchSpec, theta: &'a [f64]) -> (f64, Vec<f64>, &'a [f64]) {
+  let total = usize::from(spec.mean == MeanSpec::Constant) + 1 + 2 * spec.p;
+  let ratios = &theta[total + 1..total + spec.q];
+  // `β₁ ≥ β₂ ≥ … ≥ 0`: at a frozen news slope the companion polynomial's margin at `−1`,
+  // `1 + β₁ − β₂ + β₃ − …`, is then at least one, as one lag's `1 + β` is.
+  let mut lags = vec![1.0];
+  for ratio in ratios {
+    lags.push(lags[lags.len() - 1] * sigmoid(*ratio));
+  }
+  let first = sigmoid(theta[total]) / lags.iter().sum::<f64>();
+  (first, lags, ratios)
+}
+
 /// Unconstrained coordinates → natural parameters.
 pub(super) fn to_natural(spec: &GarchSpec, theta: &[f64]) -> Vec<f64> {
-  let mut out = Vec::with_capacity(theta.len());
-  let mut i = 0;
-  if spec.mean == MeanSpec::Constant {
-    out.push(theta[0]);
-    i = 1;
-  }
+  let i = usize::from(spec.mean == MeanSpec::Constant);
   let (p, q) = (spec.p, spec.q);
+  let mut out = Vec::with_capacity(theta.len());
+  out.extend(&theta[..i]);
   match spec.kind {
     GarchKind::Garch => {
       out.push(theta[i].exp());
-      let s = sigmoid(theta[i + 1]);
-      let w = stick(&theta[i + 2..i + 1 + p + q]);
-      out.extend(w.iter().map(|x| s * x));
+      out.extend(weights_of(spec, theta));
     }
     GarchKind::GjrGarch => {
+      let weights = weights_of(spec, theta);
       out.push(theta[i].exp());
-      let s = sigmoid(theta[i + 1]);
-      let w = stick(&theta[i + 2..i + 1 + 2 * p + q]);
-      out.extend((0..p).map(|k| 2.0 * s * w[k]));
-      out.extend((0..p).map(|k| 2.0 * s * w[p + k] - 2.0 * s * w[k]));
-      out.extend((0..q).map(|k| s * w[2 * p + k]));
+      out.extend(&weights[..p]);
+      out.extend((0..p).map(|k| weights[p + k] - weights[k]));
+      out.extend(&weights[2 * p..]);
     }
     GarchKind::Egarch => {
+      let (total, w) = sticks(spec, theta);
       out.push(theta[i]);
-      let total = theta[i + 1].exp();
-      let w = stick(&theta[i + 2..i + 1 + 2 * p]);
       out.extend((0..p).map(|k| 0.5 * total * (w[2 * k] + w[2 * k + 1])));
       out.extend((0..p).map(|k| 0.5 * total * (w[2 * k] - w[2 * k + 1])));
       if q > 0 {
-        // `β₁ ≥ β₂ ≥ … ≥ 0`: at a frozen news slope the companion polynomial's margin at `−1`,
-        // `1 + β₁ − β₂ + β₃ − …`, is then at least one, as one lag's `1 + β` is.
-        let ratios = theta[i + 2 + 2 * p..i + 1 + 2 * p + q].iter();
-        let mut shares = vec![1.0];
-        for ratio in ratios {
-          shares.push(shares[shares.len() - 1] * sigmoid(*ratio));
-        }
-        let s = sigmoid(theta[i + 1 + 2 * p]) / shares.iter().sum::<f64>();
-        out.extend(shares.iter().map(|x| s * x));
+        let (first, lags, _) = ordered(spec, theta);
+        out.extend(lags.iter().map(|x| first * x));
       }
     }
   }
   out
 }
 
-/// Natural parameters (strictly inside the region) → unconstrained
-/// coordinates.
+/// Natural parameters (strictly inside the region) → unconstrained coordinates.
 pub(super) fn to_unconstrained(spec: &GarchSpec, natural: &[f64]) -> Vec<f64> {
   let split = spec.split(natural);
-  let mut theta = Vec::with_capacity(natural.len());
+  let mut head = Vec::with_capacity(2);
   if spec.mean == MeanSpec::Constant {
-    theta.push(split.mu);
+    head.push(split.mu);
   }
-  match spec.kind {
-    GarchKind::Garch => {
-      theta.push(split.omega.ln());
-      let s = split.alpha.iter().sum::<f64>() + split.beta.iter().sum::<f64>();
-      theta.push(logit(s));
-      let weights: Vec<f64> = split
-        .alpha
-        .iter()
-        .chain(split.beta)
-        .map(|c| c / s)
-        .collect();
-      theta.extend(breaks(&weights));
-    }
+  let lags = split.alpha.iter().zip(split.gamma);
+  let news = match spec.kind {
+    GarchKind::Garch => split.alpha.to_vec(),
     GarchKind::GjrGarch => {
-      theta.push(split.omega.ln());
-      let s = split.alpha.iter().sum::<f64>()
-        + 0.5 * split.gamma.iter().sum::<f64>()
-        + split.beta.iter().sum::<f64>();
-      theta.push(logit(s));
-      let weights: Vec<f64> = split
-        .alpha
-        .iter()
-        .map(|a| a / (2.0 * s))
-        .chain(
-          split
-            .alpha
-            .iter()
-            .zip(split.gamma)
-            .map(|(a, g)| (a + g) / (2.0 * s)),
-        )
-        .chain(split.beta.iter().map(|b| b / s))
-        .collect();
-      theta.extend(breaks(&weights));
+      let sums = lags.map(|(a, g)| a + g);
+      split.alpha.iter().copied().chain(sums).collect()
     }
-    GarchKind::Egarch => {
-      theta.push(split.omega);
-      let lags = split.alpha.iter().zip(split.gamma);
-      let slopes: Vec<f64> = lags.flat_map(|(a, g)| [a + g, a - g]).collect();
-      let total = slopes.iter().sum::<f64>();
-      theta.push(total.ln());
-      theta.extend(breaks(
-        &slopes.iter().map(|x| x / total).collect::<Vec<_>>(),
-      ));
-      if spec.q > 0 {
-        let s = split.beta.iter().sum::<f64>();
-        theta.push(logit(s));
-        theta.extend(split.beta.windows(2).map(|pair| logit(pair[1] / pair[0])));
-      }
-    }
-  }
-  theta
-}
-
-/// The search's coordinates and their stops' names: the parameters', `persistence`, and the
-/// sums and differences a share's ends bound, and the weights that vanish together at an end.
-pub(super) fn coordinates(
-  spec: &GarchSpec,
-  mean: f64,
-  backcast: f64,
-) -> (Vec<Coordinate>, Vec<String>) {
-  let mut names = spec.param_names();
-  let mut coordinates = Vec::with_capacity(names.len());
-  if spec.mean == MeanSpec::Constant {
-    coordinates.push(Coordinate::location(mean, backcast.sqrt()));
-  }
-  let first = coordinates.len() + 1;
-  let persistence = names.len();
-  names.push("persistence".to_string());
-  let (p, q) = (spec.p, spec.q);
-  let weights = match spec.kind {
-    GarchKind::Garch => {
-      coordinates.push(Coordinate::log(backcast.ln()));
-      coordinates.push(Coordinate::share(LOGIT, persistence, persistence));
-      (first..first + p + q).collect::<Vec<_>>()
-    }
-    GarchKind::GjrGarch => {
-      coordinates.push(Coordinate::log(backcast.ln()));
-      coordinates.push(Coordinate::share(LOGIT, persistence, persistence));
-      let sums = names.len()..names.len() + p;
-      names.extend((1..=p).map(|i| format!("alpha[{i}] + gamma[{i}]")));
-      (first..first + p)
-        .chain(sums)
-        .chain(first + 2 * p..first + 2 * p + q)
-        .collect()
-    }
-    GarchKind::Egarch => {
-      coordinates.push(Coordinate::free());
-      let betas = first + 2 * p;
-      let slopes = (names.len()..names.len() + 2 * p).collect::<Vec<_>>();
-      names.extend(
-        (1..=p).flat_map(|i| ['+', '-'].map(|sign| format!("alpha[{i}] {sign} gamma[{i}]"))),
-      );
-      // With no news curve left the variance is constant, whatever `β` is.
-      let size = Coordinate::log(0.0);
-      coordinates.push(if q > 0 { size.vanishing(betas) } else { size });
-      coordinates.extend(shares(&slopes, &mut names));
-      if q > 0 {
-        coordinates.push(Coordinate::share(LOGIT, betas, persistence));
-      }
-      // Each ratio `β_{k+1}/β_k` ends where the later lag vanishes or the two are equal.
-      for k in 1..q {
-        names.push(format!("beta[{k}] - beta[{}]", k + 1));
-        coordinates.push(Coordinate::split(LOGIT, betas + k, names.len() - 1));
-      }
-      Vec::new()
-    }
+    GarchKind::Egarch => lags.flat_map(|(a, g)| [a + g, a - g]).collect(),
   };
-  coordinates.extend(shares(&weights, &mut names));
-  (coordinates, names)
+  head.push(if spec.kind == GarchKind::Egarch {
+    split.omega
+  } else {
+    split.omega.ln()
+  });
+  chart(spec, &head, &news, split.beta).expect("natural parameters inside the region")
 }
 
-/// A stick's logits as coordinates: the low end of logit `k` bounds weight `k`; at its high end
-/// the first weight and every later one vanish, and the end is named after each of them.
-fn shares(weights: &[usize], names: &mut Vec<String>) -> Vec<Coordinate> {
-  let share = |k: usize| {
-    let gone = [&weights[..1], &weights[k + 1..]].concat();
-    let high = match gone[..] {
-      [alone] => alone,
-      _ => {
-        let each = gone.iter().map(|name| names[*name].as_str());
-        names.push(each.collect::<Vec<_>>().join(" and "));
-        names.len() - 1
-      }
-    };
-    Coordinate::split(LOGIT, weights[k], high)
-  };
-  (1..weights.len()).map(share).collect()
-}
-
-/// The weights each bound of the region is a zero of, at `theta`: GARCH's `α` and `β`, GJR's
-/// `α`, `α + γ` and `β`, EGARCH's `α ± γ`, `β_k − β_{k+1}` and `β_q`.
-fn weights_of(spec: &GarchSpec, theta: &[f64]) -> Vec<f64> {
-  let i = usize::from(spec.mean == MeanSpec::Constant);
-  let (p, q) = (spec.p, spec.q);
-  match spec.kind {
-    GarchKind::Garch => {
-      let s = sigmoid(theta[i + 1]);
-      let w = stick(&theta[i + 2..i + 1 + p + q]);
-      w.iter().map(|x| s * x).collect()
-    }
-    GarchKind::GjrGarch => {
-      let s = sigmoid(theta[i + 1]);
-      let w = stick(&theta[i + 2..i + 1 + 2 * p + q]);
-      let news = (0..2 * p).map(|k| 2.0 * s * w[k]);
-      news.chain((0..q).map(|k| s * w[2 * p + k])).collect()
-    }
-    GarchKind::Egarch => {
-      let total = theta[i + 1].exp();
-      let w = stick(&theta[i + 2..i + 1 + 2 * p]);
-      let mut out = w.iter().map(|x| total * x).collect::<Vec<_>>();
-      if q > 0 {
-        let ratios = &theta[i + 2 + 2 * p..i + 1 + 2 * p + q];
-        let mut shares = vec![1.0];
-        for ratio in ratios {
-          shares.push(shares[shares.len() - 1] * sigmoid(*ratio));
-        }
-        let s = sigmoid(theta[i + 1 + 2 * p]) / shares.iter().sum::<f64>();
-        out.extend((0..q - 1).map(|k| s * shares[k] * sigmoid(-ratios[k])));
-        out.push(s * shares[q - 1]);
-      }
-      out
-    }
-  }
-}
-
-/// The chart's point of `weights` with `theta`'s location and level, `None` outside the region.
-/// A logit past the chart's reach is held at it, and one no weight identifies is zero.
-fn chart_of(spec: &GarchSpec, theta: &[f64], weights: &[f64]) -> Option<Vec<f64>> {
-  if !weights.iter().all(|w| *w >= 0.0) {
-    return None;
-  }
-  let (p, q) = (spec.p, spec.q);
-  let first = usize::from(spec.mean == MeanSpec::Constant) + 1;
-  let mut chart = theta[..first].to_vec();
+/// The chart's point after `head` of the news weights and the variance lags; `None` where the
+/// persistence is one or more. A logit is infinite or no number where a weight it splits is zero.
+fn chart(spec: &GarchSpec, head: &[f64], news: &[f64], beta: &[f64]) -> Option<Vec<f64>> {
+  let mut chart = head.to_vec();
   let of = |total: f64, parts: &[f64]| breaks(&parts.iter().map(|x| x / total).collect::<Vec<_>>());
   if spec.kind == GarchKind::Egarch {
-    let (slopes, steps) = weights.split_at(2 * p);
-    let total = slopes.iter().sum::<f64>();
+    let total = news.iter().sum::<f64>();
     chart.push(total.ln());
-    chart.extend(of(total, slopes));
-    if q > 0 {
-      let mut beta = steps.to_vec();
-      for k in (0..q - 1).rev() {
-        beta[k] += beta[k + 1];
-      }
+    chart.extend(of(total, news));
+    if spec.q > 0 {
       let s = beta.iter().sum::<f64>();
       if s >= 1.0 {
         return None;
@@ -315,36 +166,142 @@ fn chart_of(spec: &GarchSpec, theta: &[f64], weights: &[f64]) -> Option<Vec<f64>
       chart.extend(beta.windows(2).map(|pair| logit(pair[1] / pair[0])));
     }
   } else {
-    let halves = if spec.has_gamma() { 2 * p } else { 0 };
-    let shares = weights.iter().enumerate();
-    let shares = shares.map(|(k, w)| if k < halves { 0.5 * w } else { *w });
+    let half = if spec.has_gamma() { 0.5 } else { 1.0 };
+    let shares = news.iter().map(|w| half * w).chain(beta.iter().copied());
     let shares = shares.collect::<Vec<_>>();
-    let s = shares.iter().sum::<f64>();
+    // Summed kind by kind, as the persistence `Σα + ½Σγ + Σβ` is.
+    let kinds = shares[..news.len()]
+      .chunks(spec.p)
+      .chain([&shares[news.len()..]]);
+    let s = kinds.map(|kind| kind.iter().sum::<f64>()).sum::<f64>();
     if s >= 1.0 {
       return None;
     }
     chart.push(logit(s));
     chart.extend(of(s, &shares));
   }
-  let held = |v: f64| {
-    if v.is_nan() {
-      0.0
-    } else {
-      v.clamp(-LOGIT, LOGIT)
-    }
-  };
-  chart[first..].iter_mut().for_each(|v| *v = held(*v));
   Some(chart)
 }
 
+/// The fit's words and the place among them of each declared weight's name: the parameters',
+/// `persistence`, and the sums and differences that are weights of the region.
+pub(super) fn words(spec: &GarchSpec) -> (Vec<String>, Vec<usize>) {
+  let mut names = spec.param_names();
+  let first = usize::from(spec.mean == MeanSpec::Constant) + 1;
+  let (p, q) = (spec.p, spec.q);
+  names.push("persistence".to_string());
+  let mut added = |name: String| {
+    names.push(name);
+    names.len() - 1
+  };
+  let weights = match spec.kind {
+    GarchKind::Garch => (first..first + p + q).collect(),
+    GarchKind::GjrGarch => {
+      let sums = (1..=p).map(|i| added(format!("alpha[{i}] + gamma[{i}]")));
+      let sums = sums.collect::<Vec<_>>();
+      let betas = first + 2 * p..first + 2 * p + q;
+      (first..first + p).chain(sums).chain(betas).collect()
+    }
+    GarchKind::Egarch => {
+      let slopes =
+        (1..=p).flat_map(|i| ['+', '-'].map(|sign| format!("alpha[{i}] {sign} gamma[{i}]")));
+      let mut weights = slopes.map(&mut added).collect::<Vec<_>>();
+      weights.extend((1..q).map(|k| added(format!("beta[{k}] - beta[{}]", k + 1))));
+      weights.extend((q > 0).then_some(first + 2 * p + q - 1));
+      weights
+    }
+  };
+  (names, weights)
+}
+
+/// The search's coordinates: a location, the level, and each total with the logits that split it
+/// between the weights [`words`] names, by their places among them.
+pub(super) fn coordinates(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Coordinate> {
+  let mut coordinates = Vec::new();
+  if spec.mean == MeanSpec::Constant {
+    coordinates.push(Coordinate::location(mean, backcast.sqrt()));
+  }
+  let (p, q) = (spec.p, spec.q);
+  let persistence = spec.n_params();
+  if spec.kind == GarchKind::Egarch {
+    let betas = persistence - q;
+    coordinates.push(Coordinate::free());
+    // With no news curve left the variance is constant, whatever `β` is.
+    let size = Coordinate::log(0.0);
+    coordinates.push(if q > 0 { size.vanishing(betas) } else { size });
+    coordinates.extend(splits(2 * p));
+    if q > 0 {
+      coordinates.push(Coordinate::share(LOGIT, betas, persistence));
+    }
+    // Each ratio `β_{k+1}/β_k` ends where the later lags vanish or the two are equal.
+    let ratio = |k: usize| {
+      let later = (2 * p + k..2 * p + q).collect();
+      Coordinate::split(LOGIT, later, vec![2 * p + k - 1])
+    };
+    coordinates.extend((1..q).map(ratio));
+  } else {
+    coordinates.push(Coordinate::log(backcast.ln()));
+    coordinates.push(Coordinate::share(LOGIT, persistence, persistence));
+    coordinates.extend(splits(dimension(spec)));
+  }
+  coordinates
+}
+
+/// A stick's logits over the first `count` weights: the low end of logit `k` is the zero of
+/// weight `k`, its high end that of the first weight and of every later one.
+fn splits(count: usize) -> impl Iterator<Item = Coordinate> {
+  let gone = move |k: usize| std::iter::once(0).chain(k + 1..count).collect();
+  (1..count).map(move |k| Coordinate::split(LOGIT, vec![k], gone(k)))
+}
+
+/// The weights each bound of the region is a zero of, at `theta`: GARCH's `α` and `β`, GJR's
+/// `α`, `α + γ` and `β`, EGARCH's `α ± γ`, `β_k − β_{k+1}` and `β_q`.
+fn weights_of(spec: &GarchSpec, theta: &[f64]) -> Vec<f64> {
+  let (p, q) = (spec.p, spec.q);
+  let (total, w) = sticks(spec, theta);
+  match spec.kind {
+    GarchKind::Garch => w.iter().map(|x| total * x).collect(),
+    GarchKind::GjrGarch => {
+      let news = (0..2 * p).map(|k| 2.0 * total * w[k]);
+      news.chain((0..q).map(|k| total * w[2 * p + k])).collect()
+    }
+    GarchKind::Egarch => {
+      let mut out = w.iter().map(|x| total * x).collect::<Vec<_>>();
+      if q > 0 {
+        let (first, lags, ratios) = ordered(spec, theta);
+        out.extend((0..q - 1).map(|k| first * lags[k] * sigmoid(-ratios[k])));
+        out.push(first * lags[q - 1]);
+      }
+      out
+    }
+  }
+}
+
+/// The chart's point of `weights` with `theta`'s location and level, `None` outside the region.
+pub(super) fn chart_of(spec: &GarchSpec, theta: &[f64], weights: &[f64]) -> Option<Vec<f64>> {
+  if !weights.iter().all(|w| *w >= 0.0) {
+    return None;
+  }
+  let first = usize::from(spec.mean == MeanSpec::Constant) + 1;
+  let (news, steps) = weights.split_at(weights.len() - spec.q);
+  let mut beta = steps.to_vec();
+  if spec.kind == GarchKind::Egarch {
+    for k in (0..spec.q.saturating_sub(1)).rev() {
+      beta[k] += beta[k + 1];
+    }
+  }
+  chart(spec, &theta[..first], news, &beta)
+}
+
 /// The count of the family's weights, the dimension of its region.
-fn dimension(spec: &GarchSpec) -> usize {
+pub(super) fn dimension(spec: &GarchSpec) -> usize {
   spec.p * if spec.has_gamma() { 2 } else { 1 } + spec.q
 }
 
-/// The family's weights as the parameters of its bounds: a step along one holds the others.
-pub(super) fn weights(spec: GarchSpec) -> Vec<Parameter<'static>> {
-  let weight = |k: usize| Parameter {
+/// The family's weights as the parameters of its bounds, each with its name's place among the
+/// fit's words: a step along one holds the others.
+pub(super) fn weights(spec: GarchSpec, names: &[usize]) -> Vec<Parameter<'static>> {
+  let weight = |(k, names): (usize, &usize)| Parameter {
     of: Box::new(move |theta: &[f64]| weights_of(&spec, theta)[k]),
     moved: Box::new(move |theta: &[f64], to: f64| {
       let mut weights = weights_of(&spec, theta);
@@ -356,78 +313,9 @@ pub(super) fn weights(spec: GarchSpec) -> Vec<Parameter<'static>> {
       high: f64::INFINITY,
       scale: 1.0,
     },
+    names: *names,
   };
-  (0..dimension(&spec)).map(weight).collect()
-}
-
-/// Sobol's first three points put every coordinate of a cube at ½, ¾ and ¼.
-const COVER: usize = 3;
-
-/// Starts beside the groups that cover the region: Sobol's first points of the unit cube of the
-/// totals and their splits.
-pub(super) fn cover(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<f64>> {
-  if spec.q == 0 {
-    return Vec::new();
-  }
-  let cube = SobolSeq::new(dimension(spec)).sample::<f64>(COVER);
-  let starts = cube.rows().into_iter().filter_map(|place| {
-    let weights = covered(spec, &place.to_vec());
-    targeted(spec, mean, backcast, &weights)
-  });
-  starts.collect()
-}
-
-/// A total and its parts from `u.len()` cube coordinates: the first is the total, and the rest
-/// split it uniformly over the simplex of its shares.
-fn split_total(u: &[f64]) -> Vec<f64> {
-  let Some((total, splits)) = u.split_first() else {
-    return Vec::new();
-  };
-  let m = splits.len() + 1;
-  let (mut shares, mut rest) = (Vec::with_capacity(m), 1.0);
-  for (k, split) in splits.iter().enumerate() {
-    let share = rest * (1.0 - (1.0 - split).powf(1.0 / (m - 1 - k) as f64));
-    shares.push(share);
-    rest -= share;
-  }
-  shares.push(rest);
-  shares.iter().map(|share| total * share).collect()
-}
-
-/// The weights at a point of the unit cube: the persistence and its split; for EGARCH a news
-/// total up to one and its split, then `Σβ` and its split over the lags the ordered steps add to.
-fn covered(spec: &GarchSpec, u: &[f64]) -> Vec<f64> {
-  let p = spec.p;
-  if spec.kind == GarchKind::Egarch {
-    let steps = split_total(&u[2 * p..]).into_iter().enumerate();
-    let steps = steps.map(|(k, share)| share / (k + 1) as f64);
-    split_total(&u[..2 * p]).into_iter().chain(steps).collect()
-  } else {
-    let halves = if spec.has_gamma() { 2 * p } else { 0 };
-    let shares = split_total(u).into_iter().enumerate();
-    let weight = |(k, share): (usize, f64)| if k < halves { 2.0 * share } else { share };
-    shares.map(weight).collect()
-  }
-}
-
-/// The chart's point of `weights` at the sample mean and the variance-targeted level.
-fn targeted(spec: &GarchSpec, mean: f64, backcast: f64, weights: &[f64]) -> Option<Vec<f64>> {
-  let p = spec.p;
-  let mut level = Vec::with_capacity(2);
-  if spec.mean == MeanSpec::Constant {
-    level.push(mean);
-  }
-  if spec.kind == GarchKind::Egarch {
-    let steps = weights[2 * p..].iter().enumerate();
-    let persistence = steps.map(|(k, v)| v * (k + 1) as f64).sum::<f64>();
-    level.push((1.0 - persistence) * backcast.ln());
-  } else {
-    let halves = if spec.has_gamma() { 2 * p } else { 0 };
-    let shares = weights.iter().enumerate();
-    let shares = shares.map(|(k, w)| if k < halves { 0.5 * w } else { *w });
-    level.push((backcast * (1.0 - shares.sum::<f64>())).ln());
-  }
-  chart_of(spec, &level, weights)
+  names.iter().enumerate().map(weight).collect()
 }
 
 /// Typical magnitude of each natural parameter, the scale of its finite-difference step:
@@ -444,96 +332,4 @@ pub(super) fn natural_scales(spec: &GarchSpec, backcast: f64) -> Vec<f64> {
   });
   scales.resize(spec.n_params(), 1.0);
   scales
-}
-
-/// The share of a kind's total that one lag carries in the groups that vary the lags.
-const CARRIED: f64 = 0.9;
-
-/// How a group spreads `α`'s total and `β`'s over their lags: evenly (EGARCH's `β` by halves),
-/// then, for a kind with more than one lag, each of its weights carrying `CARRIED` in turn.
-fn spreads(spec: &GarchSpec) -> Vec<[Vec<f64>; 2]> {
-  let egarch = spec.kind == GarchKind::Egarch;
-  let halving = if egarch { 0.5_f64 } else { 1.0 };
-  let even = [
-    vec![1.0; spec.p],
-    (0..spec.q).map(|k| halving.powi(k as i32)).collect(),
-  ];
-  let carried = |lags: usize, by: usize| {
-    let rest = (1.0 - CARRIED) / (lags - 1) as f64;
-    let share = |k: usize| if k == by { CARRIED } else { rest };
-    (0..lags).map(share).collect::<Vec<_>>()
-  };
-  // EGARCH's weights are `β_k − β_{k+1}` and `β_q`: weight `k` adds its share to `k` lags alike.
-  let ordered = |shares: Vec<f64>| {
-    let lag = |j: usize| (j..shares.len()).map(|k| shares[k] / (k + 1) as f64);
-    (0..shares.len()).map(|j| lag(j).sum()).collect()
-  };
-  let mut spreads = vec![even.clone()];
-  if spec.p > 1 {
-    spreads.extend((0..spec.p).map(|by| [carried(spec.p, by), even[1].clone()]));
-  }
-  if spec.q > 1 {
-    let carried = (0..spec.q).map(|by| carried(spec.q, by));
-    let carried = carried.map(|shares| if egarch { ordered(shares) } else { shares });
-    spreads.extend(carried.map(|beta| [even[0].clone(), beta]));
-  }
-  spreads
-}
-
-/// Variance-targeted starts in unconstrained coordinates, one group to a spread over the lags
-/// and a persistence level.
-pub(super) fn starts(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Vec<Vec<f64>>> {
-  const PERSISTENCE: [f64; 4] = [0.80, 0.90, 0.95, 0.98];
-  const LEVEL_SHOCK: [f64; 4] = [0.03, 0.08, 0.15, 0.25];
-  const LOG_SHOCK: [f64; 3] = [0.05, 0.15, 0.30];
-  const ARCH_ONLY: [f64; 4] = [0.10, 0.30, 0.50, 0.80];
-  let level = |shocks: &[f64], start: &dyn Fn(f64) -> Vec<f64>| {
-    let thetas = shocks.iter().map(|&a| to_unconstrained(spec, &start(a)));
-    thetas.collect::<Vec<_>>()
-  };
-  let log_backcast = backcast.ln();
-  let levels = |shocks: &[f64], start: &dyn Fn(f64, f64) -> Vec<f64>| {
-    let groups = PERSISTENCE.iter().map(|&s| level(shocks, &|a| start(a, s)));
-    groups.collect::<Vec<_>>()
-  };
-  let groups = |lags: [Vec<f64>; 2]| {
-    let natural =
-      |omega: f64, alpha: f64, beta: f64| natural_start(spec, [mean, omega, alpha, beta], &lags);
-    match (spec.kind, spec.q) {
-      (GarchKind::Egarch, 0) => vec![level(&LOG_SHOCK, &|a| natural(log_backcast, a, 0.0))],
-      (GarchKind::Egarch, _) => levels(&LOG_SHOCK, &|a, s| natural((1.0 - s) * log_backcast, a, s)),
-      (_, 0) => vec![level(&ARCH_ONLY, &|a| {
-        natural(backcast * (1.0 - a), a, 0.0)
-      })],
-      _ => levels(&LEVEL_SHOCK, &|a, s| {
-        natural(backcast * (1.0 - s), a, s - a)
-      }),
-    }
-  };
-  spreads(spec).into_iter().flat_map(groups).collect()
-}
-
-/// The natural start at `[μ, ω, Σα, Σβ]`, each total spread over its lags by the shares of
-/// `lags`, and every $\gamma_i$ zero.
-fn natural_start(
-  spec: &GarchSpec,
-  [mean, omega, alpha, beta]: [f64; 4],
-  lags: &[Vec<f64>; 2],
-) -> Vec<f64> {
-  let over = |total: f64, shares: &[f64]| {
-    let sum = shares.iter().sum::<f64>();
-    let parts = shares.iter().map(|share| total * share / sum);
-    parts.collect::<Vec<_>>()
-  };
-  let mut v = Vec::with_capacity(spec.n_params());
-  if spec.mean == MeanSpec::Constant {
-    v.push(mean);
-  }
-  v.push(omega);
-  v.extend(over(alpha, &lags[0]));
-  if spec.has_gamma() {
-    v.extend(std::iter::repeat_n(0.0, spec.p));
-  }
-  v.extend(over(beta, &lags[1]));
-  v
 }

@@ -232,7 +232,7 @@ fn a_stop_is_worded_as_the_calibrators_word_theirs() {
   let said = |stop: Stop| stop.message(&names);
   assert_eq!(said(Stop::Converged), "converged");
   assert_eq!(said(Stop::NotStationary), "not stationary");
-  assert_eq!(said(Stop::Bound(0)), "stopped at the bound of theta");
+  assert_eq!(said(Stop::bound(0)), "stopped at the bound of theta");
   assert_eq!(said(Stop::Edge), "stopped at the edge of the law's support");
   let capped = Stop::Search(SolverStop::IterationCap);
   assert_eq!(said(capped), "iteration cap reached");
