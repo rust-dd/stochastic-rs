@@ -14,6 +14,7 @@ use stochastic_rs_distributions::special::gamma;
 
 use crate::pricing::fourier::Cumulants;
 use crate::pricing::fourier::FourierModelExt;
+use crate::pricing::fourier::expm1_over_complex;
 
 /// Within this of `α = 1` eq. (3)'s differences over `α − 1` cancel, and the `expm1` form holds the
 /// digits eq. (3) keeps beyond it; an mpmath scan finds the two forms equally accurate at the edge.
@@ -156,20 +157,6 @@ impl CgmysvParams {
       ((kappa_b - gamma) / (kappa_b + gamma)).ln() / gamma
     }
   }
-}
-
-/// `(e^w − 1)/w`, 1 at `w = 0`; its numerator `expm1(Re w)·cos(Im w) − 2 sin²(Im w/2)` plus
-/// `i·e^{Re w}·sin(Im w)`, with no `e^w − 1` subtraction.
-fn expm1_over_complex(w: Complex64) -> Complex64 {
-  if w == Complex64::new(0.0, 0.0) {
-    return Complex64::new(1.0, 0.0);
-  }
-  let (u, v) = (w.re, w.im);
-  let expm1 = Complex64::new(
-    u.exp_m1() * v.cos() - 2.0 * (0.5 * v).sin().powi(2),
-    u.exp() * v.sin(),
-  );
-  expm1 / w
 }
 
 impl FourierModelExt for CgmysvModel {
