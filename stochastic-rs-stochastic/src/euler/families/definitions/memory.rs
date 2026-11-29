@@ -244,7 +244,27 @@ macro_rules! euler_memory {
       bind sv_p = (((((((((av10 * ys_p + av9) * ys_p + av8) * ys_p + av7) * ys_p + av6) * ys_p + av5) * ys_p + av4) * ys_p + av3) * ys_p + av2) * ys_p + av1) * ys_p + av0;
       bind sm_p = ((((((((am10 * ys_p + am9) * ys_p + am8) * ys_p + am7) * ys_p + am6) * ys_p + am5) * ys_p + am4) * ys_p + am3) * ys_p + am2) * ys_p + am1;
       bind d_p = pow(xs_p, negate(al - lit(2.0)));
-      bind f_p = recip(xl_p + a1 - a1 / (xl_p + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0) / (xl_p + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0) / (xl_p + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0) / (xl_p + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0) / (xl_p + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0) / (xl_p + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0) / (xl_p + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0) / (xl_p + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0) / (xl_p + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0) / (xl_p + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0) / (xl_p + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0) / (xl_p + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0) / (xl_p + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0) / (xl_p + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0) / (xl_p + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0) / (xl_p + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0) / (xl_p + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0) / (xl_p + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0) / (xl_p + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0) / (xl_p + a1 + lit(40.0))))))))))))))))))))));
+      bind f_p = recip(xl_p + a1 - a1
+        / (xl_p + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0)
+        / (xl_p + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0)
+        / (xl_p + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0)
+        / (xl_p + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0)
+        / (xl_p + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0)
+        / (xl_p + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0)
+        / (xl_p + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0)
+        / (xl_p + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0)
+        / (xl_p + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0)
+        / (xl_p + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0)
+        / (xl_p + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0)
+        / (xl_p + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0)
+        / (xl_p + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0)
+        / (xl_p + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0)
+        / (xl_p + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0)
+        / (xl_p + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0)
+        / (xl_p + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0)
+        / (xl_p + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0)
+        / (xl_p + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0)
+        / (xl_p + a1 + lit(40.0))))))))))))))))))))));
       bind q_p = sc * pow(lambda_plus, negate(al));
       bind g_p = q_p * exp(negate(xl_p));
       bind in_p = leq(x_p, lit(1.0));
@@ -264,7 +284,27 @@ macro_rules! euler_memory {
       bind sv_m = (((((((((av10 * ys_m + av9) * ys_m + av8) * ys_m + av7) * ys_m + av6) * ys_m + av5) * ys_m + av4) * ys_m + av3) * ys_m + av2) * ys_m + av1) * ys_m + av0;
       bind sm_m = ((((((((am10 * ys_m + am9) * ys_m + am8) * ys_m + am7) * ys_m + am6) * ys_m + am5) * ys_m + am4) * ys_m + am3) * ys_m + am2) * ys_m + am1;
       bind d_m = pow(xs_m, negate(al - lit(2.0)));
-      bind f_m = recip(xl_m + a1 - a1 / (xl_m + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0) / (xl_m + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0) / (xl_m + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0) / (xl_m + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0) / (xl_m + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0) / (xl_m + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0) / (xl_m + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0) / (xl_m + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0) / (xl_m + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0) / (xl_m + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0) / (xl_m + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0) / (xl_m + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0) / (xl_m + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0) / (xl_m + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0) / (xl_m + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0) / (xl_m + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0) / (xl_m + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0) / (xl_m + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0) / (xl_m + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0) / (xl_m + a1 + lit(40.0))))))))))))))))))))));
+      bind f_m = recip(xl_m + a1 - a1
+        / (xl_m + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0)
+        / (xl_m + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0)
+        / (xl_m + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0)
+        / (xl_m + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0)
+        / (xl_m + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0)
+        / (xl_m + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0)
+        / (xl_m + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0)
+        / (xl_m + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0)
+        / (xl_m + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0)
+        / (xl_m + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0)
+        / (xl_m + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0)
+        / (xl_m + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0)
+        / (xl_m + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0)
+        / (xl_m + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0)
+        / (xl_m + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0)
+        / (xl_m + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0)
+        / (xl_m + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0)
+        / (xl_m + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0)
+        / (xl_m + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0)
+        / (xl_m + a1 + lit(40.0))))))))))))))))))))));
       bind q_m = sc * pow(lambda_minus, negate(al));
       bind g_m = q_m * exp(negate(xl_m));
       bind in_m = leq(x_m, lit(1.0));
