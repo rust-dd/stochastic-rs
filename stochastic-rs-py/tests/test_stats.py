@@ -85,7 +85,7 @@ def test_fukasawa_hurst_says_whether_its_search_converged():
     i = np.arange(300)
     log_rv = ((i * 37) % 101) / 101.0 - 0.5 + 0.01 * i
     fit = sr.FukasawaHurst.from_log_rv(log_rv, 1, 1.0 / 250.0)
-    assert fit.converged is True and fit.message == "converged"
+    assert fit.converged is False and fit.message == "stopped at the bound of nu"
 
 
 def test_garch_fit_recovers_persistence_below_one():

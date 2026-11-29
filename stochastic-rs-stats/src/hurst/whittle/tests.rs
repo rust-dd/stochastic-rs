@@ -86,6 +86,29 @@ fn simulate_log_rv_from(
   log_rv
 }
 
+/// Log RV of `m` returns a day at the day's first value of a fractional OU log variance sampled
+/// on the returns' grid.
+fn simulate_held_log_rv(true_h: f64, m: usize, n_days: usize, delta: f64, seed: u64) -> Vec<f64> {
+  let fou = Fou::new(
+    true_h,
+    0.001,
+    -3.2,
+    1.0,
+    n_days * m + 1,
+    Some(-3.2),
+    Some(n_days as f64 * delta),
+    Deterministic::new(seed),
+  );
+  let log_variance: Array1<f64> = fou.sample();
+  let mut normals = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(0x7717 + seed));
+  let dt = delta / m as f64;
+  let day = |day: usize| {
+    let squares = (0..m).map(|_| normals.sample().powi(2)).sum::<f64>();
+    (log_variance[day * m].exp() * dt * squares).ln()
+  };
+  (0..n_days).map(day).collect()
+}
+
 #[test]
 fn estimate_h_from_simulated_rv() {
   let true_h = 0.3_f64;
@@ -244,14 +267,17 @@ fn a_non_finite_objective_is_a_numerical_error() {
   );
 }
 
-/// L-BFGS-B stops on a tolerance from the grid's point on an ordinary log-RV path.
+/// The noise term alone fits this sawtooth on a trend, so `ν` rests on the low end of its box:
+/// L-BFGS-B stops there on a tolerance, and the fit names the bound.
 #[test]
-fn the_fit_says_its_search_converged() {
+fn an_estimate_on_the_low_end_of_nu_names_the_bound() {
+  let (delta, low) = (1.0 / 250.0_f64, 0.01);
   let log_rv =
     Array1::from_iter((0..300).map(|i| ((i * 37 % 101) as f64 / 101.0 - 0.5) + 0.01 * i as f64));
-  let fit = Whittle::new(1, 1.0 / 250.0).fit(log_rv.view()).unwrap();
-  assert!(fit.converged, "{fit:?}");
-  assert_eq!(fit.message, "converged");
+  let fit = Whittle::new(1, delta).fit(log_rv.view()).unwrap();
+  assert_eq!(fit.eta, low / delta.powf(fit.hurst));
+  assert!(!fit.converged, "{fit:?}");
+  assert_eq!(fit.message, "stopped at the bound of nu");
 }
 
 /// On this path the corrections lift the refined objective above the grid's uncorrected one, for
@@ -264,6 +290,7 @@ fn the_refined_point_is_kept_whatever_the_grid_reads() {
     .fit(ArrayView1::from(&log_rv))
     .unwrap();
   assert!(fit.converged, "{fit:?}");
+  assert_eq!(fit.message, "converged");
   assert!((fit.hurst - 0.2117).abs() < 5e-4, "{fit:?}");
 }
 
@@ -291,6 +318,20 @@ fn the_periodogram_over_the_fitted_density_has_unit_mean() {
   assert!((mean - 1.0).abs() < 0.02, "{mean}");
 }
 
+/// A log variance with `H = 0.6` is smoother than the box admits: the estimate is the box's upper
+/// end, which the fit names whatever a step off it gains.
+#[test]
+fn an_estimate_on_an_end_of_the_box_names_the_bound() {
+  let (m, delta) = (72, 1.0 / 250.0);
+  let log_rv = simulate_held_log_rv(0.6, m, 1000, delta, 2);
+  let fit = Whittle::new(m, delta)
+    .fit(ArrayView1::from(&log_rv))
+    .unwrap();
+  assert_eq!(fit.hurst, 0.495);
+  assert!(!fit.converged, "{fit:?}");
+  assert_eq!(fit.message, "stopped at the bound of hurst");
+}
+
 /// A search that ends on its iteration cap or without progress is worded as it stopped, with no
 /// walk beside it; a converged one off its optimum on a bound names the bound.
 #[test]
@@ -301,12 +342,12 @@ fn a_search_that_did_not_converge_keeps_its_word() {
     (SolverStop::IterationCap, "iteration cap reached"),
     (SolverStop::NoProgress, "no numerical progress"),
   ] {
-    let (stop, best) = verdict(&problem, &[0.2, 1.0], search);
+    let (stop, gain) = verdict(&problem, &[0.2, 1.0], search);
     assert_eq!(stop.message(&names), words);
-    assert_eq!(best, [0.2, 1.0]);
+    assert_eq!(gain, None);
   }
   let (at, _, _) = run_lbfgs(&problem, &[0.2, 1.0]);
-  let (stop, best) = verdict(&problem, &[at[0], 12.0], SolverStop::Converged);
+  let (stop, gain) = verdict(&problem, &[at[0], 12.0], SolverStop::Converged);
   assert_eq!(stop.message(&names), "stopped at the bound of nu");
-  assert!(best[1] < 12.0, "{best:?}");
+  assert!(gain.is_some_and(|best| best[1] < 12.0));
 }

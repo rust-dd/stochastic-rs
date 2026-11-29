@@ -47,8 +47,8 @@ pub struct FukasawaFit {
   pub eta: f64,
   pub neg_log_lik: f64,
   pub nobs: usize,
-  /// L-BFGS-B stopped on a tolerance, and no step along `H` or `ν = η δ^H` gains `1e-7` in the
-  /// Whittle log-likelihood, the objective times its count of frequencies: stationary, not global.
+  /// L-BFGS-B stopped on a tolerance inside the fit's box of `H` and `ν = η δ^H`, and no step along
+  /// either gains `1e-7` in the objective times its count of frequencies: stationary, not global.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst` (or `nu`),
   /// `iteration cap reached`, `no numerical progress`…
@@ -416,11 +416,13 @@ fn run_lbfgs(problem: &WhittleProblem, start: &[f64]) -> (Vec<f64>, f64, SolverS
   (best, cost, stop)
 }
 
-/// The stop of a search that ended at `at`: the walks beside it in Whittle log-likelihood, the
-/// objective times its count of frequencies there, where the search converged; and their reading.
-fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, Vec<f64>) {
+/// The stop of a search that ended at `at`, an end of the box ahead of any other, and the point of
+/// a gain past the bar that the walks of a converged search read in Whittle log-likelihood.
+fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, Option<Vec<f64>>) {
+  let held = |i: &usize| at[*i] <= problem.lower[*i] || at[*i] >= problem.upper[*i];
   if search != SolverStop::Converged {
-    return (Stop::Search(search), at.to_vec());
+    let stop = (0..2).find(held).map_or(Stop::Search(search), Stop::Bound);
+    return (stop, None);
   }
   let WhittleProblem {
     pgram,
@@ -439,9 +441,12 @@ fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, V
   let axes = axes.collect::<Vec<_>>();
   let cost = |p: &[f64]| Some(count as f64 * problem.eval(p)).filter(|cost| cost.is_finite());
   let read = beside(cost, at, &axes, count);
-  let i = read.along;
-  let stop = read.stop(at[i] <= axes[i].low || at[i] >= axes[i].high);
-  (stop, read.best)
+  // A bound that a walk gains off is named ahead of one the estimate only rests on.
+  let stop = match read.stop(held(&read.along)) {
+    Stop::Bound(i) => Stop::Bound(i),
+    stop => (0..2).find(held).map_or(stop, Stop::Bound),
+  };
+  (stop, (read.gain > read.bar()).then_some(read.best))
 }
 
 fn run_estimate(
@@ -502,10 +507,8 @@ fn run_estimate(
   // A step beside the estimate gains: the search runs again from that step's point, and the
   // lower objective stays.
   for _ in 0..RESEATS {
-    if !matches!(stop, Stop::NotStationary | Stop::Bound(_)) {
-      break;
-    }
-    let (next, lower, search) = run_lbfgs(&problem, &gain);
+    let Some(from) = gain else { break };
+    let (next, lower, search) = run_lbfgs(&problem, &from);
     if lower >= cost {
       break;
     }
