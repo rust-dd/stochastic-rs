@@ -1,5 +1,5 @@
-//! The global solve on the pillars `0.5, 1, 1.5, 2, 29.5, 30`, where Gauss–Seidel sweeps
-//! oscillate: every ladder that has a curve builds, and one that has none names the solve.
+//! The global solve where Gauss–Seidel sweeps stop halving: a curve it returns reprices every
+//! quote, and where Newton reaches none the error names the solve, not a quote.
 
 use ndarray::array;
 
@@ -56,7 +56,7 @@ fn uneven(method: InterpolationMethod) -> Vec<(usize, Ladder)> {
 }
 
 /// At 2 bp of noise each of the 36 ladders has a curve; the first pass misses a quote by up to
-/// 1,800 bp there, and the sweeps settle on 5 (cubic) and 32 (monotone convex).
+/// 20.5 bp there, and the sweeps settle on 4 (cubic) and 25 (monotone convex).
 #[test]
 fn every_uneven_ladder_at_two_basis_points_builds_and_reprices() {
   for method in GLOBAL {

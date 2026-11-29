@@ -1,9 +1,9 @@
 //! Newton on every node at once, for a ladder whose Gauss–Seidel sweeps do not contract: steps in
 //! the nodes' logarithms, each halved until the misses' norm falls.
 //!
-//! Reference: Moré, Garbow & Hillstrom (1980), MINPACK-1 `fdjac1`, ANL-80-74, DOI 10.2172/6997568
+//! Reference: Moré et al. (1980), MINPACK-1 `fdjac1`, ANL-80-74, DOI 10.2172/6997568
 //! Reference: Kelley (2023), arXiv:2307.16051, eq. (1.6)
-//! Reference: Armijo (1966), Pacific J. Math. 16(1), 1–3, Cor. 2, DOI 10.2140/pjm.1966.16.1
+//! Reference: Armijo (1966), Pac. J. Math. 16(1), 1–3, Cor. 2's halving, DOI 10.2140/pjm.1966.16.1
 
 use ndarray::Array1;
 use ndarray::Array2;
@@ -18,7 +18,7 @@ use crate::curves::types::CurvePoint;
 use crate::curves::types::InterpolationMethod;
 use crate::traits::RealExt;
 
-/// Five times the steps of the hardest fuzz ladder that has a curve; one with none stalls sooner.
+/// Bounds each run's work; a forward-difference run that reaches it hands over to a central one.
 const MAX_STEPS: usize = 50;
 
 /// Newton off a forward-difference Jacobian, and from where those steps stop short of the quotes
