@@ -32,6 +32,8 @@
 //! F(x)=\cfrac{1}{x+\alpha+1-\cfrac{1\,(\alpha+1)}
 //! {x+\alpha+3-\cfrac{2\,(\alpha+2)}{x+\alpha+5-\cdots}}}
 //! $$
+//!
+//! Reference: DLMF §8.9, eq. 8.9.2 at `a = −α`, in its even part (the fraction), dlmf.nist.gov/8.9
 
 use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
