@@ -424,8 +424,11 @@ fn pin_end(limit: &Limit, i: usize, at: &[f64], coordinates: &[Coordinate]) -> f
     let other = &coordinates[held];
     (0.5 * (other.low + other.high) + SHAPE_FOLDS - at[held]).max(0.0)
   });
-  let toward = (limit.at - at[i]).signum();
-  at[i] + toward * (limit.at - at[i]).abs().min(room)
+  // `at[i] + (limit.at - at[i])` can round past the limit, out of the box and of every value.
+  if room >= (limit.at - at[i]).abs() {
+    return limit.at;
+  }
+  at[i] + (limit.at - at[i]).signum() * room
 }
 
 /// Whether each coordinate has a limit whose pin ends within [`SCREEN`] standard errors of `at`

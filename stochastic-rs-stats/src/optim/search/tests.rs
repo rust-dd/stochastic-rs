@@ -192,6 +192,23 @@ fn the_screen_skips_a_limit_far_in_standard_errors_and_reads_a_near_one() {
   assert_eq!(screened(&shelf, &at, &coordinates), [false, true]);
 }
 
+/// `a + |end − a|` rounds one unit past this end, out of the box, where the limit has no value.
+#[test]
+fn a_pin_ends_on_its_limit_where_the_sum_rounds_past_it() {
+  let coordinates = [Coordinate::log(-4.605552875147711).diverging(0)];
+  let (limit, high) = (&coordinates[0].limits[0], coordinates[0].high);
+  assert_eq!(pin_end(limit, 0, &[8.531136152376552], &coordinates), high);
+}
+
+/// A held limit with the room to reach its end ends on it; with less, the room short of it.
+#[test]
+fn a_held_pin_ends_on_its_limit_or_its_room_short_of_it() {
+  let coordinates = [Coordinate::log(28.3).fading(1), Coordinate::log(0.0)];
+  let (limit, low) = (&coordinates[0].limits[0], coordinates[0].low);
+  assert_eq!(pin_end(limit, 0, &[32.0, -30.0], &coordinates), low);
+  assert_eq!(pin_end(limit, 0, &[32.0, 0.0], &coordinates), 14.0);
+}
+
 /// A stage that ran into its cap hands on no converged point, and says so.
 #[test]
 fn a_capped_stage_is_reported() {
