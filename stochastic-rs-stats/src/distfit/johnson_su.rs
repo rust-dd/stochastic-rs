@@ -246,14 +246,14 @@ mod tests {
   use super::arc_difference;
 
   /// Two arcs `1e-3` apart at `1e12` agree to their last digits; their difference is `d/√(1+q²)`
-  /// to its second order, `5e-16` of it, where subtracting them keeps a digit or two.
+  /// to its second order, `5e-16` of it, where subtracting them gives a whole number of ulps of 28.
   #[test]
   fn the_difference_of_two_far_arcs_keeps_its_digits() {
     let (q, d) = (1e12_f64, 1e-3);
     let exact = d / q.hypot(1.0);
     let read = arc_difference(q + d, q, d);
     assert!((read / exact - 1.0).abs() < 1e-14, "{read} against {exact}");
-    assert!(((q + d).asinh() - q.asinh()) / exact - 1.0 > 1e-3);
+    assert!((((q + d).asinh() - q.asinh()) / exact - 1.0).abs() > 1e-3);
     for (p, q) in [(0.5, -0.25), (3.0, 1.0), (-2.0, -7.0), (0.0, 4.0)] {
       let direct = f64::asinh(p) - f64::asinh(q);
       let read = arc_difference(p, q, p - q);
