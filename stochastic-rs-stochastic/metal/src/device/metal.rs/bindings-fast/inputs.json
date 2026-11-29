@@ -1,6 +1,6 @@
 {
   "format": 3,
-  "artifact": "25599a6a6c2be68c9422a749afc92e60e9c3fb6ebcdfcf2f603f6ad03ea8fb53",
+  "artifact": "f08f4d2e41b9e960d1439c6cad7f03c138695ffa15993facb23110ae8d568705",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
@@ -49,7 +49,7 @@
     "src/euler/families/definitions/diffusions.rs": "3fbf38dfdf90a2d9b6d8a75c8fe5b15dcae7b02355e0a4b25fdf5b90ee35c17c",
     "src/euler/families/definitions/jump_schemes.rs": "e692823dd0d1ce16cd8f1abb62dde40e75c1731d200e88ad6f9581e62f56b4d1",
     "src/euler/families/definitions/lifts.rs": "af2317c9a7b710a2b6eb759470525dc5a3e1b565a09c2f60825861cd0c28a973",
-    "src/euler/families/definitions/memory.rs": "229d4ee7ded624618e3915f2916eb55c4dd7ed83e4aa132fca5d7aa93d7e186f",
+    "src/euler/families/definitions/memory.rs": "512f6cc0122eb1f4fe6cc442e5372f0cbaf0e17da94bbe73f471ef2a8186c0cf",
     "src/euler/families/definitions/mod.rs": "8b09cf2f4dd0485d1fd4ac7689d3c5e61b9f227bfe925fd9834ffc105234010e",
     "src/euler/families/definitions/multifactor.rs": "1158c20bfc880979b6083cde33965b8f271c196f0219b235e8451c5eca580126",
     "src/euler/families/definitions/systems.rs": "8b056d72dae2ba38a09b1f4bca30ffc9cf1c275e84bdb355cea6614b2c18868d",
