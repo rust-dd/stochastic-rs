@@ -110,6 +110,27 @@ fn a_fit_with_its_initial_distribution_on_the_wrong_state_runs_on() {
   assert!((0.0..2.0 * tol).contains(&ahead), "{ahead:e}");
 }
 
+/// A state the initial distribution excludes has `γ₁/π = 0/0`, which the reading of `π` leaves out.
+#[test]
+fn a_model_that_excludes_a_state_from_its_start_converges() {
+  let (y, tol) = (two_regimes(0x4000_0001), 1e-6);
+  let (mean, sd) = (y.mean().unwrap(), y.std(1.0));
+  let mut hmm = GaussianHmm::new(
+    array![1.0, 0.0],
+    array![[0.9, 0.1], [0.1, 0.9]],
+    array![mean - 0.25 * sd, mean + 0.25 * sd],
+    array![0.6 * sd, 1.4 * sd],
+  );
+  let fit = hmm.baum_welch(y.view(), 200, tol).unwrap();
+  assert!(fit.converged, "{fit:?}");
+  let ahead = hmm
+    .baum_welch(y.view(), 10_000, 0.0)
+    .unwrap()
+    .log_likelihood
+    - fit.log_likelihood;
+  assert!((0.0..2.0 * tol).contains(&ahead), "{ahead:e}");
+}
+
 /// A state that takes twelve equal observations has no variance to estimate but the floor's.
 #[test]
 fn a_state_on_the_variance_floor_reads_the_bound() {
