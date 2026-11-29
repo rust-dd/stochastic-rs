@@ -19,8 +19,8 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Spreads about the mean that hold `ξ`, `ε^{−1/4}`: `γ` and `δ` grow fifty times as fast, and
-/// their rounding enters each score. A law past them is normal to `n/9e7` in log-likelihood.
+/// Spreads about the mean that hold `ξ`, `ε^{−1/4}`: `γ` and `δ asinh` grow up to 45 times as fast
+/// and their rounding enters each score. A law past them is normal to `n/9e7` in log-likelihood.
 const REACH: f64 = 8192.0;
 
 /// Spreads past an end of the sample at which a log-normal branch's starts put their threshold.
