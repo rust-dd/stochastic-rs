@@ -52,7 +52,6 @@ impl CgmyFourier {
     }
   }
 
-  /// `form`'s factor `CΓ(−Y)`, `−CΓ(1 − Y)` or `CΓ(2 − Y)/Y`; NaN at `Y ≥ 2`.
   fn scale(&self, form: Form) -> f64 {
     let y = self.y;
     if y >= 2.0 {

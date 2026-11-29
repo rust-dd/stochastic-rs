@@ -1,5 +1,5 @@
-//! The characteristic-function pricers against references computed outside the crate: mpmath at
-//! 30 digits, each value written beside its cell `(s, k, r, q, τ)`.
+//! The characteristic-function pricers against references computed outside the crate (mpmath, and
+//! one Monte Carlo of the `Cgmy` process), each value written beside its cell.
 
 use stochastic_rs_quant::OptionType;
 use stochastic_rs_quant::pricing::fourier::BsmFourier;
