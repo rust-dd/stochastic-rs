@@ -348,7 +348,7 @@ fn stochastic_volatility_cgmy_agrees_with_the_cpu_law() {
     "SV-CGMY variance spread",
   );
   let iqr = |paths: &[[Array1<f32>; 2]], at: usize| {
-    let mut values: Vec<f64> = paths.iter().map(|p| p[0][at] as f64).collect();
+    let mut values = paths.iter().map(|p| p[0][at] as f64).collect::<Vec<f64>>();
     values.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
     values[values.len() * 3 / 4] - values[values.len() / 4]
   };
