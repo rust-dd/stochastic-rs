@@ -12,6 +12,7 @@ use crate::input::reject_constant;
 use crate::input::validate;
 use crate::optim::certificate::Stop;
 use crate::optim::certificate::rounding;
+use crate::traits::RealExt;
 
 impl GaussianHmm {
   /// Baum–Welch EM, up to `max_iter` updates, until [`HmmFit::converged`]; panics as `new`; `Err`,
@@ -40,15 +41,10 @@ impl GaussianHmm {
     let mut recent = [f64::NAN; 3];
     let mut iterations = 0;
     let stop = loop {
-      // At the cap the last update's log-likelihood is all that is left to read.
-      let (expectations, ll) = if iterations == max_iter {
-        (None, self.log_likelihood(observations))
-      } else if self.in_log_space() {
-        let (gamma, xi_sum, ll) = self.log_expectations(observations);
-        (Some((gamma, xi_sum)), ll)
+      let (gamma, xi_sum, ll) = if self.in_log_space() {
+        self.log_expectations(observations)
       } else {
-        let (gamma, xi_sum, ll) = self.expectations(observations);
-        (Some((gamma, xi_sum)), ll)
+        self.expectations(observations)
       };
       if !ll.is_finite() {
         return Err(StatsError::Numerical {
@@ -56,12 +52,13 @@ impl GaussianHmm {
         });
       }
       recent = [recent[1], recent[2], ll];
-      if settled(recent, tol, rounding(ll, n)) {
+      let noise = rounding(ll, n);
+      if settled(recent, tol, noise) && self.initial_gain(&gamma) <= tol.max(noise) {
         break Stop::Converged;
       }
-      let Some((gamma, xi_sum)) = expectations else {
+      if iterations == max_iter {
         break Stop::Capped;
-      };
+      }
       self.reestimate(observations, &gamma, &xi_sum, variance_floor)?;
       iterations += 1;
     };
@@ -75,6 +72,13 @@ impl GaussianHmm {
       converged: stop.converged(),
       message: stop.message(&names),
     })
+  }
+
+  /// What the best one-state initial distribution gains in log-likelihood, `ln max_s γ_1(s)/π_s`
+  /// over the states `π` admits: the likelihood is linear in `π`, whose update stalls near a zero.
+  fn initial_gain(&self, gamma: &Array2<f64>) -> f64 {
+    let admitted = (0..self.n_states()).filter(|s| self.initial[*s] > 0.0);
+    f64::max_or_nan_fold(admitted.map(|s| gamma[[0, s]] / self.initial[s])).ln()
   }
 
   /// Rabiner's reestimates (40a) to (40c) from `γ` and `Σ_t ξ_t`, a variance held at the floor;

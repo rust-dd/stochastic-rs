@@ -59,6 +59,57 @@ fn a_slow_fit_converges_with_tol_left() {
   assert!((0.0..2.0 * tol).contains(&ahead), "{ahead:e}");
 }
 
+/// A quiet and a loud regime of 250 points from splitmix64 uniforms, the loud one a third of
+/// the starts.
+fn two_regimes(seed: u64) -> Array1<f64> {
+  let mut state = seed;
+  let mut uniform = || {
+    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+  };
+  let (stay, means, stds) = ([0.95, 0.90], [0.05, -0.10], [0.5, 1.5]);
+  let mut regime = usize::from(uniform() < 1.0 / 3.0);
+  Array1::from_iter((0..250).map(|_| {
+    let (u1, u2) = (uniform(), uniform());
+    let normal = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
+    let x = means[regime] + stds[regime] * normal;
+    if uniform() > stay[regime] {
+      regime = 1 - regime;
+    }
+    x
+  }))
+}
+
+/// From the sample's two ends EM slows to gains of `2.5e-7` with its initial distribution on the
+/// wrong state, `0.47` under the other: the fit runs on to the point further updates keep.
+#[test]
+fn a_fit_with_its_initial_distribution_on_the_wrong_state_runs_on() {
+  let (y, tol) = (two_regimes(0x4000_0006), 1e-6);
+  let (low, high) = y
+    .iter()
+    .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| {
+      (l.min(*v), h.max(*v))
+    });
+  let sd = y.std(1.0);
+  let mut hmm = GaussianHmm::new(
+    array![0.5, 0.5],
+    array![[0.5, 0.5], [0.5, 0.5]],
+    array![high, low],
+    array![sd, sd],
+  );
+  let fit = hmm.baum_welch(y.view(), 200, tol).unwrap();
+  assert!(fit.converged, "{fit:?}");
+  let ahead = hmm
+    .baum_welch(y.view(), 10_000, 0.0)
+    .unwrap()
+    .log_likelihood
+    - fit.log_likelihood;
+  assert!((0.0..2.0 * tol).contains(&ahead), "{ahead:e}");
+}
+
 /// A state that takes twelve equal observations has no variance to estimate but the floor's.
 #[test]
 fn a_state_on_the_variance_floor_reads_the_bound() {
