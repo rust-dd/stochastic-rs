@@ -19,7 +19,7 @@ use crate::QuantError;
 use crate::traits::RealExt;
 
 /// The pseudo-discount factor at the swap's maturity that sets its value on `discount` to zero, at
-/// `place`; `Optimizer` when no root is found.
+/// `place`, or that value for `Place::Miss`; `Optimizer` when no root is found.
 pub(super) fn swap_node<T: RealExt>(
   place: Place<'_, T>,
   rate: T,
@@ -54,13 +54,18 @@ pub(super) fn swap_node<T: RealExt>(
       let trial = points.iter().copied().chain([node]).collect::<Vec<_>>();
       (trial, points.len(), guess)
     }
-    Place::At(curve, slot) => (curve.to_vec(), slot, curve[slot].discount_factor),
+    Place::At(curve, slot) | Place::Miss(curve, slot) => {
+      (curve.to_vec(), slot, curve[slot].discount_factor)
+    }
   };
-  let residual = |p: T| {
+  let mut residual = |p: T| {
     trial[slot].discount_factor = p;
     let floating = floating_leg_pv((start, float_times), &discounts, &trial, method);
     (floating - fixed_pv, None)
   };
+  if matches!(place, Place::Miss(..)) {
+    return Ok(residual(guess).0);
+  }
   trial_node(guess, residual).ok_or_else(|| QuantError::Optimizer {
     what: "bootstrap",
     reason: format!(
