@@ -211,7 +211,7 @@ fn a_nonconverged_multistart_fit_reports_converged_false_and_is_not_accepted() {
 }
 
 /// Blocks of one variance have no latent innovation to estimate: `q` rests on its bound, which
-/// the fit names, where rc.5's simplex read its own spread as a convergence.
+/// the fit names, whatever spread its simplex stops on.
 #[test]
 fn a_fit_on_a_bound_of_its_box_names_the_bound() {
   let still = LogRealizedVarianceParameters {

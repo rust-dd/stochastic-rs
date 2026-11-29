@@ -4,7 +4,7 @@
 //!
 //! Reference: Baum et al. (1970), Ann. Math. Statist. 41(1), 164-171, DOI: 10.1214/aoms/1177697196
 //! Reference: Rabiner (1989), Proceedings of the IEEE 77(2), 257-286, DOI: 10.1109/5.18626
-//! Reference: Franczak, Browne & McNicholas (2012), arXiv:1207.1727, §3.4.1: Aitken's stopping rule
+//! Reference: Franczak et al. (2014), IEEE TPAMI 36(6), DOI 10.1109/TPAMI.2013.216
 
 use ndarray::Array1;
 use ndarray::Array2;

@@ -122,8 +122,8 @@ fn ar_path() -> Array1<f64> {
   Array1::from(families(3, 100).swap_remove(2).1)
 }
 
-/// rc.5's search stopped inside at `−217.8827` as converged, 3.28 under rc.4 at the `1e-6` scale;
-/// the ridge runs on to the log-normal law, which the fit reaches and names.
+/// A simplex's own stop leaves this fit inside at `−217.8827`; its ridge runs on to the log-normal
+/// law, which the fit reaches and names, at one likelihood whatever the scale.
 #[test]
 fn johnson_su_follows_its_ridge_to_the_log_normal_law() {
   let fit = fit_johnson_su(ar_path().view()).unwrap();

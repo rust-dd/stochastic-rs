@@ -46,7 +46,7 @@ impl PyFukasawaHurst {
     self.inner.converged
   }
 
-  /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst`…
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst` (or `nu`)…
   #[getter]
   fn message(&self) -> &str {
     &self.inner.message

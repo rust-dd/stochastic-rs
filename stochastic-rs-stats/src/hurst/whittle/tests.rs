@@ -280,8 +280,8 @@ fn an_estimate_on_the_low_end_of_nu_names_the_bound() {
   assert_eq!(fit.message, "stopped at the bound of nu");
 }
 
-/// On this path the corrections lift the refined objective above the grid's uncorrected one, for
-/// which rc.5 kept the grid's point, `H = 0.21`, as converged: the refined point is the estimate.
+/// On this path the corrections lift the refined objective above the grid's uncorrected one at
+/// `H = 0.21`: the two are not compared, and the refined point is the estimate.
 #[test]
 fn the_refined_point_is_kept_whatever_the_grid_reads() {
   let (m, delta) = (72, 1.0 / 250.0);

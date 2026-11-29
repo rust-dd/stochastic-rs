@@ -8,7 +8,6 @@
 //! $$
 //!
 //! §3.2's Paxson spectral sum, the low-frequency terms `A¹`, `A²` (eq. 16), L-BFGS-B from a grid.
-//! Eq. (8)'s `n U_n` is the sum over the Fourier frequencies, the unit the fit's verdict reads.
 //!
 //! Reference: Fukasawa, Takabatake & Westphal (2019), "Is Volatility Rough?", arXiv:1905.04852
 
