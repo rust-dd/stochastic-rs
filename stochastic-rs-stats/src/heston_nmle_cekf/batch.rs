@@ -31,8 +31,8 @@ pub struct HestonNmleCekfConfig {
   pub r: f64,
   pub delta: f64,
   pub max_iters: usize,
-  /// The distance [`HestonNmleCekfFit::converged`] bounds: a share of `kappa`, `theta` and
-  /// `sigma`, absolute for `rho`.
+  /// The bar on the distance left that [`HestonNmleCekfFit::converged`] estimates: a share of
+  /// `kappa`, `theta` and `sigma`, absolute for `rho`.
   pub tol: f64,
   /// The refit's weight in each blend, in `[0, 1]`.
   pub param_damping: f64,
@@ -88,8 +88,8 @@ pub struct HestonNmleCekfFit {
   pub cov_path: Array1<f64>,
   /// Damped updates applied to the first iterate.
   pub iterations: usize,
-  /// Each parameter's last damped move over one minus its rate, what the map's linear regime
-  /// leaves to the fixed point, is under `tol`, and the refit holds `rho` off the batch's bound.
+  /// Each parameter's last damped move over one minus its rate, what the map leaves to the fixed
+  /// point at one steady rate, is under `tol`, and the refit holds `rho` off the batch's bound.
   pub converged: bool,
   /// `converged`, `stopped at the bound of rho`, `iteration cap reached`, or `solver failed` where
   /// a refit is not a number.
