@@ -67,6 +67,9 @@ impl CgmyFourier {
   }
 
   fn term(&self, form: Form, w: Complex64) -> Complex64 {
+    if w == Complex64::new(0.0, 0.0) {
+      return Complex64::from(self.real_term(form, 0.0));
+    }
     match form {
       Form::Power => w.powf(self.y),
       Form::BesideZero => {
@@ -83,7 +86,9 @@ impl CgmyFourier {
   fn real_term(&self, form: Form, x: f64) -> f64 {
     match form {
       Form::Power => x.powf(self.y),
-      Form::BesideZero => x.ln() * expm1_over(self.y * x.ln()),
+      Form::BesideZero => pow_m1_over(x, self.y),
+      // `(x^Y − x)/(Y − 1)` is 0 at `x = 0`, where `x ln x` is `0·∞`.
+      Form::BesideOne if x == 0.0 => 0.0,
       Form::BesideOne => x * x.ln() * expm1_over((self.y - 1.0) * x.ln()),
     }
   }
@@ -108,12 +113,19 @@ impl CgmyFourier {
   fn jump_mean(&self, form: Form) -> f64 {
     let (c, y) = (self.c, self.y);
     if matches!(form, Form::BesideOne) {
-      let rate = |x: f64| x.ln() * expm1_over((y - 1.0) * x.ln());
-      -c * gamma(2.0 - y) * (rate(self.m) - rate(self.g))
+      -c * gamma(2.0 - y) * (pow_m1_over(self.m, y - 1.0) - pow_m1_over(self.g, y - 1.0))
     } else {
       c * gamma(1.0 - y) * (self.m.powf(y - 1.0) - self.g.powf(y - 1.0))
     }
   }
+}
+
+/// `(x^z − 1)/z` as `ln x·expm1(z ln x)/(z ln x)`, which at `x = 0` is `∞·0`: there its limit.
+fn pow_m1_over(x: f64, z: f64) -> f64 {
+  if x == 0.0 {
+    return (x.powf(z) - 1.0) / z;
+  }
+  x.ln() * expm1_over(z * x.ln())
 }
 
 impl FourierModelExt for CgmyFourier {
@@ -240,6 +252,64 @@ mod tests {
     let got = cgmy(1.0, 0.0).price_call(100.0, 90.0, 0.03, 0.01, 1.0);
     let want = vg.price_call(100.0, 90.0, 0.03, 0.01, 1.0);
     assert!((got - want).abs() < 1e-12, "call {got} vs {want}");
+  }
+
+  /// At `M = 1` the compensator's `M − 1` is zero, and at `G = 0` a term of the exponent and of
+  /// the mean: inside the bands each takes Theorem 1's value there, mpmath's at 40 digits.
+  #[test]
+  fn cgmy_holds_its_terms_at_a_zero_argument_beside_the_poles() {
+    let failures = [
+      (
+        0.3,
+        5.0,
+        1.0,
+        0.95,
+        -0.3326556624513027,
+        [0.7992108160619774, -0.3108081877676748],
+      ),
+      (
+        0.3,
+        5.0,
+        1.0,
+        1.05,
+        -0.3262990581230094,
+        [0.7882908155758402, -0.29972743262869195],
+      ),
+      (
+        1.0,
+        5.0,
+        1.0,
+        0.05,
+        -19.61644370910457,
+        [0.3914186219568815, -0.5731136074353361],
+      ),
+      (
+        0.3,
+        0.0,
+        10.0,
+        1.05,
+        -5.911956814094089,
+        [0.6185085256236682, -0.022681775426544846],
+      ),
+    ]
+    .into_iter()
+    .filter_map(|(c, g, m, y, c1, [re, im])| {
+      let model = CgmyFourier { c, g, m, y };
+      let got = (
+        model.cumulants(1.0).c1,
+        model.chf(1.0, Complex64::new(1.0, 0.0)),
+      );
+      let held =
+        (got.0 - c1).abs() < 1e-12 * c1.abs() && (got.1 - Complex64::new(re, im)).norm() < 1e-13;
+      (!held).then(|| {
+        format!(
+          "(G, M, Y) = ({g}, {m}, {y}): c1 {}, chf {} vs {c1}, {re} {im}i",
+          got.0, got.1
+        )
+      })
+    })
+    .collect::<Vec<_>>();
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
   }
 
   /// Beside `Y = 2` the exponent is of order `1e8`, read over `t = 1e-9` against mpmath; from
