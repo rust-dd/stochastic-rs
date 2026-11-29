@@ -75,22 +75,18 @@ impl<T: FourierModelExt> crate::traits::ModelPricer for T {
 /// [`LewisPricer::price_call`] is the vanilla European call on the forward $Se^{(r-q)\tau}$.
 impl<T: FourierModelExt> crate::traits::VanillaEuropeanCall for T {}
 
-pub(crate) fn gamma_neg_y(y: f64) -> f64 {
-  if y.abs() < 1e-8 {
-    return 1e15;
+/// `(e^w − 1)/w`, 1 at `w = 0`; its numerator `expm1(Re w)·cos(Im w) − 2 sin²(Im w/2)` plus
+/// `i·e^{Re w}·sin(Im w)`, with no `e^w − 1` subtraction.
+pub(crate) fn expm1_over_complex(w: Complex64) -> Complex64 {
+  if w == Complex64::new(0.0, 0.0) {
+    return Complex64::new(1.0, 0.0);
   }
-  if y < 0.0 {
-    return stochastic_rs_distributions::special::gamma(-y);
-  }
-  if (y - 1.0).abs() < 1e-8 {
-    return stochastic_rs_distributions::special::gamma(-0.999);
-  }
-  let g = stochastic_rs_distributions::special::gamma(y);
-  let sin_val = (std::f64::consts::PI * y).sin();
-  if sin_val.abs() < 1e-8 || g.abs() < 1e-8 {
-    return 1e15;
-  }
-  -std::f64::consts::PI / (y * sin_val * g)
+  let (u, v) = (w.re, w.im);
+  let expm1 = Complex64::new(
+    u.exp_m1() * v.cos() - 2.0 * (0.5 * v).sin().powi(2),
+    u.exp() * v.sin(),
+  );
+  expm1 / w
 }
 
 #[cfg(test)]
