@@ -81,7 +81,7 @@ fn the_time_changed_cgmy_is_standard_given_its_clock_above_one() {
 /// −0.31 and variance 0.88.
 #[test]
 fn four_thousand_terms_still_need_the_remainder_above_one() {
-  standard_given_the_clock(1.5, 5, 4000, 4);
+  standard_given_the_clock(1.5, 3, 4000, 2);
 }
 
 /// Below one a short series is as far off; `α = 1` is the limit of Kim's `b_m`, not `0/0`.
