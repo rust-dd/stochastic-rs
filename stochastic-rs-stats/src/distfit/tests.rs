@@ -166,6 +166,48 @@ fn johnson_su_reaches_a_log_normal_branch_from_its_own_starts() {
   assert!(fit.log_likelihood > 634.69, "{}", fit.log_likelihood);
 }
 
+/// A symmetric draw through `exp(s z)` at `s = 3e-4` sits `1/s` spreads off its log-normal law's
+/// threshold; its best Johnson SU law is inside the family, `2.07` above that log-normal's.
+#[test]
+fn johnson_su_reaches_the_interior_optimum_of_a_sample_far_from_zero() {
+  let s = 3e-4;
+  let x = normals(0xed6e, 1000)
+    .into_iter()
+    .flat_map(|z| [(s * z).exp(), (-s * z).exp()]);
+  let fit = fit_johnson_su(Array1::from_iter(x).view()).unwrap();
+  assert!(fit.converged, "{}", fit.message);
+  assert_close(
+    fit.log_likelihood,
+    13_377.571_342_204,
+    1e-6,
+    "log-likelihood",
+  );
+}
+
+/// This symmetric draw's kurtosis, 2.96, is under every Johnson SU law's, so its best law is the
+/// normal limit wherever it sits: at zero and at one neither converges, at one likelihood.
+#[test]
+fn johnson_su_reads_a_sample_alike_at_zero_and_at_one() {
+  let (s, z) = (1e-2, normals(0xed0a, 1000));
+  let fit = |level: f64| {
+    let x = z.iter().flat_map(|z| [level + s * z, level - s * z]);
+    fit_johnson_su(Array1::from_iter(x).view()).unwrap()
+  };
+  let (zero, one) = (fit(0.0), fit(1.0));
+  assert!(
+    !zero.converged && !one.converged,
+    "{} | {}",
+    zero.message,
+    one.message
+  );
+  assert_close(
+    one.log_likelihood,
+    zero.log_likelihood,
+    1e-6,
+    "log-likelihood",
+  );
+}
+
 /// Against `scipy.optimize` Nelder–Mead on `arch`'s `SkewStudent` log-likelihood with location
 /// and scale.
 #[test]

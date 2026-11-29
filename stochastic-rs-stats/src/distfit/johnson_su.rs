@@ -86,25 +86,32 @@ fn arc_difference(p: f64, q: f64, d: f64) -> f64 {
 }
 
 /// The search's chart: the scores `z = γ + δ asinh((x − ξ)/λ)` of two points as their half sum and
-/// the logarithm of their difference, then `ξ` and `ln λ`. Both limit laws are ends of `ln λ`.
+/// the logarithm of their difference, `ξ` in spreads from the mean, and `ln λ`.
 pub(super) struct Scores {
-  pub(super) low: f64,
-  pub(super) high: f64,
+  pub(super) mean: f64,
+  pub(super) sd: f64,
 }
 
 impl Scores {
+  fn ends(&self) -> (f64, f64) {
+    (self.mean - self.sd, self.mean + self.sd)
+  }
+
+  /// `ξ` at a point of the chart, a double in the data's unit: the one the cost reads is returned.
+  fn xi(&self, p: &[f64]) -> f64 {
+    self.mean + self.sd * p[2]
+  }
+
   /// `asinh((low − ξ)/λ)` and what the arc of `high` adds to it.
   fn arcs(&self, xi: f64, lambda: f64) -> (f64, f64) {
-    let (p, q) = ((self.high - xi) / lambda, (self.low - xi) / lambda);
-    (
-      q.asinh(),
-      arc_difference(p, q, (self.high - self.low) / lambda),
-    )
+    let (low, high) = self.ends();
+    let (p, q) = ((high - xi) / lambda, (low - xi) / lambda);
+    (q.asinh(), arc_difference(p, q, (high - low) / lambda))
   }
 
   /// `[γ, δ, ξ, λ]` at a point of the chart.
   fn natural(&self, p: &[f64]) -> [f64; 4] {
-    let (xi, lambda) = (p[2], p[3].exp());
+    let (xi, lambda) = (self.xi(p), p[3].exp());
     let (low, span) = self.arcs(xi, lambda);
     let delta = p[1].exp() / span;
     [p[0] - delta * (low + 0.5 * span), delta, xi, lambda]
@@ -113,17 +120,18 @@ impl Scores {
   /// The chart's point of the log-normal law of `|x − threshold|` by the moments of its logarithm,
   /// at `lambda`: a start on the branch whose limit that law is.
   fn log_normal(&self, x: &[f64], threshold: f64, lambda: f64) -> Vec<f64> {
-    let side = (self.low - threshold).signum();
+    let (low, high) = self.ends();
+    let side = (low - threshold).signum();
     let log = |v: f64| (v - threshold).abs().ln();
     let n = x.len() as f64;
     let mean = x.iter().map(|v| log(*v)).sum::<f64>() / n;
     let sd = (x.iter().map(|v| (log(*v) - mean).powi(2)).sum::<f64>() / n).sqrt();
-    let (low, high) = (log(self.low), log(self.high));
+    let (low, high) = (log(low), log(high));
     let half_sum = side * (0.5 * (low + high) - mean) / sd;
     vec![
       half_sum,
       (side * (high - low) / sd).ln(),
-      threshold,
+      (threshold - self.mean) / self.sd,
       lambda.ln(),
     ]
   }
@@ -132,27 +140,25 @@ impl Scores {
   pub(super) fn point(&self, [gamma, delta, xi, lambda]: [f64; 4]) -> Vec<f64> {
     let (low, span) = self.arcs(xi, lambda);
     let half_sum = gamma + delta * (low + 0.5 * span);
-    vec![half_sum, (delta * span).ln(), xi, lambda.ln()]
+    let spreads = (xi - self.mean) / self.sd;
+    vec![half_sum, (delta * span).ln(), spreads, lambda.ln()]
   }
 
   /// The negative log-likelihood at a point of the chart, each score from its arc's difference to
   /// `low`'s: exact where `ξ` is so far that the arcs agree to their last digits.
   pub(super) fn cost(&self, x: &[f64], p: &[f64]) -> f64 {
-    let (xi, lambda) = (p[2], p[3].exp());
+    let (xi, lambda) = (self.xi(p), p[3].exp());
     if !(lambda > 0.0 && lambda.is_finite()) {
       return NO_VALUE;
     }
-    let q = (self.low - xi) / lambda;
-    let span = arc_difference(
-      (self.high - xi) / lambda,
-      q,
-      (self.high - self.low) / lambda,
-    );
+    let (low, high) = self.ends();
+    let q = (low - xi) / lambda;
+    let span = arc_difference((high - xi) / lambda, q, (high - low) / lambda);
     let delta = p[1].exp() / span;
     let level = p[1] - span.ln() - p[3] - 0.5 * (2.0 * std::f64::consts::PI).ln();
     negative_log_likelihood(x, |v| {
       let y = (v - xi) / lambda;
-      let z = p[0] + delta * (arc_difference(y, q, (v - self.low) / lambda) - 0.5 * span);
+      let z = p[0] + delta * (arc_difference(y, q, (v - low) / lambda) - 0.5 * span);
       level - y.hypot(1.0).ln() - 0.5 * z * z
     })
   }
@@ -162,10 +168,7 @@ impl Scores {
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_johnson_su<T: FloatExt>(data: ArrayView1<T>) -> Result<JohnsonSuFit, StatsError> {
   let Sample { x, mean, sd, unit } = sample(data, 10)?;
-  let scores = Scores {
-    low: mean - sd,
-    high: mean + sd,
-  };
+  let scores = Scores { mean, sd };
   let objective = |p: &[f64]| scores.cost(&x, p);
   let mut starts = Vec::new();
   for gamma0 in [-1.0, 0.0, 1.0] {
@@ -183,7 +186,8 @@ pub fn fit_johnson_su<T: FloatExt>(data: ArrayView1<T>) -> Result<JohnsonSuFit, 
   let coordinates = [
     Coordinate::free(),
     Coordinate::log(starts[4][1]),
-    Coordinate::location_within(mean, sd, REACH),
+    // In spreads from the mean: the finisher's L-BFGS steps in raw coordinates, not their scales.
+    Coordinate::location_within(0.0, 1.0, REACH),
     // `λ → ∞` at `δ/λ` is the normal law; `λ → 0` the log-normal, which tells `γ − δ ln λ` alone.
     Coordinate::log(sd.ln()).diverging(1).vanishing(3),
   ];
