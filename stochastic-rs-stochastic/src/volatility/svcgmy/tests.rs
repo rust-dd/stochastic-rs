@@ -219,8 +219,8 @@ fn remainder_case<T: FloatExt>(
   )
 }
 
-/// Item 17's remainder of `Z` at unit variance, the independent rendering of the same rates:
-/// at variance `v` past `g` they are `v` times its rates at `g / v`.
+/// The series remainder's rates of `Z` at unit variance, the independent rendering of the same
+/// rates: at variance `v` past `g` they are `v` times its rates at `g / v`.
 fn generic_remainder<T: FloatExt>(process: &Svcgmy<T, Deterministic>) -> SeriesRemainder {
   let f = |v: T| v.to_f64().unwrap();
   let unit = EulerSpec::TemperedStableSeries {
@@ -255,8 +255,8 @@ fn drift_scale<T: FloatExt>(process: &Svcgmy<T, Deterministic>) -> f64 {
     + f(process.tempering_constant()) * (plus.powf(alpha - 1.0) + minus.powf(alpha - 1.0))
 }
 
-/// The sampler's per-step rates are item 17's at the step's scale, to rounding: the series, the
-/// fraction and the two-sided form against the generic incomplete-gamma route.
+/// The sampler's per-step rates are the series remainder's at the step's scale, to rounding: the
+/// series, the fraction and the two-sided form against the generic incomplete-gamma route.
 #[test]
 fn the_step_remainder_is_the_generic_one_at_the_steps_scale() {
   for (plus, minus) in TEMPERINGS {
@@ -333,8 +333,8 @@ fn declared_remainder_error<T: FloatExt>(plus: f64, minus: f64, alpha: f64, j: u
   worst
 }
 
-/// The kernels' step carries the host's own closed forms on both sides of the switch at `x = 1`.
-/// The errors are the series' and the fraction's ends: `1.2e-8` at worst here, `3.8e-7` in `f32`.
+/// The kernels' step carries the host's own closed forms on both sides of the switch at `x = 1`,
+/// to `2.8e-8` over `v` in `[1e-8, 1e4]`, and in `f32` to `1.5e-6`, `3.7e-6` at `α = 1.95`.
 #[test]
 fn the_declared_step_has_the_remainder_of_the_closed_forms() {
   for (plus, minus) in TEMPERINGS {

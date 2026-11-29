@@ -9,7 +9,7 @@
 // Numerical-loop indices are kept as-is; iterator chains hurt readability
 // in matrix/path index code where i, j, k carry mathematical meaning.
 #![allow(clippy::needless_range_loop)]
-// A family's step expands one macro level per binding, and family 115 binds ninety.
+// A family's step expands one macro level per binding, and family 115 binds 86.
 #![recursion_limit = "256"]
 
 #[macro_use]
