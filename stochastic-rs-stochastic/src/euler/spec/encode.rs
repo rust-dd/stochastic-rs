@@ -758,6 +758,10 @@ impl<T: FloatExt> EulerSpec<T> {
         twoc,
         ek,
         rho,
+        gcut,
+        cnorm,
+        gamma2,
+        kappa1,
       } => (
         Family::StochasticVolatilityCgmy.code(),
         pad([
@@ -769,6 +773,10 @@ impl<T: FloatExt> EulerSpec<T> {
           twoc,
           ek,
           rho,
+          gcut,
+          cnorm,
+          gamma2,
+          kappa1,
         ]),
       ),
       EulerSpec::WishartTwo {
