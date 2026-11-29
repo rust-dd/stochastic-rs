@@ -200,9 +200,16 @@ pub fn fit_mle(
     let read = |model: &mut dyn DiffusionModel, fit: &Search| {
       let at = &fit.params;
       let problem = MleProblem::new(model, sample, dt, density, &lower, &upper, at);
-      match fit.converged {
-        true => verdict(&problem, at, &lower, &upper),
-        false => (Beside::nothing(at), Stop::Search(fit.reason)),
+      let unread = || (Beside::nothing(at), Stop::Search(fit.reason));
+      match fit.reason {
+        SolverStop::Converged => verdict(&problem, at, &lower, &upper),
+        // A search whose direction has no value failed against the law's edge where the walks
+        // beside its point meet it and gain.
+        SolverStop::Failed => match verdict(&problem, at, &lower, &upper) {
+          (beside, Stop::Edge) => (beside, Stop::Edge),
+          _ => unread(),
+        },
+        _ => unread(),
       }
     };
     let (mut beside, mut stop) = read(&mut *model, &fit);

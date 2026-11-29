@@ -78,8 +78,8 @@ pub(crate) fn negative_log_likelihood<F: Fn(f64) -> f64>(x: &[f64], log_density:
   total
 }
 
-/// Johnson SU's and variance gamma's search: the best of `starts`, a simplex and its restart, the
-/// L-BFGS polish; the optimum, the iterations, a simplex's verdict.
+/// Variance gamma's own search: the best of `starts`, a simplex and its restart, the L-BFGS
+/// polish; the optimum, the iterations, a simplex's verdict.
 pub(crate) fn minimise(
   starts: &[Vec<f64>],
   objective: impl Fn(&[f64]) -> f64,

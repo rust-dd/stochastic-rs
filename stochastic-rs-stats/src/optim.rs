@@ -14,7 +14,6 @@ mod stop;
 pub(crate) use lbfgs::lbfgsb;
 pub(crate) use lbfgs::more_thuente;
 pub(crate) use lbfgs::polish;
-pub(crate) use legacy_simplex::nelder_mead;
 pub(crate) use legacy_simplex::nelder_mead_vec;
 pub use stop::SolverStop;
 

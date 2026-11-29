@@ -92,6 +92,12 @@ impl Coordinate {
     Self::within(spread, centre - reach, centre + reach)
   }
 
+  /// A location held within `reach` spreads of `centre`, where a family's own parameters cannot
+  /// hold a law past them.
+  pub(crate) fn location_within(centre: f64, spread: f64, reach: f64) -> Self {
+    Self::within(spread, centre - reach * spread, centre + reach * spread)
+  }
+
   /// The logarithm of a scale whose natural size is `e^centre`.
   pub(crate) fn log(centre: f64) -> Self {
     Self::within(1.0, centre - FOLDS, centre + FOLDS)
@@ -132,6 +138,18 @@ impl Coordinate {
   pub(crate) fn vanishing(mut self, orphan: usize) -> Self {
     self.limits.push(Limit {
       at: self.low,
+      word: Word::Unidentified,
+      names: Some(orphan),
+      held: None,
+      link: Some(Link::Log),
+    });
+    self
+  }
+
+  /// The logarithm with its high end a limit where the family loses `orphan`, not identified there.
+  pub(crate) fn diverging(mut self, orphan: usize) -> Self {
+    self.limits.push(Limit {
+      at: self.high,
       word: Word::Unidentified,
       names: Some(orphan),
       held: None,

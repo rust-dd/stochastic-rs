@@ -115,7 +115,7 @@ impl Beside {
 }
 
 /// The rounding of a sum of `additions` terms near `cost`: `ε max(√N, 16) (1 + |f|)`.
-fn rounding(cost: f64, additions: usize) -> f64 {
+pub(crate) fn rounding(cost: f64, additions: usize) -> f64 {
   f64::EPSILON * (additions as f64).sqrt().max(SHORT) * (1.0 + cost.abs())
 }
 

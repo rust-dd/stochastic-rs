@@ -131,4 +131,10 @@ impl PyHestonNMLECEKF {
   fn converged(&self) -> bool {
     self.inner.converged
   }
+
+  /// `converged`, `stopped at the bound of rho`, `iteration cap reached` or `solver failed`.
+  #[getter]
+  fn message(&self) -> &str {
+    &self.inner.message
+  }
 }

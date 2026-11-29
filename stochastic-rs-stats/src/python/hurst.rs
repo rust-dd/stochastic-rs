@@ -45,6 +45,12 @@ impl PyFukasawaHurst {
   fn converged(&self) -> bool {
     self.inner.converged
   }
+
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst` (or `nu`)…
+  #[getter]
+  fn message(&self) -> &str {
+    &self.inner.message
+  }
 }
 
 #[pyclass(name = "FouEstimate", unsendable)]

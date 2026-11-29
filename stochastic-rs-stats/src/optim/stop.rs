@@ -41,7 +41,8 @@ impl SolverStop {
   pub fn words(self) -> &'static str {
     match self {
       Self::Converged => "converged",
-      Self::IterationCap | Self::EvaluationBudget => "evaluation budget exhausted",
+      Self::IterationCap => "iteration cap reached",
+      Self::EvaluationBudget => "evaluation budget exhausted",
       Self::NoProgress => "no numerical progress",
       Self::Failed => "solver failed",
       Self::Other => "stopped without convergence",
@@ -170,7 +171,7 @@ mod tests {
   fn each_stop_has_its_words() {
     let said = [
       (SolverStop::Converged, "converged"),
-      (SolverStop::IterationCap, "evaluation budget exhausted"),
+      (SolverStop::IterationCap, "iteration cap reached"),
       (SolverStop::EvaluationBudget, "evaluation budget exhausted"),
       (SolverStop::NoProgress, "no numerical progress"),
       (SolverStop::Failed, "solver failed"),
