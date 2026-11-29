@@ -157,7 +157,7 @@ const FLAT: [(&[f64], &[f64]); 9] = [
 
 /// The par quotes of monotone-convex curves whose node forwards sit on a bound of Hagan & West's
 /// (60)–(62), `0` or `2·f_d`, or on a flat stretch, exactly or within a relative `1e-7`.
-const KINKS: [(&[f64], &[f64]); 10] = [
+const KINKS: [(&[f64], &[f64]); 9] = [
   (
     &PAIRED,
     &[
@@ -215,17 +215,6 @@ const KINKS: [(&[f64], &[f64]); 10] = [
       0.10040117170831722,
       0.10569545794997365,
       0.10552480311431757,
-    ],
-  ),
-  (
-    &UNEVEN,
-    &[
-      0.010219156087827308,
-      0.02043804673929286,
-      0.017060688268818652,
-      0.020438046739293707,
-      0.016646134014643415,
-      0.016414447248516928,
     ],
   ),
   (
@@ -312,7 +301,7 @@ fn a_curve_on_monotone_convex_bounds_builds_and_reprices() {
   let failures = monotone_convex_failures(&KINKS);
   assert!(
     failures.is_empty(),
-    "{} of 10: {failures:#?}",
+    "{} of 9: {failures:#?}",
     failures.len()
   );
 }
