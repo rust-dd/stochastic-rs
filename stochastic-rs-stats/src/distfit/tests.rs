@@ -28,6 +28,23 @@ fn skewed_sample(cubic: f64) -> Array1<f64> {
     .collect()
 }
 
+/// Box–Muller normals from splitmix64.
+fn mixed(seed: u64, n: usize) -> Vec<f64> {
+  let mut state = seed;
+  let mut uniform = || {
+    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+  };
+  let mut normal = || {
+    let (first, second) = (uniform(), uniform());
+    (-2.0 * first.ln()).sqrt() * (2.0 * std::f64::consts::PI * second).cos()
+  };
+  (0..n).map(|_| normal()).collect()
+}
+
 fn assert_close(got: f64, want: f64, tol: f64, what: &str) {
   assert!((got - want).abs() < tol, "{what}: {got} vs {want}");
 }
@@ -40,6 +57,20 @@ fn samples_are_bit_identical_to_the_python_generator() {
   let x2 = skewed_sample(0.03);
   assert_close(x2[0], -1.040_191_321_436_558_8, 1e-13, "x2[0]");
   assert_close(x2[1_499], 0.218_595_920_201_029_36, 1e-13, "x2[1499]");
+}
+
+/// A normal sample whose lowest start runs to the normal law, `0.42` under an interior maximum
+/// that five of the nine starts reach and `0.039` over the log-normal a branch ends on.
+#[test]
+fn johnson_su_reads_its_other_starts_where_the_first_does_not_converge() {
+  let x = mixed(1037, 250).into_iter().map(|z| 0.01 + 0.02 * z);
+  let fit = fit_johnson_su(x.collect::<Array1<f64>>().view()).unwrap();
+  assert!(fit.converged, "{}", fit.message);
+  assert!(
+    fit.log_likelihood > 633.154_007_743 + 0.03,
+    "{}",
+    fit.log_likelihood
+  );
 }
 
 /// Against a tightly converged `scipy.optimize` Nelder–Mead on the same log-likelihood;

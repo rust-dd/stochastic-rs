@@ -208,13 +208,48 @@ pub(crate) fn minimise(
       kept = next;
     }
   }
-  let (lowest, steps) = lowest_end(&boxed, &finish, cover, coordinates);
-  iterations += steps;
+  let kept = Found { iterations, ..kept };
+  covering(&boxed, &finish, kept, cover, &chart)
+}
+
+/// `kept`, or the search from the lowest end of `cover` where that is lower: for a family that
+/// reads more of its starts once a fit has not converged. The iterations are summed.
+pub(crate) fn covered(
+  objective: impl Fn(&[f64]) -> f64,
+  finish: impl Finish,
+  kept: Found,
+  cover: &[Vec<f64>],
+  coordinates: &[Coordinate],
+  terms: usize,
+) -> Found {
+  let boxed = boxed(&objective, coordinates);
+  let own = chart::own(coordinates);
+  let chart = Chart {
+    coordinates,
+    parameters: &own.iter().collect::<Vec<_>>(),
+    weights: &[],
+    terms,
+    cap: CAP,
+  };
+  covering(&boxed, &finish, kept, cover, &chart)
+}
+
+/// The simplex alone from each start of `cover`, and the whole search from the lowest end where
+/// that end, and then its search, is below `kept` by the bar: the lower of the two answers.
+fn covering(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  mut kept: Found,
+  cover: &[Vec<f64>],
+  chart: &Chart,
+) -> Found {
+  let (lowest, steps) = lowest_end(boxed, finish, cover, chart.coordinates);
+  let mut iterations = kept.iterations + steps;
   if let Some((low, end)) = lowest {
     let cost = boxed(&kept.at);
-    let below = |other: f64| other < cost - bar(cost, terms);
+    let below = |other: f64| other < cost - bar(cost, chart.terms);
     if below(low) {
-      let next = restarting(&boxed, &finish, &end, &chart);
+      let next = restarting(boxed, finish, &end, chart);
       iterations += next.iterations;
       if below(boxed(&next.at)) {
         kept = next;

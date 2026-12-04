@@ -380,6 +380,37 @@ fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
   );
 }
 
+/// The cover read after a fit is the cover the search reads itself: one point, one count.
+#[test]
+fn a_cover_read_after_a_fit_is_the_searchs_own() {
+  let coordinates = [Coordinate::free()];
+  let (start, cover) = ([vec![-1.5]], [vec![2.9]]);
+  for deep in [2.0, 0.5] {
+    let search = |cover: &[Vec<f64>]| {
+      let groups = [&start[..]];
+      minimise(
+        wells(deep),
+        by_differences,
+        &groups,
+        cover,
+        &coordinates,
+        &[],
+        1000,
+      )
+    };
+    let after = covered(
+      wells(deep),
+      by_differences,
+      search(&[]),
+      &cover,
+      &coordinates,
+      1000,
+    );
+    let whole = search(&cover);
+    assert_eq!((after.at, after.iterations), (whole.at, whole.iterations));
+  }
+}
+
 /// A stage that ran into its cap hands on no converged point, and says so.
 #[test]
 fn a_capped_stage_is_reported() {
