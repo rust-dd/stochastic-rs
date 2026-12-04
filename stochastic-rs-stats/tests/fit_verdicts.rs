@@ -463,8 +463,8 @@ fn a_gjr_fit_reaches_the_maximum_on_the_second_variance_lag() {
   rests_at([(gjr12(4), 808.727_447_292_343_2)]);
 }
 
-/// A sample whose maximum, `0.25` above the next, a descent reaches only from a start with one
-/// variance lag carrying the persistence; the fit holds where the data move in their last bits.
+/// A sample whose maximum, `0.25` above the next, only the starts with one variance lag carrying
+/// the persistence descend to; the other starts reach it by the far end of the other lag.
 #[test]
 fn a_fit_with_two_variance_lags_starts_with_each_lag_carrying_the_persistence() {
   rests_at([(garch12(2027), 809.597_747_520_664)]);
