@@ -278,7 +278,7 @@ fn skew_t_fit_matches_the_arch_optimum() {
 }
 
 /// Against scipy's Nelder–Mead on the Bessel-form VG log-density (`scipy.special.kve`): both land
-/// on the same cusp in μ, the best of the 1,500, and the fit here ends `1.7e-5` above the reference.
+/// on the same cusp in μ, the best of the 1,500, and the fit here ends `1.7e-5` above scipy's.
 #[test]
 fn variance_gamma_fit_matches_the_scipy_optimum() {
   let fit = fit_variance_gamma(skewed_sample(0.2).view()).unwrap();
@@ -299,7 +299,7 @@ fn variance_gamma_fit_matches_the_scipy_optimum() {
 }
 
 /// A mean-reverting path of fifty points whose best law is a gamma, `σ = 0`: the fit rests on
-/// that bound at every power of two, with the same bits, where rc.5 answered by the power.
+/// that bound at every power of two, with the same bits after the rescaling.
 #[test]
 fn variance_gamma_on_a_gamma_law_stops_at_the_bound_of_sigma_at_every_power_of_two() {
   let x = reverting(1, 50, 0.97);
@@ -328,7 +328,7 @@ fn variance_gamma_on_a_gamma_law_stops_at_the_bound_of_sigma_at_every_power_of_t
 }
 
 /// A near-normal path of a hundred points at `1e-6`, a gamma law `26` deviations from its origin:
-/// the same bound, where rc.5 answered `Numerical`.
+/// the same bound, with `σ̂` far under the unit the sample is fitted at.
 #[test]
 fn variance_gamma_on_a_near_normal_gamma_law_stops_at_the_bound_of_sigma() {
   let x = reverting(3, 100, 0.99).into_iter().map(|v| 1e-6 * v);
@@ -339,7 +339,7 @@ fn variance_gamma_on_a_near_normal_gamma_law_stops_at_the_bound_of_sigma() {
   );
 }
 
-/// Draws at `ν = ½`, the clock a quarter of four squared normals: an interior fit, four errors wide.
+/// Draws at `ν = ½`, the clock a quarter of four squared normals: an interior fit, four errors.
 #[test]
 fn variance_gamma_fit_of_its_own_law_converges_within_four_standard_errors() {
   let normals = mixed(7, 5 * 4_000);
