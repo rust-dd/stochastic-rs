@@ -109,6 +109,29 @@ fn boxed<'a>(
   move |p: &[f64]| if inside(p) { objective(p) } else { NO_VALUE }
 }
 
+/// `finish` from `from` with each coordinate that starts on an end of its box held there, as a
+/// limit's pin holds one: a difference about an end has one side off the box.
+pub(super) fn within(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  from: Vec<f64>,
+  coordinates: &[Coordinate],
+) -> (Vec<f64>, usize) {
+  let ends = coordinates.iter().zip(&from);
+  let ends = ends
+    .map(|(c, v)| *v == c.low || *v == c.high)
+    .collect::<Vec<_>>();
+  if !ends.contains(&true) {
+    return finish(boxed, from);
+  }
+  let pin = |p: &[f64]| {
+    let pinned = (0..p.len()).map(|i| if ends[i] { from[i] } else { p[i] });
+    pinned.collect::<Vec<_>>()
+  };
+  let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), from.clone());
+  (pin(&fit), steps)
+}
+
 /// A simplex about `from`, each coordinate `step` of its scale away.
 fn simplex(from: &[f64], coordinates: &[Coordinate], step: f64) -> Vec<Vec<f64>> {
   let mut simplex = vec![from.to_vec(); from.len() + 1];
@@ -131,7 +154,7 @@ fn descent(
   let run = run_nelder_mead_within(Cost(boxed), first, cap, spread, false);
   let capped = run.stop == SimplexStop::IterationCap;
   let (at, polished) = if capped || finished {
-    finish(boxed, run.best)
+    within(boxed, finish, run.best, coordinates)
   } else {
     (run.best, 0)
   };
@@ -402,7 +425,7 @@ fn search(
     };
     // The last round has no search left: its gain is kept and its verdict stands.
     let (next, steps) = if round < RESEATS {
-      finish(boxed, lower)
+      within(boxed, finish, lower, coordinates)
     } else {
       (lower, 0)
     };
@@ -492,17 +515,7 @@ fn handed(
     if !parameter.rests(at) || parameter.rests(&far) {
       continue;
     }
-    // A coordinate the far point holds on an end of its box stays there, as a limit's pin does.
-    let ends = chart.coordinates.iter().zip(&far);
-    let ends = ends
-      .map(|(c, v)| *v == c.low || *v == c.high)
-      .collect::<Vec<_>>();
-    let pin = |p: &[f64]| {
-      let pinned = (0..p.len()).map(|i| if ends[i] { far[i] } else { p[i] });
-      pinned.collect::<Vec<_>>()
-    };
-    let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), far.clone());
-    let fit = pin(&fit);
+    let (fit, steps) = within(boxed, finish, far, chart.coordinates);
     iterations += steps;
     let cost = boxed(&fit);
     if cost < best.0 {

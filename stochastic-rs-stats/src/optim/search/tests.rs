@@ -411,6 +411,23 @@ fn a_cover_read_after_a_fit_is_the_searchs_own() {
   }
 }
 
+/// Started on the high end of a share, a finisher's differences step off the box and it takes
+/// no step: held on that end it moves the rest, and the check is left to read the end.
+#[test]
+fn a_finisher_started_on_an_end_of_its_box_moves_the_rest() {
+  let coordinates = [
+    Coordinate::location(0.0, 1.0),
+    Coordinate::share(LOGIT, 1, 1),
+  ];
+  let cost = |p: &[f64]| 10.0 + 50.0 * (p[0] - 0.3).powi(2) + 1e-2 * (p[1] - 30.0).powi(2);
+  let boxed = boxed(&cost, &coordinates);
+  let (at, steps) = within(&boxed, &by_differences, vec![0.0, LOGIT], &coordinates);
+  assert!(
+    steps > 0 && (at[0] - 0.3).abs() < 1e-4 && at[1] == LOGIT,
+    "{at:?} after {steps}"
+  );
+}
+
 /// A stage that ran into its cap hands on no converged point, and says so.
 #[test]
 fn a_capped_stage_is_reported() {

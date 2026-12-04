@@ -10,6 +10,7 @@ use super::chart::FOLDS;
 use super::chart::Limit;
 use super::chart::SHAPE_FOLDS;
 use super::chart::Weight;
+use super::within;
 
 /// How far above the estimate's cost a limit's fit may end and fit as well. A convention:
 /// `z²/2` at `z = 0.1` model-based standard errors, in summed log-likelihood.
@@ -113,7 +114,7 @@ pub(super) fn fitting<'a>(
         if let Some(held) = limit.held {
           from[held] += fit[i] - value;
         }
-        let (free, steps) = finish(&|p: &[f64]| boxed(&pin(p)), from);
+        let (free, steps) = within(&|p: &[f64]| boxed(&pin(p)), finish, from, coordinates);
         iterations += steps;
         fit = pin(&free);
         let cost = boxed(&fit);
