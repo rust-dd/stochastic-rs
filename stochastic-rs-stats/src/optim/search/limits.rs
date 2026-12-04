@@ -1,14 +1,15 @@
 //! The fit at each limit a family declares, and the stop a limit that fits as well words.
 
 use super::super::certificate::Stop;
+use super::super::certificate::rests;
 use super::super::curvature::standard_errors;
 use super::Finish;
 use super::STEP;
 use super::chart::Coordinate;
 use super::chart::FOLDS;
 use super::chart::Limit;
-use super::chart::Parameter;
 use super::chart::SHAPE_FOLDS;
+use super::chart::Weight;
 
 /// How far above the estimate's cost a limit's fit may end and fit as well. A convention:
 /// `z²/2` at `z = 0.1` model-based standard errors, in summed log-likelihood.
@@ -154,9 +155,8 @@ pub(super) fn named(
   as_well: &[Placed],
   at: &[f64],
   coordinates: &[Coordinate],
-  weights: &[Parameter],
+  weights: &[Weight],
 ) -> Option<Stop> {
-  let step = f64::EPSILON.cbrt();
   let read = |(i, limit): Placed| (limit.bounds(), limit.names(i, weights));
   let best = as_well.first().map(|best| read(*best));
   let mut all = best.into_iter().collect::<Vec<_>>();
@@ -167,13 +167,12 @@ pub(super) fn named(
       .iter()
       .filter(|limit| limit.rests(c, at[i]) || fits(limit));
     all.extend(here.map(|limit| read((i, limit))));
-    // An end of the box that no limit is declared at is the coordinate's own bound.
-    let mut ends = [c.low, c.high].into_iter();
-    let own = ends.any(|end| c.limit(end).is_none() && (at[i] - end).abs() <= step * c.scale);
-    all.extend(own.then(|| (true, vec![i])));
+    // An end of the box that no limit is declared at is the coordinate's own bound, at its place.
+    let near = |end: f64| c.limit(end).is_none() && rests((at[i] - end).abs(), 0.0, c.scale);
+    all.extend((near(c.low) || near(c.high)).then(|| (true, vec![i])));
   }
   // A fit moved to one limit can leave another weight at zero with its logit short of its end.
-  let low = |weight: &&Parameter| (weight.of)(at) <= weight.axis.low + step * weight.axis.scale;
+  let low = |weight: &&Weight| weight.parameter.rests(at);
   all.extend(weights.iter().filter(low).map(|w| (true, vec![w.names])));
   let (bound, first) = all.first()?;
   if !bound {

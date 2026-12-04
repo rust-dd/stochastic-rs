@@ -400,7 +400,7 @@ fn a_lags_far_end_carries_its_kinds_total() {
   let far = |spec: GarchSpec, k: usize, theta: &[f64]| {
     let (_, names) = transform::words(&spec);
     let weights = transform::weights(spec, &names);
-    weights[k].far.as_ref().map(|far| far(theta))
+    weights[k].parameter.far.as_ref().map(|far| far(theta))
   };
   let spec = GarchSpec::garch(1, 2);
   let theta = transform::to_unconstrained(&spec, &[1e-3, 0.05, 0.08, 0.6, 0.3]);

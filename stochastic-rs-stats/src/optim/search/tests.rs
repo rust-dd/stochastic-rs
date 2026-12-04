@@ -223,12 +223,38 @@ fn a_point_resting_on_two_bounds_names_both() {
   );
 }
 
+/// A pocket `1e-3` deep beside the high end of a share whose place is not its name's, entered by
+/// a step in the chart alone; the finisher holds the share on its end, and the check names it.
+#[test]
+fn a_bound_the_check_reads_has_its_limits_name() {
+  let coordinates = [
+    Coordinate::location(0.0, 1.0),
+    Coordinate::log(0.0),
+    Coordinate::share(LOGIT, 3, 4),
+  ];
+  let pocket = |share: f64| {
+    if share > LOGIT - 0.1 && share < LOGIT {
+      -1e-3
+    } else {
+      0.0
+    }
+  };
+  let cost = |p: &[f64]| 10.0 + 10.0 * (p[0] - 1.0).powi(2) + p[1] * p[1] + pocket(p[2]);
+  let held = |_: &dyn Fn(&[f64]) -> f64, _: Vec<f64>| (vec![1.0, 0.0, LOGIT], 1);
+  let found = minimise_from(cost, held, &[0.0; 3], 1, &coordinates, 1000);
+  let words = ["mu", "omega", "alpha[1]", "beta[1]", "persistence"];
+  assert_eq!(
+    found.stop.message(&words),
+    "stopped at the bound of persistence"
+  );
+}
+
 /// A total of one declared weight, each `2e-9` from zero at sixteen logits short of an end: no
 /// limit is read, and the weight or what the total leaves is named; at `4.5e-5` neither is.
 #[test]
 fn a_weight_or_a_share_the_check_cannot_tell_from_zero_names_its_bound() {
   let coordinates = [Coordinate::total(LOGIT, vec![0], 1)];
-  let weight = Parameter {
+  let parameter = Parameter {
     of: Box::new(|p: &[f64]| 1.0 / (1.0 + (-p[0]).exp())),
     moved: Box::new(|_: &[f64], _: f64| None),
     axis: Axis {
@@ -236,8 +262,11 @@ fn a_weight_or_a_share_the_check_cannot_tell_from_zero_names_its_bound() {
       high: f64::INFINITY,
       scale: 1.0,
     },
-    names: 0,
     far: None,
+  };
+  let weight = Weight {
+    parameter,
+    names: 0,
   };
   let weights = [weight];
   let word = |at: f64| {
@@ -303,7 +332,7 @@ fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
     let [first, second, third] = weights(p);
     10.0 + 5.0 * (first - 0.2).powi(2) + 4.0 * second * third - 0.1 * third
   };
-  let weight = |k: usize| Parameter {
+  let parameter = |k: usize| Parameter {
     of: Box::new(move |p: &[f64]| weights(p)[k]),
     moved: Box::new(move |p: &[f64], to: f64| {
       let mut moved = weights(p);
@@ -315,7 +344,6 @@ fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
       high: f64::INFINITY,
       scale: 1.0,
     },
-    names: k,
     far: (k > 0).then(|| -> Far<'static> {
       Box::new(move |p: &[f64]| {
         let now = weights(p);
@@ -324,6 +352,10 @@ fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
         place(far)
       })
     }),
+  };
+  let weight = |k: usize| Weight {
+    parameter: parameter(k),
+    names: k,
   };
   let coordinates = [
     Coordinate::split(LOGIT, vec![1], vec![0, 2]),

@@ -25,6 +25,7 @@ pub(crate) use chart::Coordinate;
 pub(crate) use chart::Far;
 pub(crate) use chart::LOGIT;
 pub(crate) use chart::Parameter;
+pub(crate) use chart::Weight;
 use limits::fitting;
 use limits::named;
 
@@ -175,13 +176,14 @@ pub(crate) fn minimise(
   groups: &[&[Vec<f64>]],
   cover: &[Vec<f64>],
   coordinates: &[Coordinate],
-  weights: &[Parameter],
+  weights: &[Weight],
   terms: usize,
 ) -> Found {
   tied(coordinates, weights.len());
   let boxed = boxed(&objective, coordinates);
   let own = chart::own(coordinates);
-  let parameters = own.iter().chain(weights).collect::<Vec<_>>();
+  let declared = weights.iter().map(|weight| &weight.parameter);
+  let parameters = own.iter().chain(declared).collect::<Vec<_>>();
   let chart = Chart {
     coordinates,
     parameters: &parameters,
@@ -289,7 +291,7 @@ fn simplex_stop(coordinates: &[Coordinate]) -> (Spread, bool) {
 struct Chart<'a> {
   coordinates: &'a [Coordinate],
   parameters: &'a [&'a Parameter<'a>],
-  weights: &'a [Parameter<'a>],
+  weights: &'a [Weight<'a>],
   terms: usize,
   cap: u64,
 }
@@ -349,7 +351,11 @@ fn search(
   let read = |at: &[f64]| {
     let found = beside(valued, at, &axes, terms);
     let i = found.along;
-    let stop = found.stop(at[i] <= axes[i].low || at[i] >= axes[i].high);
+    // A gain off an end of the box: the bound is named as its limit names it.
+    let stop = match found.stop(at[i] <= axes[i].low || at[i] >= axes[i].high) {
+      Stop::Bound(_) => Stop::Bound(coordinates[i].bound(i, at[i], chart.weights)),
+      stop => stop,
+    };
     (found, stop)
   };
   let (mut found, mut stop) = read(&at);
@@ -446,11 +452,9 @@ fn handed(
     let Some(far) = &parameter.far else {
       continue;
     };
-    let step = f64::EPSILON.cbrt() * parameter.axis.scale;
-    let rests = |point: &[f64]| (parameter.of)(point) <= parameter.axis.low + step;
     let far = held(far(at), chart.coordinates);
     // Nothing to hand over where the parameter holds its share, or its kind's total rests too.
-    if !rests(at) || rests(&far) {
+    if !parameter.rests(at) || parameter.rests(&far) {
       continue;
     }
     // A coordinate the far point holds on an end of its box stays there, as a limit's pin does.
