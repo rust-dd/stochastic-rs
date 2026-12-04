@@ -237,6 +237,7 @@ fn a_weight_or_a_share_the_check_cannot_tell_from_zero_names_its_bound() {
       scale: 1.0,
     },
     names: 0,
+    far: None,
   };
   let weights = [weight];
   let word = |at: f64| {
@@ -282,6 +283,69 @@ fn a_share_is_walked_once_and_read_at_both_ends() {
     let lower = released(&boxed, &[end], &chart).expect("a gain off the end");
     assert!(boxed(&lower) < boxed(&[end]) - 1e-7, "{lower:?}");
   }
+}
+
+/// Three weights on a stick, the last two of one kind. The rest of the stick on the second costs
+/// ten, and on the third `0.08` less across a rise of `0.6`: a second minimum, at `9.9195`.
+#[test]
+fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let weights = move |p: &[f64]| {
+    let (second, third) = (share(p[0]), share(p[1]));
+    [
+      (1.0 - second) * (1.0 - third),
+      second,
+      (1.0 - second) * third,
+    ]
+  };
+  let place = |w: [f64; 3]| vec![(w[1] / (w[0] + w[2])).ln(), (w[2] / w[0]).ln()];
+  let cost = move |p: &[f64]| {
+    let [first, second, third] = weights(p);
+    10.0 + 5.0 * (first - 0.2).powi(2) + 4.0 * second * third - 0.1 * third
+  };
+  let weight = |k: usize| Parameter {
+    of: Box::new(move |p: &[f64]| weights(p)[k]),
+    moved: Box::new(move |p: &[f64], to: f64| {
+      let mut moved = weights(p);
+      moved[k] = to;
+      Some(place(moved))
+    }),
+    axis: Axis {
+      low: 0.0,
+      high: f64::INFINITY,
+      scale: 1.0,
+    },
+    names: k,
+    far: (k > 0).then(|| -> Far<'static> {
+      Box::new(move |p: &[f64]| {
+        let now = weights(p);
+        let mut far = [now[0], 0.0, 0.0];
+        far[k] = now[1] + now[2];
+        place(far)
+      })
+    }),
+  };
+  let coordinates = [
+    Coordinate::split(LOGIT, vec![1], vec![0, 2]),
+    Coordinate::split(LOGIT, vec![2], vec![0]),
+  ];
+  let start = [place([0.2, 0.7, 0.1])];
+  let declared = [0, 1, 2].map(weight);
+  let found = minimise(
+    cost,
+    by_differences,
+    &[&start],
+    &[],
+    &coordinates,
+    &declared,
+    1000,
+  );
+  let [first, second, third] = weights(&found.at);
+  assert!(
+    second < 1e-6 && (cost(&found.at) - 9.9195).abs() < 1e-6,
+    "{first} {second} {third}: {}",
+    cost(&found.at)
+  );
 }
 
 /// A stage that ran into its cap hands on no converged point, and says so.

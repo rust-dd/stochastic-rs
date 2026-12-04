@@ -249,6 +249,9 @@ type Value<'a> = Box<dyn Fn(&[f64]) -> f64 + 'a>;
 /// outside the family's region.
 type Move<'a> = Box<dyn Fn(&[f64], f64) -> Option<Vec<f64>> + 'a>;
 
+/// The point where a parameter carries a total, the rest as at the point given.
+pub(crate) type Far<'a> = Box<dyn Fn(&[f64]) -> Vec<f64> + 'a>;
+
 /// A parameter that is zero at a limit. A chart's slope vanishes at a coordinate's end whatever
 /// the parameter's does, so the first-order check also steps along the parameter.
 pub(crate) struct Parameter<'a> {
@@ -257,6 +260,9 @@ pub(crate) struct Parameter<'a> {
   pub(crate) axis: Axis,
   /// Its name's place among the fit's words.
   pub(crate) names: usize,
+  /// The point where it carries the whole total it shares with others of its kind, where a
+  /// family declares such a kind.
+  pub(crate) far: Option<Far<'a>>,
 }
 
 /// The parameter of each limit that is one coordinate's end, from the coordinate's link.
@@ -292,6 +298,7 @@ pub(super) fn own(coordinates: &[Coordinate]) -> Vec<Parameter<'_>> {
           scale: 1.0,
         },
         names: limit.names.unwrap_or(i),
+        far: None,
       });
     }
   }

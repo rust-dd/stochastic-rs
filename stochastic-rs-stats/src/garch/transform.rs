@@ -20,6 +20,7 @@ use super::GarchSpec;
 use super::MeanSpec;
 use crate::optim::certificate::Axis;
 use crate::optim::search::Coordinate;
+use crate::optim::search::Far;
 use crate::optim::search::LOGIT;
 use crate::optim::search::Parameter;
 use crate::traits::RealExt;
@@ -148,15 +149,26 @@ pub(super) fn to_unconstrained(spec: &GarchSpec, natural: &[f64]) -> Vec<f64> {
   chart(spec, &head, &news, split.beta).expect("natural parameters inside the region")
 }
 
+/// The logits of the stick that splits `total` into `parts`.
+fn split(total: f64, parts: &[f64]) -> Vec<f64> {
+  breaks(&parts.iter().map(|x| x / total).collect::<Vec<_>>())
+}
+
+/// A level recursion's shares of its persistence: half of each news weight, and each lag.
+fn shares(spec: &GarchSpec, news: &[f64], beta: &[f64]) -> Vec<f64> {
+  let half = if spec.has_gamma() { 0.5 } else { 1.0 };
+  let shares = news.iter().map(|w| half * w).chain(beta.iter().copied());
+  shares.collect()
+}
+
 /// The chart's point after `head` of the news weights and the variance lags; `None` where the
 /// persistence is one or more. A logit is infinite or no number where a weight it splits is zero.
 fn chart(spec: &GarchSpec, head: &[f64], news: &[f64], beta: &[f64]) -> Option<Vec<f64>> {
   let mut chart = head.to_vec();
-  let of = |total: f64, parts: &[f64]| breaks(&parts.iter().map(|x| x / total).collect::<Vec<_>>());
   if spec.kind == GarchKind::Egarch {
     let total = news.iter().sum::<f64>();
     chart.push(total.ln());
-    chart.extend(of(total, news));
+    chart.extend(split(total, news));
     if spec.q > 0 {
       let s = beta.iter().sum::<f64>();
       if s >= 1.0 {
@@ -166,9 +178,7 @@ fn chart(spec: &GarchSpec, head: &[f64], news: &[f64], beta: &[f64]) -> Option<V
       chart.extend(beta.windows(2).map(|pair| logit(pair[1] / pair[0])));
     }
   } else {
-    let half = if spec.has_gamma() { 0.5 } else { 1.0 };
-    let shares = news.iter().map(|w| half * w).chain(beta.iter().copied());
-    let shares = shares.collect::<Vec<_>>();
+    let shares = shares(spec, news, beta);
     // Summed kind by kind, as the persistence `Σα + ½Σγ + Σβ` is.
     let kinds = shares[..news.len()]
       .chunks(spec.p)
@@ -178,7 +188,7 @@ fn chart(spec: &GarchSpec, head: &[f64], news: &[f64], beta: &[f64]) -> Option<V
       return None;
     }
     chart.push(logit(s));
-    chart.extend(of(s, &shares));
+    chart.extend(split(s, &shares));
   }
   Some(chart)
 }
@@ -316,8 +326,43 @@ pub(super) fn weights(spec: GarchSpec, names: &[usize]) -> Vec<Parameter<'static
       scale: 1.0,
     },
     names: *names,
+    far: (kind(&spec, k).len() > 1)
+      .then(|| -> Far<'static> { Box::new(move |theta: &[f64]| handed(&spec, theta, k)) }),
   };
   names.iter().enumerate().map(weight).collect()
+}
+
+/// The lags of weight `k`'s own kind, which share its total: the `α_i`, the `α_i + γ_i`, the
+/// `α_i − γ_i`, or a level recursion's `β_j`. EGARCH's ordered lags share none.
+fn kind(spec: &GarchSpec, k: usize) -> Vec<usize> {
+  let (p, news) = (spec.p, dimension(spec) - spec.q);
+  match spec.kind {
+    GarchKind::Egarch if k < news => (k % 2..news).step_by(2).collect(),
+    GarchKind::Egarch => vec![k],
+    _ if k < news => (k / p * p..k / p * p + p).collect(),
+    _ => (news..dimension(spec)).collect(),
+  }
+}
+
+/// The chart's point where weight `k` carries the whole total of its kind, the rest as at
+/// `theta`: the stick is broken anew, and the total's own coordinate stays as it is.
+fn handed(spec: &GarchSpec, theta: &[f64], k: usize) -> Vec<f64> {
+  let mut weights = weights_of(spec, theta);
+  let kind = kind(spec, k);
+  let total = kind.iter().map(|lag| weights[*lag]).sum::<f64>();
+  kind.iter().for_each(|lag| weights[*lag] = 0.0);
+  weights[k] = total;
+  let news = weights.len() - spec.q;
+  let parts = if spec.kind == GarchKind::Egarch {
+    weights[..news].to_vec()
+  } else {
+    shares(spec, &weights[..news], &weights[news..])
+  };
+  let first = usize::from(spec.mean == MeanSpec::Constant) + 2;
+  let mut far = theta.to_vec();
+  let all = parts.iter().sum::<f64>();
+  far.splice(first..first + parts.len() - 1, split(all, &parts));
+  far
 }
 
 /// Typical magnitude of each natural parameter, the scale of its finite-difference step:

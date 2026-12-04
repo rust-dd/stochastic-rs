@@ -481,6 +481,13 @@ fn a_fit_with_two_variance_lags_starts_with_each_lag_carrying_the_persistence() 
   ]);
 }
 
+/// A sample with two maxima on the persistence bound, the variance weight on either lag and the
+/// likelihood `0.17` under both between them: the higher, by `0.119`, has it on the second.
+#[test]
+fn a_fit_at_rest_on_one_variance_lag_reads_the_end_of_the_other() {
+  reaches([(garch12(2013), 708.376_113_732_400_7)]);
+}
+
 /// A random walk of 100 steps, fitted at `α̂ = 1` and `β̂ = 0`: two bounds, named at any scale.
 #[test]
 fn a_garch_fit_in_a_corner_names_each_bound_it_rests_on() {

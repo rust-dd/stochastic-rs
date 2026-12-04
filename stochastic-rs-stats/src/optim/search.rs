@@ -22,6 +22,7 @@ mod chart;
 mod limits;
 
 pub(crate) use chart::Coordinate;
+pub(crate) use chart::Far;
 pub(crate) use chart::LOGIT;
 pub(crate) use chart::Parameter;
 use limits::fitting;
@@ -293,7 +294,8 @@ struct Chart<'a> {
   cap: u64,
 }
 
-/// One descent from `start`, begun again from a lower point a limit's path or parameter shows.
+/// One descent from `start`, begun again from a lower point that a limit's path or parameter
+/// shows, or the far end of a kind's total.
 fn restarting(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
@@ -326,8 +328,8 @@ fn restarting(
   unreachable!("the last restart returns")
 }
 
-/// One search from `start`: its answer, and the lowest point below it that a limit's path or a
-/// step along a limit's parameter shows.
+/// One search from `start`: its answer, and the lowest point below it that a limit's path, a step
+/// along a limit's parameter or the far end of a kind's total shows.
 fn search(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
@@ -383,7 +385,9 @@ fn search(
     stop = named.unwrap_or(if capped { Stop::Capped } else { stop });
   }
   let released = released(boxed, &at, chart);
-  let lower = [lower, released].into_iter().flatten();
+  let (handed, steps) = handed(boxed, finish, &at, chart);
+  iterations += steps;
+  let lower = [lower, released, handed].into_iter().flatten();
   let lower = lower.min_by(|a, b| boxed(a).nan_last(&boxed(b)));
   let found = Found {
     at,
@@ -426,6 +430,47 @@ fn released(boxed: &dyn Fn(&[f64]) -> f64, at: &[f64], chart: &Chart) -> Option<
     }
   }
   best.1
+}
+
+/// The lowest refit more than the bar below `at` from where a parameter at rest on its bound
+/// carries its kind's whole total: a second maximum, which a walk along the parameter falls to.
+fn handed(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  at: &[f64],
+  chart: &Chart,
+) -> (Option<Vec<f64>>, usize) {
+  let here = boxed(at);
+  let (mut best, mut iterations) = ((here - bar(here, chart.terms), None), 0);
+  for parameter in chart.parameters {
+    let Some(far) = &parameter.far else {
+      continue;
+    };
+    let step = f64::EPSILON.cbrt() * parameter.axis.scale;
+    let rests = |point: &[f64]| (parameter.of)(point) <= parameter.axis.low + step;
+    let far = held(far(at), chart.coordinates);
+    // Nothing to hand over where the parameter holds its share, or its kind's total rests too.
+    if !rests(at) || rests(&far) {
+      continue;
+    }
+    // A coordinate the far point holds on an end of its box stays there, as a limit's pin does.
+    let ends = chart.coordinates.iter().zip(&far);
+    let ends = ends
+      .map(|(c, v)| *v == c.low || *v == c.high)
+      .collect::<Vec<_>>();
+    let pin = |p: &[f64]| {
+      let pinned = (0..p.len()).map(|i| if ends[i] { far[i] } else { p[i] });
+      pinned.collect::<Vec<_>>()
+    };
+    let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), far.clone());
+    let fit = pin(&fit);
+    iterations += steps;
+    let cost = boxed(&fit);
+    if cost < best.0 {
+      best = (cost, Some(fit));
+    }
+  }
+  (best.1, iterations)
 }
 
 #[cfg(test)]
