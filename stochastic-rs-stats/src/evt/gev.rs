@@ -128,12 +128,13 @@ pub fn fit_gev<T: FloatExt>(maxima: ArrayView1<T>) -> Result<GevFit, StatsError>
   let mean = z.iter().sum::<f64>() / n as f64;
   let sd = (z.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n as f64 - 1.0)).sqrt();
 
-  let objective = |p: &[f64]| negative_log_likelihood(&z, p[0], p[1].exp(), p[2]);
+  let objective = |p: &[f64]| negative_log_likelihood(&z, mean + sd * p[0], p[1].exp(), p[2]);
   let sigma0 = 6.0_f64.sqrt() * sd / std::f64::consts::PI;
   let mu0 = mean - EULER_MASCHERONI * sigma0;
-  let starts = [-0.2, 0.0, 0.1, 0.3].map(|xi0| vec![mu0, sigma0.ln(), xi0]);
+  let starts = [-0.2, 0.0, 0.1, 0.3].map(|xi0| vec![(mu0 - mean) / sd, sigma0.ln(), xi0]);
   let coordinates = [
-    Coordinate::location(mean, sd),
+    // In spreads from the mean: the finisher's L-BFGS steps in raw coordinates, not their scales.
+    Coordinate::location(0.0, 1.0),
     Coordinate::log(sd.ln()),
     Coordinate::free(),
   ];
@@ -147,7 +148,7 @@ pub fn fit_gev<T: FloatExt>(maxima: ArrayView1<T>) -> Result<GevFit, StatsError>
     n,
   );
   let theta = &found.at;
-  let (mu, sigma, xi) = (theta[0], theta[1].exp(), theta[2]);
+  let (mu, sigma, xi) = (mean + sd * theta[0], theta[1].exp(), theta[2]);
   let log_likelihood = -negative_log_likelihood(&z, mu, sigma, xi);
 
   let nll = |p: &[f64]| negative_log_likelihood(&z, p[0], p[1], p[2]);

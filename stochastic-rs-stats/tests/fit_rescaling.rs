@@ -221,6 +221,63 @@ fn a_gev_fit_at_1e_minus_150_has_an_exact_twin() {
   );
 }
 
+/// A sample `1e-5` of its level wide reads at one as at zero: one message, one likelihood to
+/// the rounding of its data there, and each estimate within `1e-4` of its standard error.
+#[test]
+fn a_sample_placed_at_one_fits_as_at_zero() {
+  let placed = |z: &Array1<f64>, at: f64| z.mapv(|v| at + 1e-5 * v);
+  type Read = (String, f64, Vec<f64>, Vec<f64>);
+  let gev = |x: Array1<f64>| -> Read {
+    let f = fit_gev(x.view()).unwrap();
+    let estimates = vec![f.mu, f.sigma, f.xi];
+    (
+      f.message,
+      f.log_likelihood,
+      estimates,
+      f.std_errors.to_vec(),
+    )
+  };
+  let skew_t = |x: Array1<f64>| -> Read {
+    let f = fit_skew_t(x.view()).unwrap();
+    let estimates = vec![f.mu, f.sigma, f.eta, f.lambda];
+    (
+      f.message,
+      f.log_likelihood,
+      estimates,
+      f.std_errors.to_vec(),
+    )
+  };
+  let pairs = [
+    (
+      "gev",
+      gev(placed(&maxima(), 0.0)),
+      gev(placed(&maxima(), 1.0)),
+    ),
+    (
+      "skew_t",
+      skew_t(placed(&skewed().mapv(|v| 100.0 * v), 0.0)),
+      skew_t(placed(&skewed().mapv(|v| 100.0 * v), 1.0)),
+    ),
+  ];
+  for (name, zero, one) in pairs {
+    assert_eq!(zero.0, one.0, "{name}");
+    assert!(
+      (zero.1 - one.1).abs() < 1e-6,
+      "{name}: {} at zero, {} at one",
+      zero.1,
+      one.1
+    );
+    for i in 0..zero.2.len() {
+      let moved = one.2[i] - if i == 0 { 1.0 } else { 0.0 };
+      assert!(
+        (moved - zero.2[i]).abs() <= 1e-4 * zero.3[i],
+        "{name}: parameter {i} reads {moved} against {}",
+        zero.2[i]
+      );
+    }
+  }
+}
+
 /// Uniforms from pairs of normals: `exp(-(z₁² + z₂²)/2)`, a `χ²₂` survival.
 fn uniforms(seed: u64, n: usize) -> Vec<f64> {
   normals(seed, 2 * n)
