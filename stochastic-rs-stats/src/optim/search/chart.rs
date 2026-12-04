@@ -2,7 +2,6 @@
 //! parameters that are zero at those limits.
 
 use super::super::certificate::Axis;
-use super::super::certificate::Stop;
 
 /// `e`-folds the logarithm of a scale may run from its centre: past `ln(1/ε)` the scale is under
 /// the spacing of the doubles at the data's size.
@@ -41,26 +40,54 @@ impl Link {
       Self::Logit => (parameter / (1.0 - parameter)).ln(),
     }
   }
+
+  /// The parameter that is zero at the end `at` of a box about `middle`, at `value`.
+  fn vanishing(self, at: f64, middle: f64, value: f64) -> f64 {
+    self.parameter((middle - at).signum() * (value - middle))
+  }
 }
 
-/// A limit the family declares along a coordinate: its place, its word, the name it words, a
-/// logarithm that rises as this one falls, their product held, and its own parameter's link.
+/// A limit the family declares along a coordinate: its place, word and name, a logarithm held in
+/// product with it, and what is zero there: its own parameter by `link`, the weights `gone`.
 pub(super) struct Limit {
   pub(super) at: f64,
   word: Word,
   names: Option<usize>,
   pub(super) held: Option<usize>,
-  /// `None` where the limit is a zero of weights the family declares.
   link: Option<Link>,
+  gone: Vec<usize>,
 }
 
 impl Limit {
-  pub(super) fn stop(&self, coordinate: usize) -> Stop {
-    let names = self.names.unwrap_or(coordinate);
-    match self.word {
-      Word::Unidentified => Stop::Unidentified(names),
-      Word::Bound => Stop::Bound(names),
+  /// The names of what is zero at the limit: its declared weights', or its own.
+  pub(super) fn names(&self, coordinate: usize, weights: &[Parameter]) -> Vec<usize> {
+    if self.gone.is_empty() {
+      return vec![self.names.unwrap_or(coordinate)];
     }
+    let names = self.gone.iter().map(|weight| weights[*weight].names);
+    names.collect()
+  }
+
+  /// Whether a fit as good at the limit stops at a bound, not at a parameter left unidentified.
+  pub(super) fn bounds(&self) -> bool {
+    matches!(self.word, Word::Bound)
+  }
+
+  /// Whether each weight that is zero at the limit is among the `count` the family declares.
+  pub(super) fn declared(&self, count: usize) -> bool {
+    self.gone.iter().all(|weight| *weight < count)
+  }
+
+  /// Whether `value` rests on the limit: within the check's first step of it in the chart, or,
+  /// for a bound, in the coordinate's own parameter, which no step of the check tells from zero.
+  pub(super) fn rests(&self, coordinate: &Coordinate, value: f64) -> bool {
+    let step = f64::EPSILON.cbrt();
+    let middle = 0.5 * (coordinate.low + coordinate.high);
+    let own = self.link.filter(|_| self.bounds());
+    let zero = |value: f64| own.map(|link| link.vanishing(self.at, middle, value));
+    let rests = |(here, end): (f64, f64)| here <= end + step;
+    (value - self.at).abs() <= step * coordinate.scale
+      || zero(value).zip(zero(self.at)).is_some_and(rests)
   }
 }
 
@@ -113,6 +140,7 @@ impl Coordinate {
       names: None,
       held: None,
       link: Some(Link::Log),
+      gone: Vec::new(),
     };
     Self {
       limits: vec![limit(high, Word::Unidentified), limit(low, Word::Bound)],
@@ -130,6 +158,7 @@ impl Coordinate {
       names: Some(orphan),
       held: Some(orphan),
       link: Some(Link::Log),
+      gone: Vec::new(),
     });
     self
   }
@@ -142,6 +171,7 @@ impl Coordinate {
       names: Some(orphan),
       held: None,
       link: Some(Link::Log),
+      gone: Vec::new(),
     });
     self
   }
@@ -154,17 +184,20 @@ impl Coordinate {
       names: Some(orphan),
       held: None,
       link: Some(Link::Log),
+      gone: Vec::new(),
     });
     self
   }
 
-  fn ends(reach: f64, below: usize, above: usize, link: Option<Link>) -> Self {
-    let limit = |at: f64, names: usize| Limit {
+  /// A logit within `reach` whose ends are bounds: of the name, the link and the weights of each.
+  fn ends(reach: f64, link: Option<Link>, below: End, above: End) -> Self {
+    let limit = |at: f64, (names, gone): End| Limit {
       at,
       word: Word::Bound,
-      names: Some(names),
+      names,
       held: None,
       link,
+      gone,
     };
     Self {
       limits: vec![limit(-reach, below), limit(reach, above)],
@@ -175,12 +208,21 @@ impl Coordinate {
   /// A logit, or half of one, within `reach`: each end is the bound of the parameter it names,
   /// where the share or what it leaves is zero.
   pub(crate) fn share(reach: f64, below: usize, above: usize) -> Self {
-    Self::ends(reach, below, above, Some(Link::Logit))
+    let own = |names: usize| (Some(names), Vec::new());
+    Self::ends(reach, Some(Link::Logit), own(below), own(above))
   }
 
-  /// A logit that splits a total between weights the family declares: its ends are their zeros.
-  pub(crate) fn split(reach: f64, below: usize, above: usize) -> Self {
-    Self::ends(reach, below, above, None)
+  /// A share that is the total of weights the family declares: its low end is the zero of each
+  /// of them, by their places, and its high end the bound `above` names.
+  pub(crate) fn total(reach: f64, below: Vec<usize>, above: usize) -> Self {
+    let above = (Some(above), Vec::new());
+    Self::ends(reach, Some(Link::Logit), (None, below), above)
+  }
+
+  /// A logit that splits a total between weights the family declares: each end is the zero of
+  /// the weights listed for it, by their places among the declared.
+  pub(crate) fn split(reach: f64, below: Vec<usize>, above: Vec<usize>) -> Self {
+    Self::ends(reach, None, (None, below), (None, above))
   }
 
   /// A coordinate of unit size that the objective bounds itself.
@@ -194,6 +236,9 @@ impl Coordinate {
   }
 }
 
+/// The name an end of a logit words, and the declared weights that are zero there.
+type End = (Option<usize>, Vec<usize>);
+
 /// The reach of a logit: past it the share is `0` or `1` to the spacing of the doubles.
 pub(crate) const LOGIT: f64 = FOLDS;
 
@@ -204,12 +249,20 @@ type Value<'a> = Box<dyn Fn(&[f64]) -> f64 + 'a>;
 /// outside the family's region.
 type Move<'a> = Box<dyn Fn(&[f64], f64) -> Option<Vec<f64>> + 'a>;
 
+/// The point where a parameter carries a total, the rest as at the point given.
+pub(crate) type Far<'a> = Box<dyn Fn(&[f64]) -> Vec<f64> + 'a>;
+
 /// A parameter that is zero at a limit. A chart's slope vanishes at a coordinate's end whatever
 /// the parameter's does, so the first-order check also steps along the parameter.
 pub(crate) struct Parameter<'a> {
   pub(crate) of: Value<'a>,
   pub(crate) moved: Move<'a>,
   pub(crate) axis: Axis,
+  /// Its name's place among the fit's words.
+  pub(crate) names: usize,
+  /// The point where it carries the whole total it shares with others of its kind, where a
+  /// family declares such a kind.
+  pub(crate) far: Option<Far<'a>>,
 }
 
 /// The parameter of each limit that is one coordinate's end, from the coordinate's link.
@@ -217,10 +270,17 @@ pub(super) fn own(coordinates: &[Coordinate]) -> Vec<Parameter<'_>> {
   let mut parameters = Vec::new();
   for (i, coordinate) in coordinates.iter().enumerate() {
     let middle = 0.5 * (coordinate.low + coordinate.high);
+    let mut share = false;
     for limit in &coordinate.limits {
-      let Some(link) = limit.link else { continue };
+      let Some(link) = limit.link else {
+        continue;
+      };
+      // A logit's two ends are one share's zero and one: the walk along it reads both.
+      if matches!(link, Link::Logit) && std::mem::replace(&mut share, true) {
+        continue;
+      }
       let inward = (middle - limit.at).signum();
-      let parameter = move |value: f64| link.parameter(inward * (value - middle));
+      let parameter = move |value: f64| link.vanishing(limit.at, middle, value);
       let moved = move |at: &[f64], to: f64| {
         let mut moved = at.to_vec();
         moved[i] = middle + inward * link.coordinate(to);
@@ -237,6 +297,8 @@ pub(super) fn own(coordinates: &[Coordinate]) -> Vec<Parameter<'_>> {
           high: parameter(2.0 * middle - limit.at),
           scale: 1.0,
         },
+        names: limit.names.unwrap_or(i),
+        far: None,
       });
     }
   }

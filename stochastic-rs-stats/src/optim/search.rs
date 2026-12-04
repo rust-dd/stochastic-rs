@@ -12,7 +12,6 @@ use super::certificate::Stop;
 use super::certificate::bar;
 use super::certificate::beside;
 use super::costed_start;
-use super::curvature::standard_errors;
 use super::polish;
 use super::simplex::SimplexStop;
 use super::simplex::Spread;
@@ -20,13 +19,14 @@ use super::simplex::run_nelder_mead_within;
 use crate::traits::RealExt;
 
 mod chart;
+mod limits;
 
 pub(crate) use chart::Coordinate;
-use chart::FOLDS;
+pub(crate) use chart::Far;
 pub(crate) use chart::LOGIT;
-use chart::Limit;
 pub(crate) use chart::Parameter;
-use chart::SHAPE_FOLDS;
+use limits::fitting;
+use limits::named;
 
 /// What an objective answers where it has no value, above every sum it returns.
 pub(crate) const NO_VALUE: f64 = 1e300;
@@ -49,21 +49,6 @@ const RESEATS: usize = 3;
 
 /// Searches from a fit on a limit's path that is lower than the answer; each lowers the cost.
 const RESTARTS: usize = 3;
-
-/// How far above the estimate's cost a limit's fit may end and fit as well. A convention:
-/// `z²/2` at `z = 0.1` model-based standard errors, in summed log-likelihood.
-const AT_LIMIT: f64 = 5e-3;
-
-/// Model-based standard errors past which a limit is not read, a convention. It assumes a limit
-/// the model puts `K²/2 = 648` above the estimate is not in fact within `Δ` of it (`1.3e5`).
-const SCREEN: f64 = FOLDS;
-
-/// The second differences' steps in a coordinate's scale: the simplex's own, then an eighth of
-/// it where that gives no model. At `1e-3` a likelihood's roughness at a large shape is curvature.
-const CURVATURE_STEPS: [f64; 2] = [STEP, 0.125 * STEP];
-
-/// Doublings of a first step that carry a pin from an estimate to any bound.
-const STAGES: i32 = 6;
 
 /// Where a search ended and what the first-order check says of the point.
 pub(crate) struct Found {
@@ -193,12 +178,14 @@ pub(crate) fn minimise(
   weights: &[Parameter],
   terms: usize,
 ) -> Found {
+  tied(coordinates, weights.len());
   let boxed = boxed(&objective, coordinates);
   let own = chart::own(coordinates);
   let parameters = own.iter().chain(weights).collect::<Vec<_>>();
   let chart = Chart {
     coordinates,
     parameters: &parameters,
+    weights,
     terms,
     cap: CAP,
   };
@@ -245,15 +232,27 @@ pub(crate) fn minimise_from(
   coordinates: &[Coordinate],
   terms: usize,
 ) -> Found {
+  tied(coordinates, 0);
   let boxed = boxed(&objective, coordinates);
   let own = chart::own(coordinates);
   let chart = Chart {
     coordinates,
     parameters: &own.iter().collect::<Vec<_>>(),
+    weights: &[],
     terms,
     cap,
   };
   restarting(&boxed, &finish, start, &chart)
+}
+
+/// Panics where a split's end is the zero of a weight the family does not declare: no parameter
+/// would read that limit.
+fn tied(coordinates: &[Coordinate], weights: usize) {
+  let mut limits = coordinates.iter().flat_map(|c| &c.limits);
+  assert!(
+    limits.all(|limit| limit.declared(weights)),
+    "a split's weights are declared"
+  );
 }
 
 /// The lowest end the simplex alone reaches from the starts of `cover`, its cost first, and the
@@ -286,15 +285,17 @@ fn simplex_stop(coordinates: &[Coordinate]) -> (Spread, bool) {
 }
 
 /// What a search reads of its family: the coordinates, the parameters of their limits, the
-/// objective's count of terms, and its simplex's iteration cap.
+/// weights it declares among them, the objective's count of terms, and its simplex's cap.
 struct Chart<'a> {
   coordinates: &'a [Coordinate],
   parameters: &'a [&'a Parameter<'a>],
+  weights: &'a [Parameter<'a>],
   terms: usize,
   cap: u64,
 }
 
-/// One descent from `start`, begun again from a lower point a limit's path or parameter shows.
+/// One descent from `start`, begun again from a lower point that a limit's path or parameter
+/// shows, or the far end of a kind's total.
 fn restarting(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
@@ -327,8 +328,8 @@ fn restarting(
   unreachable!("the last restart returns")
 }
 
-/// One search from `start`: its answer, and the lowest point below it that a limit's path or a
-/// step along a limit's parameter shows.
+/// One search from `start`: its answer, and the lowest point below it that a limit's path, a step
+/// along a limit's parameter or the far end of a kind's total shows.
 fn search(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
@@ -377,14 +378,16 @@ fn search(
   // A stop that names a parameter comes first, then the cap, which is never a convergence: the
   // check passes stalls a capped search leaves.
   if matches!(stop, Stop::Converged | Stop::NotStationary | Stop::Edge) {
-    let (limit, steps, inside) = fitting(boxed, finish, &mut at, coordinates, found.bar());
-    iterations += steps;
-    lower = inside;
-    let named = limit.or_else(|| resting(&at, coordinates));
+    let fits = fitting(boxed, finish, &mut at, coordinates, found.bar());
+    iterations += fits.iterations;
+    lower = fits.lower;
+    let named = named(&fits.as_well, &at, coordinates, chart.weights);
     stop = named.unwrap_or(if capped { Stop::Capped } else { stop });
   }
   let released = released(boxed, &at, chart);
-  let lower = [lower, released].into_iter().flatten();
+  let (handed, steps) = handed(boxed, finish, &at, chart);
+  iterations += steps;
+  let lower = [lower, released, handed].into_iter().flatten();
   let lower = lower.min_by(|a, b| boxed(a).nan_last(&boxed(b)));
   let found = Found {
     at,
@@ -394,19 +397,31 @@ fn search(
   (found, lower)
 }
 
+/// `point` with each coordinate inside its box, and at the box's middle where it is no number:
+/// a parameter's own arithmetic can round past an end, or leave a share nothing tells.
+fn held(mut point: Vec<f64>, coordinates: &[Coordinate]) -> Vec<f64> {
+  for (value, c) in point.iter_mut().zip(coordinates) {
+    let middle = 0.5 * (c.low + c.high);
+    *value = if value.is_nan() {
+      middle
+    } else {
+      value.clamp(c.low, c.high)
+    };
+  }
+  point
+}
+
 /// The point of the largest gain past the bar that a step along one limit's parameter realises
 /// beside `at`, the walks of [`beside`] on that axis alone.
 fn released(boxed: &dyn Fn(&[f64]) -> f64, at: &[f64], chart: &Chart) -> Option<Vec<f64>> {
   let here = boxed(at);
   let mut best = (bar(here, chart.terms), None);
   for parameter in chart.parameters {
-    let cost = |value: &[f64]| {
-      let moved = (parameter.moved)(at, value[0])?;
-      Some(boxed(&moved)).filter(|cost| *cost < NO_VALUE)
-    };
+    let moved = |to: f64| Some(held((parameter.moved)(at, to)?, chart.coordinates));
+    let cost = |value: &[f64]| Some(boxed(&moved(value[0])?)).filter(|cost| *cost < NO_VALUE);
     let axis = std::slice::from_ref(&parameter.axis);
     let read = beside(cost, &[(parameter.of)(at)], axis, chart.terms);
-    let Some(moved) = (parameter.moved)(at, read.best[0]) else {
+    let Some(moved) = moved(read.best[0]) else {
       continue;
     };
     let gain = here - boxed(&moved);
@@ -417,109 +432,45 @@ fn released(boxed: &dyn Fn(&[f64]) -> f64, at: &[f64], chart: &Chart) -> Option<
   best.1
 }
 
-/// Where a pin toward `limit` along coordinate `i` ends: the limit, or short of it where a held
-/// logarithm is `1/√ε` above its centre, its own limit as a shape's is.
-fn pin_end(limit: &Limit, i: usize, at: &[f64], coordinates: &[Coordinate]) -> f64 {
-  let room = limit.held.map_or(f64::INFINITY, |held| {
-    let other = &coordinates[held];
-    (0.5 * (other.low + other.high) + SHAPE_FOLDS - at[held]).max(0.0)
-  });
-  let toward = (limit.at - at[i]).signum();
-  at[i] + toward * (limit.at - at[i]).abs().min(room)
-}
-
-/// Whether each coordinate has a limit whose pin ends within [`SCREEN`] standard errors of `at`
-/// by the quadratic model there; with no such model (no value, no positive curvature) each is.
-fn screened(
-  objective: &dyn Fn(&[f64]) -> f64,
-  at: &[f64],
-  coordinates: &[Coordinate],
-) -> Vec<bool> {
-  let limited = coordinates.iter().map(|c| !c.limits.is_empty());
-  let limited = limited.collect::<Vec<_>>();
-  if !limited.contains(&true) {
-    return limited;
-  }
-  let model = CURVATURE_STEPS.iter().find_map(|step| {
-    let steps = coordinates.iter().map(|c| step * c.scale);
-    standard_errors(objective, at, &steps.collect::<Vec<_>>())
-  });
-  let Some(errors) = model else {
-    return limited;
-  };
-  let near = |(i, c): (usize, &Coordinate)| {
-    let reach = SCREEN * errors[i];
-    let ends = c
-      .limits
-      .iter()
-      .map(|limit| pin_end(limit, i, at, coordinates));
-    ends.into_iter().any(|end| (end - at[i]).abs() <= reach)
-  };
-  coordinates.iter().enumerate().map(near).collect()
-}
-
-/// The best-fitting limit whose fit is within [`AT_LIMIT`] of the cost at `at`, which moves to a
-/// lower one; and a fit on a pin's way that is more than `bar` below that answer.
-fn fitting(
+/// The lowest refit more than the bar below `at` from where a parameter at rest on its bound
+/// carries its kind's whole total: a second maximum, which a walk along the parameter falls to.
+fn handed(
   boxed: &dyn Fn(&[f64]) -> f64,
   finish: &impl Finish,
-  at: &mut Vec<f64>,
-  coordinates: &[Coordinate],
-  bar: f64,
-) -> (Option<Stop>, usize, Option<Vec<f64>>) {
-  let (here, mut iterations) = (boxed(at), 0);
-  let mut best = (here + AT_LIMIT, None, at.clone());
-  let mut inside = (f64::INFINITY, at.clone());
-  let read = screened(boxed, at, coordinates);
-  for (i, coordinate) in coordinates.iter().enumerate().filter(|(i, _)| read[*i]) {
-    for limit in &coordinate.limits {
-      let end = pin_end(limit, i, at, coordinates);
-      let toward = (end - at[i]).signum();
-      let steps = (0..STAGES).map(|k| at[i] + toward * coordinate.scale * f64::from(1 << k));
-      let short = steps.take_while(|value| (end - value) * toward > 0.0);
-      let mut fit = at.clone();
-      for value in short.chain([end]) {
-        let pin = |p: &[f64]| {
-          let mut pinned = p.to_vec();
-          pinned[i] = value;
-          pinned
-        };
-        let mut from = pin(&fit);
-        if let Some(held) = limit.held {
-          from[held] += fit[i] - value;
-        }
-        let (free, steps) = finish(&|p: &[f64]| boxed(&pin(p)), from);
-        iterations += steps;
-        fit = pin(&free);
-        let cost = boxed(&fit);
-        if value != end && cost < inside.0 {
-          inside = (cost, fit.clone());
-        }
-      }
-      let cost = boxed(&fit);
-      if cost <= best.0 && (best.1.is_none() || cost < best.0) {
-        best = (cost, Some(limit.stop(i)), fit);
-      }
+  at: &[f64],
+  chart: &Chart,
+) -> (Option<Vec<f64>>, usize) {
+  let here = boxed(at);
+  let (mut best, mut iterations) = ((here - bar(here, chart.terms), None), 0);
+  for parameter in chart.parameters {
+    let Some(far) = &parameter.far else {
+      continue;
+    };
+    let step = f64::EPSILON.cbrt() * parameter.axis.scale;
+    let rests = |point: &[f64]| (parameter.of)(point) <= parameter.axis.low + step;
+    let far = held(far(at), chart.coordinates);
+    // Nothing to hand over where the parameter holds its share, or its kind's total rests too.
+    if !rests(at) || rests(&far) {
+      continue;
+    }
+    // A coordinate the far point holds on an end of its box stays there, as a limit's pin does.
+    let ends = chart.coordinates.iter().zip(&far);
+    let ends = ends
+      .map(|(c, v)| *v == c.low || *v == c.high)
+      .collect::<Vec<_>>();
+    let pin = |p: &[f64]| {
+      let pinned = (0..p.len()).map(|i| if ends[i] { far[i] } else { p[i] });
+      pinned.collect::<Vec<_>>()
+    };
+    let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), far.clone());
+    let fit = pin(&fit);
+    iterations += steps;
+    let cost = boxed(&fit);
+    if cost < best.0 {
+      best = (cost, Some(fit));
     }
   }
-  if best.0 < here {
-    *at = best.2;
-  }
-  let answer = best.0.min(here);
-  let lower = (inside.0 < answer - bar).then_some(inside.1);
-  (best.1, iterations, lower)
-}
-
-/// The stop of a point within the check's first step of one of the crate's own bounds: no
-/// estimate, a limit, in the family's word for it where it declares one.
-fn resting(at: &[f64], coordinates: &[Coordinate]) -> Option<Stop> {
-  let near = |c: &Coordinate| f64::EPSILON.cbrt() * c.scale;
-  (at.iter().zip(coordinates).enumerate()).find_map(|(i, (v, c))| {
-    let end = [c.low, c.high]
-      .into_iter()
-      .find(|end| (v - end).abs() <= near(c))?;
-    Some(c.limit(end).map_or(Stop::Bound(i), |limit| limit.stop(i)))
-  })
+  (best.1, iterations)
 }
 
 #[cfg(test)]

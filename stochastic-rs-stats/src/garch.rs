@@ -35,6 +35,7 @@
 
 mod inference;
 mod recursion;
+mod starts;
 #[cfg(test)]
 mod tests;
 mod transform;
@@ -206,8 +207,8 @@ pub struct GarchFit {
   /// No step along a coordinate of the search, or along a parameter that is zero at a limit, gains
   /// `1e-7` in log-likelihood, and no limit within 36 model standard errors fits as well: local.
   pub converged: bool,
-  /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>`,
-  /// `<name> is not identified`, `iteration cap reached`, …
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>` (each bound the
+  /// fit rests on, joined by `and`), `<name> is not identified`, `iteration cap reached`, …
   pub message: String,
   /// Number of observations.
   pub nobs: usize,
@@ -236,12 +237,13 @@ pub fn fit_garch<T: FloatExt>(
     returns: r.clone(),
     backcast,
   };
-  let starts = transform::starts(&spec, mean, backcast);
+  let starts = starts::starts(&spec, mean, backcast);
   let groups = starts.iter().map(Vec::as_slice).collect::<Vec<_>>();
-  let (coordinates, words) = transform::coordinates(&spec, mean, backcast);
+  let coordinates = transform::coordinates(&spec, mean, backcast);
+  let (words, named) = transform::words(&spec);
   let objective = |theta: &[f64]| problem.objective(theta);
-  let weights = transform::weights(spec);
-  let cover = transform::cover(&spec, mean, backcast);
+  let weights = transform::weights(spec, &named);
+  let cover = starts::cover(&spec, mean, backcast);
   let found = minimise(
     objective,
     by_differences,

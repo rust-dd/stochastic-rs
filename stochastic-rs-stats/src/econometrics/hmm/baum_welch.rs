@@ -63,7 +63,7 @@ impl GaussianHmm {
       iterations += 1;
     };
     let floor = variance_floor.sqrt();
-    let stop = (self.stds.iter().position(|std| *std <= floor)).map_or(stop, Stop::Bound);
+    let stop = (self.stds.iter().position(|std| *std <= floor)).map_or(stop, Stop::bound);
     let names = (0..k).map(|s| format!("std[{s}]")).collect::<Vec<_>>();
     let names = names.iter().map(String::as_str).collect::<Vec<_>>();
     Ok(HmmFit {

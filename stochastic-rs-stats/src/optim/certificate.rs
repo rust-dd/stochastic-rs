@@ -49,7 +49,8 @@ pub(crate) enum Stop {
   Converged,
   Search(SolverStop),
   NotStationary,
-  Bound(usize),
+  /// Every bound the point rests on, by name.
+  Bound(Vec<usize>),
   Edge,
   Outside,
   Unidentified(usize),
@@ -59,6 +60,11 @@ pub(crate) enum Stop {
 impl Stop {
   pub(crate) fn converged(&self) -> bool {
     matches!(self, Self::Converged)
+  }
+
+  /// The stop at one bound.
+  pub(crate) fn bound(held: usize) -> Self {
+    Self::Bound(vec![held])
   }
 
   /// The stop of a search that started from a capped stage's point: no convergence either.
@@ -77,7 +83,10 @@ impl Stop {
       Self::Search(SolverStop::Converged) | Self::Outside => SolverStop::Other.words(),
       Self::Search(stop) => stop.words(),
       Self::NotStationary => "not stationary",
-      Self::Bound(held) => return format!("stopped at the bound of {}", names[*held]),
+      Self::Bound(held) => {
+        let each = held.iter().map(|name| names[*name]).collect::<Vec<_>>();
+        return format!("stopped at the bound of {}", each.join(" and "));
+      }
       Self::Unidentified(open) => return format!("{} is not identified", names[*open]),
       Self::Capped => SimplexStop::IterationCap.message(),
       Self::Edge => "stopped at the edge of the law's support",
@@ -107,7 +116,7 @@ impl Beside {
   pub(crate) fn stop(&self, held: bool) -> Stop {
     match () {
       _ if self.gain <= self.bar() => Stop::Converged,
-      _ if held => Stop::Bound(self.along),
+      _ if held => Stop::bound(self.along),
       _ if self.walled => Stop::Edge,
       _ => Stop::NotStationary,
     }
@@ -316,8 +325,12 @@ mod tests {
     assert_eq!(Stop::Converged.message(&names), "converged");
     assert_eq!(Stop::NotStationary.message(&names), "not stationary");
     assert_eq!(
-      Stop::Bound(1).message(&names),
+      Stop::bound(1).message(&names),
       "stopped at the bound of sigma"
+    );
+    assert_eq!(
+      Stop::Bound(vec![0, 1]).message(&names),
+      "stopped at the bound of mu and sigma"
     );
     assert_eq!(
       Stop::Unidentified(1).message(&names),

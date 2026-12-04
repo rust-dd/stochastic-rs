@@ -53,8 +53,8 @@ pub struct GmmCirFit {
   pub j_pvalue: f64,
   /// Iterations of both stages' simplexes, the polishes and the refits at `θ → 0`.
   pub iterations: usize,
-  /// No step along one parameter gains `1e-7` in the second stage's `T q / 2`, the limit
-  /// `θ → 0` does not fit as well where it is read, and the first stage did not cap.
+  /// No step along one parameter gains `1e-7` in the second stage's `T q / 2`, `θ → 0` does not fit
+  /// as well where it is read, and the first stage did not cap: local to the AR(1) start's descent.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>`,
   /// `<name> is not identified`, `iteration cap reached`, …

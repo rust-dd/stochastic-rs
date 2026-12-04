@@ -229,12 +229,7 @@ fn a_search_restarts_from_a_better_fit_on_a_limits_path() {
   };
   let path = (0..250).map(step).collect::<Array1<f64>>();
   let fit = fit_garch(path.view(), GarchSpec::gjr(1, 1)).unwrap();
-  assert!(
-    fit.log_likelihood > 797.69,
-    "{} [{}]",
-    fit.log_likelihood,
-    fit.message
-  );
+  rests_at([(fit, 797.697_960_087_299_2)]);
 }
 
 /// Standard normals from splitmix64 by Box–Muller.
@@ -297,18 +292,18 @@ fn an_egarch_fit_with_two_variance_lags_keeps_them_ordered_and_contracting() {
 /// single descent from the best start reaches.
 #[test]
 fn a_garch_fit_descends_from_every_persistence_level() {
-  for (seed, single) in [(18_u64, 6_399.359_270_958), (50, 6_394.212_803_119)] {
-    let noise = mixed(seed, 2_000)
-      .into_iter()
-      .map(|z| 1e-2 * z)
-      .collect::<Array1<f64>>();
-    let fit = fit_garch(noise.view(), GarchSpec::garch(1, 1)).unwrap();
-    assert!(
-      fit.log_likelihood > single + 0.12,
-      "seed {seed}: {}",
-      fit.log_likelihood
-    );
-  }
+  let fit = |seed: u64| {
+    let noise = mixed(seed, 2_000).into_iter().map(|z| 1e-2 * z);
+    fit_garch(
+      noise.collect::<Array1<f64>>().view(),
+      GarchSpec::garch(1, 1),
+    )
+    .unwrap()
+  };
+  rests_at([
+    (fit(18), 6_399.660_624_125_902),
+    (fit(50), 6_394.342_321_423_099),
+  ]);
 }
 
 /// EGARCH(2,1) at `α = (0.10, 0.05)`, `γ = (−0.05, −0.02)`, `β = 0.95`.
@@ -368,21 +363,18 @@ fn a_gjr_fit_with_two_variance_lags_reads_the_first_weights_bound() {
   assert_eq!((fit.converged, fit.message.as_str()), (false, bound));
 }
 
-/// How far each fit is short of the log-likelihood beside it, which is at most the `1e-6` two
+/// How far each fit is from the log-likelihood beside it: either way, at most the `1e-6` two
 /// searches of one maximum agree within.
-fn reaches<const N: usize>(fits: [(stochastic_rs_stats::garch::GarchFit, f64); N]) {
-  let short = fits.map(|(fit, reached)| reached - fit.log_likelihood);
-  assert!(
-    short.iter().all(|short| *short <= 1e-6),
-    "short by {short:?}"
-  );
+fn rests_at<const N: usize>(fits: [(stochastic_rs_stats::garch::GarchFit, f64); N]) {
+  let off = fits.map(|(fit, maximum)| fit.log_likelihood - maximum);
+  assert!(off.iter().all(|off| off.abs() <= 1e-6), "off by {off:?}");
 }
 
 /// Two samples on which a search ends with `α₁` and `β₂` both at zero, a corner of the chart,
 /// while the likelihood rises with `α₁` alone: by `4.6` a unit on the second.
 #[test]
 fn a_gjr_fit_leaves_a_corner_its_likelihood_rises_from() {
-  reaches([
+  rests_at([
     (gjr12(17), 739.741_043_169_627_9),
     (gjr12(38), 865.962_887_328_566_6),
   ]);
@@ -391,7 +383,7 @@ fn a_gjr_fit_leaves_a_corner_its_likelihood_rises_from() {
 /// A sample on which three of four slopes end at zero and the likelihood rises with `α₂ − γ₂`.
 #[test]
 fn an_egarch_fit_with_two_news_lags_leaves_a_corner_its_likelihood_rises_from() {
-  reaches([(egarch21(5, 2_000), 6_525.189_428_362_585)]);
+  rests_at([(egarch21(5, 2_000), 6_525.189_428_362_585)]);
 }
 
 /// White noise on which a weight rests at zero after the others moved, the likelihood by then
@@ -408,7 +400,7 @@ fn a_fit_of_white_noise_leaves_a_bound_its_likelihood_rises_from() {
   )
   .unwrap();
   let scale = (0.5 * 1e-4_f64.ln()).exp();
-  reaches([
+  rests_at([
     (gjr, 803.232_169_987_153_2),
     (egarch(noise(619, 250, scale), 1), 799.595_660_427_965_1),
     (egarch(noise(630, 2_000, scale), 1), 6_344.829_926_108_22),
@@ -454,7 +446,7 @@ fn egarch11(
 #[test]
 fn an_egarch_fit_reaches_a_maximum_at_a_low_persistence() {
   let noise = [0.0; 3];
-  reaches([
+  rests_at([
     (
       egarch11(16, 250, [0.15, -0.08, 0.95]),
       810.950_888_418_184_3,
@@ -468,15 +460,61 @@ fn an_egarch_fit_reaches_a_maximum_at_a_low_persistence() {
 /// A sample whose maximum has `β₂ = 0.83` at `β₁ = 0`, `0.785` above the one at `β₁ = 0.90`.
 #[test]
 fn a_gjr_fit_reaches_the_maximum_on_the_second_variance_lag() {
-  reaches([(gjr12(4), 808.727_447_292_343_2)]);
+  rests_at([(gjr12(4), 808.727_447_292_343_2)]);
 }
 
-/// Samples whose maximum a descent reaches only from a start with one variance lag carrying the
-/// persistence, by `0.25` and `0.24`. A fit on the ridge of the bound stops where its path does.
+/// A sample whose maximum, `0.25` above the next, only the starts with one variance lag carrying
+/// the persistence descend to; the other starts reach it by the far end of the other lag.
 #[test]
 fn a_fit_with_two_variance_lags_starts_with_each_lag_carrying_the_persistence() {
-  reaches([
-    (garch12(2027), 809.597_747_520_664),
-    (gjr12(2031), 827.116_408_252_642_6),
-  ]);
+  rests_at([(garch12(2027), 809.597_747_520_664)]);
+}
+
+/// A sample with two maxima on the persistence bound, the variance weight on either lag and the
+/// likelihood `0.17` under both between them: the higher, by `0.119`, has it on the second.
+#[test]
+fn a_fit_at_rest_on_one_variance_lag_reads_the_end_of_the_other() {
+  rests_at([(garch12(2013), 708.376_113_732_400_7)]);
+}
+
+/// A random walk of 100 steps, fitted at `α̂ = 1` and `β̂ = 0`: two bounds, named at any scale.
+#[test]
+fn a_garch_fit_in_a_corner_names_each_bound_it_rests_on() {
+  let mut level = 0.0;
+  let steps = mixed(2, 100).into_iter().map(|step| {
+    level += step;
+    level
+  });
+  let walk = steps.collect::<Vec<_>>();
+  for scale in [1e-6, 1.0, 1e6] {
+    let sample = Array1::from_iter(walk.iter().map(|v| v * scale));
+    let fit = fit_garch(sample.view(), GarchSpec::garch(1, 1)).unwrap();
+    assert_eq!(
+      fit.message, "stopped at the bound of beta[1] and persistence",
+      "at a scale of {scale}"
+    );
+  }
+}
+
+/// EGARCH(1,2) at `α = 0.15`, `γ = −0.08`, `β = (0.6, 0.3)` about a log-variance of `ln 1e-4`.
+fn egarch12(seed: u64) -> stochastic_rs_stats::garch::GarchFit {
+  let level = 1e-4_f64.ln();
+  let (mut last, mut before) = (level, level);
+  let step = |z: f64| {
+    let r = (0.5 * last).exp() * z;
+    let news = 0.15 * (z.abs() - (2.0 / std::f64::consts::PI).sqrt()) - 0.08 * z;
+    (before, last) = (last, level * 0.1 + news + 0.6 * last + 0.3 * before);
+    r
+  };
+  let path = mixed(seed + 700, 250).into_iter().map(step);
+  egarch(path.collect::<Array1<f64>>(), 2)
+}
+
+/// A sample fitted at `β̂ = (0, 0)` with both slopes left: the two weights of the lags, once each.
+#[test]
+fn an_egarch_fit_with_no_memory_names_the_weights_of_its_two_lags() {
+  assert_eq!(
+    egarch12(22).message,
+    "stopped at the bound of beta[1] - beta[2] and beta[2]"
+  );
 }

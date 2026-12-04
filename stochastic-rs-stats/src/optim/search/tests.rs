@@ -1,3 +1,5 @@
+use super::limits::pin_end;
+use super::limits::screened;
 use super::*;
 
 fn search(objective: impl Fn(&[f64]) -> f64, coordinates: &[Coordinate]) -> Found {
@@ -190,6 +192,160 @@ fn the_screen_skips_a_limit_far_in_standard_errors_and_reads_a_near_one() {
   let (coordinates, at) = (shaped(), [0.3, 0.0]);
   assert_eq!(screened(&bowl, &at, &coordinates), [false, false]);
   assert_eq!(screened(&shelf, &at, &coordinates), [false, true]);
+}
+
+/// `a + |end − a|` rounds one unit past this end, out of the box, where the limit has no value.
+#[test]
+fn a_pin_ends_on_its_limit_where_the_sum_rounds_past_it() {
+  let coordinates = [Coordinate::log(-4.605552875147711).diverging(0)];
+  let (limit, high) = (&coordinates[0].limits[0], coordinates[0].high);
+  assert_eq!(pin_end(limit, 0, &[8.531136152376552], &coordinates), high);
+}
+
+/// A held limit with the room to reach its end ends on it; with less, the room short of it.
+#[test]
+fn a_held_pin_ends_on_its_limit_or_its_room_short_of_it() {
+  let coordinates = [Coordinate::log(28.3).fading(1), Coordinate::log(0.0)];
+  let (limit, low) = (&coordinates[0].limits[0], coordinates[0].low);
+  assert_eq!(pin_end(limit, 0, &[32.0, -30.0], &coordinates), low);
+  assert_eq!(pin_end(limit, 0, &[32.0, 0.0], &coordinates), 14.0);
+}
+
+/// A cost that falls to the low end of two shares: a corner, whose stop names each bound.
+#[test]
+fn a_point_resting_on_two_bounds_names_both() {
+  let coordinates = [0, 1].map(|i| Coordinate::share(LOGIT, i, i));
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let found = search(|p| 10.0 + share(p[0]) + share(p[1]), &coordinates);
+  assert_eq!(
+    found.stop.message(&["a", "b"]),
+    "stopped at the bound of a and b"
+  );
+}
+
+/// A total of one declared weight, each `2e-9` from zero at sixteen logits short of an end: no
+/// limit is read, and the weight or what the total leaves is named; at `4.5e-5` neither is.
+#[test]
+fn a_weight_or_a_share_the_check_cannot_tell_from_zero_names_its_bound() {
+  let coordinates = [Coordinate::total(LOGIT, vec![0], 1)];
+  let weight = Parameter {
+    of: Box::new(|p: &[f64]| 1.0 / (1.0 + (-p[0]).exp())),
+    moved: Box::new(|_: &[f64], _: f64| None),
+    axis: Axis {
+      low: 0.0,
+      high: f64::INFINITY,
+      scale: 1.0,
+    },
+    names: 0,
+    far: None,
+  };
+  let weights = [weight];
+  let word = |at: f64| {
+    let stop = named(&[], &[at], &coordinates, &weights);
+    stop.map(|stop| stop.message(&["weight", "total"]))
+  };
+  assert_eq!(
+    word(-20.0).as_deref(),
+    Some("stopped at the bound of weight")
+  );
+  assert_eq!(word(20.0).as_deref(), Some("stopped at the bound of total"));
+  assert_eq!([word(-10.0), word(10.0)], [None, None]);
+}
+
+/// A split whose weights no one declares would have limits that no parameter reads.
+#[test]
+#[should_panic(expected = "a split's weights are declared")]
+fn a_split_whose_weights_are_not_declared_is_refused() {
+  search(
+    |p| p[0] * p[0],
+    &[Coordinate::split(LOGIT, vec![0], vec![1])],
+  );
+}
+
+/// One walk along a share reads both of its ends: at the high one the share's own logit rounds
+/// to `36.04`, past the box, and the point is held on it.
+#[test]
+fn a_share_is_walked_once_and_read_at_both_ends() {
+  let coordinates = [Coordinate::share(LOGIT, 0, 0)];
+  let own = chart::own(&coordinates);
+  assert_eq!(own.len(), 1);
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let cost = |p: &[f64]| 10.0 + (share(p[0]) - 0.5).powi(2);
+  let boxed = boxed(&cost, &coordinates);
+  let chart = Chart {
+    coordinates: &coordinates,
+    parameters: &own.iter().collect::<Vec<_>>(),
+    weights: &[],
+    terms: 1000,
+    cap: CAP,
+  };
+  for end in [-LOGIT, LOGIT] {
+    let lower = released(&boxed, &[end], &chart).expect("a gain off the end");
+    assert!(boxed(&lower) < boxed(&[end]) - 1e-7, "{lower:?}");
+  }
+}
+
+/// Three weights on a stick, the last two of one kind. The rest of the stick on the second costs
+/// ten, and on the third `0.08` less across a rise of `0.6`: a second minimum, at `9.9195`.
+#[test]
+fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
+  let share = |v: f64| 1.0 / (1.0 + (-v).exp());
+  let weights = move |p: &[f64]| {
+    let (second, third) = (share(p[0]), share(p[1]));
+    [
+      (1.0 - second) * (1.0 - third),
+      second,
+      (1.0 - second) * third,
+    ]
+  };
+  let place = |w: [f64; 3]| vec![(w[1] / (w[0] + w[2])).ln(), (w[2] / w[0]).ln()];
+  let cost = move |p: &[f64]| {
+    let [first, second, third] = weights(p);
+    10.0 + 5.0 * (first - 0.2).powi(2) + 4.0 * second * third - 0.1 * third
+  };
+  let weight = |k: usize| Parameter {
+    of: Box::new(move |p: &[f64]| weights(p)[k]),
+    moved: Box::new(move |p: &[f64], to: f64| {
+      let mut moved = weights(p);
+      moved[k] = to;
+      Some(place(moved))
+    }),
+    axis: Axis {
+      low: 0.0,
+      high: f64::INFINITY,
+      scale: 1.0,
+    },
+    names: k,
+    far: (k > 0).then(|| -> Far<'static> {
+      Box::new(move |p: &[f64]| {
+        let now = weights(p);
+        let mut far = [now[0], 0.0, 0.0];
+        far[k] = now[1] + now[2];
+        place(far)
+      })
+    }),
+  };
+  let coordinates = [
+    Coordinate::split(LOGIT, vec![1], vec![0, 2]),
+    Coordinate::split(LOGIT, vec![2], vec![0]),
+  ];
+  let start = [place([0.2, 0.7, 0.1])];
+  let declared = [0, 1, 2].map(weight);
+  let found = minimise(
+    cost,
+    by_differences,
+    &[&start],
+    &[],
+    &coordinates,
+    &declared,
+    1000,
+  );
+  let [first, second, third] = weights(&found.at);
+  assert!(
+    second < 1e-6 && (cost(&found.at) - 9.9195).abs() < 1e-6,
+    "{first} {second} {third}: {}",
+    cost(&found.at)
+  );
 }
 
 /// A stage that ran into its cap hands on no converged point, and says so.
