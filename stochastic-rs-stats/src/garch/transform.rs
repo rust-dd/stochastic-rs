@@ -231,7 +231,8 @@ pub(super) fn coordinates(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Coo
     coordinates.push(if q > 0 { size.vanishing(betas) } else { size });
     coordinates.extend(splits(2 * p));
     if q > 0 {
-      coordinates.push(Coordinate::share(LOGIT, betas, persistence));
+      let lags = (2 * p..2 * p + q).collect();
+      coordinates.push(Coordinate::total(LOGIT, lags, persistence));
     }
     // Each ratio `β_{k+1}/β_k` ends where the later lags vanish or the two are equal.
     let ratio = |k: usize| {
@@ -241,7 +242,8 @@ pub(super) fn coordinates(spec: &GarchSpec, mean: f64, backcast: f64) -> Vec<Coo
     coordinates.extend((1..q).map(ratio));
   } else {
     coordinates.push(Coordinate::log(backcast.ln()));
-    coordinates.push(Coordinate::share(LOGIT, persistence, persistence));
+    let all = (0..dimension(spec)).collect();
+    coordinates.push(Coordinate::total(LOGIT, all, persistence));
     coordinates.extend(splits(dimension(spec)));
   }
   coordinates

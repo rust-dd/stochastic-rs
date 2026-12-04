@@ -223,6 +223,34 @@ fn a_point_resting_on_two_bounds_names_both() {
   );
 }
 
+/// A total of one declared weight, each `2e-9` from zero at sixteen logits short of an end: no
+/// limit is read, and the weight or what the total leaves is named; at `4.5e-5` neither is.
+#[test]
+fn a_weight_or_a_share_the_check_cannot_tell_from_zero_names_its_bound() {
+  let coordinates = [Coordinate::total(LOGIT, vec![0], 1)];
+  let weight = Parameter {
+    of: Box::new(|p: &[f64]| 1.0 / (1.0 + (-p[0]).exp())),
+    moved: Box::new(|_: &[f64], _: f64| None),
+    axis: Axis {
+      low: 0.0,
+      high: f64::INFINITY,
+      scale: 1.0,
+    },
+    names: 0,
+  };
+  let weights = [weight];
+  let word = |at: f64| {
+    let stop = named(&[], &[at], &coordinates, &weights);
+    stop.map(|stop| stop.message(&["weight", "total"]))
+  };
+  assert_eq!(
+    word(-20.0).as_deref(),
+    Some("stopped at the bound of weight")
+  );
+  assert_eq!(word(20.0).as_deref(), Some("stopped at the bound of total"));
+  assert_eq!([word(-10.0), word(10.0)], [None, None]);
+}
+
 /// A split whose weights no one declares would have limits that no parameter reads.
 #[test]
 #[should_panic(expected = "a split's weights are declared")]

@@ -499,3 +499,26 @@ fn a_garch_fit_in_a_corner_names_each_bound_it_rests_on() {
     );
   }
 }
+
+/// EGARCH(1,2) at `α = 0.15`, `γ = −0.08`, `β = (0.6, 0.3)` about a log-variance of `ln 1e-4`.
+fn egarch12(seed: u64) -> stochastic_rs_stats::garch::GarchFit {
+  let level = 1e-4_f64.ln();
+  let (mut last, mut before) = (level, level);
+  let step = |z: f64| {
+    let r = (0.5 * last).exp() * z;
+    let news = 0.15 * (z.abs() - (2.0 / std::f64::consts::PI).sqrt()) - 0.08 * z;
+    (before, last) = (last, level * 0.1 + news + 0.6 * last + 0.3 * before);
+    r
+  };
+  let path = mixed(seed + 700, 250).into_iter().map(step);
+  egarch(path.collect::<Array1<f64>>(), 2)
+}
+
+/// A sample fitted at `β̂ = (0, 0)` with both slopes left: the two weights of the lags, once each.
+#[test]
+fn an_egarch_fit_with_no_memory_names_the_weights_of_its_two_lags() {
+  assert_eq!(
+    egarch12(22).message,
+    "stopped at the bound of beta[1] - beta[2] and beta[2]"
+  );
+}

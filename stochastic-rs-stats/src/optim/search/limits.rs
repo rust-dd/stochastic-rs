@@ -156,8 +156,7 @@ pub(super) fn named(
   coordinates: &[Coordinate],
   weights: &[Parameter],
 ) -> Option<Stop> {
-  let rests =
-    |i: usize, end: f64| (at[i] - end).abs() <= f64::EPSILON.cbrt() * coordinates[i].scale;
+  let step = f64::EPSILON.cbrt();
   let read = |(i, limit): Placed| (limit.bounds(), limit.names(i, weights));
   let best = as_well.first().map(|best| read(*best));
   let mut all = best.into_iter().collect::<Vec<_>>();
@@ -166,13 +165,16 @@ pub(super) fn named(
     let here = c
       .limits
       .iter()
-      .filter(|limit| rests(i, limit.at) || fits(limit));
+      .filter(|limit| limit.rests(c, at[i]) || fits(limit));
     all.extend(here.map(|limit| read((i, limit))));
     // An end of the box that no limit is declared at is the coordinate's own bound.
     let mut ends = [c.low, c.high].into_iter();
-    let own = ends.any(|end| c.limit(end).is_none() && rests(i, end));
+    let own = ends.any(|end| c.limit(end).is_none() && (at[i] - end).abs() <= step * c.scale);
     all.extend(own.then(|| (true, vec![i])));
   }
+  // A fit moved to one limit can leave another weight at zero with its logit short of its end.
+  let low = |weight: &&Parameter| (weight.of)(at) <= weight.axis.low + step * weight.axis.scale;
+  all.extend(weights.iter().filter(low).map(|w| (true, vec![w.names])));
   let (bound, first) = all.first()?;
   if !bound {
     return Some(Stop::Unidentified(first[0]));
