@@ -45,6 +45,16 @@ fn mixed(seed: u64, n: usize) -> Vec<f64> {
   (0..n).map(|_| normal()).collect()
 }
 
+/// An AR(1) path of [`mixed`]'s shocks from zero.
+fn reverting(seed: u64, n: usize, phi: f64) -> Vec<f64> {
+  let shocks = mixed(seed, n);
+  let mut x = vec![0.0; n];
+  for t in 1..n {
+    x[t] = phi * x[t - 1] + shocks[t];
+  }
+  x
+}
+
 fn assert_close(got: f64, want: f64, tol: f64, what: &str) {
   assert!((got - want).abs() < tol, "{what}: {got} vs {want}");
 }
@@ -268,7 +278,7 @@ fn skew_t_fit_matches_the_arch_optimum() {
 }
 
 /// Against scipy's Nelder–Mead on the Bessel-form VG log-density (`scipy.special.kve`): both land
-/// on the same cusp in μ, and the profile pass here ends a few 1e-5 above the reference likelihood.
+/// on the same cusp in μ, the best of the 1,500, and the fit here ends `1.7e-5` above the reference.
 #[test]
 fn variance_gamma_fit_matches_the_scipy_optimum() {
   let fit = fit_variance_gamma(skewed_sample(0.2).view()).unwrap();
@@ -286,6 +296,69 @@ fn variance_gamma_fit_matches_the_scipy_optimum() {
   assert_close(fit.theta, -0.248_374_498_213_412_4, 5e-4, "theta");
   assert_close(fit.mu, 0.157_844_590_842_724_4, 5e-4, "mu");
   assert!(fit.std_errors.iter().all(|s| s.is_finite() && *s > 0.0));
+}
+
+/// A mean-reverting path of fifty points whose best law is a gamma, `σ = 0`: the fit rests on
+/// that bound at every power of two, with the same bits, where rc.5 answered by the power.
+#[test]
+fn variance_gamma_on_a_gamma_law_stops_at_the_bound_of_sigma_at_every_power_of_two() {
+  let x = reverting(1, 50, 0.97);
+  let fit = |k: i32| {
+    let scaled = x.iter().map(|v| (0.04 + 0.002 * v) * 2f64.powi(k));
+    fit_variance_gamma(scaled.collect::<Array1<f64>>().view()).unwrap()
+  };
+  let base = fit(0);
+  assert_eq!(
+    (base.converged, base.message.as_str()),
+    (false, "stopped at the bound of sigma")
+  );
+  for k in -4..=8 {
+    let (moved, c) = (fit(k), 2f64.powi(k));
+    assert_eq!(moved.message, base.message, "2^{k}");
+    let pairs = [
+      (moved.sigma, base.sigma * c),
+      (moved.nu, base.nu),
+      (moved.theta, base.theta * c),
+      (moved.mu, base.mu * c),
+    ];
+    for (got, want) in pairs {
+      assert_eq!(got.to_bits(), want.to_bits(), "2^{k}: {got} against {want}");
+    }
+  }
+}
+
+/// A near-normal path of a hundred points at `1e-6`, a gamma law `26` deviations from its origin:
+/// the same bound, where rc.5 answered `Numerical`.
+#[test]
+fn variance_gamma_on_a_near_normal_gamma_law_stops_at_the_bound_of_sigma() {
+  let x = reverting(3, 100, 0.99).into_iter().map(|v| 1e-6 * v);
+  let fit = fit_variance_gamma(x.collect::<Array1<f64>>().view()).unwrap();
+  assert_eq!(
+    (fit.converged, fit.message.as_str()),
+    (false, "stopped at the bound of sigma")
+  );
+}
+
+/// Draws at `ν = ½`, the clock a quarter of four squared normals: an interior fit, four errors wide.
+#[test]
+fn variance_gamma_fit_of_its_own_law_converges_within_four_standard_errors() {
+  let normals = mixed(7, 5 * 4_000);
+  let x = normals.chunks(5).map(|z| {
+    let clock = 0.25 * z[..4].iter().map(|v| v * v).sum::<f64>();
+    0.001 - 0.005 * clock + 0.02 * clock.sqrt() * z[4]
+  });
+  let fit = fit_variance_gamma(x.collect::<Array1<f64>>().view()).unwrap();
+  assert_eq!(fit.message, "converged");
+  let pairs = [
+    (fit.sigma, 0.02),
+    (fit.nu, 0.5),
+    (fit.theta, -0.005),
+    (fit.mu, 0.001),
+  ];
+  for (i, (got, truth)) in pairs.into_iter().enumerate() {
+    let off = (got - truth).abs() / fit.std_errors[i];
+    assert!(off < 4.0, "parameter {i} is {off} errors off");
+  }
 }
 
 #[test]

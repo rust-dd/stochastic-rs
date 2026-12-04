@@ -5,7 +5,7 @@
 //! \widehat{\mathrm{Cov}}(\hat\theta) = \bigl(-\nabla^2\ell(\hat\theta)\bigr)^{-1}.
 //! $$
 //!
-//! The search is in unconstrained coordinates; the Hessian is a central difference, as in `evt`.
+//! Each search is in its law's own chart; the Hessian is a central difference, as in `evt`.
 //!
 //! Reference: Johnson (1949), Biometrika 36(1/2), 149-176, DOI: 10.1093/biomet/36.1-2.149
 //! Reference: Hansen (1994), International Economic Review 35(3), 705-730, DOI: 10.2307/2527081
@@ -29,11 +29,7 @@ pub use variance_gamma::fit_variance_gamma;
 use crate::StatsError;
 use crate::input::reject_constant;
 use crate::input::validate;
-use crate::optim::best_start;
-use crate::optim::nelder_mead_vec;
 use crate::optim::search::NO_VALUE;
-use crate::optim::search::by_differences;
-use crate::optim::simplex::SimplexStop;
 use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
 
@@ -76,28 +72,4 @@ pub(crate) fn negative_log_likelihood<F: Fn(f64) -> f64>(x: &[f64], log_density:
     total -= l;
   }
   total
-}
-
-/// Variance gamma's own search: the best of `starts`, a simplex and its restart, the L-BFGS
-/// polish; the optimum, the iterations, a simplex's verdict.
-pub(crate) fn minimise(
-  starts: &[Vec<f64>],
-  objective: impl Fn(&[f64]) -> f64,
-) -> (Vec<f64>, usize, bool) {
-  const CAP: usize = 5_000;
-  let start = best_start(starts, &objective).expect("a non-empty starting grid");
-  let (theta, first, met) = nelder_mead_vec(start, CAP, &objective);
-  let (theta, second, met_again) = nelder_mead_vec(&theta, CAP, &objective);
-  let (theta, polish) = by_differences(&objective, theta);
-  (theta, first + second + polish, met || met_again)
-}
-
-/// The message of that search, which a simplex ends by its spread or by its cap.
-pub(crate) fn words(converged: bool) -> String {
-  let stop = if converged {
-    SimplexStop::Converged
-  } else {
-    SimplexStop::IterationCap
-  };
-  stop.message().into()
 }

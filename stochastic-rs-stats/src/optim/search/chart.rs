@@ -130,6 +130,11 @@ impl Coordinate {
     Self::within(1.0, centre - FOLDS, centre + FOLDS)
   }
 
+  /// A logarithm held between `low` and `high`, where a family's own parameter bounds it.
+  pub(crate) fn log_within(low: f64, high: f64) -> Self {
+    Self::within(1.0, low, high)
+  }
+
   /// The logarithm of a shape: its far end is the law's limit, which leaves it unidentified,
   /// and its near end the shape's own bound.
   pub(crate) fn shape(centre: f64) -> Self {
