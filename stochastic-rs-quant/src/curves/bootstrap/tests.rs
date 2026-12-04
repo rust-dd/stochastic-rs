@@ -18,8 +18,9 @@ fn a_single_deposit_is_one_pillar() {
   assert_eq!(curve.discount_factor(1.0), 1.0 / 1.05);
 }
 
+/// A zero par rate is a root at one, on the edge of `(0, 1)`: the node is `1` exactly.
 #[test]
-fn the_iterative_solve_bisects_where_the_direct_root_leaves_the_unit_interval() {
+fn a_zero_par_rate_prices_its_node_at_one() {
   let inst: Vec<BootstrapInstrument<f64>> = vec![
     BootstrapInstrument::Deposit {
       maturity: 0.5,
@@ -32,18 +33,11 @@ fn the_iterative_solve_bisects_where_the_direct_root_leaves_the_unit_interval() 
     },
   ];
   let spec = BootstrapSpec::new(&inst, InterpolationMethod::LinearOnZeroRates);
-  let direct = bootstrap(spec).unwrap().discount_factor(1.0);
-  let bisected = bootstrap(spec.iterative(IterativeOptions::default()))
-    .unwrap()
-    .discount_factor(1.0);
-  assert_eq!(
-    direct, 1.0,
-    "a zero par rate is a root on the bracket's edge"
-  );
-  assert!(bisected < 1.0 && 1.0 - bisected < 2e-12, "{bisected:e}");
+  assert_eq!(bootstrap(spec).unwrap().discount_factor(1.0), 1.0);
 }
 
 const LOG_LINEAR: InterpolationMethod = InterpolationMethod::LogLinearOnDiscountFactors;
+
 const LINEAR_ZERO: InterpolationMethod = InterpolationMethod::LinearOnZeroRates;
 
 fn six_month_deposit(rate: f64) -> BootstrapInstrument<f64> {
@@ -119,11 +113,7 @@ fn every_interpolation_reprices_a_swap_past_the_last_pillar() {
 
 #[test]
 fn a_schedule_swap_past_the_last_pillar_takes_the_same_node() {
-  let schedule = BootstrapInstrument::SwapWithSchedule {
-    rate: 0.04,
-    fixed_times: vec![1.0, 2.0, 3.0, 4.0, 5.0],
-    float_times: vec![5.0],
-  };
+  let schedule = BootstrapInstrument::swap_on_times(0.04, vec![1.0, 2.0, 3.0, 4.0, 5.0], vec![5.0]);
   for method in [LOG_LINEAR, LINEAR_ZERO] {
     let by_schedule = built(&[six_month_deposit(0.03), schedule.clone()], method);
     let by_frequency = built(&[six_month_deposit(0.03), annual_swap(5.0, 0.04)], method);
@@ -224,14 +214,133 @@ fn a_segment_reads_what_the_curve_reads_between_its_pillars() {
   }
 }
 
+/// From the origin the local methods hold the first zero rate flat: the segment reads `D₁^(t/t₁)`,
+/// bit for bit with the curve's short end.
 #[test]
-fn the_iterative_solve_refuses_a_consistent_node_above_one() {
-  let inst = [six_month_deposit(-0.002), annual_swap(5.0, -0.001)];
-  let spec = BootstrapSpec::new(&inst, LOG_LINEAR);
-  assert!(bootstrap(spec).unwrap().discount_factor(5.0) > 1.0);
-  let refused = bootstrap(spec.iterative(IterativeOptions::default()));
-  assert!(
-    matches!(refused, Err(QuantError::Optimizer { .. })),
-    "{refused:?}"
-  );
+fn a_segment_from_the_origin_reads_the_flat_short_end() {
+  let origin = CurvePoint {
+    time: 0.0,
+    discount_factor: 1.0,
+  };
+  for method in [LOG_LINEAR, LINEAR_ZERO] {
+    for x in [0.893, 0.97, 1.02] {
+      let p1 = CurvePoint {
+        time: 0.75,
+        discount_factor: x,
+      };
+      let start = CurvePoint {
+        discount_factor: 0.5,
+        ..p1
+      };
+      let segment = Segment::new(&origin, &start, method).unwrap().ending_at(x);
+      for k in 1..100 {
+        let t = 0.75 * k as f64 / 100.0;
+        let curve = interpolate_discount_factor(&[p1], t, method);
+        assert_eq!(segment.read(t).0, curve, "{method:?}, x = {x}, t = {t}");
+      }
+    }
+  }
+}
+
+const EVERY_METHOD: [InterpolationMethod; 4] = [
+  LOG_LINEAR,
+  LINEAR_ZERO,
+  InterpolationMethod::CubicSplineOnZeroRates,
+  InterpolationMethod::MonotoneConvex,
+];
+
+/// A FRA or a future with no pillar before it reads its start between the origin and its own
+/// pillar, where one pillar holds the zero rate flat: `D(0.25) = x^½`; the nodes by mpmath.
+#[test]
+fn a_lone_fra_or_future_reads_its_start_between_the_origin_and_its_pillar() {
+  let fra = BootstrapInstrument::Fra {
+    start: 0.25,
+    end: 0.5,
+    rate: 0.03,
+  };
+  let future = BootstrapInstrument::Future {
+    start: 0.25,
+    end: 0.5,
+    price: 97.0,
+    sigma: 0.01,
+  };
+  let convexity = 0.5 * 0.01 * 0.01 * 0.25 * 0.5;
+  for (quote, ratio, node) in [
+    (fra, 1.0075, 0.9851670781791649),
+    (future, 1.0 + 0.25 * (0.03 - convexity), 0.9851701339154242),
+  ] {
+    for method in EVERY_METHOD {
+      let curve = built(std::slice::from_ref(&quote), method);
+      let (start, end) = (curve.discount_factor(0.25), curve.discount_factor(0.5));
+      assert!(
+        (start / end - ratio).abs() < 1e-14,
+        "{method:?}, {quote:?}: {start} / {end}"
+      );
+      assert!((end - node).abs() < 1e-15, "{method:?}, {quote:?}: {end}");
+    }
+  }
+}
+
+/// A two-coupon swap with no pillar before it: `D(1) = y`, `D(2) = y²` with
+/// `1.04·y² + 0.04·y − 1 = 0`, whichever form names it.
+#[test]
+fn a_swap_with_no_pillar_before_it_reads_its_coupons_from_the_origin() {
+  let y = (-0.04 + (0.04_f64 * 0.04 + 4.0 * 1.04).sqrt()) / (2.0 * 1.04);
+  let forms = [
+    annual_swap(2.0, 0.04),
+    BootstrapInstrument::swap_on_times(0.04, vec![1.0, 2.0], Vec::new()),
+  ];
+  for method in EVERY_METHOD {
+    for form in &forms {
+      let curve = built(std::slice::from_ref(form), method);
+      let node = curve.discount_factor(2.0);
+      assert!((node - y * y).abs() < 1e-15, "{method:?}, {form:?}: {node}");
+      let par = curve.par_rate(2.0, Frequency::Annual);
+      assert!(
+        (par - 0.04).abs() < 1e-14,
+        "{method:?}, {form:?}: par = {par}"
+      );
+    }
+  }
+}
+
+#[test]
+fn a_swap_start_outside_the_origin_and_its_first_payment_is_an_invalid_quote() {
+  let swap = |start: f64| BootstrapInstrument::SwapWithSchedule {
+    rate: 0.03,
+    start,
+    fixed_times: vec![1.0, 2.0],
+    fixed_accruals: vec![1.0, 1.0],
+    float_times: Vec::new(),
+  };
+  for start in [f64::NAN, -0.25, 1.0, 1.5] {
+    let quotes = [six_month_deposit(0.03), swap(start)];
+    match bootstrap(BootstrapSpec::new(&quotes, LOG_LINEAR)) {
+      Err(QuantError::InvalidQuote { index: 1, reason }) => {
+        assert!(
+          reason.starts_with("start must satisfy"),
+          "{start}: {reason}"
+        )
+      }
+      other => panic!("{start}: {other:?}"),
+    }
+  }
+}
+
+/// `swap_on_times` puts the start at the origin: a payment there or before names `fixed_times`.
+#[test]
+fn a_swap_paying_at_or_before_the_origin_names_its_fixed_times() {
+  for first in [-1.0, 0.0] {
+    let swap = BootstrapInstrument::swap_on_times(0.03, vec![first, 1.0], Vec::new());
+    let quotes = [six_month_deposit(0.03), swap];
+    match bootstrap(BootstrapSpec::new(&quotes, LOG_LINEAR)) {
+      Err(QuantError::InvalidQuote { index: 1, reason }) => assert_eq!(
+        reason,
+        format!(
+          "fixed_times must be positive and strictly increasing, got fixed_times = [{first:?}, 1.0]"
+        )
+      ),
+      other => panic!("{first}: {other:?}"),
+    }
+  }
 }

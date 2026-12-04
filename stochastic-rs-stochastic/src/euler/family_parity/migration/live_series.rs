@@ -20,17 +20,18 @@ fn process(terms: usize) -> crate::volatility::svcgmy::Svcgmy<f32, Deterministic
   )
 }
 
+/// The engine takes 512 live terms; `Svcgmy`'s longest series, 402 terms, draws 511 to reach its
+/// level, and one more term stays on the host.
 #[test]
 fn live_series_accepts_the_final_private_slot() {
-  for terms in [511, 512] {
-    let process = process(terms);
-    assert!(process.device_ready(), "{terms} terms should fit");
-    assert_eq!(
-      crate::euler::series_terms(115, N, process.series_terms()),
-      terms as u32,
-    );
-  }
-  assert!(process(513).device_fallback().is_some());
+  assert_eq!(crate::euler::series_terms(115, N, Some(512)), 512);
+  let longest = process(402);
+  assert!(longest.device_ready(), "402 terms should fit");
+  assert_eq!(
+    crate::euler::series_terms(115, N, longest.series_terms()),
+    511,
+  );
+  assert!(process(403).device_fallback().is_some());
   assert!(std::panic::catch_unwind(|| crate::euler::series_terms(115, N, Some(513))).is_err());
 }
 
@@ -74,6 +75,10 @@ fn base() -> SystemProbe<2> {
       twoc: 0.01,
       ek: 0.0,
       rho: 0.0,
+      gcut: 1.0e9,
+      cnorm: 0.0,
+      gamma2: 1.0,
+      kappa1: 0.0,
     },
     x0: [0.0, 100.0],
     lift: None,

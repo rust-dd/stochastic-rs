@@ -36,7 +36,7 @@ pub struct FouqueOu2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial value; `None` starts at zero.
   /// Of the slow factor; the fast one starts at `y0`.
   pub x0: Option<T>,
-  /// Initial value Y₀ of the fast factor.
+  /// Initial value Y₀ of the fast factor; `None` starts at zero.
   pub y0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,

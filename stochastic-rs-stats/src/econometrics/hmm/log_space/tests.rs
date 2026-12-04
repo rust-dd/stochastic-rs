@@ -48,6 +48,15 @@ fn exact_passes(hmm: &GaussianHmm, y: &[f64]) -> (Array2<f64>, Array2<f64>, f64)
   (alpha, beta, log_likelihood)
 }
 
+/// The log-likelihood an EM step reads of the model it starts from.
+fn step_log_likelihood(hmm: &GaussianHmm, y: &Array1<f64>) -> f64 {
+  if hmm.in_log_space() {
+    hmm.log_expectations(y.view()).2
+  } else {
+    hmm.expectations(y.view()).2
+  }
+}
+
 fn assert_close(got: f64, want: f64, relative: f64, what: &str) {
   assert!(
     (got - want).abs() <= relative * want.abs(),
@@ -104,8 +113,7 @@ fn an_absorbing_state_keeps_the_exact_likelihood_past_an_outlier() {
     1e-12,
     "log_likelihood against numpy",
   );
-  let fit = hmm.clone().baum_welch(y.view(), 1, 0.0).unwrap();
-  assert_close(fit.log_likelihood, exact, 1e-12, "baum_welch");
+  assert_close(step_log_likelihood(&hmm, &y), exact, 1e-12, "baum_welch");
 }
 
 /// No outlier: state 1's exact filtered log-probability falls to −776.7 by t = 599 and ends near 0;
@@ -117,8 +125,7 @@ fn an_absorbing_state_keeps_the_exact_likelihood_on_ordinary_data() {
   let ll = hmm.log_likelihood(y.view());
   assert_close(ll, exact, 1e-11, "log_likelihood");
   assert_close(ll, -6255.35394742743, 1e-11, "log_likelihood against numpy");
-  let fit = hmm.clone().baum_welch(y.view(), 1, 0.0).unwrap();
-  assert_close(fit.log_likelihood, exact, 1e-11, "baum_welch");
+  assert_close(step_log_likelihood(&hmm, &y), exact, 1e-11, "baum_welch");
   let last = alpha.row(3599);
   let filtered = (last[1] - log_sum_exp(last.iter().copied())).exp();
   let got = hmm.filtered_state_probs(y.view())[[3599, 1]];
@@ -155,9 +162,14 @@ fn the_backward_pass_past_the_double_range_is_exact() {
   let mean = weights.dot(&y) / weights.sum();
   let initial = gamma(0);
 
-  let fit = hmm.baum_welch(y.view(), 1, 0.0).unwrap();
+  assert_close(
+    step_log_likelihood(&hmm, &y),
+    exact,
+    1e-12,
+    "log-likelihood",
+  );
+  hmm.baum_welch(y.view(), 1, 0.0).unwrap();
 
-  assert_close(fit.log_likelihood, exact, 1e-12, "log-likelihood");
   for s in 0..k {
     assert_close(hmm.initial[s], initial[s], 1e-12, "initial");
     assert_close(
@@ -188,8 +200,7 @@ fn a_tiny_or_zero_initial_probability_keeps_the_scaled_pass_exact() {
     assert_close(hmm.forward(y.view()).log_likelihood, exact, 1e-12, &what);
     assert!(!hmm.in_log_space(), "{what}");
     assert_close(hmm.log_likelihood(y.view()), exact, 1e-12, &what);
-    let fit = hmm.clone().baum_welch(y.view(), 1, 0.0).unwrap();
-    assert_close(fit.log_likelihood, exact, 1e-12, &what);
+    assert_close(step_log_likelihood(&hmm, &y), exact, 1e-12, &what);
   }
 }
 

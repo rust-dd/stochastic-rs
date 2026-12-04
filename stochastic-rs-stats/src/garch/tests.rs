@@ -67,7 +67,8 @@ fn check_fit(
   let r = lcg_garch_returns();
   let fit = fit_garch(r.view(), spec).unwrap();
   assert_close(fit.backcast, BACKCAST, 1e-12, "backcast");
-  assert!(fit.converged, "simplex did not converge");
+  assert!(fit.converged, "{}", fit.message);
+  assert_eq!(fit.message, "converged");
   assert!(
     fit.log_likelihood >= loglik - 1e-7,
     "worse likelihood than arch: {} vs {loglik}",
@@ -362,6 +363,60 @@ fn transform_round_trips_every_kind() {
     for (b, n) in back.iter().zip(&natural) {
       assert_close(*b, *n, 1e-12, "round trip");
     }
+  }
+}
+
+/// Sobol's points 1 to 3, `(½, ½)`, `(¾, ¼)` and `(¼, ¾)`, are GARCH(1,1)'s persistence and the
+/// share of it on `α`, at a backcast of one.
+#[test]
+fn the_cover_and_the_groups_are_those_declared() {
+  let (mean, spec) = (3e-4, GarchSpec::garch(1, 1));
+  let declared = [
+    [mean, 0.5, 0.25, 0.25],
+    [mean, 0.25, 0.1875, 0.5625],
+    [mean, 0.75, 0.1875, 0.0625],
+  ];
+  let cover = starts::cover(&spec, mean, 1.0);
+  assert_eq!(cover.len(), declared.len());
+  for (start, want) in cover.iter().zip(&declared) {
+    let natural = transform::to_natural(&spec, start);
+    for (got, want) in natural.iter().zip(want) {
+      assert_close(*got, *want, 1e-12, "a cover start");
+    }
+  }
+  for kind in [GarchSpec::garch, GarchSpec::gjr, GarchSpec::egarch] {
+    let arch = kind(2, 0);
+    assert!(starts::cover(&arch, mean, 1.0).is_empty(), "{arch:?}");
+    let groups = |p: usize, q: usize| starts::starts(&kind(p, q), mean, 1.0).len();
+    let counts = [groups(1, 1), groups(1, 2), groups(2, 1)];
+    assert_eq!(counts, [4, 12, 12], "{:?}", arch.kind);
+  }
+}
+
+/// A variance lag's far end has the whole of `Σβ` on it, at the persistence the point has; an
+/// order with one lag of each kind declares none.
+#[test]
+fn a_lags_far_end_carries_its_kinds_total() {
+  let far = |spec: GarchSpec, k: usize, theta: &[f64]| {
+    let (_, names) = transform::words(&spec);
+    let weights = transform::weights(spec, &names);
+    weights[k].far.as_ref().map(|far| far(theta))
+  };
+  let spec = GarchSpec::garch(1, 2);
+  let theta = transform::to_unconstrained(&spec, &[1e-3, 0.05, 0.08, 0.6, 0.3]);
+  assert!(far(spec, 0, &theta).is_none());
+  let second = far(spec, 2, &theta).expect("two variance lags");
+  assert_eq!(second[..3], theta[..3]);
+  assert_eq!(second[3], f64::NEG_INFINITY);
+  assert_close(
+    second[4],
+    (0.9_f64 / 0.08).ln(),
+    1e-12,
+    "the second lag's logit",
+  );
+  for kind in [GarchSpec::garch, GarchSpec::gjr, GarchSpec::egarch] {
+    let (one, at) = (kind(1, 1), [0.0; 6]);
+    assert!((0..one.n_params() - 2).all(|k| far(one, k, &at).is_none()));
   }
 }
 

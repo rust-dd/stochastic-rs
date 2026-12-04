@@ -2,6 +2,7 @@ use ndarray::Array1;
 
 use super::*;
 use crate::StatsError;
+use crate::optim::certificate::bar;
 
 /// Integer LCG uniforms, bit-identical to the Python generator behind the
 /// reference optima below.
@@ -47,6 +48,7 @@ fn samples_are_bit_identical_to_the_python_generator() {
 fn johnson_su_fit_matches_the_scipy_optimum() {
   let fit = fit_johnson_su(skewed_sample(0.2).view()).unwrap();
   assert!(fit.converged);
+  assert_eq!(fit.message, "converged");
   assert_eq!(fit.nobs, 1_500);
   let loglik = -2_207.705_168_550_967_3;
   assert!(
@@ -63,12 +65,156 @@ fn johnson_su_fit_matches_the_scipy_optimum() {
   assert_close(fit.aic, 8.0 - 2.0 * fit.log_likelihood, 1e-9, "aic");
 }
 
+/// Box–Muller normals from splitmix64 uniforms, so that every build reads one sample.
+fn normals(seed: u64, n: usize) -> Vec<f64> {
+  let mut state = seed;
+  let mut uniform = || {
+    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+  };
+  let normal = |_| {
+    let (u1, u2) = (uniform(), uniform());
+    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+  };
+  (0..n).map(normal).collect()
+}
+
+/// Eleven kinds of series on one draw of normals, from a random walk to a level of `1e8` under
+/// noise of `1e-7`, whose spread is a few spacings of the doubles there.
+fn families(seed: u64, n: usize) -> Vec<(&'static str, Vec<f64>)> {
+  let e = normals(seed, n);
+  let ar = |phi: f64| {
+    let mut x = vec![0.0; n];
+    for t in 1..n {
+      x[t] = phi * x[t - 1] + e[t];
+    }
+    x
+  };
+  let of = |x: &[f64], map: &dyn Fn(usize, f64) -> f64| {
+    let mapped = x.iter().enumerate().map(|(t, v)| map(t, *v));
+    mapped.collect::<Vec<_>>()
+  };
+  let walk = e.iter().scan(0.0, |sum, v| {
+    *sum += v;
+    Some(*sum)
+  });
+  let (walk, ar5) = (walk.collect::<Vec<_>>(), ar(0.5));
+  vec![
+    ("walk", walk.clone()),
+    ("ar0.5", ar5.clone()),
+    ("ar0.9", ar(0.9)),
+    ("ar0.99", ar(0.99)),
+    ("noise", e.clone()),
+    ("trend+ar", of(&ar5, &|t, v| 0.05 * t as f64 + v)),
+    ("prices", of(&walk, &|_, v| 100.0 * (0.01 * v).exp())),
+    ("level 1e3", of(&ar5, &|_, v| 1e3 + v)),
+    ("level 1e8 noise 1e-7", of(&e, &|_, v| 1e8 + 1e-7 * v)),
+    ("ou-like", of(&ar(0.97), &|_, v| 0.04 + 0.002 * v)),
+    ("positive", of(&ar(0.9), &|_, v| 0.05 * (0.2 * v).exp())),
+  ]
+}
+
+/// An AR(0.9) path of 100 points, whose best Johnson SU law is the log-normal limit.
+fn ar_path() -> Array1<f64> {
+  Array1::from(families(3, 100).swap_remove(2).1)
+}
+
+/// A simplex's own stop leaves this fit inside at `−217.8827`; its ridge runs on to the log-normal
+/// law, which the fit reaches and names, at one likelihood whatever the scale.
+#[test]
+fn johnson_su_follows_its_ridge_to_the_log_normal_law() {
+  let fit = fit_johnson_su(ar_path().view()).unwrap();
+  assert!(fit.log_likelihood > -217.75, "{}", fit.log_likelihood);
+  assert!(!fit.converged, "{}", fit.message);
+  assert_eq!(fit.message, "lambda is not identified");
+  let scaled = fit_johnson_su(ar_path().mapv(|v| 1e-6 * v).view()).unwrap();
+  let shifted = scaled.log_likelihood + 100.0 * 1e-6_f64.ln();
+  assert!((shifted - fit.log_likelihood).abs() < 1e-6, "{shifted}");
+}
+
+/// The parameters a fit returns carry the log-likelihood it reports, at a limit of the family
+/// too: their density summed over the sample is that likelihood within the first-order check's bar.
+#[test]
+fn johnson_su_parameters_reproduce_the_reported_log_likelihood() {
+  for seed in 1..=3 {
+    for (name, series) in families(seed, 50) {
+      let fit = fit_johnson_su(Array1::from(series.clone()).view()).unwrap();
+      let level = (fit.delta / fit.lambda).ln() - 0.5 * (2.0 * std::f64::consts::PI).ln();
+      let density = |v: &f64| {
+        let u = (v - fit.xi) / fit.lambda;
+        level - u.hypot(1.0).ln() - 0.5 * (fit.gamma + fit.delta * u.asinh()).powi(2)
+      };
+      let (own, reported) = (series.iter().map(density).sum::<f64>(), fit.log_likelihood);
+      assert!(
+        (own - reported).abs() <= bar(reported, 50),
+        "{name}, seed {seed}: {own} against {reported}, {}",
+        fit.message
+      );
+    }
+  }
+}
+
+/// The best Johnson SU law of these 250 normal values lies on a log-normal branch, `0.83` above
+/// what the starts at the sample's centre reach: a start on each branch finds it.
+#[test]
+fn johnson_su_reaches_a_log_normal_branch_from_its_own_starts() {
+  let y = Array1::from_iter(normals(1014, 250).iter().map(|z| 0.01 + 0.02 * z));
+  let fit = fit_johnson_su(y.view()).unwrap();
+  assert!(fit.log_likelihood > 634.69, "{}", fit.log_likelihood);
+}
+
+/// A symmetric draw through `exp(s z)` at `s = 3e-4` sits `1/s` spreads off its log-normal law's
+/// threshold; its best Johnson SU law is inside the family, `2.07` above that log-normal's.
+#[test]
+fn johnson_su_reaches_the_interior_optimum_of_a_sample_far_from_zero() {
+  let s = 3e-4;
+  let x = normals(0xed6e, 1000)
+    .into_iter()
+    .flat_map(|z| [(s * z).exp(), (-s * z).exp()]);
+  let fit = fit_johnson_su(Array1::from_iter(x).view()).unwrap();
+  assert!(fit.converged, "{}", fit.message);
+  assert_close(
+    fit.log_likelihood,
+    13_377.571_342_204,
+    1e-6,
+    "log-likelihood",
+  );
+}
+
+/// This symmetric draw's kurtosis, 2.96, is under every Johnson SU law's, so its best law is the
+/// normal limit wherever it sits: at zero and at one neither converges, at one likelihood.
+#[test]
+fn johnson_su_reads_a_sample_alike_at_zero_and_at_one() {
+  let (s, z) = (1e-2, normals(0xed0a, 1000));
+  let fit = |level: f64| {
+    let x = z.iter().flat_map(|z| [level + s * z, level - s * z]);
+    fit_johnson_su(Array1::from_iter(x).view()).unwrap()
+  };
+  let (zero, one) = (fit(0.0), fit(1.0));
+  assert!(
+    !zero.converged && !one.converged,
+    "{} | {}",
+    zero.message,
+    one.message
+  );
+  assert_close(
+    one.log_likelihood,
+    zero.log_likelihood,
+    1e-6,
+    "log-likelihood",
+  );
+}
+
 /// Against `scipy.optimize` Nelder–Mead on `arch`'s `SkewStudent` log-likelihood with location
 /// and scale.
 #[test]
 fn skew_t_fit_matches_the_arch_optimum() {
   let fit = fit_skew_t(skewed_sample(0.03).view()).unwrap();
   assert!(fit.converged);
+  assert_eq!(fit.message, "converged");
   let loglik = -1_538.591_372_939_148_2;
   assert!(
     fit.log_likelihood >= loglik - 1e-6,
@@ -96,6 +242,7 @@ fn skew_t_fit_matches_the_arch_optimum() {
 fn variance_gamma_fit_matches_the_scipy_optimum() {
   let fit = fit_variance_gamma(skewed_sample(0.2).view()).unwrap();
   assert!(fit.converged);
+  assert_eq!(fit.message, "converged");
   let loglik = -2_215.084_505_676_344_6;
   assert!(
     fit.log_likelihood >= loglik - 1e-6,

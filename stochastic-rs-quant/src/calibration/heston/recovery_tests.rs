@@ -287,13 +287,13 @@ fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
     .calibrate(Some(start))
     .unwrap();
   assert!(!capped.converged && capped.iterations <= Some(cap));
-  assert_eq!(capped.message(), Some("evaluation budget exhausted"));
+  assert_eq!(capped.message(), Some("iteration cap reached"));
 }
 
 /// Capped at the 53 iterations its first pass takes, the fit stops on the cap inside that pass,
-/// before it converges and so before a re-seat is asked, and says its budget ran out.
+/// before it converges and so before a re-seat is asked, and says its cap was reached.
 #[test]
-fn a_fit_capped_inside_its_first_pass_reports_its_budget() {
+fn a_fit_capped_inside_its_first_pass_reports_its_cap() {
   let start = HestonParams {
     rho: 1.0,
     ..NEAR_START
@@ -303,7 +303,7 @@ fn a_fit_capped_inside_its_first_pass_reports_its_budget() {
     .calibrate(Some(start))
     .unwrap();
   assert_eq!((capped.converged, capped.iterations), (false, Some(53)));
-  assert_eq!(capped.message(), Some("evaluation budget exhausted"));
+  assert_eq!(capped.message(), Some("iteration cap reached"));
 }
 
 /// The pull holds ρ at its anchor against the quotes, so the price rows alone fall inward there.

@@ -17,8 +17,10 @@ const COVERED: &[&str] = &[
   "BlackKarasinski",
   "Bm",
   "BrownianBridge",
+  "Cgmy",
   "Cgns",
   "Cir",
+  "Cts",
   "Egarch",
   "Fgn",
   "GammaSubordinator",
@@ -32,6 +34,7 @@ const COVERED: &[&str] = &[
   "HullWhite",
   "IgSubordinator",
   "Jacobi",
+  "Kobol",
   "Logistic",
   "Ma",
   "Nig",
@@ -39,6 +42,7 @@ const COVERED: &[&str] = &[
   "PoissonSubordinator",
   "Rdts",
   "Sarima",
+  "Svcgmy",
   "ThreeHalf",
   "Vasicek",
   "Vg",
@@ -46,7 +50,7 @@ const COVERED: &[&str] = &[
 
 /// The floor the covered count may not fall below. Raise it with the wave
 /// that earns it; never lower it.
-const FLOOR: usize = 34;
+const FLOOR: usize = 38;
 
 /// Every `ProcessExt` implementor the crate declares, by type name.
 fn declared_processes() -> BTreeSet<String> {
