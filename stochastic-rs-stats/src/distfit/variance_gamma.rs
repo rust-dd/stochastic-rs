@@ -19,7 +19,6 @@ use crate::optim::certificate::bar;
 use crate::optim::certificate::beside;
 use crate::optim::certificate::first_step;
 use crate::optim::certificate::rests;
-use crate::optim::costed_start;
 use crate::optim::search::AT_LIMIT;
 use crate::optim::search::Coordinate;
 use crate::optim::search::LOGIT;
@@ -36,6 +35,10 @@ const ROUNDS: usize = 4;
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
 /// it gives; above, the law is the normal one to that of a likelihood, whatever the share.
 const ORDER: (f64, f64) = (-18.0, 18.0);
+
+/// Observations a scan for `μ` reads on each side of the best one: 513 likelihoods where it does
+/// not move, about what the search it follows takes, at any sample size.
+const REACH: usize = 256;
 
 /// Variance-gamma maximum-likelihood fit.
 #[derive(Debug, Clone)]
@@ -61,10 +64,11 @@ pub struct VarianceGammaFit {
   pub bic: f64,
   /// Number of observations.
   pub nobs: usize,
-  /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit.
+  /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit. A scan for `μ`
+  /// (`ν ≥ 1`) reads the likelihood at up to 513 observations besides, more where it moves on.
   pub iterations: usize,
-  /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
-  /// observation is a better `μ` where `ν ≥ 1`, and no limit of the family fits as well.
+  /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, none of
+  /// the 256 observations each side is a better `μ` where `ν ≥ 1`, and no limit fits as well.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of sigma` (a gamma law),
   /// `nu is not identified` (the normal law within `5e-3`), `stopped at the bound of nu` (`ν = 2`)…
@@ -125,6 +129,33 @@ fn coordinates(sd: f64) -> [Coordinate; 3] {
   ]
 }
 
+/// The best observation for `μ` by `cost`, read outward from the place `near` of `cusps`: on from
+/// each better one until `reach` are read on both its sides, the lower place among equals.
+pub(super) fn seat(
+  cusps: &[f64],
+  near: usize,
+  reach: usize,
+  cost: impl Fn(f64) -> f64,
+) -> (f64, f64) {
+  let last = cusps.len() - 1;
+  let near = near.min(last);
+  let mut best = (cost(cusps[near]), near);
+  let (mut low, mut high) = (near, near);
+  loop {
+    let (down, up) = (best.1.saturating_sub(reach), (best.1 + reach).min(last));
+    if low <= down && up <= high {
+      return (best.0, cusps[best.1]);
+    }
+    for place in (down..low).rev().chain(high + 1..=up) {
+      let read = cost(cusps[place]);
+      if read < best.0 || (read == best.0 && place < best.1) {
+        best = (read, place);
+      }
+    }
+    (low, high) = (low.min(down), high.max(up));
+  }
+}
+
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_variance_gamma<T: FloatExt>(
@@ -181,10 +212,11 @@ pub fn fit_variance_gamma<T: FloatExt>(
     // `μ` moves at the law's mean: the drift takes up what the location gives.
     let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
     let slack = if seated { -bar(here, n) } else { bar(here, n) };
-    // Where the maximum in `μ` is on an observation, the best of them.
+    // Where the maximum in `μ` is on an observation, the best of those the scan reads.
     let peak = || {
-      let (low, at) = costed_start(cusps.iter().map(|v| [*v]), |v| cost(moved(v[0])))?;
-      (low < here + slack).then_some(at[0])
+      let near = cusps.partition_point(|v| *v < mu);
+      let (low, at) = seat(&cusps, near, REACH, |v| cost(moved(v)));
+      (low < here + slack).then_some(at)
     };
     let along = |u: &[f64]| Some(cost(moved(mu + sd * u[0]))).filter(|c| *c < NO_VALUE);
     let axis = [Axis {

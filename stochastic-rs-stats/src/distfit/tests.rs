@@ -416,6 +416,25 @@ fn variance_gamma_within_reach_of_two_limits_names_the_better() {
   );
 }
 
+/// A scan climbs from where it starts to a best observation a way off, reads each place once and
+/// stops with its reach read on both sides; among equals the lower place stands.
+#[test]
+fn a_scan_for_the_location_follows_the_better_observations() {
+  let cusps = (0..1_000).map(f64::from).collect::<Vec<_>>();
+  let reads = std::cell::Cell::new(0);
+  let valley = |v: f64| {
+    reads.set(reads.get() + 1);
+    (v - 700.0).abs()
+  };
+  assert_eq!(variance_gamma::seat(&cusps, 100, 30, valley), (0.0, 700.0));
+  assert_eq!(reads.get(), 730 - 70 + 1);
+  let flat = |v: f64| f64::from(u8::from(v != 400.0 && v != 410.0));
+  assert_eq!(variance_gamma::seat(&cusps, 405, 10, flat), (0.0, 400.0));
+  // A better observation past the reach of every one read is not read.
+  let two = |v: f64| (v - 100.0).abs().min((v - 700.0).abs() - 1.0);
+  assert_eq!(variance_gamma::seat(&cusps, 100, 30, two), (0.0, 100.0));
+}
+
 #[test]
 fn rejects_a_short_series() {
   assert_eq!(
