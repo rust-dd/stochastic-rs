@@ -26,6 +26,7 @@ pub(crate) use chart::Far;
 pub(crate) use chart::LOGIT;
 pub(crate) use chart::Parameter;
 pub(crate) use chart::Weight;
+pub(crate) use limits::AT_LIMIT;
 use limits::fitting;
 use limits::named;
 

@@ -31,7 +31,7 @@ pub(crate) struct Axis {
 }
 
 /// The check's first step along an axis of size `scale`: `ε^{1/3}` of it.
-fn first_step(scale: f64) -> f64 {
+pub(crate) fn first_step(scale: f64) -> f64 {
   f64::EPSILON.cbrt() * scale
 }
 

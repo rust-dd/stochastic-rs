@@ -1,5 +1,5 @@
 //! Variance-gamma maximum likelihood through the Bessel-form density, searched in the law's
-//! deviation, its order `1/ν − ½` and its drift's share of the variance, with `μ` held on a double.
+//! deviation, its order `1/ν − ½`, its drift's share of the variance and its mean.
 
 use ndarray::Array1;
 use ndarray::Array2;
@@ -17,7 +17,10 @@ use crate::optim::certificate::Axis;
 use crate::optim::certificate::Stop;
 use crate::optim::certificate::bar;
 use crate::optim::certificate::beside;
+use crate::optim::certificate::first_step;
+use crate::optim::certificate::rests;
 use crate::optim::costed_start;
+use crate::optim::search::AT_LIMIT;
 use crate::optim::search::Coordinate;
 use crate::optim::search::LOGIT;
 use crate::optim::search::NO_VALUE;
@@ -27,11 +30,11 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches with `μ` held at most: each after the first holds it on a point that is lower.
+/// Searches after the first stage at most: each after the first starts from a point that is lower.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
-/// it gives; above, `|θ|` reaches `e⁹` deviations and the law is normal to that of a likelihood.
+/// it gives; above, the law is the normal one to that of a likelihood, whatever the share.
 const ORDER: (f64, f64) = (-18.0, 18.0);
 
 /// Variance-gamma maximum-likelihood fit.
@@ -49,7 +52,8 @@ pub struct VarianceGammaFit {
   pub std_errors: Array1<f64>,
   /// Inverse observed information for `[sigma, nu, theta, mu]`, `±∞` past the double range.
   pub covariance: Array2<f64>,
-  /// Maximised log-likelihood.
+  /// Log-likelihood at the estimate; at the normal law's stand-in it is that law's less
+  /// `1.9e-9 n |excess kurtosis|`.
   pub log_likelihood: f64,
   /// $8 - 2\ell$.
   pub aic: f64,
@@ -59,11 +63,11 @@ pub struct VarianceGammaFit {
   pub nobs: usize,
   /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit.
   pub iterations: usize,
-  /// No step of the deviation, the order, the drift's share or `μ` at the law's mean gains `1e-7`,
-  /// no observation is a better `μ` where `ν ≥ 1`, and no limit of the family fits as well.
+  /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
+  /// observation is a better `μ` where `ν ≥ 1`, and no limit of the family fits as well.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of sigma` (a gamma law),
-  /// `nu is not identified` (the normal law fits as well), `stopped at the bound of nu` (`ν = 2`)…
+  /// `nu is not identified` (the normal law within `5e-3`), `stopped at the bound of nu` (`ν = 2`)…
   pub message: String,
 }
 
@@ -111,12 +115,12 @@ fn point([sigma, nu, theta]: [f64; 3]) -> Vec<f64> {
   vec![s.ln(), order, share.clamp(-LOGIT, LOGIT)]
 }
 
-/// The chart's coordinates: the order's far end is the normal law, which `ν` does not tell from
-/// its neighbours; its near end and the deviation's are their own bounds.
+/// The chart's coordinates. The order's far end is the normal law at every share, so the fit
+/// reads it in closed form and declares no limit there.
 fn coordinates(sd: f64) -> [Coordinate; 3] {
   [
     Coordinate::log(sd.ln()),
-    Coordinate::log_within(ORDER.0, ORDER.1).diverging(1),
+    Coordinate::log_within(ORDER.0, ORDER.1),
     Coordinate::share(LOGIT, 0, 0),
   ]
 }
@@ -129,7 +133,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
   let Sample { x, mean, sd, unit } = sample(data, 10)?;
   let n = x.len();
   let cost = |natural: [f64; 4]| log_density(&x, natural);
-  // The joint stage adds the law's mean `μ + θ`, in spreads from the sample's.
+  // The chart's fourth coordinate is the law's mean `μ + θ`, in spreads from the sample's.
   let placed = |p: &[f64]| {
     let [sigma, nu, theta] = law(p);
     [sigma, nu, theta, mean + sd * p[3] - theta]
@@ -160,25 +164,28 @@ pub fn fit_variance_gamma<T: FloatExt>(
   let mut cusps = x.clone();
   cusps.sort_by(|a, b| a.nan_last(b));
   cusps.dedup();
+  // Where a first step of the mean is no other double, `μ` is held on one in every search.
+  let floats = mean + first_step(sd) != mean;
   let mut natural = placed(&stage);
-  let mut stop = None;
+  // The last search's stop, and whether it held `μ` on a double.
+  let (mut stop, mut seated) = (None, false);
   for round in 0..=ROUNDS {
     let here = cost(natural);
     let [sigma, nu, theta, mu] = natural;
+    // With no cusp at `μ` the mean chart's own search has the verdict: a step of the order moves
+    // the law's mean by `θ/2` at a held `μ`, and not at all in that chart.
+    let smooth = floats && nu < 1.0;
+    if smooth && stop.is_some() && !seated {
+      break;
+    }
     // `μ` moves at the law's mean: the drift takes up what the location gives.
     let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
-    // Where each observation is a peak in `μ`, the best of them.
-    let peak = (nu >= 1.0)
-      .then(|| costed_start(cusps.iter().map(|v| [*v]), |v| cost(moved(v[0]))))
-      .flatten();
-    let slack = if stop.is_none() {
-      bar(here, n)
-    } else {
-      -bar(here, n)
+    let slack = if seated { -bar(here, n) } else { bar(here, n) };
+    // Where the maximum in `μ` is on an observation, the best of them.
+    let peak = || {
+      let (low, at) = costed_start(cusps.iter().map(|v| [*v]), |v| cost(moved(v[0])))?;
+      (low < here + slack).then_some(at[0])
     };
-    let peak = peak
-      .filter(|(low, _)| *low < here + slack)
-      .map(|(_, at)| at[0]);
     let along = |u: &[f64]| Some(cost(moved(mu + sd * u[0]))).filter(|c| *c < NO_VALUE);
     let axis = [Axis {
       low: f64::NEG_INFINITY,
@@ -189,33 +196,63 @@ pub fn fit_variance_gamma<T: FloatExt>(
       let read = beside(along, &[0.0], &axis, n);
       (read.gain > read.bar()).then(|| mu + sd * read.best[0])
     };
-    let to = match peak {
-      Some(to) => to,
-      None if stop.is_none() => mu,
-      None => match stepped() {
+    let to = if smooth {
+      None
+    } else {
+      Some(match (nu >= 1.0).then(peak).flatten() {
         Some(to) => to,
-        None => break,
-      },
+        None if !seated => mu,
+        None => match stepped() {
+          Some(to) => to,
+          None => break,
+        },
+      })
     };
     if round == ROUNDS {
       stop = Some(Stop::NotStationary);
       break;
     }
-    let [_, _, drift, _] = moved(to);
-    let start = [point([sigma, nu, drift])];
-    let profile = |q: &[f64]| {
-      let [sigma, nu, theta] = law(q);
-      cost([sigma, nu, theta, to])
+    let found = if let Some(to) = to {
+      let [_, _, drift, _] = moved(to);
+      let start = [point([sigma, nu, drift])];
+      let profile = |q: &[f64]| {
+        let [sigma, nu, theta] = law(q);
+        cost([sigma, nu, theta, to])
+      };
+      let found = minimise(profile, by_differences, &[&start], &[], &held, &[], n);
+      let [sigma, nu, theta] = law(&found.at);
+      (natural, seated) = ([sigma, nu, theta, to], true);
+      found
+    } else {
+      let mut start = point([sigma, nu, theta]);
+      start.push((mu + theta - mean) / sd);
+      let start = [start];
+      let found = minimise(joint, by_differences, &[&start], &[], &chart, &[], n);
+      (natural, seated) = (placed(&found.at), false);
+      found
     };
-    let found = minimise(profile, by_differences, &[&start], &[], &held, &[], n);
-    let [sigma, nu, theta] = law(&found.at);
-    natural = [sigma, nu, theta, to];
     iterations += found.iterations;
     stop = Some(found.stop);
   }
-  let stop = stop
-    .expect("a search follows the first stage")
-    .after(capped);
+  let mut stop = stop.expect("a search follows the first stage");
+  // The order's far end is the normal law of the sample's mean and deviation: it is read as that
+  // law, and where it is as good, or the fit rests there, it is the answer.
+  let count = n as f64;
+  let rest = x.iter().map(|v| v - mean).sum::<f64>() / count;
+  let square = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / count;
+  let spread = (square - rest * rest).sqrt();
+  let normal = count * (spread.ln() + 0.5 * (2.0 * std::f64::consts::PI).ln() + 0.5);
+  let here = cost(natural);
+  let far = rests(ORDER.1 - (1.0 / natural[1] - 0.5).ln(), 0.0, 1.0);
+  let open = matches!(stop, Stop::Converged | Stop::NotStationary | Stop::Edge);
+  if far || normal <= here {
+    // No drift, but what the mean's double leaves of the mean where `μ` is held on a double.
+    let drift = if floats { 0.0 } else { rest };
+    (natural, stop) = ([spread, rate(ORDER.1), drift, mean], Stop::Unidentified(1));
+  } else if open && normal <= here + AT_LIMIT {
+    stop = Stop::Unidentified(1);
+  }
+  let stop = stop.after(capped);
   let log_likelihood = -cost(natural);
   let nll = |p: &[f64]| log_density(&x, [p[0], p[1], p[2], p[3]]);
   let covariance = information_inverse(&nll, &natural, &[natural[0], natural[1], sd, sd]);

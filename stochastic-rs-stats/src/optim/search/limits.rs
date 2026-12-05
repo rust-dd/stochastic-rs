@@ -14,7 +14,7 @@ use super::within;
 
 /// How far above the estimate's cost a limit's fit may end and fit as well. A convention:
 /// `z²/2` at `z = 0.1` model-based standard errors, in summed log-likelihood.
-const AT_LIMIT: f64 = 5e-3;
+pub(crate) const AT_LIMIT: f64 = 5e-3;
 
 /// Model-based standard errors past which a limit is not read, a convention. It assumes a limit
 /// the model puts `K²/2 = 648` above the estimate is not in fact within `Δ` of it (`1.3e5`).

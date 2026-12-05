@@ -28,26 +28,9 @@ fn skewed_sample(cubic: f64) -> Array1<f64> {
     .collect()
 }
 
-/// Box–Muller normals from splitmix64.
-fn mixed(seed: u64, n: usize) -> Vec<f64> {
-  let mut state = seed;
-  let mut uniform = || {
-    state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut z = state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-  };
-  let mut normal = || {
-    let (first, second) = (uniform(), uniform());
-    (-2.0 * first.ln()).sqrt() * (2.0 * std::f64::consts::PI * second).cos()
-  };
-  (0..n).map(|_| normal()).collect()
-}
-
-/// An AR(1) path of [`mixed`]'s shocks from zero.
+/// An AR(1) path of [`normals`]' shocks from zero.
 fn reverting(seed: u64, n: usize, phi: f64) -> Vec<f64> {
-  let shocks = mixed(seed, n);
+  let shocks = normals(seed, n);
   let mut x = vec![0.0; n];
   for t in 1..n {
     x[t] = phi * x[t - 1] + shocks[t];
@@ -73,7 +56,7 @@ fn samples_are_bit_identical_to_the_python_generator() {
 /// that five of the nine starts reach and `0.039` over the log-normal a branch ends on.
 #[test]
 fn johnson_su_reads_its_other_starts_where_the_first_does_not_converge() {
-  let x = mixed(1037, 250).into_iter().map(|z| 0.01 + 0.02 * z);
+  let x = normals(1037, 250).into_iter().map(|z| 0.01 + 0.02 * z);
   let fit = fit_johnson_su(x.collect::<Array1<f64>>().view()).unwrap();
   assert!(fit.converged, "{}", fit.message);
   assert!(
@@ -106,21 +89,41 @@ fn johnson_su_fit_matches_the_scipy_optimum() {
   assert_close(fit.aic, 8.0 - 2.0 * fit.log_likelihood, 1e-9, "aic");
 }
 
-/// Box–Muller normals from splitmix64 uniforms, so that every build reads one sample.
-fn normals(seed: u64, n: usize) -> Vec<f64> {
+/// Splitmix64 uniforms inside `(0, 1)`, so that every build reads one sample.
+fn uniforms(seed: u64, n: usize) -> Vec<f64> {
   let mut state = seed;
-  let mut uniform = || {
+  let uniform = |_| {
     state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = state;
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     (((z ^ (z >> 31)) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
   };
-  let normal = |_| {
-    let (u1, u2) = (uniform(), uniform());
-    (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
-  };
-  (0..n).map(normal).collect()
+  (0..n).map(uniform).collect()
+}
+
+/// Box–Muller normals from [`uniforms`], two to a draw.
+fn normals(seed: u64, n: usize) -> Vec<f64> {
+  let normal = |u: &[f64]| (-2.0 * u[0].ln()).sqrt() * (2.0 * std::f64::consts::PI * u[1]).cos();
+  uniforms(seed, 2 * n).chunks(2).map(normal).collect()
+}
+
+/// `x` with each value moved by a whole number of units in its last place, from −8 to 8.
+fn nudged(x: &[f64], seed: u64) -> Vec<f64> {
+  let moves = uniforms(0xa11 + seed, x.len());
+  let moved = x.iter().zip(moves).map(|(v, u)| {
+    let units = (u * 17.0).floor() as i64 - 8;
+    f64::from_bits((v.to_bits() as i64 + if *v == 0.0 { 0 } else { units }) as u64)
+  });
+  moved.collect()
+}
+
+/// 250 evenly spaced points in `(−1, 1)`: symmetric and flatter than a normal sample, so the
+/// normal law fits them better than any variance gamma law of a positive `ν`.
+fn lattice() -> Vec<f64> {
+  (0..250)
+    .map(|j| f64::from(2 * j + 1 - 250) / 250.0)
+    .collect()
 }
 
 /// Eleven kinds of series on one draw of normals, from a random walk to a level of `1e8` under
@@ -342,8 +345,8 @@ fn variance_gamma_on_a_near_normal_gamma_law_stops_at_the_bound_of_sigma() {
 /// Draws at `ν = ½`, the clock a quarter of four squared normals: an interior fit, four errors.
 #[test]
 fn variance_gamma_fit_of_its_own_law_converges_within_four_standard_errors() {
-  let normals = mixed(7, 5 * 4_000);
-  let x = normals.chunks(5).map(|z| {
+  let draws = normals(7, 5 * 4_000);
+  let x = draws.chunks(5).map(|z| {
     let clock = 0.25 * z[..4].iter().map(|v| v * v).sum::<f64>();
     0.001 - 0.005 * clock + 0.02 * clock.sqrt() * z[4]
   });
@@ -359,6 +362,58 @@ fn variance_gamma_fit_of_its_own_law_converges_within_four_standard_errors() {
     let off = (got - truth).abs() / fit.std_errors[i];
     assert!(off < 4.0, "parameter {i} is {off} errors off");
   }
+}
+
+/// The lattice as it is and under eight streams of last-bit moves: one word, and the normal law's
+/// one representative, the sample's mean and deviation at no drift.
+#[test]
+fn variance_gamma_on_a_lattice_reads_the_normal_law_whatever_its_last_bits() {
+  let streams = (0..8).map(|seed| nudged(&lattice(), seed));
+  for x in [lattice()].into_iter().chain(streams) {
+    let n = x.len() as f64;
+    let mean = x.iter().sum::<f64>() / n;
+    let rest = x.iter().map(|v| v - mean).sum::<f64>() / n;
+    let square = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n;
+    let spread = (square - rest * rest).sqrt();
+    let fit = fit_variance_gamma(Array1::from(x).view()).unwrap();
+    assert_eq!(
+      (fit.converged, fit.message.as_str()),
+      (false, "nu is not identified")
+    );
+    assert_eq!((fit.theta, fit.mu, fit.sigma), (0.0, mean, spread));
+    assert!(fit.nu < 2e-8, "{}", fit.nu);
+  }
+}
+
+/// The lattice with its largest value from `4.4e304` to `1.1e307`: its mean and deviation are
+/// doubles there, and so is the fit.
+#[test]
+fn variance_gamma_on_a_lattice_near_the_largest_double_is_fitted() {
+  let mean = lattice().iter().sum::<f64>() / 250.0;
+  for k in [1012, 1016, 1020] {
+    let x = lattice().into_iter().map(|v| v * 2f64.powi(k));
+    let fit = fit_variance_gamma(x.collect::<Array1<f64>>().view()).unwrap();
+    assert_eq!(fit.message, "nu is not identified", "2^{k}");
+    assert_eq!((fit.theta, fit.mu), (0.0, mean * 2f64.powi(k)), "2^{k}");
+  }
+}
+
+/// A normal sample whose fit is `4.3e-3` above the normal law and `8e-4` above a gamma law, both
+/// inside the `5e-3` at which a limit fits as well: the better limit is named, the estimate stays.
+#[test]
+fn variance_gamma_within_reach_of_two_limits_names_the_better() {
+  let x = normals(1004, 250).into_iter().map(|z| 0.01 + 0.02 * z);
+  let fit = fit_variance_gamma(x.collect::<Array1<f64>>().view()).unwrap();
+  assert_eq!(
+    (fit.converged, fit.message.as_str()),
+    (false, "stopped at the bound of sigma")
+  );
+  assert!(
+    fit.nu > 1e-3 && fit.theta != 0.0,
+    "{} {}",
+    fit.nu,
+    fit.theta
+  );
 }
 
 #[test]
