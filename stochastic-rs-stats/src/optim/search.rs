@@ -56,6 +56,8 @@ pub(crate) struct Found {
   pub(crate) at: Vec<f64>,
   pub(crate) stop: Stop,
   pub(crate) iterations: usize,
+  /// The start the search began from.
+  pub(crate) from: Vec<f64>,
 }
 
 struct Cost<'a>(&'a dyn Fn(&[f64]) -> f64);
@@ -235,8 +237,8 @@ pub(crate) fn minimise(
   covering(&boxed, &finish, kept, cover, &chart)
 }
 
-/// `kept`, or the search from the lowest end of `cover` where that is lower: for a family that
-/// reads more of its starts once a fit has not converged. The iterations are summed.
+/// `kept`, or the search from the lowest end of the starts of `cover` it did not begin from, where
+/// that is lower: for a family that reads its other starts once a fit has not converged.
 pub(crate) fn covered(
   objective: impl Fn(&[f64]) -> f64,
   finish: impl Finish,
@@ -245,6 +247,8 @@ pub(crate) fn covered(
   coordinates: &[Coordinate],
   terms: usize,
 ) -> Found {
+  let others = cover.iter().filter(|start| **start != kept.from);
+  let others = others.cloned().collect::<Vec<_>>();
   let boxed = boxed(&objective, coordinates);
   let own = chart::own(coordinates);
   let chart = Chart {
@@ -254,7 +258,7 @@ pub(crate) fn covered(
     terms,
     cap: CAP,
   };
-  covering(&boxed, &finish, kept, cover, &chart)
+  covering(&boxed, &finish, kept, &others, &chart)
 }
 
 /// The simplex alone from each start of `cover`, and the whole search from the lowest end where
@@ -370,16 +374,17 @@ fn restarting(
       Some(point) if restart < RESTARTS => from = point,
       // Out of restarts with a lower point still in sight: that point, and no convergence.
       Some(at) => {
-        let stop = Stop::NotStationary;
         return Found {
           at,
-          stop,
+          stop: Stop::NotStationary,
           iterations,
+          from: start.to_vec(),
         };
       }
       None => {
         return Found {
           iterations,
+          from: start.to_vec(),
           ..found
         };
       }
@@ -457,6 +462,7 @@ fn search(
     at,
     stop,
     iterations,
+    from: start.to_vec(),
   };
   (found, lower)
 }

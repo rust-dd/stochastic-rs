@@ -10,7 +10,6 @@ use super::sample;
 use crate::StatsError;
 use crate::evt::gpd::fit_in_data_units;
 use crate::evt::gpd::information_inverse;
-use crate::optim::best_start;
 use crate::optim::certificate::bar;
 use crate::optim::search::Coordinate;
 use crate::optim::search::Found;
@@ -210,14 +209,11 @@ pub fn fit_johnson_su<T: FloatExt>(data: ArrayView1<T>) -> Result<JohnsonSuFit, 
   let centre = if centre.stop.converged() {
     centre
   } else {
-    let first = best_start(&starts, objective).expect("nine starts");
-    let others = starts.iter().filter(|start| *start != first);
-    let others = others.cloned().collect::<Vec<_>>();
     covered(
       objective,
       by_differences,
       centre,
-      &others,
+      &starts,
       &coordinates,
       x.len(),
     )

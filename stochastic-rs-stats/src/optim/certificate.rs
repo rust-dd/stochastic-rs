@@ -235,7 +235,7 @@ pub(crate) fn beside(
     let along = (0..at.len())
       .find(|i| slopes[*i].abs() == steepest)
       .unwrap_or(0);
-    let down = |i: usize| -slopes[i] / steepest * f64::EPSILON.cbrt() * axes[i].scale;
+    let down = |i: usize| first_step(-slopes[i] / steepest) * axes[i].scale;
     let mut reach = 1.0;
     for _ in 0..FURTHEST {
       let step = |i: usize| (at[i] + reach * down(i)).clamp(axes[i].low, axes[i].high);

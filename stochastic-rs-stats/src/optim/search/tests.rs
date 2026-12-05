@@ -380,11 +380,13 @@ fn a_weight_at_rest_is_read_where_it_carries_its_kinds_total() {
   );
 }
 
-/// The cover read after a fit is the cover the search reads itself: one point, one count.
+/// The cover read after a fit is the cover the search reads itself, one point and one count, and
+/// it leaves out the start the fit began from.
 #[test]
 fn a_cover_read_after_a_fit_is_the_searchs_own() {
   let coordinates = [Coordinate::free()];
   let (start, cover) = ([vec![-1.5]], [vec![2.9]]);
+  let both = [start[0].clone(), cover[0].clone()];
   for deep in [2.0, 0.5] {
     let search = |cover: &[Vec<f64>]| {
       let groups = [&start[..]];
@@ -398,16 +400,13 @@ fn a_cover_read_after_a_fit_is_the_searchs_own() {
         1000,
       )
     };
-    let after = covered(
-      wells(deep),
-      by_differences,
-      search(&[]),
-      &cover,
-      &coordinates,
-      1000,
-    );
     let whole = search(&cover);
-    assert_eq!((after.at, after.iterations), (whole.at, whole.iterations));
+    for starts in [&cover[..], &both[..]] {
+      let fit = search(&[]);
+      assert_eq!(fit.from, start[0]);
+      let after = covered(wells(deep), by_differences, fit, starts, &coordinates, 1000);
+      assert_eq!((&after.at, after.iterations), (&whole.at, whole.iterations));
+    }
   }
 }
 
