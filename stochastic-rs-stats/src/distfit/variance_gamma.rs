@@ -40,6 +40,23 @@ const ORDER: (f64, f64) = (-18.0, 18.0);
 /// not move, about what the search it follows takes, at any sample size.
 const REACH: usize = 256;
 
+/// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
+/// most two: the likelihood's curvature in `μ` has no bound at an observation.
+const ROUGH: f64 = 2.0 / 3.0;
+
+/// The logarithm of the location's distance past the sample's end, in deviations, within
+/// `ln(1/ε)` of zero: below, `μ` is that end to the spacing of the doubles.
+const DISTANCE: f64 = 36.0;
+
+/// What a search holds the law's location by: the law's mean, a double, or the logarithm of its
+/// distance past the sample's end, where a step of `μ` in deviations crosses the edge of the law.
+#[derive(Clone, Copy, PartialEq)]
+enum Location {
+  Mean,
+  Seated,
+  Beyond,
+}
+
 /// Variance-gamma maximum-likelihood fit.
 #[derive(Debug, Clone)]
 pub struct VarianceGammaFit {
@@ -55,8 +72,8 @@ pub struct VarianceGammaFit {
   pub std_errors: Array1<f64>,
   /// Inverse observed information for `[sigma, nu, theta, mu]`, `±∞` past the double range.
   pub covariance: Array2<f64>,
-  /// Log-likelihood at the estimate: with `ν̂ ≥ 1` on the bound of `sigma` the chart's reach and no
-  /// maximum; at the normal law's stand-in `1.9e-9 n |excess kurtosis|` under that law's.
+  /// Log-likelihood at the estimate: on the bound of `sigma` a maximum under `ν̂ = 1` and the chart's
+  /// reach, with none, from it; at the normal law's stand-in `1.9e-9 n |excess kurtosis|` under it.
   pub log_likelihood: f64,
   /// $8 - 2\ell$.
   pub aic: f64,
@@ -65,10 +82,10 @@ pub struct VarianceGammaFit {
   /// Number of observations.
   pub nobs: usize,
   /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit. A scan for `μ`
-  /// (`ν ≥ 1`) reads the likelihood at up to 513 observations besides, more where it moves on.
+  /// (`ν ≥ ⅔`) reads the likelihood at up to 513 observations besides, more where it moves on.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, none of
-  /// the 256 observations each side is a better `μ` where `ν ≥ 1`, and no limit fits as well.
+  /// the 256 observations each side is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of sigma` (a gamma law),
   /// `nu is not identified` (the normal law within `5e-3`), `stopped at the bound of nu` (`ν = 2`)…
@@ -192,27 +209,38 @@ pub fn fit_variance_gamma<T: FloatExt>(
     (stage, capped) = (other, cap);
   }
   let held = coordinates(sd);
+  let [s, a, r] = coordinates(sd);
+  let past = [s, a, r, Coordinate::log_within(-DISTANCE, DISTANCE)];
   let mut cusps = x.clone();
   cusps.sort_by(|a, b| a.nan_last(b));
   cusps.dedup();
+  let ends = (cusps[0], cusps[cusps.len() - 1]);
   // Where a first step of the mean is no other double, `μ` is held on one in every search.
   let floats = mean + first_step(sd) != mean;
   let mut natural = placed(&stage);
-  // The last search's stop, and whether it held `μ` on a double.
-  let (mut stop, mut seated) = (None, false);
+  // The last search's stop, and what it held the location by.
+  let (mut stop, mut last) = (None, None::<Location>);
   for round in 0..=ROUNDS {
     let here = cost(natural);
     let [sigma, nu, theta, mu] = natural;
-    // With no cusp at `μ` the mean chart's own search has the verdict: a step of the order moves
-    // the law's mean by `θ/2` at a held `μ`, and not at all in that chart.
-    let smooth = floats && nu < 1.0;
-    if smooth && stop.is_some() && !seated {
+    let seated = last == Some(Location::Seated);
+    // A step of the order moves the law's mean by `θ/2` at a held `μ`, and `μ` by as much at a
+    // held mean: the mean's chart is searched first, and from `ROUGH` the location's own after it.
+    let location = if floats && (nu < ROUGH || (nu < 1.0 && last.is_none())) {
+      Location::Mean
+    } else if floats && nu < 1.0 && (mu < ends.0 || mu > ends.1) {
+      Location::Beyond
+    } else {
+      Location::Seated
+    };
+    // A point that stays where its search held the location has that search's verdict.
+    if last == Some(location) && !seated {
       break;
     }
     // `μ` moves at the law's mean: the drift takes up what the location gives.
     let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
     let slack = if seated { -bar(here, n) } else { bar(here, n) };
-    // Where the maximum in `μ` is on an observation, the best of those the scan reads.
+    // Where the maximum in `μ` can be on an observation, the best of those the scan reads.
     let peak = || {
       let near = cusps.partition_point(|v| *v < mu);
       let (low, at) = seat(&cusps, near, REACH, |v| cost(moved(v)));
@@ -228,10 +256,8 @@ pub fn fit_variance_gamma<T: FloatExt>(
       let read = beside(along, &[0.0], &axis, n);
       (read.gain > read.bar()).then(|| mu + sd * read.best[0])
     };
-    let to = if smooth {
-      None
-    } else {
-      Some(match (nu >= 1.0).then(peak).flatten() {
+    let to = if location == Location::Seated {
+      Some(match (nu >= ROUGH).then(peak).flatten() {
         Some(to) => to,
         None if !seated => mu,
         None => match stepped() {
@@ -239,6 +265,8 @@ pub fn fit_variance_gamma<T: FloatExt>(
           None => break,
         },
       })
+    } else {
+      None
     };
     if round == ROUNDS {
       stop = Some(Stop::NotStationary);
@@ -253,18 +281,41 @@ pub fn fit_variance_gamma<T: FloatExt>(
       };
       let found = minimise(profile, by_differences, &[&start], &[], &held, &[], n);
       let [sigma, nu, theta] = law(&found.at);
-      (natural, seated) = ([sigma, nu, theta, to], true);
+      natural = [sigma, nu, theta, to];
+      found
+    } else if location == Location::Beyond {
+      let (end, side) = if mu < ends.0 {
+        (ends.0, -1.0)
+      } else {
+        (ends.1, 1.0)
+      };
+      let outside = |q: &[f64]| {
+        let [sigma, nu, theta] = law(q);
+        cost([sigma, nu, theta, end + side * sd * q[3].exp()])
+      };
+      let mut start = point([sigma, nu, theta]);
+      start.push(((mu - end).abs() / sd).ln().clamp(-DISTANCE, DISTANCE));
+      let start = [start];
+      let found = minimise(outside, by_differences, &[&start], &[], &past, &[], n);
+      let [sigma, nu, theta] = law(&found.at);
+      // Within a first step of the distance's low end the location is the end itself.
+      let to = if rests(found.at[3] + DISTANCE, 0.0, 1.0) {
+        end
+      } else {
+        end + side * sd * found.at[3].exp()
+      };
+      natural = [sigma, nu, theta, to];
       found
     } else {
       let mut start = point([sigma, nu, theta]);
       start.push((mu + theta - mean) / sd);
       let start = [start];
       let found = minimise(joint, by_differences, &[&start], &[], &chart, &[], n);
-      (natural, seated) = (placed(&found.at), false);
+      natural = placed(&found.at);
       found
     };
     iterations += found.iterations;
-    stop = Some(found.stop);
+    (stop, last) = (Some(found.stop), Some(location));
   }
   let mut stop = stop.expect("a search follows the first stage");
   // The order's far end is the normal law of the sample's mean and deviation: it is read as that
