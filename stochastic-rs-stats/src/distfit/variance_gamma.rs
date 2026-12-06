@@ -29,8 +29,8 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most. Each starts where the last ended, or with `μ` moved
-/// from there: to a lower point, or onto an observation at most the check's bar higher.
+/// Searches after the first stage at most, each from the last one's end or `μ` moved from it. A
+/// fit with a move left then keeps a bound its last search named, and else reads `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
@@ -290,8 +290,11 @@ pub fn fit_variance_gamma<T: FloatExt>(
     } else {
       None
     };
+    // Out of searches with a move left: a bound the last search named keeps its word.
     if round == ROUNDS {
-      stop = Some(Stop::NotStationary);
+      if !matches!(stop, Some(Stop::Bound(_))) {
+        stop = Some(Stop::NotStationary);
+      }
       break;
     }
     let found = if let Some(to) = to {
