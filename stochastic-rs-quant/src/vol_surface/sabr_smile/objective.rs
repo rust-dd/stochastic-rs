@@ -15,9 +15,11 @@ use basin::Problem;
 use basin::Solver;
 use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::types::SmileStrikes;
 use crate::QuantError;
+use crate::calibration::least_squares::boxed_stop;
 use crate::pricing::sabr::SabrParams;
 use crate::pricing::sabr::alpha_from_atm_vol;
 use crate::pricing::sabr::bs_price_fx;
@@ -65,6 +67,16 @@ fn fx_vega(s: f64, k: f64, f: f64, r_f: f64, tau: f64, sigma: f64) -> f64 {
 /// Optimisation variables `[k_rr_c, k_rr_p, k_bf_c, k_bf_p, nu, rho]`; `α` comes from `σ_ATM` via
 /// [`alpha_from_atm_vol`], so the ATM vol is matched by construction.
 pub(super) const NVARS: usize = 6;
+
+/// The variables' names in a fit's message, the strikes as `SmileStrikes` names them.
+const NAMES: [&str; NVARS] = [
+  "k_rr_call",
+  "k_rr_put",
+  "k_bf_call",
+  "k_bf_put",
+  "nu",
+  "rho",
+];
 
 /// Problem definition for Basin optimization.
 #[derive(Clone)]
@@ -123,6 +135,22 @@ impl SabrSmileProblem {
 
   pub(super) fn clamp_params(&self, x: &[f64]) -> [f64; NVARS] {
     std::array::from_fn(|i| x[i].clamp(self.bounds_lo[i], self.bounds_hi[i]))
+  }
+
+  /// Why a fit at `x` whose objective is not under the success tolerance is no root: the
+  /// first-order check's reading, or `stopped without convergence` at a stationary point.
+  pub(super) fn unconverged(&self, x: &[f64; NVARS]) -> String {
+    let cost = |x: &[f64]| self.cost(&x.to_vec()).ok().filter(|cost| cost.is_finite());
+    let bounds = self
+      .bounds_lo
+      .iter()
+      .copied()
+      .zip(self.bounds_hi.iter().copied());
+    let boxed = bounds.collect::<Vec<_>>();
+    match boxed_stop(cost, x, (&boxed, &NAMES), NVARS, SolverStop::Converged) {
+      (true, _) => SolverStop::Other.words().to_owned(),
+      (false, words) => words,
+    }
   }
 }
 

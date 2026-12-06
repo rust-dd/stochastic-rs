@@ -12,6 +12,7 @@ use plotly::layout::Axis;
 use plotly::layout::Layout;
 #[cfg(feature = "viz")]
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::objective::NU_BOUNDS;
 use super::objective::NVARS;
@@ -38,7 +39,7 @@ impl Calibrator for SabrSmileCalibrator {
   type Error = QuantError;
 
   /// `start` seeds `(ν, ρ)` inside the search box and `α` follows from the ATM vol; `loss` is the
-  /// ATM, RR and BF errors in vol, and `message` holds the six-term objective the fit minimises.
+  /// ATM, RR and BF errors in vol, and `message` says why a fit over `success_tol` is no root.
   fn calibrate(&self, start: Option<SabrParams>) -> Result<Self::Output, QuantError> {
     self.quotes.validate()?;
     if let Some(p) = start {
@@ -130,9 +131,13 @@ impl Calibrator for SabrSmileCalibrator {
     let loss =
       CalibrationLossScore::compute_selected(&market, &model, &[LossMetric::Mse, LossMetric::Rmse]);
     let converged = f_best.is_finite() && f_best < self.success_tol;
+    let message = match converged {
+      true => SolverStop::Converged.words().to_owned(),
+      false => problem.unconverged(&x_best),
+    };
     Ok(
       Calibrated::new(params, loss, converged)
-        .with_message(format!("objective {f_best:e}"))
+        .with_message(message)
         .with_diagnostics(strikes),
     )
   }

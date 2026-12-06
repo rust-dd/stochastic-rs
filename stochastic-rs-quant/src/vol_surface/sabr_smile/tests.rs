@@ -119,8 +119,9 @@ fn bounded_sabr_low_spot_calibration_returns_consistent_results() {
     }
     let objective = problem.cost(&x).unwrap();
     assert!(objective.is_finite());
-    assert_eq!(result.message, Some(format!("objective {objective:e}")));
     assert_eq!(result.converged, objective < calibrator.success_tol);
+    let named = result.message.as_deref() == Some("converged");
+    assert_eq!(result.converged, named, "{:?}", result.message);
   }
 }
 
@@ -146,6 +147,50 @@ fn a_start_seeds_nu_and_rho() {
   assert_eq!(
     (fit.params.nu, fit.params.rho, fit.params.beta),
     (1.2, -0.4, 1.0)
+  );
+}
+
+/// With no hop the fit is its start, inside the box and short of a root: a step along one variable
+/// lowers the objective.
+#[test]
+fn a_fit_short_of_a_root_inside_its_box_is_not_stationary() {
+  let quotes = SabrSmileQuotes {
+    tau: 0.5,
+    sigma_atm: 0.2,
+    sigma_rr: 0.01,
+    sigma_bf: 0.002,
+  };
+  let fit = SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes)
+    .with_basin_hopping_iters(0, 0)
+    .calibrate(None)
+    .unwrap();
+  assert!(!fit.converged, "{:?}", fit.message);
+  assert_eq!(fit.message.as_deref(), Some("not stationary"));
+}
+
+/// No objective is under a `success_tol` of 0: the fit at the root passes the first-order check and
+/// is still no convergence.
+#[test]
+fn a_stationary_fit_that_fails_the_residual_test_stopped_without_convergence() {
+  let quotes = SabrSmileQuotes {
+    tau: 0.5,
+    sigma_atm: 0.2,
+    sigma_rr: 0.01,
+    sigma_bf: 0.002,
+  };
+  let calibrator = SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes);
+  let fit = calibrator.calibrate(None).unwrap();
+  assert!(fit.converged, "{:?}", fit.message);
+  assert_eq!(fit.message.as_deref(), Some("converged"));
+  let strict = calibrator.with_success_tol(0.0).calibrate(None).unwrap();
+  assert_eq!(
+    (strict.params.nu, strict.params.rho),
+    (fit.params.nu, fit.params.rho)
+  );
+  assert!(!strict.converged, "{:?}", strict.message);
+  assert_eq!(
+    strict.message.as_deref(),
+    Some("stopped without convergence")
   );
 }
 
