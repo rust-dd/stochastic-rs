@@ -52,9 +52,9 @@ impl LmReport {
   /// Where the solver stopped, a fit whose `rmse` is within `accuracy` of `market`'s root mean
   /// square is converged: the pricers' accuracy is `1e-8`, an f32 surrogate's `8·f32::EPSILON`.
   pub fn settled(self, rmse: f64, market: &[f64], accuracy: f64) -> Self {
-    let exact = self.solver_converged() && !self.flat && exact(rmse, market, accuracy);
+    let repriced = self.solver_converged() && !self.flat && exact(rmse, market, accuracy);
     Self {
-      converged: self.converged || exact,
+      converged: self.converged || repriced,
       ..self
     }
   }
