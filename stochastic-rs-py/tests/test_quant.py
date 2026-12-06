@@ -444,7 +444,7 @@ def test_heston_slv_starts_its_heston_fit_from_the_initial_guess():
         outside.calibrate()
 
 
-def test_hscm_reports_an_evaluation_cap_as_no_convergence():
+def test_hscm_reports_a_capped_fit_short_of_its_minimum_as_no_convergence():
     quotes = ((95.0, 0.25, 8.0), (100.0, 0.5, 7.5), (105.0, 1.0, 6.0))
     options = [sr.HscmMarketOption(k, t, price, 0.03) for k, t, price in quotes]
     *_, rmse, converged = sr.HscmCalibrator(100.0, options, max_iter=3).calibrate()

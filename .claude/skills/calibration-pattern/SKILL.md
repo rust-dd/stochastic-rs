@@ -261,7 +261,10 @@ calls `options.check(&[..])` with the knobs it cannot read and builds the result
 itself, `Calibrated::new(params, loss, converged)` with `.with_iterations(..)`,
 `.with_max_error(..)`, `.with_message(..)` and `.with_history(..)`; its `converged`
 is a stop on the optimiser's own criterion, never a cap, and `message` names the
-stop.
+stop. Two fits differ: HSCM's `converged` is the first-order check at the point
+SLSQP returns, whatever stopped it, or quotes repriced to `PRICER_ACCURACY`, at a cap
+too (§4); the SABR smile's is its residual test, `objective < success_tol`, and its
+`message` the check's reading where the test fails.
 
 The spot and rates are private: `new` checks them and `s()`, `r()` and `q()` read them
 back, so no fit runs at a spot `new` did not check; to fit elsewhere, build another
@@ -336,7 +339,8 @@ above cover everything we have needed.
    the model's domain is `InvalidInput { what: "start" }`; a start the optimiser
    cannot evaluate is `Optimizer`; a knob is answered as §1 says.
 3. **Non-convergence is `Ok`** with `converged: false` and, where the optimiser
-   reports one, the stop reason in `message`. A cap is never a convergence.
+   reports one, the stop reason in `message`. A cap is never a convergence, but for
+   an HSCM fit stationary or exact at its cap (§4).
 4. **A model price that is not finite stays not finite**:
    `calibration::clip_negative` floors a finite negative price at 0 and passes NaN
    and ±∞ through, so the optimiser rejects the trial. Never floor with `f64::max`,
