@@ -29,15 +29,16 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most: each after the first starts from a point that is lower.
+/// Searches after the first stage at most. Each starts where the last ended, or with `μ` moved
+/// from there: to a lower point, or onto an observation at most the check's bar higher.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
-/// it gives; above, the law is the normal one to that of a likelihood, whatever the share.
+/// it gives; above, the law's skewness is within `2√ν = 2.5e-4` of the normal's, its kurtosis `6ν`.
 const ORDER: (f64, f64) = (-18.0, 18.0);
 
 /// Observations a scan for `μ` reads on each side of the best one, and at most as many evenly
-/// through the sample first: 1,282 likelihoods where neither climb moves, at any sample size.
+/// through the sample first: up to 1,282 likelihoods where neither climb moves, at any size.
 const REACH: usize = 256;
 
 /// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
@@ -72,8 +73,8 @@ pub struct VarianceGammaFit {
   pub std_errors: Array1<f64>,
   /// Inverse observed information for `[sigma, nu, theta, mu]`, `±∞` past the double range.
   pub covariance: Array2<f64>,
-  /// Log-likelihood at the estimate: on the bound of `sigma` a maximum under `ν̂ = 1` and the chart's
-  /// reach, with none, from it; at the normal law's stand-in `1.9e-9 n |excess kurtosis|` under it.
+  /// Log-likelihood at the estimate: a maximum on the bound of `sigma` under `ν̂ = 1`, the chart's
+  /// reach there from it; `1.9e-9 n |excess kurtosis|` under the normal law's at that law's stand-in.
   pub log_likelihood: f64,
   /// $8 - 2\ell$.
   pub aic: f64,
@@ -136,8 +137,8 @@ fn point([sigma, nu, theta]: [f64; 3]) -> Vec<f64> {
   vec![s.ln(), order, share.clamp(-LOGIT, LOGIT)]
 }
 
-/// The chart's coordinates. The order's far end is the normal law at every share, so the fit
-/// reads it in closed form and declares no limit there.
+/// The chart's coordinates. At the order's far end the share moves the law's skewness, by `2.5e-4`
+/// at most: the fit reads that end in closed form as the normal law and declares no limit there.
 fn coordinates(sd: f64) -> [Coordinate; 3] {
   [
     Coordinate::log(sd.ln()),
