@@ -240,7 +240,8 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
     },
   );
   let out = smile.calibrate(None).unwrap();
-  assert!(out.converged && out.diagnostics.k_atm > 1.0 && out.params.beta == 1.0);
+  assert!(out.converged && out.diagnostics.strikes.k_atm > 1.0 && out.params.beta == 1.0);
+  assert!(out.diagnostics.objective < smile.success_tol);
 }
 
 #[cfg(feature = "viz")]

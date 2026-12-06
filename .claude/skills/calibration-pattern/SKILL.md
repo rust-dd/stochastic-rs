@@ -70,9 +70,9 @@ pub struct Calibrated<P, D = ()> {
 }
 ```
 
-`D` holds output beside the parameters (`SmileStrikes` for `SabrSmileCalibrator`,
-the inner Heston fit for `HestonSlvCalibrator`, the `RoughHestonCf` a
-`RoughHestonCalibrator` priced by) and is `()` everywhere else.
+`D` holds output beside the parameters (`SmileFit`, the strikes and objective, for
+`SabrSmileCalibrator`, the inner Heston fit for `HestonSlvCalibrator`, the
+`RoughHestonCf` a `RoughHestonCalibrator` priced by) and is `()` everywhere else.
 `CalibrationHistory<P> { iteration, params, residuals, loss }` holds the start as
 entry 0 and then each accepted iterate, when the options record history; the trail
 belongs to the result, never to the calibrator.

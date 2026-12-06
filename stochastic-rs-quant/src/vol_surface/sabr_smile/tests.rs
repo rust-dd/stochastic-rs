@@ -100,7 +100,7 @@ fn bounded_sabr_low_spot_calibration_returns_consistent_results() {
       .with_strike_bounds(0.02, 0.08)
       .with_basin_hopping_iters(iterations, iterations);
     let result = calibrator.calibrate(None).unwrap();
-    let k = result.diagnostics;
+    let k = result.diagnostics.strikes;
     let x = vec![
       k.k_rr_call,
       k.k_rr_put,
@@ -119,6 +119,7 @@ fn bounded_sabr_low_spot_calibration_returns_consistent_results() {
     }
     let objective = problem.cost(&x).unwrap();
     assert!(objective.is_finite());
+    assert_eq!(result.diagnostics.objective, objective);
     assert_eq!(result.converged, objective < calibrator.success_tol);
     let named = result.message.as_deref() == Some("converged");
     assert_eq!(result.converged, named, "{:?}", result.message);
@@ -187,6 +188,7 @@ fn a_stationary_fit_that_fails_the_residual_test_stopped_without_convergence() {
     (strict.params.nu, strict.params.rho),
     (fit.params.nu, fit.params.rho)
   );
+  assert_eq!(strict.diagnostics, fit.diagnostics);
   assert!(!strict.converged, "{:?}", strict.message);
   assert_eq!(
     strict.message.as_deref(),
@@ -219,7 +221,19 @@ fn rmse_is_the_root_mean_square_of_the_three_quote_errors_in_vol() {
     .with_basin_hopping_iters(0, 0)
     .calibrate(None)
     .unwrap();
-  let (k, p) = (fit.diagnostics, fit.params);
+  let (k, p) = (fit.diagnostics.strikes, fit.params);
+  let x = [
+    k.k_rr_call,
+    k.k_rr_put,
+    k.k_bf_call,
+    k.k_bf_put,
+    p.nu,
+    p.rho,
+  ];
+  assert_eq!(
+    fit.diagnostics.objective,
+    bounded_problem().cost(&x.to_vec()).unwrap()
+  );
   let f = forward_fx(s, quotes.tau, r_d, r_f);
   let vol = |strike: f64| hagan_implied_vol(strike, f, quotes.tau, &p);
   let sigma_ref = quotes.sigma_atm + quotes.sigma_bf;
