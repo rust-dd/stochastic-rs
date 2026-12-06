@@ -36,8 +36,8 @@ const ROUNDS: usize = 4;
 /// it gives; above, the law is the normal one to that of a likelihood, whatever the share.
 const ORDER: (f64, f64) = (-18.0, 18.0);
 
-/// Observations a scan for `μ` reads on each side of the best one: 513 likelihoods where it does
-/// not move, about what the search it follows takes, at any sample size.
+/// Observations a scan for `μ` reads on each side of the best one, and at most as many evenly
+/// through the sample first: 1,282 likelihoods where neither climb moves, at any sample size.
 const REACH: usize = 256;
 
 /// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
@@ -82,10 +82,10 @@ pub struct VarianceGammaFit {
   /// Number of observations.
   pub nobs: usize,
   /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit. A scan for `μ`
-  /// (`ν ≥ ⅔`) reads the likelihood at up to 513 observations besides, more where it moves on.
+  /// (`ν ≥ ⅔`) reads the likelihood at up to 1,282 observations besides, more where it moves on.
   pub iterations: usize,
-  /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, none of
-  /// the 256 observations each side is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
+  /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
+  /// observation a scan reads is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of sigma` (a gamma law),
   /// `nu is not identified` (the normal law within `5e-3`), `stopped at the bound of nu` (`ν = 2`)…
@@ -146,8 +146,8 @@ fn coordinates(sd: f64) -> [Coordinate; 3] {
   ]
 }
 
-/// The best observation for `μ` by `cost`, read outward from the place `near` of `cusps`: on from
-/// each better one until `reach` are read on both its sides, the lower place among equals.
+/// The best observation for `μ` by `cost`: outward from the place `near` and from the best of
+/// every `⌈n/reach⌉`th one, on from each better one until `reach` are read on both its sides.
 pub(super) fn seat(
   cusps: &[f64],
   near: usize,
@@ -155,22 +155,37 @@ pub(super) fn seat(
   cost: impl Fn(f64) -> f64,
 ) -> (f64, f64) {
   let last = cusps.len() - 1;
-  let near = near.min(last);
-  let mut best = (cost(cusps[near]), near);
-  let (mut low, mut high) = (near, near);
-  loop {
-    let (down, up) = (best.1.saturating_sub(reach), (best.1 + reach).min(last));
-    if low <= down && up <= high {
-      return (best.0, cusps[best.1]);
+  let mut costs = vec![None; cusps.len()];
+  let mut read = |place: usize| {
+    let value = costs[place].get_or_insert_with(|| cost(cusps[place]));
+    (*value, place)
+  };
+  // The lower cost, and the lower place among equals.
+  let better = |a: (f64, usize), b: (f64, usize)| {
+    if b.0 < a.0 || (b.0 == a.0 && b.1 < a.1) {
+      b
+    } else {
+      a
     }
-    for place in (down..low).rev().chain(high + 1..=up) {
-      let read = cost(cusps[place]);
-      if read < best.0 || (read == best.0 && place < best.1) {
-        best = (read, place);
+  };
+  let stride = cusps.len().div_ceil(reach);
+  let even = (0..=last).step_by(stride).map(&mut read).reduce(better);
+  let mut climb = |from: usize| {
+    let mut best = read(from);
+    let (mut low, mut high) = (from, from);
+    loop {
+      let (down, up) = (best.1.saturating_sub(reach), (best.1 + reach).min(last));
+      if low <= down && up <= high {
+        return best;
       }
+      let places = (down..low).rev().chain(high + 1..=up);
+      best = places.map(&mut read).fold(best, better);
+      (low, high) = (low.min(down), high.max(up));
     }
-    (low, high) = (low.min(down), high.max(up));
-  }
+  };
+  let from = climb(near.min(last));
+  let best = even.map_or(from, |even| better(from, climb(even.1)));
+  (best.0, cusps[best.1])
 }
 
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
