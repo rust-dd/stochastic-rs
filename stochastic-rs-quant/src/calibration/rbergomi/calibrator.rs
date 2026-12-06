@@ -5,6 +5,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::loss::empirical_wasserstein_1;
 use super::params::RBergomiCalibrationConfig;
@@ -356,7 +357,7 @@ impl Exit {
       Exit::StopLoss => "loss reached stop_loss",
       Exit::Improvement => "improvement below improvement_tol",
       Exit::NoDescent => "no descent step",
-      Exit::Cap => "iteration cap reached",
+      Exit::Cap => SolverStop::IterationCap.words(),
     }
   }
 }

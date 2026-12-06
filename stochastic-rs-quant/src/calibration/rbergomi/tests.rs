@@ -174,7 +174,8 @@ fn converged_is_a_stop_on_the_fits_own_criterion_and_the_message_names_it() {
   let capped = CalibrationOptions::default().with_max_iterations(1);
   let fit = quick(strict).with_options(capped).calibrate(None).unwrap();
   assert!(!fit.converged, "{:?}", fit.message);
-  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
+  let cap = stochastic_rs_stats::optim::SolverStop::IterationCap.words();
+  assert_eq!(fit.message.as_deref(), Some(cap));
 }
 
 #[test]
