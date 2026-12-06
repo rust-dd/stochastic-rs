@@ -15,6 +15,7 @@ use crate::optim::search::Coordinate;
 use crate::optim::search::Found;
 use crate::optim::search::NO_VALUE;
 use crate::optim::search::by_differences;
+use crate::optim::search::covered;
 use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
@@ -202,8 +203,23 @@ pub fn fit_johnson_su<T: FloatExt>(data: ArrayView1<T>) -> Result<JohnsonSuFit, 
       x.len(),
     )
   };
+  let centre = search(&[&starts]);
+  // A fit that has not converged reads the centre's other starts: several reach an interior
+  // maximum where the lowest start runs to the normal law.
+  let centre = if centre.stop.converged() {
+    centre
+  } else {
+    covered(
+      objective,
+      by_differences,
+      centre,
+      &starts,
+      &coordinates,
+      x.len(),
+    )
+  };
   // The fit from the sample's centre stands unless a branch's ends lower by the check's bar.
-  let (centre, branches) = (search(&[&starts]), search(&[&below, &above]));
+  let branches = search(&[&below, &above]);
   let cost = objective(&centre.at);
   let lower = objective(&branches.at) < cost - bar(cost, x.len());
   let found = Found {

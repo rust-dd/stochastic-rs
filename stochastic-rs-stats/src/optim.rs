@@ -6,7 +6,6 @@ use crate::traits::RealExt;
 pub(crate) mod certificate;
 mod curvature;
 mod lbfgs;
-mod legacy_simplex;
 pub(crate) mod search;
 pub mod simplex;
 mod stop;
@@ -14,7 +13,6 @@ mod stop;
 pub(crate) use lbfgs::lbfgsb;
 pub(crate) use lbfgs::more_thuente;
 pub(crate) use lbfgs::polish;
-pub(crate) use legacy_simplex::nelder_mead_vec;
 pub use stop::SolverStop;
 
 /// The start with the lowest objective; a NaN objective loses to every number.

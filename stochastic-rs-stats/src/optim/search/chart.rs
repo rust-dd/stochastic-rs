@@ -2,6 +2,7 @@
 //! parameters that are zero at those limits.
 
 use super::super::certificate::Axis;
+use super::super::certificate::rests;
 
 /// `e`-folds the logarithm of a scale may run from its centre: past `ln(1/ε)` the scale is under
 /// the spacing of the doubles at the data's size.
@@ -60,7 +61,7 @@ pub(super) struct Limit {
 
 impl Limit {
   /// The names of what is zero at the limit: its declared weights', or its own.
-  pub(super) fn names(&self, coordinate: usize, weights: &[Parameter]) -> Vec<usize> {
+  pub(super) fn names(&self, coordinate: usize, weights: &[Weight]) -> Vec<usize> {
     if self.gone.is_empty() {
       return vec![self.names.unwrap_or(coordinate)];
     }
@@ -81,13 +82,12 @@ impl Limit {
   /// Whether `value` rests on the limit: within the check's first step of it in the chart, or,
   /// for a bound, in the coordinate's own parameter, which no step of the check tells from zero.
   pub(super) fn rests(&self, coordinate: &Coordinate, value: f64) -> bool {
-    let step = f64::EPSILON.cbrt();
     let middle = 0.5 * (coordinate.low + coordinate.high);
     let own = self.link.filter(|_| self.bounds());
     let zero = |value: f64| own.map(|link| link.vanishing(self.at, middle, value));
-    let rests = |(here, end): (f64, f64)| here <= end + step;
-    (value - self.at).abs() <= step * coordinate.scale
-      || zero(value).zip(zero(self.at)).is_some_and(rests)
+    let gone = |(here, end): (f64, f64)| rests(here, end, 1.0);
+    rests((value - self.at).abs(), 0.0, coordinate.scale)
+      || zero(value).zip(zero(self.at)).is_some_and(gone)
   }
 }
 
@@ -128,6 +128,11 @@ impl Coordinate {
   /// The logarithm of a scale whose natural size is `e^centre`.
   pub(crate) fn log(centre: f64) -> Self {
     Self::within(1.0, centre - FOLDS, centre + FOLDS)
+  }
+
+  /// A logarithm held between `low` and `high`, where a family's own parameter bounds it.
+  pub(crate) fn log_within(low: f64, high: f64) -> Self {
+    Self::within(1.0, low, high)
   }
 
   /// The logarithm of a shape: its far end is the law's limit, which leaves it unidentified,
@@ -234,6 +239,14 @@ impl Coordinate {
   pub(super) fn limit(&self, value: f64) -> Option<&Limit> {
     self.limits.iter().find(|limit| limit.at == value)
   }
+
+  /// The names of the bound that the end `value` of coordinate `i` is: its limit's, or with none
+  /// declared there its own place, where a chart puts a coordinate whose end is its own bound.
+  pub(super) fn bound(&self, i: usize, value: f64, weights: &[Weight]) -> Vec<usize> {
+    self
+      .limit(value)
+      .map_or_else(|| vec![i], |limit| limit.names(i, weights))
+  }
 }
 
 /// The name an end of a logit words, and the declared weights that are zero there.
@@ -258,11 +271,23 @@ pub(crate) struct Parameter<'a> {
   pub(crate) of: Value<'a>,
   pub(crate) moved: Move<'a>,
   pub(crate) axis: Axis,
-  /// Its name's place among the fit's words.
-  pub(crate) names: usize,
   /// The point where it carries the whole total it shares with others of its kind, where a
   /// family declares such a kind.
   pub(crate) far: Option<Far<'a>>,
+}
+
+impl Parameter<'_> {
+  /// Whether the parameter rests on its low end at `at`.
+  pub(super) fn rests(&self, at: &[f64]) -> bool {
+    rests((self.of)(at), self.axis.low, self.axis.scale)
+  }
+}
+
+/// A weight the family declares, zero on a bound of its region, and its name's place among the
+/// fit's words.
+pub(crate) struct Weight<'a> {
+  pub(crate) parameter: Parameter<'a>,
+  pub(crate) names: usize,
 }
 
 /// The parameter of each limit that is one coordinate's end, from the coordinate's link.
@@ -297,7 +322,6 @@ pub(super) fn own(coordinates: &[Coordinate]) -> Vec<Parameter<'_>> {
           high: parameter(2.0 * middle - limit.at),
           scale: 1.0,
         },
-        names: limit.names.unwrap_or(i),
         far: None,
       });
     }

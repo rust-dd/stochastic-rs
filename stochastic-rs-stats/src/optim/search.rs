@@ -25,6 +25,8 @@ pub(crate) use chart::Coordinate;
 pub(crate) use chart::Far;
 pub(crate) use chart::LOGIT;
 pub(crate) use chart::Parameter;
+pub(crate) use chart::Weight;
+pub(crate) use limits::AT_LIMIT;
 use limits::fitting;
 use limits::named;
 
@@ -55,6 +57,8 @@ pub(crate) struct Found {
   pub(crate) at: Vec<f64>,
   pub(crate) stop: Stop,
   pub(crate) iterations: usize,
+  /// The start the search began from.
+  pub(crate) from: Vec<f64>,
 }
 
 struct Cost<'a>(&'a dyn Fn(&[f64]) -> f64);
@@ -108,6 +112,29 @@ fn boxed<'a>(
   move |p: &[f64]| if inside(p) { objective(p) } else { NO_VALUE }
 }
 
+/// `finish` from `from` with each coordinate that starts on an end of its box held there, as a
+/// limit's pin holds one: a difference about an end has one side off the box.
+pub(super) fn within(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  from: Vec<f64>,
+  coordinates: &[Coordinate],
+) -> (Vec<f64>, usize) {
+  let ends = coordinates.iter().zip(&from);
+  let ends = ends
+    .map(|(c, v)| *v == c.low || *v == c.high)
+    .collect::<Vec<_>>();
+  if !ends.contains(&true) {
+    return finish(boxed, from);
+  }
+  let pin = |p: &[f64]| {
+    let pinned = (0..p.len()).map(|i| if ends[i] { from[i] } else { p[i] });
+    pinned.collect::<Vec<_>>()
+  };
+  let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), from.clone());
+  (pin(&fit), steps)
+}
+
 /// A simplex about `from`, each coordinate `step` of its scale away.
 fn simplex(from: &[f64], coordinates: &[Coordinate], step: f64) -> Vec<Vec<f64>> {
   let mut simplex = vec![from.to_vec(); from.len() + 1];
@@ -130,7 +157,7 @@ fn descent(
   let run = run_nelder_mead_within(Cost(boxed), first, cap, spread, false);
   let capped = run.stop == SimplexStop::IterationCap;
   let (at, polished) = if capped || finished {
-    finish(boxed, run.best)
+    within(boxed, finish, run.best, coordinates)
   } else {
     (run.best, 0)
   };
@@ -175,13 +202,14 @@ pub(crate) fn minimise(
   groups: &[&[Vec<f64>]],
   cover: &[Vec<f64>],
   coordinates: &[Coordinate],
-  weights: &[Parameter],
+  weights: &[Weight],
   terms: usize,
 ) -> Found {
   tied(coordinates, weights.len());
   let boxed = boxed(&objective, coordinates);
   let own = chart::own(coordinates);
-  let parameters = own.iter().chain(weights).collect::<Vec<_>>();
+  let declared = weights.iter().map(|weight| &weight.parameter);
+  let parameters = own.iter().chain(declared).collect::<Vec<_>>();
   let chart = Chart {
     coordinates,
     parameters: &parameters,
@@ -206,13 +234,50 @@ pub(crate) fn minimise(
       kept = next;
     }
   }
-  let (lowest, steps) = lowest_end(&boxed, &finish, cover, coordinates);
-  iterations += steps;
+  let kept = Found { iterations, ..kept };
+  covering(&boxed, &finish, kept, cover, &chart)
+}
+
+/// `kept`, or the search from the lowest end of the starts of `cover` it did not begin from, where
+/// that is lower: for a family that reads its other starts once a fit has not converged.
+pub(crate) fn covered(
+  objective: impl Fn(&[f64]) -> f64,
+  finish: impl Finish,
+  kept: Found,
+  cover: &[Vec<f64>],
+  coordinates: &[Coordinate],
+  terms: usize,
+) -> Found {
+  let others = cover.iter().filter(|start| **start != kept.from);
+  let others = others.cloned().collect::<Vec<_>>();
+  let boxed = boxed(&objective, coordinates);
+  let own = chart::own(coordinates);
+  let chart = Chart {
+    coordinates,
+    parameters: &own.iter().collect::<Vec<_>>(),
+    weights: &[],
+    terms,
+    cap: CAP,
+  };
+  covering(&boxed, &finish, kept, &others, &chart)
+}
+
+/// The simplex alone from each start of `cover`, and the whole search from the lowest end where
+/// that end, and then its search, is below `kept` by the bar: the lower of the two answers.
+fn covering(
+  boxed: &dyn Fn(&[f64]) -> f64,
+  finish: &impl Finish,
+  mut kept: Found,
+  cover: &[Vec<f64>],
+  chart: &Chart,
+) -> Found {
+  let (lowest, steps) = lowest_end(boxed, finish, cover, chart.coordinates);
+  let mut iterations = kept.iterations + steps;
   if let Some((low, end)) = lowest {
     let cost = boxed(&kept.at);
-    let below = |other: f64| other < cost - bar(cost, terms);
+    let below = |other: f64| other < cost - bar(cost, chart.terms);
     if below(low) {
-      let next = restarting(&boxed, &finish, &end, &chart);
+      let next = restarting(boxed, finish, &end, chart);
       iterations += next.iterations;
       if below(boxed(&next.at)) {
         kept = next;
@@ -289,7 +354,7 @@ fn simplex_stop(coordinates: &[Coordinate]) -> (Spread, bool) {
 struct Chart<'a> {
   coordinates: &'a [Coordinate],
   parameters: &'a [&'a Parameter<'a>],
-  weights: &'a [Parameter<'a>],
+  weights: &'a [Weight<'a>],
   terms: usize,
   cap: u64,
 }
@@ -310,16 +375,17 @@ fn restarting(
       Some(point) if restart < RESTARTS => from = point,
       // Out of restarts with a lower point still in sight: that point, and no convergence.
       Some(at) => {
-        let stop = Stop::NotStationary;
         return Found {
           at,
-          stop,
+          stop: Stop::NotStationary,
           iterations,
+          from: start.to_vec(),
         };
       }
       None => {
         return Found {
           iterations,
+          from: start.to_vec(),
           ..found
         };
       }
@@ -349,7 +415,11 @@ fn search(
   let read = |at: &[f64]| {
     let found = beside(valued, at, &axes, terms);
     let i = found.along;
-    let stop = found.stop(at[i] <= axes[i].low || at[i] >= axes[i].high);
+    // A gain off an end of the box: the bound is named as its limit names it.
+    let stop = match found.stop(at[i] <= axes[i].low || at[i] >= axes[i].high) {
+      Stop::Bound(_) => Stop::Bound(coordinates[i].bound(i, at[i], chart.weights)),
+      stop => stop,
+    };
     (found, stop)
   };
   let (mut found, mut stop) = read(&at);
@@ -361,7 +431,7 @@ fn search(
     };
     // The last round has no search left: its gain is kept and its verdict stands.
     let (next, steps) = if round < RESEATS {
-      finish(boxed, lower)
+      within(boxed, finish, lower, coordinates)
     } else {
       (lower, 0)
     };
@@ -393,6 +463,7 @@ fn search(
     at,
     stop,
     iterations,
+    from: start.to_vec(),
   };
   (found, lower)
 }
@@ -446,24 +517,12 @@ fn handed(
     let Some(far) = &parameter.far else {
       continue;
     };
-    let step = f64::EPSILON.cbrt() * parameter.axis.scale;
-    let rests = |point: &[f64]| (parameter.of)(point) <= parameter.axis.low + step;
     let far = held(far(at), chart.coordinates);
     // Nothing to hand over where the parameter holds its share, or its kind's total rests too.
-    if !rests(at) || rests(&far) {
+    if !parameter.rests(at) || parameter.rests(&far) {
       continue;
     }
-    // A coordinate the far point holds on an end of its box stays there, as a limit's pin does.
-    let ends = chart.coordinates.iter().zip(&far);
-    let ends = ends
-      .map(|(c, v)| *v == c.low || *v == c.high)
-      .collect::<Vec<_>>();
-    let pin = |p: &[f64]| {
-      let pinned = (0..p.len()).map(|i| if ends[i] { far[i] } else { p[i] });
-      pinned.collect::<Vec<_>>()
-    };
-    let (fit, steps) = finish(&|p: &[f64]| boxed(&pin(p)), far.clone());
-    let fit = pin(&fit);
+    let (fit, steps) = within(boxed, finish, far, chart.coordinates);
     iterations += steps;
     let cost = boxed(&fit);
     if cost < best.0 {

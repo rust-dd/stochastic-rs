@@ -12,6 +12,7 @@ use stochastic_rs::distributions::pareto::SimdPareto;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::distfit::fit_johnson_su;
 use stochastic_rs::stats::distfit::fit_skew_t;
+use stochastic_rs::stats::distfit::fit_variance_gamma;
 use stochastic_rs::stats::evt::block_maxima;
 use stochastic_rs::stats::evt::fit_gev;
 use stochastic_rs::stats::evt::fit_hill;
@@ -317,6 +318,9 @@ fn bench_simplex_fit(c: &mut Criterion) {
   let skewed = ndarray::Array1::from_iter(z.iter().map(|z| 0.1 + 0.5 * ((z + 0.4) / 1.6).sinh()));
   group.bench_function("johnson_su_2k", |b| {
     b.iter(|| black_box(fit_johnson_su(skewed.view()).unwrap()))
+  });
+  group.bench_function("variance_gamma_2k", |b| {
+    b.iter(|| black_box(fit_variance_gamma(skewed.view()).unwrap()))
   });
   group.bench_function("skew_t_2k", |b| {
     b.iter(|| black_box(fit_skew_t(skewed.view()).unwrap()))

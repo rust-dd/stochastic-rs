@@ -88,6 +88,27 @@ def test_fukasawa_hurst_says_whether_its_search_converged():
     assert fit.converged is False and fit.message == "stopped at the bound of nu"
 
 
+def test_variance_gamma_names_the_bound_a_gamma_law_is():
+    """A mean-reverting path of 50 points from splitmix64 normals, whose best law has sigma = 0."""
+    state, mask = 1, (1 << 64) - 1
+
+    def uniform():
+        nonlocal state
+        state = (state + 0x9E3779B97F4A7C15) & mask
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        return (((z ^ (z >> 31)) >> 11) + 0.5) / float(1 << 53)
+
+    path = [0.0]
+    for step in range(50):
+        shock = np.sqrt(-2.0 * np.log(uniform())) * np.cos(2.0 * np.pi * uniform())
+        if step > 0:
+            path.append(0.97 * path[-1] + shock)
+    fit = sr.VarianceGammaFit(0.04 + 0.002 * np.array(path))
+    assert fit.converged is False and fit.message == "stopped at the bound of sigma"
+
+
 def test_garch_fit_recovers_persistence_below_one():
     rng = np.random.default_rng(7)
     n = 1500

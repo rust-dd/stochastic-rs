@@ -56,14 +56,17 @@ fn a_skew_t_fit_of_a_normal_sample_does_not_identify_eta() {
   );
 }
 
-/// Sixty values near `1.5e308`, whose sum overflows, carry no tail to tell `η` by.
+/// Sixty values near `1.5e308`, whose sum overflows, carry no tail to tell `η` by: the likelihood
+/// rises toward `λ = −1` as `η` grows, with no maximum, and the fit reads what stopped it.
 #[test]
-fn a_skew_t_fit_of_sixty_values_near_the_largest_double_does_not_identify_eta() {
+fn a_skew_t_fit_of_sixty_values_near_the_largest_double_does_not_converge() {
   let x = Array1::from_iter((0..60).map(|j| 1.5e308 * (0.9 + 0.1 * ((j * 37) % 61) as f64 / 61.0)));
   let fit = fit_skew_t(x.view()).unwrap();
-  assert_eq!(
-    (fit.converged, fit.message.as_str()),
-    (false, "eta is not identified")
+  let read = ["eta is not identified", "not stationary"];
+  assert!(
+    !fit.converged && read.contains(&fit.message.as_str()),
+    "{}",
+    fit.message
   );
 }
 

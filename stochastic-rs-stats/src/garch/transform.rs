@@ -23,6 +23,7 @@ use crate::optim::search::Coordinate;
 use crate::optim::search::Far;
 use crate::optim::search::LOGIT;
 use crate::optim::search::Parameter;
+use crate::optim::search::Weight;
 use crate::traits::RealExt;
 
 fn sigmoid(x: f64) -> f64 {
@@ -312,8 +313,8 @@ pub(super) fn dimension(spec: &GarchSpec) -> usize {
 
 /// The family's weights as the parameters of its bounds, each with its name's place among the
 /// fit's words: a step along one holds the others.
-pub(super) fn weights(spec: GarchSpec, names: &[usize]) -> Vec<Parameter<'static>> {
-  let weight = |(k, names): (usize, &usize)| Parameter {
+pub(super) fn weights(spec: GarchSpec, names: &[usize]) -> Vec<Weight<'static>> {
+  let parameter = |k: usize| Parameter {
     of: Box::new(move |theta: &[f64]| weights_of(&spec, theta)[k]),
     moved: Box::new(move |theta: &[f64], to: f64| {
       let mut weights = weights_of(&spec, theta);
@@ -325,9 +326,12 @@ pub(super) fn weights(spec: GarchSpec, names: &[usize]) -> Vec<Parameter<'static
       high: f64::INFINITY,
       scale: 1.0,
     },
-    names: *names,
     far: (kind(&spec, k).len() > 1)
       .then(|| -> Far<'static> { Box::new(move |theta: &[f64]| handed(&spec, theta, k)) }),
+  };
+  let weight = |(k, names): (usize, &usize)| Weight {
+    parameter: parameter(k),
+    names: *names,
   };
   names.iter().enumerate().map(weight).collect()
 }

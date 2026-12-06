@@ -1,4 +1,5 @@
-//! Hansen skew-t maximum likelihood of `x = μ + σ z`, in `(μ, ln σ, ln(η − 2), atanh λ)`.
+//! Hansen skew-t maximum likelihood of `x = μ + σ z`, in `(μ, ln σ, ln(η − 2), atanh λ)` with `μ`
+//! in spreads from the sample's mean.
 
 use ndarray::Array1;
 use ndarray::Array2;
@@ -68,15 +69,20 @@ fn log_density(x: &[f64], mu: f64, sigma: f64, eta: f64, lambda: f64) -> f64 {
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_skew_t<T: FloatExt>(data: ArrayView1<T>) -> Result<SkewTFit, StatsError> {
   let Sample { x, mean, sd, unit } = sample(data, 10)?;
-  let objective = |p: &[f64]| log_density(&x, p[0], p[1].exp(), 2.0 + p[2].exp(), p[3].tanh());
+  let place = |p: &[f64]| [mean + sd * p[0], p[1].exp(), 2.0 + p[2].exp(), p[3].tanh()];
+  let objective = |p: &[f64]| {
+    let [mu, sigma, eta, lambda] = place(p);
+    log_density(&x, mu, sigma, eta, lambda)
+  };
   let mut starts = Vec::new();
   for eta0 in [4.0_f64, 8.0, 20.0] {
     for lambda0 in [-0.3_f64, 0.0, 0.3] {
-      starts.push(vec![mean, sd.ln(), (eta0 - 2.0).ln(), lambda0.atanh()]);
+      starts.push(vec![0.0, sd.ln(), (eta0 - 2.0).ln(), lambda0.atanh()]);
     }
   }
   let coordinates = [
-    Coordinate::location(mean, sd),
+    // In spreads from the mean: the finisher's L-BFGS steps in raw coordinates, not their scales.
+    Coordinate::location(0.0, 1.0),
     Coordinate::log(sd.ln()),
     Coordinate::shape(0.0),
     Coordinate::free(),
@@ -90,13 +96,7 @@ pub fn fit_skew_t<T: FloatExt>(data: ArrayView1<T>) -> Result<SkewTFit, StatsErr
     &[],
     x.len(),
   );
-  let theta = &found.at;
-  let natural = [
-    theta[0],
-    theta[1].exp(),
-    2.0 + theta[2].exp(),
-    theta[3].tanh(),
-  ];
+  let natural = place(&found.at);
   let log_likelihood = -log_density(&x, natural[0], natural[1], natural[2], natural[3]);
   let nll = |p: &[f64]| log_density(&x, p[0], p[1], p[2], p[3]);
   let covariance = information_inverse(&nll, &natural, &[sd, natural[1], natural[2], 1.0]);

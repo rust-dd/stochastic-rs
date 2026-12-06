@@ -30,6 +30,16 @@ pub(crate) struct Axis {
   pub(crate) scale: f64,
 }
 
+/// The check's first step along an axis of size `scale`: `ε^{1/3}` of it.
+pub(crate) fn first_step(scale: f64) -> f64 {
+  f64::EPSILON.cbrt() * scale
+}
+
+/// Whether `value` is within the check's first step of `zero`, which no step tells it from.
+pub(crate) fn rests(value: f64, zero: f64, scale: f64) -> bool {
+  value <= zero + first_step(scale)
+}
+
 /// What the walks of [`beside`] found.
 pub(crate) struct Beside {
   /// The most one of them gains in the objective.
@@ -164,7 +174,7 @@ pub(crate) fn beside(
   // Half the two first steps' difference along each axis they are whole on: the slope there.
   let mut slopes = vec![0.0; at.len()];
   for (i, axis) in axes.iter().enumerate() {
-    let first = f64::EPSILON.cbrt() * axis.scale;
+    let first = first_step(axis.scale);
     // What each first step costs where it is a whole step onto a point with a value.
     let mut whole = [None, None];
     for (side, whole) in [1.0, -1.0].into_iter().zip(&mut whole) {
@@ -225,7 +235,7 @@ pub(crate) fn beside(
     let along = (0..at.len())
       .find(|i| slopes[*i].abs() == steepest)
       .unwrap_or(0);
-    let down = |i: usize| -slopes[i] / steepest * f64::EPSILON.cbrt() * axes[i].scale;
+    let down = |i: usize| first_step(-slopes[i] / steepest) * axes[i].scale;
     let mut reach = 1.0;
     for _ in 0..FURTHEST {
       let step = |i: usize| (at[i] + reach * down(i)).clamp(axes[i].low, axes[i].high);
