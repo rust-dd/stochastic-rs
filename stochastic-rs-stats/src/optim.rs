@@ -10,6 +10,7 @@ pub(crate) mod search;
 pub mod simplex;
 mod stop;
 
+pub use certificate::squares_stop;
 pub(crate) use lbfgs::lbfgsb;
 pub(crate) use lbfgs::more_thuente;
 pub(crate) use lbfgs::polish;

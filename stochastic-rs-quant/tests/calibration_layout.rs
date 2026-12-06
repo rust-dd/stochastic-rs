@@ -511,11 +511,10 @@ fn hscm_rbergomi_and_slv_share_the_shape() {
   assert_eq!((fit.params.r, fit.params.q), (r, q));
   let pricer = fit.to_model().with_paths(4_000).with_steps_per_year(50);
   assert!(pricer.price_call(s, 100.0, r, q, 0.5).is_finite());
-  let hscm = HscmCalibrator::new(s, r, q, heston_quotes(heston, s, r, q)[..9].to_vec())
-    .with_options(CalibrationOptions::default().with_max_iterations(3))
+  let hscm = HscmCalibrator::new(s, r, q, heston_quotes(heston, s, r, q)[..1].to_vec())
+    .with_options(CalibrationOptions::default().with_max_iterations(1))
     .calibrate(None)
     .unwrap();
-  let message = hscm.message.as_deref().unwrap();
-  assert!(!hscm.converged, "{message}");
-  assert!(message.starts_with("slsqp max evaluations reached, objective "));
+  assert!(!hscm.converged, "{:?}", hscm.message);
+  assert_eq!(hscm.message.as_deref(), Some("evaluation budget exhausted"));
 }

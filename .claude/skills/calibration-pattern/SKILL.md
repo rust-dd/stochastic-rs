@@ -311,8 +311,9 @@ file you are copying from rather than assuming.
   basin-hopping knobs rather than `CalibrationOptions`.
 - **`slsqp` crate** — explicit bounds and constraints. One in-tree user:
   `HscmCalibrator` (`calibration/heston_stoch_corr.rs`), whose `tolerance` is SLSQP's
-  `ftol_abs` and whose `converged` holds only for `Success`, `FtolReached`,
-  `XtolReached` or `StopValReached`.
+  `ftol_abs` and whose `converged` is read at the point SLSQP returns, whatever
+  stopped it: the first-order check over the box (`least_squares::boxed_stop`), or
+  quotes repriced to `PRICER_ACCURACY`.
 - **A hand-written routine** — a loss that is not a sum of squares.
   `RBergomiCalibrator` (`calibration/rbergomi/calibrator.rs`) runs projected Adam
   on the mean empirical Wasserstein-1 distance (`super::loss::empirical_wasserstein_1`).

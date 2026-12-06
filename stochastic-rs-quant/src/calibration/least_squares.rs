@@ -108,17 +108,9 @@ pub struct LmReport {
   pub stationarity: f64,
 }
 
-/// The bound on the measure of a converged fit: the crate's own fits read 6.6e-4 or less at a
-/// minimum, 1.7e-2 resting on a clamp, which stays converged, and 7.2e-2 or more short of one.
-const STATIONARY: f64 = 3e-3;
-
 /// The shares of a column's Gauss–Newton step the first-order check tries: the whole step
 /// overshoots where a bound's map bends the residual.
 const STEP_LADDER: [f64; 4] = [1.0, 0.25, 0.0625, 0.015625];
-
-/// The pricers' relative accuracy, the Fourier integrals' own tolerance: an rmse this share of
-/// the quotes' root mean square is noise, and its angle to the Jacobian means nothing.
-const PRICER_ACCURACY: f64 = 1e-8;
 
 /// `Jⱼᵀr / (‖Jⱼ‖‖r‖)` per column, signed; 0 for a zero column or a zero residual.
 fn column_cosines(residuals: &Array1<f64>, jacobian: &Array2<f64>) -> Vec<f64> {
@@ -187,33 +179,6 @@ pub(crate) fn natural_cosines<P: LeastSquaresProblem>(
 }
 
 impl LmReport {
-  /// Why the fit stopped, in the crate's own words: a `CalibrationResult::message` that basin's
-  /// renames do not reach.
-  pub fn message(&self) -> &'static str {
-    match self.reason {
-      _ if self.flat => "flat objective",
-      SolverStop::Converged if self.converged => "converged",
-      SolverStop::Converged => "not stationary",
-      stop => stop.words(),
-    }
-  }
-
-  /// Whether the solver itself stopped on its tolerances, before the first-order check.
-  pub(crate) fn solver_converged(&self) -> bool {
-    self.reason == SolverStop::Converged
-  }
-
-  /// Where the solver stopped, a fit whose `rmse` is within `accuracy` of `market`'s root mean
-  /// square is converged: the pricers' accuracy is `1e-8`, an f32 surrogate's `8·f32::EPSILON`.
-  pub fn settled(self, rmse: f64, market: &[f64], accuracy: f64) -> Self {
-    let size = (market.iter().map(|q| q * q).sum::<f64>() / market.len() as f64).sqrt();
-    let exact = self.solver_converged() && !self.flat && rmse <= accuracy * size;
-    Self {
-      converged: self.converged || exact,
-      ..self
-    }
-  }
-
   /// The fit as a `Calibrated`: loss and worst error of `model` against `market`, and this stop,
   /// converged only if stationary or exact; `Optimizer` when the start left nothing to step from.
   pub(crate) fn calibrated<P>(
@@ -569,6 +534,7 @@ where
 
 mod in_box;
 mod trail;
+mod verdict;
 
 use in_box::Bounds;
 #[cfg(test)]
@@ -578,6 +544,10 @@ use in_box::Rooms;
 use in_box::restarted;
 use stochastic_rs_stats::optim::SolverStop;
 pub(crate) use trail::Trail;
+pub(crate) use verdict::PRICER_ACCURACY;
+use verdict::STATIONARY;
+pub(crate) use verdict::boxed_stop;
+pub(crate) use verdict::exact;
 
 #[cfg(test)]
 pub(crate) mod checks;
