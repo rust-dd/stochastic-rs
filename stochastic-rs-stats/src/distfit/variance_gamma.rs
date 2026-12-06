@@ -74,7 +74,7 @@ pub struct VarianceGammaFit {
   /// Inverse observed information for `[sigma, nu, theta, mu]`, `±∞` past the double range.
   pub covariance: Array2<f64>,
   /// Log-likelihood at the estimate: a maximum on the bound of `sigma` under `ν̂ = 1`, the chart's
-  /// reach there from it; `1.9e-9 n |excess kurtosis|` under the normal law's at that law's stand-in.
+  /// reach from it; the normal law's stand-in reads `1.9e-9 n |excess kurtosis|` under that law's.
   pub log_likelihood: f64,
   /// $8 - 2\ell$.
   pub aic: f64,
