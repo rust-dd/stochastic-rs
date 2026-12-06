@@ -299,6 +299,10 @@ pub fn squares_stop(
   let Some(here) = cost(at) else {
     return (false, SolverStop::Failed.words().into());
   };
+  // A sum of squares gains at most its cost: within the floor no step can clear the bar.
+  if here <= floor {
+    return (true, Stop::Converged.message(&[]));
+  }
   let axis = |&(_, low, high): &(&str, f64, f64)| Axis {
     low,
     high,
@@ -474,6 +478,23 @@ mod tests {
     assert_eq!(small, (false, "not stationary".to_owned()));
     let large = squares(1e6, 0.5, [1.001, 0.5], SolverStop::Converged);
     assert_eq!(large, (true, "converged".to_owned()));
+  }
+
+  /// At `a` off by 0.1 a step to its minimum gains the whole cost, `0.01`: over a floor under that
+  /// it reads `not stationary`, and over one above it `converged`, from the one cost at the point.
+  #[test]
+  fn a_cost_within_its_floor_is_converged_without_a_walk() {
+    let calls = std::cell::Cell::new(0);
+    let cost = |z: &[f64]| {
+      calls.set(calls.get() + 1);
+      Some((z[0] - 1.0).powi(2))
+    };
+    let boxed = [("a", 0.0, 4.0)];
+    let read = |floor| squares_stop(cost, &[1.1], &boxed, floor, 9e-6, SolverStop::Converged);
+    assert_eq!(read(1e-16), (false, "not stationary".to_owned()));
+    calls.set(0);
+    assert_eq!(read(0.02), (true, "converged".to_owned()));
+    assert_eq!(calls.get(), 1);
   }
 
   /// A floor in the cost's own units scales with it: in units `4^±40` apart each point keeps its
