@@ -20,16 +20,16 @@ pub(crate) fn exact(rmse: f64, market: &[f64], accuracy: f64) -> bool {
   rmse <= accuracy * size
 }
 
-/// The first-order check of a sum of `terms` squares over its box, for a fit with no Jacobian: a
-/// gain counts above `STATIONARY²` of the cost, what a column's step at that measure lowers it by.
+/// The first-order check of a sum of squares over its box for a fit with no Jacobian: a gain counts
+/// above `floor` and `STATIONARY²` of the cost, what a column's step at that measure lowers it by.
 pub(crate) fn boxed_stop(
   cost: impl Fn(&[f64]) -> Option<f64>,
   at: &[f64],
-  boxed: (&[(f64, f64)], &[&str]),
-  terms: usize,
+  boxed: &[(&str, f64, f64)],
+  floor: f64,
   search: SolverStop,
 ) -> (bool, String) {
-  squares_stop(cost, at, boxed, terms, STATIONARY * STATIONARY, search)
+  squares_stop(cost, at, boxed, floor, STATIONARY * STATIONARY, search)
 }
 
 impl LmReport {

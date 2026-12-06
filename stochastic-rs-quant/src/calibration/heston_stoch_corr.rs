@@ -291,16 +291,13 @@ impl crate::traits::Calibrator for HscmCalibrator {
     let fit = Calibrated::repriced(params, &market, &model, self.options.loss_metrics, false);
     // SLSQP's own stop words the message only: the verdict is read at the point it returned.
     let cost = |x: &[f64]| Some(data.sse(x)).filter(|cost| cost.is_finite());
+    let boxed = std::array::from_fn::<_, 9, _>(|i| (NAMES[i], BOUNDS[i].0, BOUNDS[i].1));
+    // The cost of a fit off by the pricers' accuracy on every quote, its errors being relative.
+    let floor = market.len() as f64 * PRICER_ACCURACY.powi(2);
     let (converged, message) = match exact(fit.loss.get(LossMetric::Rmse), &market, PRICER_ACCURACY)
     {
       true => (true, SolverStop::Converged.words().to_owned()),
-      false => boxed_stop(
-        cost,
-        &x,
-        (&BOUNDS, &NAMES),
-        market.len(),
-        slsqp_stop(status),
-      ),
+      false => boxed_stop(cost, &x, &boxed, floor, slsqp_stop(status)),
     };
     Ok(Calibrated { converged, ..fit }.with_message(message))
   }

@@ -19,6 +19,7 @@ use stochastic_rs_stats::optim::SolverStop;
 
 use super::types::SmileStrikes;
 use crate::QuantError;
+use crate::calibration::least_squares::PRICER_ACCURACY;
 use crate::calibration::least_squares::boxed_stop;
 use crate::pricing::sabr::SabrParams;
 use crate::pricing::sabr::alpha_from_atm_vol;
@@ -141,13 +142,11 @@ impl SabrSmileProblem {
   /// first-order check's reading, or `stopped without convergence` at a stationary point.
   pub(super) fn unconverged(&self, x: &[f64; NVARS]) -> String {
     let cost = |x: &[f64]| self.cost(&x.to_vec()).ok().filter(|cost| cost.is_finite());
-    let bounds = self
-      .bounds_lo
-      .iter()
-      .copied()
-      .zip(self.bounds_hi.iter().copied());
-    let boxed = bounds.collect::<Vec<_>>();
-    match boxed_stop(cost, x, (&boxed, &NAMES), NVARS, SolverStop::Converged) {
+    let (lo, hi) = (&self.bounds_lo, &self.bounds_hi);
+    let boxed = std::array::from_fn::<_, NVARS, _>(|i| (NAMES[i], lo[i], hi[i]));
+    // The cost of six equations each off by the pricers' accuracy of the ATM vol.
+    let floor = NVARS as f64 * (PRICER_ACCURACY * self.sigma_atm).powi(2);
+    match boxed_stop(cost, x, &boxed, floor, SolverStop::Converged) {
       (true, _) => SolverStop::Other.words().to_owned(),
       (false, words) => words,
     }
