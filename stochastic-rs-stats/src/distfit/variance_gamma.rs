@@ -255,7 +255,13 @@ pub fn fit_variance_gamma<T: FloatExt>(
     }
     // `μ` moves at the law's mean: the drift takes up what the location gives.
     let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
-    let slack = if seated { -bar(here, n) } else { bar(here, n) };
+    // An observation is taken from a held `μ` where it is lower by the bar, and before that where
+    // it is lower at all or, from `ν = 1`, the maximum in `μ` being on one, within the bar.
+    let slack = match (seated, nu < 1.0) {
+      (true, _) => -bar(here, n),
+      (false, true) => 0.0,
+      (false, false) => bar(here, n),
+    };
     // Where the maximum in `μ` can be on an observation, the best of those the scan reads.
     let peak = || {
       let near = cusps.partition_point(|v| *v < mu);
