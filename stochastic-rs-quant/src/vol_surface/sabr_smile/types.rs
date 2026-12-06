@@ -57,6 +57,15 @@ pub struct SmileStrikes {
   pub k_bf_put: f64,
 }
 
+/// A smile fit's diagnostics: its strikes and the six-term objective there, the fit being
+/// `converged` exactly where `objective < success_tol`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SmileFit {
+  pub strikes: SmileStrikes,
+  pub objective: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct SabrSmileCalibrator {
   /// Spot FX rate.

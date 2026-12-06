@@ -70,9 +70,9 @@ pub struct Calibrated<P, D = ()> {
 }
 ```
 
-`D` holds output beside the parameters (`SmileStrikes` for `SabrSmileCalibrator`,
-the inner Heston fit for `HestonSlvCalibrator`, the `RoughHestonCf` a
-`RoughHestonCalibrator` priced by) and is `()` everywhere else.
+`D` holds output beside the parameters (`SmileFit`, the strikes and objective, for
+`SabrSmileCalibrator`, the inner Heston fit for `HestonSlvCalibrator`, the
+`RoughHestonCf` a `RoughHestonCalibrator` priced by) and is `()` everywhere else.
 `CalibrationHistory<P> { iteration, params, residuals, loss }` holds the start as
 entry 0 and then each accepted iterate, when the options record history; the trail
 belongs to the result, never to the calibrator.
@@ -261,7 +261,10 @@ calls `options.check(&[..])` with the knobs it cannot read and builds the result
 itself, `Calibrated::new(params, loss, converged)` with `.with_iterations(..)`,
 `.with_max_error(..)`, `.with_message(..)` and `.with_history(..)`; its `converged`
 is a stop on the optimiser's own criterion, never a cap, and `message` names the
-stop.
+stop. Two fits differ: HSCM's `converged` is the first-order check at the point
+SLSQP returns, whatever stopped it, or quotes repriced to `PRICER_ACCURACY`, at a cap
+too (§4); the SABR smile's is its residual test, `objective < success_tol`, and its
+`message` the check's reading where the test fails.
 
 The spot and rates are private: `new` checks them and `s()`, `r()` and `q()` read them
 back, so no fit runs at a spot `new` did not check; to fit elsewhere, build another
@@ -311,8 +314,9 @@ file you are copying from rather than assuming.
   basin-hopping knobs rather than `CalibrationOptions`.
 - **`slsqp` crate** — explicit bounds and constraints. One in-tree user:
   `HscmCalibrator` (`calibration/heston_stoch_corr.rs`), whose `tolerance` is SLSQP's
-  `ftol_abs` and whose `converged` holds only for `Success`, `FtolReached`,
-  `XtolReached` or `StopValReached`.
+  `ftol_abs` and whose `converged` is read at the point SLSQP returns, whatever
+  stopped it: the first-order check over the box (`least_squares::boxed_stop`), or
+  quotes repriced to `PRICER_ACCURACY`.
 - **A hand-written routine** — a loss that is not a sum of squares.
   `RBergomiCalibrator` (`calibration/rbergomi/calibrator.rs`) runs projected Adam
   on the mean empirical Wasserstein-1 distance (`super::loss::empirical_wasserstein_1`).
@@ -335,7 +339,8 @@ above cover everything we have needed.
    the model's domain is `InvalidInput { what: "start" }`; a start the optimiser
    cannot evaluate is `Optimizer`; a knob is answered as §1 says.
 3. **Non-convergence is `Ok`** with `converged: false` and, where the optimiser
-   reports one, the stop reason in `message`. A cap is never a convergence.
+   reports one, the stop reason in `message`. A cap is never a convergence, but for
+   an HSCM fit stationary or exact at its cap (§4).
 4. **A model price that is not finite stays not finite**:
    `calibration::clip_negative` floors a finite negative price at 0 and passes NaN
    and ±∞ through, so the optimiser rejects the trial. Never floor with `f64::max`,

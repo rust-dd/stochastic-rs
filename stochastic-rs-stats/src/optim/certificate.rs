@@ -161,14 +161,35 @@ pub(crate) fn beside(
     };
   };
   // `N` additions each round a partial sum near `|f|` by `ε/2`, and the roundings add as a walk.
+  beside_within(
+    objective,
+    at,
+    here,
+    axes,
+    rounding(here, additions),
+    bar(here, additions),
+    false,
+  )
+}
+
+/// [`beside`] from `here`, the objective at `at`: a rise within `rounding` is none, a gain counts
+/// above `bar`, and with `once` a walk ends on its first such gain, which a verdict needs.
+fn beside_within(
+  objective: impl Fn(&[f64]) -> Option<f64>,
+  at: &[f64],
+  here: f64,
+  axes: &[Axis],
+  rounding: f64,
+  bar: f64,
+  once: bool,
+) -> Beside {
   let mut beside = Beside {
     gain: 0.0,
     along: 0,
-    rounding: rounding(here, additions),
+    rounding,
     walled: false,
     best: at.to_vec(),
   };
-  let bar = beside.bar();
   // A sum's rounding is no rise: below it the walk goes on, across a flat stretch.
   let rise = ROUNDINGS * beside.rounding;
   // Half the two first steps' difference along each axis they are whole on: the slope there.
@@ -207,6 +228,9 @@ pub(crate) fn beside(
         if here - cost > beside.gain {
           (beside.gain, beside.along) = (here - cost, i);
           beside.best.clone_from(&moved);
+        }
+        if once && here - cost > bar {
+          break;
         }
         step *= 4.0;
       }
@@ -247,10 +271,56 @@ pub(crate) fn beside(
         (beside.gain, beside.along) = (here - cost, along);
         beside.best = moved;
       }
+      if once && here - cost > bar {
+        break;
+      }
       reach *= 4.0;
     }
   }
   beside
+}
+
+/// The check of a sum of squares in its `(name, low, high)` boxes: a gain counts above `share` of
+/// the cost and `floor`, a fit's cost at its quotes' accuracy, and a rise within `floor` is none.
+pub fn squares_stop(
+  cost: impl Fn(&[f64]) -> Option<f64>,
+  at: &[f64],
+  boxed: &[(&str, f64, f64)],
+  floor: f64,
+  share: f64,
+  search: SolverStop,
+) -> (bool, String) {
+  assert!(
+    boxed.len() == at.len(),
+    "boxed must satisfy `boxed.len() == at.len()`, got boxed.len() = {} for at.len() = {}",
+    boxed.len(),
+    at.len()
+  );
+  let Some(here) = cost(at) else {
+    return (false, SolverStop::Failed.words().into());
+  };
+  // A sum of squares gains at most its cost: within the floor no step can clear the bar.
+  if here <= floor {
+    return (true, Stop::Converged.message(&[]));
+  }
+  let axis = |&(_, low, high): &(&str, f64, f64)| Axis {
+    low,
+    high,
+    scale: high - low,
+  };
+  let axes = boxed.iter().map(axis).collect::<Vec<_>>();
+  let bar = (share * here).max_or_nan(floor);
+  let read = beside_within(cost, at, here, &axes, floor, bar, true);
+  let (_, low, high) = boxed[read.along];
+  let (value, scale) = (at[read.along], high - low);
+  let stop = match () {
+    _ if read.gain <= bar => Stop::Converged,
+    _ if rests(value, low, scale) || rests(-value, -high, scale) => Stop::bound(read.along),
+    _ if search != SolverStop::Converged => Stop::Search(search),
+    _ => Stop::NotStationary,
+  };
+  let names = boxed.iter().map(|(name, ..)| *name).collect::<Vec<_>>();
+  (stop.converged(), stop.message(&names))
 }
 
 #[cfg(test)]
@@ -349,6 +419,98 @@ mod tests {
     let capped = Stop::Capped;
     assert_eq!(capped.message(&names), "iteration cap reached");
     assert!(!capped.converged() && Stop::Converged.converged());
+  }
+
+  /// `size·(1 + (a − 1)² + (b − target)²)` over `a ∈ [0, 4]`, `b ∈ [−2, 2]` at `at`; its floor is
+  /// three residuals off by `1e-8` of their unit, `√size`, in the cost's own units.
+  fn squares(size: f64, target: f64, at: [f64; 2], search: SolverStop) -> (bool, String) {
+    let cost = |z: &[f64]| Some(size * (1.0 + (z[0] - 1.0).powi(2) + (z[1] - target).powi(2)));
+    let boxed = [("a", 0.0, 4.0), ("b", -2.0, 2.0)];
+    squares_stop(cost, &at, &boxed, 3.0 * 1e-16 * size, 9e-6, search)
+  }
+
+  #[test]
+  fn a_sum_of_squares_at_its_minimum_in_the_box_passes_whatever_stopped_the_search() {
+    for search in [SolverStop::Converged, SolverStop::EvaluationBudget] {
+      let read = squares(1.0, 0.5, [1.0, 0.5], search);
+      assert_eq!(read, (true, "converged".to_owned()));
+    }
+  }
+
+  #[test]
+  fn a_free_parameter_off_its_minimum_reads_the_search_s_stop_or_not_stationary() {
+    let stops = [
+      (SolverStop::Converged, "not stationary"),
+      (SolverStop::EvaluationBudget, "evaluation budget exhausted"),
+      (SolverStop::NoProgress, "no numerical progress"),
+    ];
+    for (search, words) in stops {
+      let read = squares(1.0, 0.5, [1.1, 0.5], search);
+      assert_eq!(read, (false, words.to_owned()));
+    }
+  }
+
+  /// `b`'s minimum is at 3, outside its box: on the bound no feasible step gains.
+  #[test]
+  fn a_parameter_resting_on_the_bound_its_minimum_lies_beyond_passes() {
+    let read = squares(1.0, 3.0, [1.0, 2.0], SolverStop::Converged);
+    assert_eq!(read, (true, "converged".to_owned()));
+  }
+
+  #[test]
+  fn a_parameter_on_a_bound_the_cost_falls_away_from_is_named_ahead_of_the_search_s_stop() {
+    let read = squares(1.0, 0.5, [1.0, 2.0], SolverStop::EvaluationBudget);
+    assert_eq!(read, (false, "stopped at the bound of b".to_owned()));
+  }
+
+  #[test]
+  fn a_point_without_a_cost_is_a_failed_solve() {
+    let boxed = [("a", 0.0, 1.0)];
+    let read = squares_stop(|_| None, &[0.5], &boxed, 1e-16, 9e-6, SolverStop::Converged);
+    assert_eq!(read, (false, "solver failed".to_owned()));
+  }
+
+  /// The largest gain is the whole `0.01·size` of the first and at most `1e-6·size` of the second,
+  /// against `9e-6·size` over a floor of `3e-16·size`: a log-likelihood's `1e-7` misreads both.
+  #[test]
+  fn a_gain_is_measured_against_its_share_of_the_cost() {
+    let small = squares(1e-12, 0.5, [1.1, 0.5], SolverStop::Converged);
+    assert_eq!(small, (false, "not stationary".to_owned()));
+    let large = squares(1e6, 0.5, [1.001, 0.5], SolverStop::Converged);
+    assert_eq!(large, (true, "converged".to_owned()));
+  }
+
+  /// At `a` off by 0.1 a step to its minimum gains the whole cost, `0.01`: over a floor under that
+  /// it reads `not stationary`, and over one above it `converged`, from the one cost at the point.
+  #[test]
+  fn a_cost_within_its_floor_is_converged_without_a_walk() {
+    let calls = std::cell::Cell::new(0);
+    let cost = |z: &[f64]| {
+      calls.set(calls.get() + 1);
+      Some((z[0] - 1.0).powi(2))
+    };
+    let boxed = [("a", 0.0, 4.0)];
+    let read = |floor| squares_stop(cost, &[1.1], &boxed, floor, 9e-6, SolverStop::Converged);
+    assert_eq!(read(1e-16), (false, "not stationary".to_owned()));
+    calls.set(0);
+    assert_eq!(read(0.02), (true, "converged".to_owned()));
+    assert_eq!(calls.get(), 1);
+  }
+
+  /// A floor in the cost's own units scales with it: in units `4^±40` apart each point keeps its
+  /// verdict, and `a` off by `0.1`, a gain of `1 %` of the cost, is not stationary in all three.
+  #[test]
+  fn a_verdict_does_not_move_with_the_cost_s_unit() {
+    for at in [[1.0, 0.5], [1.001, 0.5], [1.1, 0.5], [2.0, 0.5]] {
+      let unit = squares(1.0, 0.5, at, SolverStop::Converged);
+      for size in [4f64.powi(-40), 4f64.powi(40)] {
+        assert_eq!(
+          squares(size, 0.5, at, SolverStop::Converged),
+          unit,
+          "{at:?} at {size:e}"
+        );
+      }
+    }
   }
 
   /// Within a first step of a bound the two steps are unequal, and the three points no parabola's.

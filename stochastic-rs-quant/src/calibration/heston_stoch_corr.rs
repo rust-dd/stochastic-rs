@@ -7,6 +7,7 @@
 use slsqp::FailStatus;
 use slsqp::StopTols;
 use slsqp::SuccessStatus;
+use stochastic_rs_stats::optim::SolverStop;
 
 use crate::LossMetric;
 use crate::OptionQuote;
@@ -15,6 +16,9 @@ use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::Knob;
+use crate::calibration::least_squares::PRICER_ACCURACY;
+use crate::calibration::least_squares::boxed_stop;
+use crate::calibration::least_squares::exact;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::check_finite_start;
 use crate::calibration::quote::validate_quotes;
@@ -149,25 +153,21 @@ fn slsqp_objective(x: &[f64], gradient: Option<&mut [f64]>, data: &mut CalibData
   data.sse(x)
 }
 
-/// SLSQP's stop in words; only a stop on its own criterion is a convergence, a cap never is.
-fn slsqp_stop(status: Result<SuccessStatus, FailStatus>) -> (&'static str, bool) {
+/// SLSQP's stop as the shared class: a stop on its own criterion alone is `Converged`.
+fn slsqp_stop(status: Result<SuccessStatus, FailStatus>) -> SolverStop {
   match status {
-    Ok(SuccessStatus::Success) => ("success", true),
-    Ok(SuccessStatus::StopValReached) => ("stop value reached", true),
-    Ok(SuccessStatus::FtolReached) => ("ftol reached", true),
-    Ok(SuccessStatus::XtolReached) => ("xtol reached", true),
-    Ok(SuccessStatus::MaxEvalReached) => ("max evaluations reached", false),
-    Ok(SuccessStatus::MaxTimeReached) => ("max time reached", false),
-    Err(FailStatus::Failure) => ("failure", false),
-    Err(FailStatus::InvalidArgs) => ("invalid arguments", false),
-    Err(FailStatus::OutOfMemory) => ("out of memory", false),
-    Err(FailStatus::RoundoffLimited) => ("roundoff limited", false),
-    Err(FailStatus::ForcedStop) => ("forced stop", false),
-    Err(FailStatus::UnexpectedError) => ("unexpected error", false),
+    Ok(SuccessStatus::Success | SuccessStatus::StopValReached) => SolverStop::Converged,
+    Ok(SuccessStatus::FtolReached | SuccessStatus::XtolReached) => SolverStop::Converged,
+    Ok(SuccessStatus::MaxEvalReached) => SolverStop::EvaluationBudget,
+    Err(FailStatus::RoundoffLimited) => SolverStop::NoProgress,
+    Err(FailStatus::Failure | FailStatus::InvalidArgs) => SolverStop::Failed,
+    Err(FailStatus::OutOfMemory | FailStatus::UnexpectedError) => SolverStop::Failed,
+    Ok(SuccessStatus::MaxTimeReached) | Err(FailStatus::ForcedStop) => SolverStop::Other,
   }
 }
 
-/// HSCM fit to vanilla quotes by SLSQP inside `BOUNDS`, on the squared relative price errors.
+/// HSCM fit to vanilla quotes by SLSQP inside `BOUNDS`, on the squared relative price errors;
+/// `converged` is read at the returned point: stationary along each parameter, not global.
 #[derive(Clone, Debug)]
 pub struct HscmCalibrator {
   s: f64,
@@ -265,7 +265,7 @@ impl crate::traits::Calibrator for HscmCalibrator {
       ftol_abs: self.options.tolerance.unwrap_or(DEFAULT_FTOL),
       ..StopTols::default()
     };
-    let (status, x, final_objective) = match slsqp::minimize(
+    let (status, x) = match slsqp::minimize(
       slsqp_objective,
       &x_init,
       &BOUNDS,
@@ -274,10 +274,9 @@ impl crate::traits::Calibrator for HscmCalibrator {
       self.options.max_iterations.unwrap_or(500),
       Some(tolerance),
     ) {
-      Ok((status, x_opt, fval)) => (Ok(status), x_opt, fval),
-      Err((status, x_opt, fval)) => (Err(status), x_opt, fval),
+      Ok((status, x_opt, _)) => (Ok(status), x_opt),
+      Err((status, x_opt, _)) => (Err(status), x_opt),
     };
-    let (stop, converged) = slsqp_stop(status);
     let market = self
       .quotes
       .iter()
@@ -289,16 +288,18 @@ impl crate::traits::Calibrator for HscmCalibrator {
       .map(|quote| data.price(&x, quote))
       .collect::<Vec<_>>();
     let params = HscmParams::from_values(&x);
-    let mut fit = Calibrated::repriced(
-      params,
-      &market,
-      &model,
-      self.options.loss_metrics,
-      converged,
-    );
-    // An SLSQP success that reprices to a non-finite error is not a fit.
-    fit.converged &= fit.loss.get(LossMetric::Rmse).is_finite();
-    Ok(fit.with_message(format!("slsqp {stop}, objective {final_objective:e}")))
+    let fit = Calibrated::repriced(params, &market, &model, self.options.loss_metrics, false);
+    // SLSQP's own stop words the message only: the verdict is read at the point it returned.
+    let cost = |x: &[f64]| Some(data.sse(x)).filter(|cost| cost.is_finite());
+    let boxed = std::array::from_fn::<_, 9, _>(|i| (NAMES[i], BOUNDS[i].0, BOUNDS[i].1));
+    // The cost of a fit off by the pricers' accuracy on every quote, its errors being relative.
+    let floor = market.len() as f64 * PRICER_ACCURACY.powi(2);
+    let (converged, message) = match exact(fit.loss.get(LossMetric::Rmse), &market, PRICER_ACCURACY)
+    {
+      true => (true, SolverStop::Converged.words().to_owned()),
+      false => boxed_stop(cost, &x, &boxed, floor, slsqp_stop(status)),
+    };
+    Ok(Calibrated { converged, ..fit }.with_message(message))
   }
 }
 
@@ -337,44 +338,35 @@ mod tests {
     let calibrator = HscmCalibrator::new(100.0, 0.03, 0.0, quotes(&DEFAULT_START))
       .with_start(HscmParams::from_values(&GUESS))
       .with_options(CalibrationOptions::default().with_max_iterations(200));
-    let initial = CalibData {
+    let data = CalibData {
       s: 100.0,
       r: 0.03,
       q: 0.0,
       quotes: calibrator.quotes.clone(),
-    }
-    .sse(&GUESS);
+    };
     let fit = calibrator.calibrate(None).unwrap();
-    let message = fit.message.as_deref().unwrap();
-    let (_, objective) = message.rsplit_once("objective ").unwrap();
-    let final_objective = objective.parse::<f64>().unwrap();
-    assert!(
-      final_objective < initial * 0.5,
-      "final {final_objective} initial {initial}"
-    );
+    let (initial, last) = (data.sse(&GUESS), data.sse(&fit.params.values()));
+    assert!(last < initial * 0.5, "final {last} initial {initial}");
     assert!(fit.loss.get(LossMetric::Rmse) < 1e-2, "{:?}", fit.loss);
   }
 
   #[test]
   fn an_evaluation_cap_is_not_convergence_and_the_message_names_the_stop() {
     let fit = from_guess(CalibrationOptions::default().with_max_iterations(1)).unwrap();
-    let message = fit.message.as_deref().unwrap();
-    assert!(!fit.converged, "{message}");
-    assert!(
-      message.starts_with("slsqp max evaluations reached, objective "),
-      "{message}"
-    );
+    assert!(!fit.converged, "{:?}", fit.message);
+    assert_eq!(fit.message.as_deref(), Some("evaluation budget exhausted"));
   }
 
+  /// SLSQP stops on its `ftol` at an rmse of 4.2e-3 on quotes its model prices exactly, where a
+  /// restart leaves it: a step along one parameter still lowers the cost.
   #[test]
-  fn a_default_fit_stops_on_slsqps_own_tolerance_within_a_percent_of_three_quotes() {
+  fn a_default_fit_within_a_percent_of_three_quotes_is_not_stationary() {
     let fit = HscmCalibrator::new(100.0, 0.03, 0.0, quotes(&DEFAULT_START))
       .with_start(HscmParams::from_values(&GUESS))
       .calibrate(None)
       .unwrap();
-    let message = fit.message.as_deref().unwrap();
-    assert!(fit.converged, "{message}");
-    assert!(message.starts_with("slsqp ftol reached"), "{message}");
+    assert!(!fit.converged, "{:?}", fit.message);
+    assert_eq!(fit.message.as_deref(), Some("not stationary"));
     assert!(fit.loss.get(LossMetric::Rmse) < 5e-2, "{:?}", fit.loss);
   }
 
@@ -384,25 +376,35 @@ mod tests {
     let capped = CalibrationOptions::default().with_max_iterations(60);
     let default = from_guess(capped.clone()).unwrap();
     let explicit = from_guess(capped.with_tolerance(1e-6)).unwrap();
-    assert!(default.converged && explicit.converged);
     assert_eq!(
-      (default.params, default.message),
-      (explicit.params, explicit.message)
+      (default.params, default.converged, default.message),
+      (explicit.params, explicit.converged, explicit.message)
     );
   }
 
+  /// A tolerance of 1e9 ends SLSQP on its first step, under the cap of 12 and at an rmse of
+  /// 1.0e-2 where a restart reaches 2.2e-5: its own stop is no convergence.
   #[test]
   fn a_tolerance_stops_slsqp_on_the_change_of_its_objective() {
     let options = CalibrationOptions::default()
       .with_max_iterations(12)
       .with_tolerance(1e9);
     let fit = from_guess(options).unwrap();
-    let message = fit.message.as_deref().unwrap();
-    assert!(fit.converged, "{message}");
-    assert!(
-      message.starts_with("slsqp ftol reached, objective "),
-      "{message}"
-    );
+    assert!(!fit.converged, "{:?}", fit.message);
+    assert_eq!(fit.message.as_deref(), Some("not stationary"));
+  }
+
+  /// The cap stops the search at its start, the quotes' own parameters: the verdict is the
+  /// point's, whatever stopped the search.
+  #[test]
+  fn a_fit_that_reprices_its_quotes_exactly_is_converged_whatever_stopped_the_search() {
+    let fit = HscmCalibrator::new(100.0, 0.03, 0.0, quotes(&DEFAULT_START))
+      .with_options(CalibrationOptions::default().with_max_iterations(1))
+      .calibrate(None)
+      .unwrap();
+    assert_eq!(fit.params, HscmParams::from_values(&DEFAULT_START));
+    assert!(fit.converged, "{:?}", fit.message);
+    assert_eq!(fit.message.as_deref(), Some("converged"));
   }
 
   #[test]
