@@ -185,30 +185,38 @@ pub(crate) fn scale_columns(mut jacobian: Array2<f64>, slopes: ArrayView1<f64>) 
   jacobian
 }
 
-/// Periodic linear extension mapping `x` into `[c, d]`.
-///
-/// Used to keep optimiser parameters in range without hard clipping.
+/// Periodic linear extension mapping a finite `x` into `[c, d]`, for `c < d` with finite bounds of
+/// moderate size, without hard clipping; a NaN or infinite `x` maps to NaN.
 pub(crate) fn periodic_map(x: f64, c: f64, d: f64) -> f64 {
   if c <= x && x <= d {
-    x
+    return x;
+  }
+  let range = d - c;
+  if range <= 0.0 {
+    return c;
+  }
+  let n = ((x - c) / range).floor();
+  let n_int = n as i64;
+  let folded = if n_int % 2 == 0 {
+    x - n * range
   } else {
-    let range = d - c;
-    if range <= 0.0 {
-      return c;
-    }
-    let n = ((x - c) / range).floor();
-    let n_int = n as i64;
-    if n_int % 2 == 0 {
-      x - n * range
-    } else {
-      d + n * range - (x - c)
-    }
+    d + n * range - (x - c)
+  };
+  // Rounding leaves the box by a few ulps of the larger of `x` and the bounds: beside an edge,
+  // and far out, where `n·range` keeps fewer digits than the box needs.
+  if folded < c {
+    c
+  } else if folded > d {
+    d
+  } else {
+    folded
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::clip_negative;
+  use super::periodic_map;
 
   #[test]
   fn a_finite_negative_price_clips_to_zero_and_a_non_finite_one_passes() {
@@ -217,5 +225,40 @@ mod tests {
     assert!(clip_negative(f64::NAN).is_nan());
     assert_eq!(clip_negative(f64::INFINITY), f64::INFINITY);
     assert_eq!(clip_negative(f64::NEG_INFINITY), f64::NEG_INFINITY);
+  }
+
+  /// Every finite value beside an edge or far out folds into its box. The pins: the smallest `x`
+  /// found whose reflection rounds below the box, and one whose reflection rounds onto `H = ½`.
+  #[test]
+  fn every_finite_value_folds_into_its_box() {
+    for (c, d) in [
+      (0.005, 0.495),
+      (-0.9999, 0.9999),
+      (0.001, 0.4),
+      (0.1, 20.0),
+      (1.01, 50.0),
+    ] {
+      let range = d - c;
+      let edges = (-4096..=4096).map(|k| c + f64::from(k) * range);
+      let beside = edges.flat_map(|edge| {
+        let up = std::iter::successors(Some(edge), |x| Some(x.next_up())).take(17);
+        let down = std::iter::successors(Some(edge), |x| Some(x.next_down()));
+        up.chain(down.skip(1).take(16))
+      });
+      let far = std::iter::successors(Some(1.0_f64), |x| Some(1.25 * x + 0.3));
+      let far = far.take_while(|x| x.is_finite()).chain([f64::MAX]);
+      for x in beside.chain(far.flat_map(|x| [x, -x])) {
+        let folded = periodic_map(x, c, d);
+        assert!(
+          c <= folded && folded <= d,
+          "({c}, {d}) at {x:?}: {folded:?}"
+        );
+      }
+      for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(periodic_map(x, c, d).is_nan(), "({c}, {d}) at {x}");
+      }
+    }
+    assert_eq!(periodic_map(-1.955, 0.005, 0.495), 0.005);
+    assert_eq!(periodic_map(-34480684647055.848, 0.005, 0.495), 0.495);
   }
 }

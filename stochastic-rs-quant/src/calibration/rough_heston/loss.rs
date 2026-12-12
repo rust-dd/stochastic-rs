@@ -26,7 +26,7 @@ pub(super) struct RoughHestonProblem<'a> {
   calibrator: &'a RoughHestonCalibrator,
   sqrt_weights: Vec<f64>,
   bounds: Bounds,
-  /// The folded point, inside `bounds`.
+  /// The folded point: inside `bounds`, NaN at a raw coordinate that is NaN or infinite.
   pub(super) params: RoughHestonParams,
   /// `dθⱼ/dxⱼ` of the box's reflection at the optimiser's raw coordinates.
   reflections: Array1<f64>,
@@ -123,6 +123,10 @@ impl LeastSquaresProblem for RoughHestonProblem<'_> {
   }
 
   fn residuals(&mut self) -> Option<Array1<f64>> {
+    // A point that is no model is a step the solver rejects, as it reads non-finite rows.
+    if self.params.violation().is_some() {
+      return Some(Array1::from_elem(self.market.len(), f64::NAN));
+    }
     let model = self.model_prices(&self.params);
     let residuals = self.weighted_residuals_of(&model);
     let options = &self.calibrator.options;
@@ -137,6 +141,9 @@ impl LeastSquaresProblem for RoughHestonProblem<'_> {
   }
 
   fn jacobian(&self) -> Option<Array2<f64>> {
+    if self.params.violation().is_some() {
+      return None;
+    }
     let jacobian = self.difference_jacobian(1.0);
     Some(scale_columns(jacobian, self.reflections.view()))
   }
