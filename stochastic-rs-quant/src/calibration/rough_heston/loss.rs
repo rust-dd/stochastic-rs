@@ -123,8 +123,9 @@ impl LeastSquaresProblem for RoughHestonProblem<'_> {
   }
 
   fn residuals(&mut self) -> Option<Array1<f64>> {
+    // A point that is no model is a step the solver rejects, as it reads non-finite rows.
     if self.params.violation().is_some() {
-      return None;
+      return Some(Array1::from_elem(self.market.len(), f64::NAN));
     }
     let model = self.model_prices(&self.params);
     let residuals = self.weighted_residuals_of(&model);

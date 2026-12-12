@@ -182,10 +182,10 @@ fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
   }
 }
 
-/// A NaN or infinite raw coordinate folds to NaN, which is no model: the problem has neither
-/// residuals nor a Jacobian there.
+/// A NaN or infinite raw coordinate folds to NaN, which is no model: its rows are NaN, one per
+/// quote, a step the solver rejects, and it has no Jacobian.
 #[test]
-fn a_non_finite_raw_coordinate_has_no_residuals_and_no_jacobian() {
+fn a_non_finite_raw_coordinate_has_nan_rows_and_no_jacobian() {
   let calibrator = coarse_calibrator();
   let mut problem = RoughHestonProblem::new(&calibrator, START, BOX).unwrap();
   for j in 0..6 {
@@ -193,8 +193,12 @@ fn a_non_finite_raw_coordinate_has_no_residuals_and_no_jacobian() {
       let mut x = Array1::from(START);
       x[j] = value;
       problem.set_params(x.view());
-      let (residuals, jacobian) = (problem.residuals(), problem.jacobian());
-      assert!(residuals.is_none() && jacobian.is_none(), "{j} at {value}");
+      let rows = problem.residuals().unwrap();
+      let nan = rows.len() == calibrator.quotes.len() && rows.iter().all(|r| r.is_nan());
+      assert!(
+        nan && problem.jacobian().is_none(),
+        "{j} at {value}: {rows}"
+      );
     }
   }
 }

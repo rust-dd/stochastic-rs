@@ -90,8 +90,10 @@ impl LeastSquaresProblem for HestonProblem<'_> {
   fn residuals(&mut self) -> Option<Array1<f64>> {
     let calibrator = self.calibrator;
     let free = self.free_params();
+    // A point that is no model is a step the solver rejects, as it reads non-finite rows.
     if free.violation().is_some() {
-      return None;
+      let rows = self.market.len() + usize::from(self.feller_row_weight.is_some());
+      return Some(Array1::from_elem(rows, f64::NAN));
     }
     let params_eff = calibrator.feller_projected(free);
     let c_model = calibrator.compute_model_prices_for(&params_eff);

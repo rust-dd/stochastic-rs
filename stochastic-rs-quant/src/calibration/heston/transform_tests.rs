@@ -128,22 +128,30 @@ fn least_squares_set_params_is_monotone_without_periodic_reflection() {
   assert!(upper.rho > lower.rho);
 }
 
-/// A NaN coordinate of `ρ` leaves `ρ` NaN through the box's projection, which is no model: the
-/// problem has neither residuals nor a Jacobian there.
+/// A NaN coordinate of `ρ` leaves `ρ` NaN through the box's projection, which is no model: its
+/// rows are NaN, one per quote and the Feller row, and it has no Jacobian.
 #[test]
-fn a_nan_correlation_coordinate_has_no_residuals_and_no_jacobian() {
+fn a_nan_correlation_coordinate_has_nan_rows_and_no_jacobian() {
   let truth = non_feller_params();
   for method in [
     HestonJacobianMethod::CuiAnalytic,
     HestonJacobianMethod::NumericFiniteDiff,
   ] {
     let calibrator = synthetic_calibrator(&truth, truth, method);
-    let mut problem = problem(&calibrator);
-    let mut x = problem.params();
-    x[4] = f64::NAN;
-    problem.set_params(x.view());
-    let (residuals, jacobian) = (problem.residuals(), problem.jacobian());
-    assert!(residuals.is_none() && jacobian.is_none(), "{method:?}");
+    for weight in [None, Some(1.0)] {
+      let mut problem = problem(&calibrator);
+      problem.feller_row_weight = weight;
+      let mut x = problem.params();
+      x[4] = f64::NAN;
+      problem.set_params(x.view());
+      let rows = problem.residuals().unwrap();
+      let count = calibrator.quotes.len() + usize::from(weight.is_some());
+      let nan = rows.len() == count && rows.iter().all(|r| r.is_nan());
+      assert!(
+        nan && problem.jacobian().is_none(),
+        "{method:?} {weight:?}: {rows}"
+      );
+    }
   }
 }
 
