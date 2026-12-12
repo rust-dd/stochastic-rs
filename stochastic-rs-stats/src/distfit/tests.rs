@@ -436,6 +436,35 @@ fn a_scan_for_the_location_follows_the_better_observations() {
   assert_eq!(variance_gamma::seat(&cusps, 100, 30, narrow), (0.0, 100.0));
 }
 
+/// A climb refits each seat once, from the neighbour it was reached by, on from each lower seat
+/// until its reach is read on both sides; a second climb reads none again, and a slope ends it.
+#[test]
+fn a_climb_refits_the_seats_beside_the_lowest_from_their_neighbours() {
+  let reads = std::cell::Cell::new(0);
+  let valley = |place: usize, from: Option<(usize, &usize)>| {
+    reads.set(reads.get() + 1);
+    assert!(from.is_none_or(|(inner, law)| inner.abs_diff(place) == 1 && *law == inner));
+    (place.abs_diff(700) as f64, place)
+  };
+  let mut read = vec![None; 1_000];
+  assert_eq!(
+    variance_gamma::climb(&mut read, 680, (16, 256), valley),
+    700
+  );
+  // Places 664 to 696, then on to 712 from 696, and to 716 from 700.
+  assert_eq!(reads.get(), 716 - 664 + 1);
+  assert_eq!(
+    variance_gamma::climb(&mut read, 690, (16, 256), valley),
+    700
+  );
+  assert_eq!(reads.get(), 716 - 664 + 1);
+  let slope = |place: usize, _: Option<(usize, &usize)>| (-(place as f64), place);
+  // Forty refits: 84 to 116, then seven of the sixteen past 116.
+  let mut read = vec![None; 1_000];
+  assert_eq!(variance_gamma::climb(&mut read, 100, (16, 40), slope), 123);
+  assert_eq!(read.iter().flatten().count(), 40);
+}
+
 #[test]
 fn rejects_a_short_series() {
   assert_eq!(
