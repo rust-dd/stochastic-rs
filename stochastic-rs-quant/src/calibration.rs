@@ -185,8 +185,8 @@ pub(crate) fn scale_columns(mut jacobian: Array2<f64>, slopes: ArrayView1<f64>) 
   jacobian
 }
 
-/// Periodic linear extension mapping a finite `x` into `[c, d]`, so that an optimiser's parameter
-/// stays in range without hard clipping; a NaN or infinite `x` maps to NaN.
+/// Periodic linear extension mapping a finite `x` into `[c, d]`, for `c < d` with finite bounds of
+/// moderate size, without hard clipping; a NaN or infinite `x` maps to NaN.
 pub(crate) fn periodic_map(x: f64, c: f64, d: f64) -> f64 {
   if c <= x && x <= d {
     return x;
@@ -202,8 +202,8 @@ pub(crate) fn periodic_map(x: f64, c: f64, d: f64) -> f64 {
   } else {
     d + n * range - (x - c)
   };
-  // Rounding leaves the box by a few ulps of `x`: beside an edge, and far out, where `n·range`
-  // keeps fewer digits than the box needs.
+  // Rounding leaves the box by a few ulps of the larger of `x` and the bounds: beside an edge,
+  // and far out, where `n·range` keeps fewer digits than the box needs.
   if folded < c {
     c
   } else if folded > d {
@@ -227,8 +227,8 @@ mod tests {
     assert_eq!(clip_negative(f64::NEG_INFINITY), f64::NEG_INFINITY);
   }
 
-  /// Beside each fold edge and out to `f64::MAX` every finite value folds into its box; the first
-  /// pin is the smallest `x` found folding outside it, the second one found landing on `H = ½`.
+  /// Every finite value beside an edge or far out folds into its box. The pins: the smallest `x`
+  /// found whose reflection rounds below the box, and one whose reflection rounds onto `H = ½`.
   #[test]
   fn every_finite_value_folds_into_its_box() {
     for (c, d) in [
