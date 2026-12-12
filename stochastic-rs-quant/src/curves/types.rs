@@ -1,7 +1,7 @@
 //! Core types for yield curve construction.
 //!
 //! Reference: ISDA 2006 Definitions
-//! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., Springer
+//! Reference: Brigo & Mercurio (2006), 2nd ed., DOI 10.1007/978-3-540-34604-3
 
 use std::fmt::Display;
 
@@ -98,9 +98,9 @@ impl Display for InterpolationMethod {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum BootstrapInstrument<T: RealExt> {
-  /// Cash deposit: `(maturity_in_years, rate)`.
+  /// Cash deposit from the curve's origin: `(maturity_in_years, rate)`.
   Deposit { maturity: T, rate: T },
-  /// Forward Rate Agreement: `(start, end, rate)`.
+  /// A simple `rate` over `[start, end]`: an FRA, or a deposit from its start date.
   Fra { start: T, end: T, rate: T },
   /// Interest rate future: `(start, end, price)`.
   /// Implied rate = 100 - price; convexity adjustment applied during bootstrapping.
@@ -117,16 +117,37 @@ pub enum BootstrapInstrument<T: RealExt> {
     rate: T,
     frequency: Frequency,
   },
-  /// Par swap on explicit payment times in years, the last fixed one its maturity. `float_times`
-  /// is read only against an exogenous discount curve, where the floating leg does not telescope.
+  /// Par swap whose legs start at `start`, paying `rate · fixed_accruals[i]` at `fixed_times[i]`;
+  /// `float_times` matter only against an exogenous discount curve, where floating won't telescope.
   SwapWithSchedule {
     rate: T,
+    start: T,
     fixed_times: Vec<T>,
+    fixed_accruals: Vec<T>,
     float_times: Vec<T>,
   },
 }
 
 impl<T: RealExt> BootstrapInstrument<T> {
+  /// A [`Self::SwapWithSchedule`] from `0` whose coupons accrue the gaps between their times.
+  pub fn swap_on_times(rate: T, fixed_times: Vec<T>, float_times: Vec<T>) -> Self {
+    let fixed_accruals = fixed_times
+      .iter()
+      .scan(T::zero(), |previous, &t| {
+        let accrual = t - *previous;
+        *previous = t;
+        Some(accrual)
+      })
+      .collect();
+    Self::SwapWithSchedule {
+      rate,
+      start: T::zero(),
+      fixed_times,
+      fixed_accruals,
+      float_times,
+    }
+  }
+
   /// The maturity (or end date) of the instrument; NaN for an empty schedule.
   pub fn maturity(&self) -> T {
     match self {

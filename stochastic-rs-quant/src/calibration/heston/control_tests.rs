@@ -240,5 +240,5 @@ fn an_iteration_cap_stops_the_fit_and_says_so() {
     "{:?}",
     fit.iterations
   );
-  assert_eq!(fit.message.as_deref(), Some("evaluation budget exhausted"));
+  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
 }

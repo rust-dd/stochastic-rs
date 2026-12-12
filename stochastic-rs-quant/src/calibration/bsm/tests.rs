@@ -140,7 +140,7 @@ fn the_trail_has_the_start_and_one_entry_per_iteration() {
       .with_options(options)
       .calibrate(Some(BsmParams { sigma: start }))
       .unwrap();
-    assert_eq!(fit.message.as_deref(), Some("evaluation budget exhausted"));
+    assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
     assert_eq!(
       (fit.history.len(), fit.iterations),
       (cap + 1, Some(cap)),

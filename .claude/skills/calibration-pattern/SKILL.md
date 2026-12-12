@@ -7,7 +7,7 @@ description: How to implement a model calibrator in stochastic-rs (BSM, Heston, 
 
 A calibrator in `stochastic-rs-quant` takes its market data in its constructor,
 fits a model from a start and returns a `Calibrated<Params, D>` or a `QuantError`.
-Sixteen quant calibrators share this one shape
+Seventeen quant calibrators share this one shape
 (`stochastic-rs-quant/tests/calibration_errors.rs` asserts `Send + Sync` for each);
 `ToModel` and `ToShortRateModel` bridge a result to the pricer or lattice model it
 determines.
@@ -70,14 +70,15 @@ pub struct Calibrated<P, D = ()> {
 }
 ```
 
-`D` holds output beside the parameters (`SmileStrikes` for `SabrSmileCalibrator`,
-the inner Heston fit for `HestonSlvCalibrator`) and is `()` everywhere else.
+`D` holds output beside the parameters (`SmileFit`, the strikes and objective, for
+`SabrSmileCalibrator`, the inner Heston fit for `HestonSlvCalibrator`, the
+`RoughHestonCf` a `RoughHestonCalibrator` priced by) and is `()` everywhere else.
 `CalibrationHistory<P> { iteration, params, residuals, loss }` holds the start as
 entry 0 and then each accepted iterate, when the options record history; the trail
 belongs to the result, never to the calibrator.
 
 `CalibrationOptions { max_iterations, tolerance, patience, record_history,
-loss_metrics, regularization }` is the knob set fifteen of the sixteen take through
+loss_metrics, regularization }` is the knob set sixteen of the seventeen take through
 `with_options`; `SabrSmileCalibrator` keeps its basin-hopping knobs
 (`with_basin_hopping_iters`, `with_short_tenor_threshold`, `with_strike_bounds`,
 `with_success_tol`). `max_iterations: None` keeps each optimiser's own cap (the
@@ -260,7 +261,10 @@ calls `options.check(&[..])` with the knobs it cannot read and builds the result
 itself, `Calibrated::new(params, loss, converged)` with `.with_iterations(..)`,
 `.with_max_error(..)`, `.with_message(..)` and `.with_history(..)`; its `converged`
 is a stop on the optimiser's own criterion, never a cap, and `message` names the
-stop.
+stop. Two fits differ: HSCM's `converged` is the first-order check at the point
+SLSQP returns, whatever stopped it, or quotes repriced to `PRICER_ACCURACY`, at a cap
+too (§4); the SABR smile's is its residual test, `objective < success_tol`, and its
+`message` the check's reading where the test fails.
 
 The spot and rates are private: `new` checks them and `s()`, `r()` and `q()` read them
 back, so no fit runs at a spot `new` did not check; to fit elsewhere, build another
@@ -288,7 +292,7 @@ file you are copying from rather than assuming.
   (`vol_surface/svi.rs`, `vol_surface/ssvi/calibrate.rs`), which pass their own
   `LmOptions`. Two wrappers drive the same core: Heston and CGMYSV call
   `reseat::minimize_reseated`, which restarts a fit stopped on a saturated logistic
-  coordinate, and the boxed fits (HKDE, SVJ, Double Heston and Lévy) call
+  coordinate, and the boxed fits (HKDE, SVJ, Double Heston, Lévy and rough Heston) call
   `least_squares::minimize_in_box`, which holds a coordinate on a bound its step
   reaches when the cost falls across it.
   - **The pull.** The core appends `CalibrationOptions::regularization`'s rows
@@ -310,8 +314,9 @@ file you are copying from rather than assuming.
   basin-hopping knobs rather than `CalibrationOptions`.
 - **`slsqp` crate** — explicit bounds and constraints. One in-tree user:
   `HscmCalibrator` (`calibration/heston_stoch_corr.rs`), whose `tolerance` is SLSQP's
-  `ftol_abs` and whose `converged` holds only for `Success`, `FtolReached`,
-  `XtolReached` or `StopValReached`.
+  `ftol_abs` and whose `converged` is read at the point SLSQP returns, whatever
+  stopped it: the first-order check over the box (`least_squares::boxed_stop`), or
+  quotes repriced to `PRICER_ACCURACY`.
 - **A hand-written routine** — a loss that is not a sum of squares.
   `RBergomiCalibrator` (`calibration/rbergomi/calibrator.rs`) runs projected Adam
   on the mean empirical Wasserstein-1 distance (`super::loss::empirical_wasserstein_1`).
@@ -334,7 +339,8 @@ above cover everything we have needed.
    the model's domain is `InvalidInput { what: "start" }`; a start the optimiser
    cannot evaluate is `Optimizer`; a knob is answered as §1 says.
 3. **Non-convergence is `Ok`** with `converged: false` and, where the optimiser
-   reports one, the stop reason in `message`. A cap is never a convergence.
+   reports one, the stop reason in `message`. A cap is never a convergence, but for
+   an HSCM fit stationary or exact at its cap (§4).
 4. **A model price that is not finite stays not finite**:
    `calibration::clip_negative` floors a finite negative price at 0 and passes NaN
    and ±∞ through, so the optimiser rejects the trial. Never floor with `f64::max`,

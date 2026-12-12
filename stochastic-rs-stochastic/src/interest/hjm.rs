@@ -46,11 +46,11 @@ pub struct Hjm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub sigma: Fn2D<T>,
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,
-  /// Initial short-rate / interest-rate level.
+  /// Initial short-rate level; `None` starts at zero.
   pub r0: Option<T>,
-  /// Initial bond-price / auxiliary level.
+  /// Initial bond-price / auxiliary level; `None` starts at zero, not at a unit price.
   pub p0: Option<T>,
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,

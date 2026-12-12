@@ -61,7 +61,7 @@ pub struct DuffieKanJumpExp<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub jump_scale: T,
   /// Number of points sampled along each of the `r`/`x` paths.
   pub n: usize,
-  /// Initial short rate r₀.
+  /// Initial short rate r₀; `None` starts at zero.
   pub r0: Option<T>,
   /// Initial value; `None` starts at zero.
   /// Of the auxiliary factor; the short rate starts at `r0`.

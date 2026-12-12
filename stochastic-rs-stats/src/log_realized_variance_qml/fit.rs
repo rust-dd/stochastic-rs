@@ -11,10 +11,14 @@ use super::math::validate_config;
 use super::math::validate_observations;
 use super::uncertainty::estimate_parameter_uncertainty;
 use crate::StatsError;
-use crate::optim::nelder_mead;
+use crate::optim::certificate::Stop;
+use crate::optim::search::Coordinate;
+use crate::optim::search::LOGIT;
+use crate::optim::search::NO_VALUE;
+use crate::optim::search::by_differences;
+use crate::optim::search::minimise_from;
 
 const START_COUNT: usize = 7;
-const OBJECTIVE_PENALTY: f64 = 1e300;
 
 /// Gaussian QML fit of the log-RV state space, `Ok` if unconverged (see `quality`); `Err` on
 /// too few, non-finite or non-positive RV or no finite start; panics unless `config` is in range.
@@ -33,30 +37,32 @@ pub fn fit_log_realized_variance_qml(
   let transform = BoundedTransform::new(config.bounds);
   let starts = multistarts(&observations, measurement.log_variance, config.bounds);
 
+  // Each coordinate is its parameter's logit in the caller's box, whose ends are its bounds.
+  let coordinates = [0, 1, 2].map(|i| Coordinate::share(LOGIT, i, i));
+  let cap = config.max_iterations_per_start as u64;
   let mut best = None::<SelectedFit>;
   let mut best_unconverged = None::<SelectedFit>;
   let mut converged_starts = 0;
   let mut total_iterations = 0;
   for (start_index, start) in starts.into_iter().enumerate() {
     let raw_start = transform.pack(start);
-    let objective = |raw: &[f64; 3]| {
-      let parameters = transform.unpack(*raw);
+    let objective = |raw: &[f64]| {
+      let parameters = transform.unpack(raw);
       match filter_centered_log_observations(&observations, measurement.log_variance, parameters) {
-        Ok(filtered) => {
-          let value = -filtered.log_likelihood;
-          if value.is_finite() {
-            value
-          } else {
-            OBJECTIVE_PENALTY
-          }
-        }
-        Err(_) => OBJECTIVE_PENALTY,
+        Ok(filtered) if filtered.log_likelihood.is_finite() => -filtered.log_likelihood,
+        _ => NO_VALUE,
       }
     };
-    let (raw, iterations, converged) =
-      nelder_mead(raw_start, config.max_iterations_per_start, objective);
-    total_iterations += iterations;
-    let parameters = transform.unpack(raw);
+    let found = minimise_from(
+      objective,
+      by_differences,
+      &raw_start,
+      cap,
+      &coordinates,
+      observations.len(),
+    );
+    total_iterations += found.iterations;
+    let parameters = transform.unpack(&found.at);
     let filtered =
       match filter_centered_log_observations(&observations, measurement.log_variance, parameters) {
         Ok(filtered) => filtered,
@@ -65,11 +71,12 @@ pub fn fit_log_realized_variance_qml(
     if !filtered.log_likelihood.is_finite() {
       continue;
     }
+    let converged = found.stop.converged();
     converged_starts += usize::from(converged);
     let candidate = SelectedFit {
       start_index,
-      iterations,
-      converged,
+      iterations: found.iterations,
+      stop: found.stop,
       parameters,
       filtered,
     };
@@ -107,7 +114,7 @@ pub fn fit_log_realized_variance_qml(
 struct SelectedFit {
   start_index: usize,
   iterations: usize,
-  converged: bool,
+  stop: Stop,
   parameters: LogRealizedVarianceParameters,
   filtered: super::LogRealizedVarianceFilterResult,
 }
@@ -140,17 +147,18 @@ fn finish_result(
     selected.parameters,
     bounds,
   );
+  let converged = selected.stop.converged();
   let parameters_interior = !parameter_uncertainty.boundary.any();
   let observed_information_nonsingular = !parameter_uncertainty.singular;
   let observed_information_well_conditioned = !parameter_uncertainty.ill_conditioned;
   let robust_covariance_usable = parameter_uncertainty.robust_covariance_usable;
   let quality = super::LogRealizedVarianceQmlQuality {
-    optimizer_converged: selected.converged,
+    optimizer_converged: converged,
     parameters_interior,
     observed_information_nonsingular,
     observed_information_well_conditioned,
     robust_covariance_usable,
-    accepted: selected.converged
+    accepted: converged
       && parameters_interior
       && observed_information_nonsingular
       && observed_information_well_conditioned
@@ -166,7 +174,7 @@ fn finish_result(
     selected_start_index: selected.start_index,
     selected_iterations: selected.iterations,
     total_iterations,
-    converged: selected.converged,
+    converged,
   };
   Ok(LogRealizedVarianceQmlFit {
     parameters: selected.parameters,
@@ -180,6 +188,7 @@ fn finish_result(
     parameter_uncertainty,
     quality,
     diagnostics,
+    message: selected.stop.message(&["mu", "phi", "q"]),
   })
 }
 
@@ -275,8 +284,8 @@ impl BoundedTransform {
     Self { bounds }
   }
 
-  fn pack(self, parameters: LogRealizedVarianceParameters) -> [f64; 3] {
-    [
+  fn pack(self, parameters: LogRealizedVarianceParameters) -> Vec<f64> {
+    vec![
       inverse_bounded(parameters.mu, self.bounds.min_mu, self.bounds.max_mu),
       inverse_bounded(parameters.phi, self.bounds.min_phi, self.bounds.max_phi),
       inverse_bounded(
@@ -287,7 +296,7 @@ impl BoundedTransform {
     ]
   }
 
-  fn unpack(self, raw: [f64; 3]) -> LogRealizedVarianceParameters {
+  fn unpack(self, raw: &[f64]) -> LogRealizedVarianceParameters {
     LogRealizedVarianceParameters {
       mu: bounded(raw[0], self.bounds.min_mu, self.bounds.max_mu),
       phi: bounded(raw[1], self.bounds.min_phi, self.bounds.max_phi),

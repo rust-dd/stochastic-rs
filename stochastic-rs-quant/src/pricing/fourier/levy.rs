@@ -6,7 +6,10 @@ use num_complex::Complex64;
 
 use super::Cumulants;
 use super::FourierModelExt;
-use super::gamma_neg_y;
+
+mod cgmy;
+
+pub use cgmy::CgmyFourier;
 
 /// Variance Gamma model for Fourier pricing.
 #[derive(Debug, Clone)]
@@ -42,61 +45,6 @@ impl FourierModelExt for VarianceGammaFourier {
           * (self.sigma.powi(4) * self.nu
             + 2.0 * self.theta.powi(4) * self.nu.powi(3)
             + 4.0 * self.sigma.powi(2) * self.theta.powi(2) * self.nu.powi(2))
-          * t,
-      ),
-    }
-  }
-}
-
-/// Cgmy model for Fourier pricing.
-#[derive(Debug, Clone)]
-pub struct CgmyFourier {
-  pub c: f64,
-  pub g: f64,
-  pub m: f64,
-  pub y: f64,
-}
-
-impl CgmyFourier {
-  /// Martingale drift `ω = −CΓ(−Y)[(M − 1)^Y − M^Y + (G + 1)^Y − G^Y]`, given `Γ(−Y)`.
-  fn compensator(&self, gamma_neg_y: f64) -> f64 {
-    -self.c
-      * gamma_neg_y
-      * ((self.m - 1.0).powf(self.y) - self.m.powf(self.y) + (self.g + 1.0).powf(self.y)
-        - self.g.powf(self.y))
-  }
-}
-
-impl FourierModelExt for CgmyFourier {
-  fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let i = Complex64::i();
-    let gamma_neg_y_val = gamma_neg_y(self.y);
-
-    let psi = self.c
-      * gamma_neg_y_val
-      * ((Complex64::new(self.m, 0.0) - i * xi).powf(self.y) - self.m.powf(self.y)
-        + (Complex64::new(self.g, 0.0) + i * xi).powf(self.y)
-        - self.g.powf(self.y));
-
-    let omega = self.compensator(gamma_neg_y_val);
-
-    (i * xi * omega * t + psi * t).exp()
-  }
-
-  fn cumulants(&self, t: f64) -> Cumulants {
-    let gamma_fn = |z: f64| stochastic_rs_distributions::special::gamma(z);
-    let mean =
-      self.c * gamma_fn(1.0 - self.y) * (self.m.powf(self.y - 1.0) - self.g.powf(self.y - 1.0));
-    Cumulants {
-      c1: (mean + self.compensator(gamma_neg_y(self.y))) * t,
-      c2: self.c
-        * gamma_fn(2.0 - self.y)
-        * (self.m.powf(self.y - 2.0) + self.g.powf(self.y - 2.0))
-        * t,
-      c4: Some(
-        self.c
-          * gamma_fn(4.0 - self.y)
-          * (self.m.powf(self.y - 4.0) + self.g.powf(self.y - 4.0))
           * t,
       ),
     }

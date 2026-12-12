@@ -12,6 +12,7 @@ use plotly::layout::Axis;
 use plotly::layout::Layout;
 #[cfg(feature = "viz")]
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::objective::NU_BOUNDS;
 use super::objective::NVARS;
@@ -20,6 +21,7 @@ use super::objective::SabrSmileProblem;
 use super::objective::basin_hopping_opt;
 use super::types::SabrSmileCalibrator;
 use super::types::SabrSmileQuotes;
+use super::types::SmileFit;
 use super::types::SmileStrikes;
 use crate::CalibrationLossScore;
 use crate::LossMetric;
@@ -34,11 +36,11 @@ use crate::traits::Calibrator;
 
 impl Calibrator for SabrSmileCalibrator {
   type Params = SabrParams;
-  type Output = Calibrated<SabrParams, SmileStrikes>;
+  type Output = Calibrated<SabrParams, SmileFit>;
   type Error = QuantError;
 
   /// `start` seeds `(ν, ρ)` inside the search box and `α` follows from the ATM vol; `loss` is the
-  /// ATM, RR and BF errors in vol, and `message` holds the six-term objective the fit minimises.
+  /// ATM, RR and BF errors in vol, and `message` says why a fit over `success_tol` is no root.
   fn calibrate(&self, start: Option<SabrParams>) -> Result<Self::Output, QuantError> {
     self.quotes.validate()?;
     if let Some(p) = start {
@@ -130,10 +132,17 @@ impl Calibrator for SabrSmileCalibrator {
     let loss =
       CalibrationLossScore::compute_selected(&market, &model, &[LossMetric::Mse, LossMetric::Rmse]);
     let converged = f_best.is_finite() && f_best < self.success_tol;
+    let message = match converged {
+      true => SolverStop::Converged.words().to_owned(),
+      false => problem.unconverged(&x_best),
+    };
     Ok(
       Calibrated::new(params, loss, converged)
-        .with_message(format!("objective {f_best:e}"))
-        .with_diagnostics(strikes),
+        .with_message(message)
+        .with_diagnostics(SmileFit {
+          strikes,
+          objective: f_best,
+        }),
     )
   }
 }
@@ -146,7 +155,7 @@ impl SabrSmileCalibrator {
     r_f: f64,
     beta: f64,
     cases: &[(&str, SabrSmileQuotes)],
-  ) -> Result<Vec<Calibrated<SabrParams, SmileStrikes>>, QuantError> {
+  ) -> Result<Vec<Calibrated<SabrParams, SmileFit>>, QuantError> {
     cases
       .iter()
       .map(|(_, quotes)| SabrSmileCalibrator::new(s, r_d, r_f, beta, *quotes).calibrate(None))
@@ -158,10 +167,10 @@ impl SabrSmileCalibrator {
   pub fn plot(
     &self,
     path: impl AsRef<std::path::Path>,
-    result: &Calibrated<SabrParams, SmileStrikes>,
+    result: &Calibrated<SabrParams, SmileFit>,
   ) -> std::io::Result<()> {
     let tau = self.quotes.tau;
-    let k = &result.diagnostics;
+    let k = &result.diagnostics.strikes;
     let (k_min, k_max) = (
       k.k_rr_put.min_or_nan(k.k_bf_put).min_or_nan(k.k_atm) * 0.95,
       k.k_rr_call.max_or_nan(k.k_bf_call).max_or_nan(k.k_atm) * 1.05,
@@ -200,7 +209,7 @@ impl SabrSmileCalibrator {
     r_f: f64,
     beta: f64,
     cases: &[(&str, SabrSmileQuotes)],
-    results: &[Calibrated<SabrParams, SmileStrikes>],
+    results: &[Calibrated<SabrParams, SmileFit>],
   ) -> std::io::Result<()> {
     assert!(
       results.len() == cases.len(),
@@ -216,7 +225,7 @@ impl SabrSmileCalibrator {
 
     // Each tenor gets its own x-range: Hagan's expansion can blow up far outside its strikes.
     for (i, ((label, q), res)) in cases.iter().zip(results).enumerate() {
-      let k = &res.diagnostics;
+      let k = &res.diagnostics.strikes;
       let fwd = forward_fx(s, q.tau, r_d, r_f);
 
       let lo = k.k_rr_put.min_or_nan(k.k_bf_put).min_or_nan(k.k_atm);

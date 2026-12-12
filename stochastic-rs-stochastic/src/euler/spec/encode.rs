@@ -701,6 +701,7 @@ impl<T: FloatExt> EulerSpec<T> {
         w_plus,
         lambda_plus,
         lambda_minus,
+        rem_sd,
       } => (
         Family::TemperedStableSeries.code(),
         pad([
@@ -712,6 +713,7 @@ impl<T: FloatExt> EulerSpec<T> {
           w_plus,
           lambda_plus,
           lambda_minus,
+          rem_sd,
         ]),
       ),
       EulerSpec::VolterraReference => (Family::VolterraReference.code(), pad([])),
@@ -756,6 +758,10 @@ impl<T: FloatExt> EulerSpec<T> {
         twoc,
         ek,
         rho,
+        gcut,
+        cnorm,
+        gamma2,
+        kappa1,
       } => (
         Family::StochasticVolatilityCgmy.code(),
         pad([
@@ -767,6 +773,10 @@ impl<T: FloatExt> EulerSpec<T> {
           twoc,
           ek,
           rho,
+          gcut,
+          cnorm,
+          gamma2,
+          kappa1,
         ]),
       ),
       EulerSpec::WishartTwo {

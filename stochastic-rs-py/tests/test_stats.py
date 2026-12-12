@@ -85,7 +85,28 @@ def test_fukasawa_hurst_says_whether_its_search_converged():
     i = np.arange(300)
     log_rv = ((i * 37) % 101) / 101.0 - 0.5 + 0.01 * i
     fit = sr.FukasawaHurst.from_log_rv(log_rv, 1, 1.0 / 250.0)
-    assert fit.converged is True
+    assert fit.converged is False and fit.message == "stopped at the bound of nu"
+
+
+def test_variance_gamma_names_the_bound_a_gamma_law_is():
+    """A mean-reverting path of 50 points from splitmix64 normals, whose best law has sigma = 0."""
+    state, mask = 1, (1 << 64) - 1
+
+    def uniform():
+        nonlocal state
+        state = (state + 0x9E3779B97F4A7C15) & mask
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        return (((z ^ (z >> 31)) >> 11) + 0.5) / float(1 << 53)
+
+    path = [0.0]
+    for step in range(50):
+        shock = np.sqrt(-2.0 * np.log(uniform())) * np.cos(2.0 * np.pi * uniform())
+        if step > 0:
+            path.append(0.97 * path[-1] + shock)
+    fit = sr.VarianceGammaFit(0.04 + 0.002 * np.array(path))
+    assert fit.converged is False and fit.message == "stopped at the bound of sigma"
 
 
 def test_garch_fit_recovers_persistence_below_one():
@@ -99,7 +120,7 @@ def test_garch_fit_recovers_persistence_below_one():
         r[t] = eps
         sigma2 = omega + alpha * eps * eps + beta * sigma2
     fit = sr.GarchFit(r, kind="garch", p=1, q=1, mean="zero")
-    assert fit.converged
+    assert fit.converged and fit.message == "converged"
     assert fit.param_names() == ["omega", "alpha[1]", "beta[1]"]
     assert fit.params().shape == (3,)
     assert 0.0 < fit.persistence < 1.0
@@ -143,6 +164,7 @@ def test_evt_pipeline_on_a_pareto_tail():
     assert hill.k == 500 and hill.nobs == 20000
     pot = sr.PotFit(losses, 3.0)
     assert pot.converged and pot.n_exceedances >= 10
+    assert pot.message == "converged"
     var99 = pot.quantile(0.99)
     assert pot.expected_shortfall(0.99) > var99 > pot.threshold
     assert pot.std_errors().shape == (2,)
@@ -150,11 +172,13 @@ def test_evt_pipeline_on_a_pareto_tail():
     assert maxima.shape == (200,)
     gev = sr.GevFit(maxima)
     assert gev.converged and gev.std_errors().shape == (3,)
+    assert gev.message == "converged"
     assert gev.return_level(50.0) > gev.mu
     excess = sr.mean_excess(losses, np.array([1.0, 2.0, 1e9]))
     assert np.isfinite(excess[:2]).all() and np.isnan(excess[2])
     gpd = sr.GpdFit(losses[losses > 3.0] - 3.0)
     assert abs(gpd.xi - pot.xi) < 1e-12
+    assert gpd.message == "converged"
 
 
 def test_distribution_fits_run_and_rank():
@@ -167,6 +191,7 @@ def test_distribution_fits_run_and_rank():
     assert jsu.converged and jsu.delta > 0.0 and jsu.lambda_ > 0.0
     vg = sr.VarianceGammaFit(r)
     assert vg.converged and vg.sigma > 0.0 and vg.nu > 0.0
+    assert [skt.message, jsu.message, vg.message] == ["converged"] * 3
     assert np.isfinite([skt.aic, jsu.aic, vg.aic]).all()
     pwm = sr.GpdPwm(np.abs(r[np.abs(r) > 0.5]) - 0.5)
     assert np.isfinite(pwm.xi) and pwm.nobs >= 2

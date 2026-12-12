@@ -40,7 +40,8 @@ impl<'a> HestonProblem<'a> {
     }
   }
 
-  /// The canonical point the optimiser's coordinates stand for, before the Feller projection.
+  /// The canonical point the optimiser's coordinates stand for, before the Feller projection; its
+  /// `ρ` is NaN at a NaN coordinate of `ρ`, which is no model.
   pub(super) fn free_params(&self) -> HestonParams {
     canonicalize(&self.point.projected())
   }
@@ -89,6 +90,11 @@ impl LeastSquaresProblem for HestonProblem<'_> {
   fn residuals(&mut self) -> Option<Array1<f64>> {
     let calibrator = self.calibrator;
     let free = self.free_params();
+    // A point that is no model is a step the solver rejects, as it reads non-finite rows.
+    if free.violation().is_some() {
+      let rows = self.market.len() + usize::from(self.feller_row_weight.is_some());
+      return Some(Array1::from_elem(rows, f64::NAN));
+    }
     let params_eff = calibrator.feller_projected(free);
     let c_model = calibrator.compute_model_prices_for(&params_eff);
     let weighted_residuals = calibrator.weighted_residuals(c_model.view());
@@ -117,6 +123,9 @@ impl LeastSquaresProblem for HestonProblem<'_> {
   fn jacobian(&self) -> Option<Array2<f64>> {
     let calibrator = self.calibrator;
     let free = self.free_params();
+    if free.violation().is_some() {
+      return None;
+    }
     let p = calibrator.feller_projected(free);
     let optimizer_coordinates = to_optimizer_coordinates(&free);
     let jacobian = match calibrator.jacobian_method {
