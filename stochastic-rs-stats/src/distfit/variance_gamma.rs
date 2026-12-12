@@ -89,7 +89,7 @@ pub struct VarianceGammaFit {
   /// Number of observations.
   pub nobs: usize,
   /// Iterations of every simplex and L-BFGS polish, refits included. From `ν = ⅔` a scan reads up
-  /// to 1,282 likelihoods besides or more, and a round refits the law at 37 seats, 69 at most.
+  /// to 1,282 likelihoods besides or more, and a round refits the law at 37 seats, 68 at most.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
   /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
