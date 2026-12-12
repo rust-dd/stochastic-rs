@@ -182,6 +182,23 @@ fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
   }
 }
 
+/// A NaN or infinite raw coordinate folds to NaN, which is no model: the problem has neither
+/// residuals nor a Jacobian there.
+#[test]
+fn a_non_finite_raw_coordinate_has_no_residuals_and_no_jacobian() {
+  let calibrator = coarse_calibrator();
+  let mut problem = RoughHestonProblem::new(&calibrator, START, BOX).unwrap();
+  for j in 0..6 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = Array1::from(START);
+      x[j] = value;
+      problem.set_params(x.view());
+      let (residuals, jacobian) = (problem.residuals(), problem.jacobian());
+      assert!(residuals.is_none() && jacobian.is_none(), "{j} at {value}");
+    }
+  }
+}
+
 /// A pull acts on `(V₀, κ, θ, ν, ρ, H)` themselves: the folds' slopes, −1 where reflected.
 #[test]
 fn the_natural_jacobian_matches_central_differences() {
