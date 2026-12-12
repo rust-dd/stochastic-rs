@@ -202,7 +202,8 @@ pub(crate) fn periodic_map(x: f64, c: f64, d: f64) -> f64 {
   } else {
     d + n * range - (x - c)
   };
-  // Beside an edge by an ulp of `x`, and far out by up to `x`'s spacing, rounding leaves the box.
+  // Rounding leaves the box by a few ulps of `x`: beside an edge, and far out, where `n·range`
+  // keeps fewer digits than the box needs.
   if folded < c {
     c
   } else if folded > d {
