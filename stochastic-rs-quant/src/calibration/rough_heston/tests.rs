@@ -150,8 +150,8 @@ fn the_room_of_each_coordinate_is_its_distance_to_its_bounds() {
   }
 }
 
-/// Far out, `H`'s fold rounds past its box onto ½: at the smallest such `x` found and at the
-/// census walk's point the problem keeps every coordinate in its box and prices it.
+/// Far out, `x − n·range` rounds `H`'s fold onto ½: at the smallest such `x` found, and at a
+/// point far out in every coordinate, the problem keeps the point in its box and prices it.
 #[test]
 fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
   let cf = RoughHestonCf::default();
@@ -161,7 +161,7 @@ fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
   let mut problem = RoughHestonProblem::new(&calibrator, START, fold).unwrap();
   let mut smallest = Array1::from(START);
   smallest[5] = -34480684647055.848;
-  let walk = ndarray::array![
+  let far = ndarray::array![
     11490556245512.883,
     -1.8076727384953664e16,
     -49065719799119.875,
@@ -169,7 +169,7 @@ fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
     7.0581698809699304e16,
     -2744151430839765.0
   ];
-  for x in [smallest, walk] {
+  for x in [smallest, far] {
     problem.set_params(x.view());
     let folded = problem.params();
     let inside = folded

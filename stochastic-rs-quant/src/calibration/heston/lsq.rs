@@ -40,8 +40,8 @@ impl<'a> HestonProblem<'a> {
     }
   }
 
-  /// The canonical point the optimiser's coordinates stand for, before the Feller projection; a
-  /// NaN coordinate of `ρ` leaves it NaN, which is no model.
+  /// The canonical point the optimiser's coordinates stand for, before the Feller projection; its
+  /// `ρ` is NaN at a NaN coordinate of `ρ`, which is no model.
   pub(super) fn free_params(&self) -> HestonParams {
     canonicalize(&self.point.projected())
   }
