@@ -150,6 +150,38 @@ fn the_room_of_each_coordinate_is_its_distance_to_its_bounds() {
   }
 }
 
+/// Far out, `H`'s fold rounds past its box onto ½: at the smallest such `x` found and at the
+/// census walk's point the problem keeps every coordinate in its box and prices it.
+#[test]
+fn a_raw_point_far_outside_the_box_is_priced_inside_it() {
+  let cf = RoughHestonCf::default();
+  let market = quotes(&RoughHeston::new(TRUTH, cf), &[0.5], &[90.0, 100.0, 110.0]);
+  let calibrator = RoughHestonCalibrator::new(S, R, 0.0, market);
+  let fold = bounds(&cf);
+  let mut problem = RoughHestonProblem::new(&calibrator, START, fold).unwrap();
+  let mut smallest = Array1::from(START);
+  smallest[5] = -34480684647055.848;
+  let walk = ndarray::array![
+    11490556245512.883,
+    -1.8076727384953664e16,
+    -49065719799119.875,
+    -1643581051967534.0,
+    7.0581698809699304e16,
+    -2744151430839765.0
+  ];
+  for x in [smallest, walk] {
+    problem.set_params(x.view());
+    let folded = problem.params();
+    let inside = folded
+      .iter()
+      .zip(&fold)
+      .all(|(v, (lo, hi))| lo <= v && v <= hi);
+    let residuals = problem.residuals();
+    let priced = residuals.is_some_and(|r| r.iter().all(|v| v.is_finite()));
+    assert!(inside && priced, "{x} folds to {folded}");
+  }
+}
+
 /// A pull acts on `(V₀, κ, θ, ν, ρ, H)` themselves: the folds' slopes, −1 where reflected.
 #[test]
 fn the_natural_jacobian_matches_central_differences() {
