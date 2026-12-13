@@ -255,8 +255,12 @@ impl LeastSquaresProblem for XyzProblem<'_> {
 ```
 
 `report.calibrated` is the one Levenberg–Marquardt tail: it reprices for `loss` and
-`max_error`, takes `iterations` and `message` from the stop and answers a start the
-optimiser could not evaluate with `Err(QuantError::Optimizer)`. Another optimiser
+`max_error`, takes `iterations` from the solve and answers a start the optimiser
+could not evaluate with `Err(QuantError::Optimizer)`. Its `converged` is read at the
+point the fit returns, whatever stopped the solve: the first-order check there (the
+columns' steps and the Levenberg–Marquardt path, `least_squares/verdict.rs`), or
+quotes repriced to `PRICER_ACCURACY`; `message` is `converged` then, and else the
+solver's stop. Another optimiser
 calls `options.check(&[..])` with the knobs it cannot read and builds the result
 itself, `Calibrated::new(params, loss, converged)` with `.with_iterations(..)`,
 `.with_max_error(..)`, `.with_message(..)` and `.with_history(..)`; its `converged`
@@ -340,7 +344,8 @@ above cover everything we have needed.
    cannot evaluate is `Optimizer`; a knob is answered as §1 says.
 3. **Non-convergence is `Ok`** with `converged: false` and, where the optimiser
    reports one, the stop reason in `message`. A cap is never a convergence, but for
-   an HSCM fit stationary or exact at its cap (§4).
+   a Levenberg–Marquardt or an HSCM fit whose point is stationary or exact at its cap
+   (§3, §4).
 4. **A model price that is not finite stays not finite**:
    `calibration::clip_negative` floors a finite negative price at 0 and passes NaN
    and ±∞ through, so the optimiser rejects the trial. Never floor with `f64::max`,

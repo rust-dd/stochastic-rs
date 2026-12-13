@@ -362,20 +362,21 @@ fn with_start_panics_on_a_wrong_count() {
     });
 }
 
+/// One iteration ends variance gamma on its minimum (cosine `1.4e-7`), Kou far from one (`0.999`).
 #[test]
 fn a_capped_fit_counts_the_optimiser_iterations() {
-  let fit = LevyCalibrator::new(
-    LevyModelType::VarianceGamma,
-    100.0,
-    0.05,
-    0.0,
-    calls(&STRIKES, &VG_REF, 1.0),
-  )
-  .with_options(CalibrationOptions::default().with_max_iterations(1))
-  .calibrate(None)
-  .unwrap();
-  assert_eq!(fit.iterations, Some(1));
-  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
+  let capped = |model| {
+    LevyCalibrator::new(model, 100.0, 0.05, 0.0, calls(&STRIKES, &VG_REF, 1.0))
+      .with_options(CalibrationOptions::default().with_max_iterations(1))
+      .calibrate(None)
+      .unwrap()
+  };
+  let fitted = capped(LevyModelType::VarianceGamma);
+  assert_eq!((fitted.iterations, fitted.converged), (Some(1), true));
+  assert_eq!(fitted.message.as_deref(), Some("converged"));
+  let short = capped(LevyModelType::Kou);
+  assert_eq!((short.iterations, short.converged), (Some(1), false));
+  assert_eq!(short.message.as_deref(), Some("iteration cap reached"));
 }
 
 /// Variance Gamma's `(σ, θ, ν)` box clamps, so no coordinate reflects.
