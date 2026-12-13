@@ -316,11 +316,21 @@ fn bench_simplex_fit(c: &mut Criterion) {
     .seeded(&Deterministic::new(5))
     .fill_slice(&mut z);
   let skewed = ndarray::Array1::from_iter(z.iter().map(|z| 0.1 + 0.5 * ((z + 0.4) / 1.6).sinh()));
+  let mut z = vec![0.0; 60_000];
+  SimdNormal::<f64>::new(0.0, 1.0)
+    .seeded(&Deterministic::new(6))
+    .fill_slice(&mut z);
+  // A Laplace law, the variance gamma at `ν = 1`: a normal times the root of a chi-square of two.
+  let draws = z.chunks(3).map(|z| 0.1 + 0.5 * z[0].hypot(z[1]) * z[2]);
+  let cusp = ndarray::Array1::from_iter(draws);
   group.bench_function("johnson_su_2k", |b| {
     b.iter(|| black_box(fit_johnson_su(skewed.view()).unwrap()))
   });
   group.bench_function("variance_gamma_2k", |b| {
     b.iter(|| black_box(fit_variance_gamma(skewed.view()).unwrap()))
+  });
+  group.bench_function("variance_gamma_cusp_20k", |b| {
+    b.iter(|| black_box(fit_variance_gamma(cusp.view()).unwrap()))
   });
   group.bench_function("skew_t_2k", |b| {
     b.iter(|| black_box(fit_skew_t(skewed.view()).unwrap()))

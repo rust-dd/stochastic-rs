@@ -1,6 +1,8 @@
 //! Variance-gamma maximum likelihood through the Bessel-form density, searched in the law's
 //! deviation, its order `1/ν − ½`, its drift's share of the variance and its mean.
 
+use std::iter::successors;
+
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -23,23 +25,28 @@ use crate::optim::search::AT_LIMIT;
 use crate::optim::search::Coordinate;
 use crate::optim::search::LOGIT;
 use crate::optim::search::NO_VALUE;
+use crate::optim::search::approach;
 use crate::optim::search::by_differences;
 use crate::optim::search::descend;
 use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most, each from the last one's end or `μ` moved from it. A
-/// fit with a move left then keeps a bound its last search named, and else reads `not stationary`.
+/// Searches after the first stage at most, then as many rounds of refits and a fifth read only to
+/// word a fit with a move left: a bound its last search named, or else `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
 /// it gives; above, the law's skewness is within `2√ν = 2.5e-4` of the normal's, its kurtosis `6ν`.
 const ORDER: (f64, f64) = (-18.0, 18.0);
 
-/// Observations a scan for `μ` reads on each side of the best one, and at most as many evenly
-/// through the sample first: up to 1,282 likelihoods where neither climb moves, at any size.
+/// Observations a scan for `μ` reads on each side of the best one with the law held, and at most
+/// as many evenly through the sample first: up to 1,282 likelihoods where neither climb moves.
 const REACH: usize = 256;
+
+/// Seats either side of the lowest whose law a round of refits reads, four times as many in all
+/// at most; the seats four and sixteen times as far from the first are read besides.
+const REFITS: usize = 16;
 
 /// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
 /// most two: the likelihood's curvature in `μ` has no bound at an observation.
@@ -82,11 +89,11 @@ pub struct VarianceGammaFit {
   pub bic: f64,
   /// Number of observations.
   pub nobs: usize,
-  /// Iterations of the simplexes and of every L-BFGS polish and refit at a limit. A scan for `μ`
-  /// (`ν ≥ ⅔`) reads the likelihood at up to 1,282 observations besides, more where it moves on.
+  /// Refits are counted. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves
+  /// on, and a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
-  /// observation a scan reads is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
+  /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
   pub converged: bool,
   /// `converged`, or why not: `not stationary`, `stopped at the bound of sigma` (a gamma law),
   /// `nu is not identified` (the normal law within `5e-3`), `stopped at the bound of nu` (`ν = 2`)…
@@ -189,6 +196,72 @@ pub(super) fn seat(
   (best.0, cusps[best.1])
 }
 
+/// The place of the lowest refit beside `centre`, each seat's read once by `refit` from its inner
+/// neighbour's: on from each lower one until `reach` are read on both its sides, or `most` here.
+pub(super) fn climb<L>(
+  read: &mut [Option<(f64, L)>],
+  centre: usize,
+  (reach, most): (usize, usize),
+  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
+) -> usize {
+  let last = read.len() - 1;
+  let (mut best, mut left) = (centre, most);
+  loop {
+    let (down, up) = (best.saturating_sub(reach), (best + reach).min(last));
+    let below = (down..best).rev().map(|place| (place, place + 1));
+    let above = (best + 1..=up).map(|place| (place, place - 1));
+    for (place, inner) in [(best, best)].into_iter().chain(below).chain(above) {
+      if read[place].is_some() {
+        continue;
+      }
+      if left == 0 {
+        break;
+      }
+      let fitted = refit(place, read[inner].as_ref().map(|(_, law)| (inner, law)));
+      read[place] = Some(fitted);
+      left -= 1;
+    }
+    let cost = |place: usize| {
+      read[place]
+        .as_ref()
+        .map_or(f64::INFINITY, |(cost, _)| *cost)
+    };
+    let next = (down..=up).fold(
+      best,
+      |low, place| if cost(place) < cost(low) { place } else { low },
+    );
+    if next == best || left == 0 {
+      return next;
+    }
+    best = next;
+  }
+}
+
+/// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
+/// `reach` either side and `most` in all, and the two `4^k reach ≤ far` places off for `k ≥ 1`.
+fn refit_round<L>(
+  read: &mut [Option<(f64, L)>],
+  nearest: usize,
+  (reach, most, far): (usize, usize, usize),
+  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
+) -> usize {
+  let strides = successors(Some(4 * reach), |step| Some(4 * step));
+  let rungs = strides.take_while(|step| *step <= far).flat_map(|step| {
+    let above = Some(nearest + step).filter(|place| *place < read.len());
+    [nearest.checked_sub(step), above]
+  });
+  let rungs = rungs.flatten().collect::<Vec<_>>();
+  for place in &rungs {
+    if read[*place].is_none() {
+      read[*place] = Some(refit(*place, None));
+    }
+  }
+  let best = climb(read, nearest, (reach, most), &mut refit);
+  let low = |place: usize| read[place].as_ref().map_or(NO_VALUE, |(low, _)| *low);
+  let lower = |a: usize, b: usize| if low(b) < low(a) { b } else { a };
+  rungs.into_iter().fold(best, lower)
+}
+
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_variance_gamma<T: FloatExt>(
@@ -234,113 +307,196 @@ pub fn fit_variance_gamma<T: FloatExt>(
   // Where a first step of the mean is no other double, `μ` is held on one in every search.
   let floats = mean + first_step(sd) != mean;
   let mut natural = placed(&stage);
+  // The first stage's starts in the held chart: where a seat's refit has no law to begin from.
+  let cold = centre.iter().chain(&face).map(|start| start[..3].to_vec());
+  let cold = cold.collect::<Vec<_>>();
+  // Each seat's refit that a round has read, its cost and its law: a seat is refitted once a fit.
+  let mut read = vec![None::<(f64, [f64; 3])>; cusps.len()];
   // The last search's stop, and what it held the location by.
   let (mut stop, mut last) = (None, None::<Location>);
-  for round in 0..=ROUNDS {
-    let here = cost(natural);
-    let [sigma, nu, theta, mu] = natural;
-    let seated = last == Some(Location::Seated);
-    // A step of the order moves the law's mean by `θ/2` at a held `μ`, and `μ` by as much at a
-    // held mean: the mean's chart is searched first, and from `ROUGH` the location's own after it.
-    let location = if floats && (nu < ROUGH || (nu < 1.0 && last.is_none())) {
-      Location::Mean
-    } else if floats && nu < 1.0 && (mu < ends.0 || mu > ends.1) {
-      Location::Beyond
-    } else {
-      Location::Seated
-    };
-    // A point that stays where its search held the location has that search's verdict.
-    if last == Some(location) && !seated {
-      break;
-    }
-    // `μ` moves at the law's mean: the drift takes up what the location gives.
-    let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
-    // An observation is taken from a held `μ` where it is lower by the bar, and before that where
-    // it is lower at all or, from `ν = 1`, the maximum in `μ` being on one, within the bar.
-    let slack = match (seated, nu < 1.0) {
-      (true, _) => -bar(here, n),
-      (false, true) => 0.0,
-      (false, false) => bar(here, n),
-    };
-    // Where the maximum in `μ` can be on an observation, the best of those the scan reads.
-    let peak = || {
-      let near = cusps.partition_point(|v| *v < mu);
-      let (low, at) = seat(&cusps, near, REACH, |v| cost(moved(v)));
-      (low < here + slack).then_some(at)
-    };
-    let along = |u: &[f64]| Some(cost(moved(mu + sd * u[0]))).filter(|c| *c < NO_VALUE);
-    let axis = [Axis {
-      low: f64::NEG_INFINITY,
-      high: f64::INFINITY,
-      scale: 1.0,
-    }];
-    let stepped = || {
-      let read = beside(along, &[0.0], &axis, n);
-      (read.gain > read.bar()).then(|| mu + sd * read.best[0])
-    };
-    let to = if location == Location::Seated {
-      Some(match (nu >= ROUGH).then(peak).flatten() {
-        Some(to) => to,
-        None if !seated => mu,
-        None => match stepped() {
-          Some(to) => to,
-          None => break,
-        },
-      })
-    } else {
-      None
-    };
-    // Out of searches with a move left: a bound the last search named keeps its word.
-    if round == ROUNDS {
-      if !matches!(stop, Some(Stop::Bound(_))) {
-        stop = Some(Stop::NotStationary);
+  // The searches as they end with the law held for a scan, then on from there with the seats
+  // compared by the law refitted at each: no round moves but to a lower point.
+  for refits in [false, true] {
+    let mut began = !refits;
+    for round in 0..=ROUNDS {
+      let here = cost(natural);
+      let [sigma, nu, theta, mu] = natural;
+      let seated = last == Some(Location::Seated);
+      // A step of the order moves the law's mean by `θ/2` at a held `μ`, and `μ` by as much at a
+      // held mean: the mean's chart is searched first, and from `ROUGH` the location's own after.
+      let location = if floats && (nu < ROUGH || (nu < 1.0 && last.is_none())) {
+        Location::Mean
+      } else if floats && nu < 1.0 && (mu < ends.0 || mu > ends.1) {
+        Location::Beyond
+      } else {
+        Location::Seated
+      };
+      let searched = last == Some(location);
+      // From `ROUGH`, a point its search held on a double or left past the sample's end.
+      let refitted = refits && searched && location != Location::Mean && nu >= ROUGH;
+      // A point that stays where its search held the location has that search's verdict, and
+      // the refits begin from no other point than one they read.
+      if !refitted && ((searched && !seated) || !began) {
+        break;
       }
-      break;
+      // `μ` moves at the law's mean: the drift takes up what the location gives.
+      let moved = |to: f64| [sigma, nu, theta + (mu - to), to];
+      // An observation is taken from a held `μ` where it is lower by the bar, and before that
+      // where it is lower at all or, from `ν = 1`, the maximum in `μ` being on one, within the bar.
+      let slack = match (seated, nu < 1.0) {
+        (true, _) => -bar(here, n),
+        (false, true) => 0.0,
+        (false, false) => bar(here, n),
+      };
+      // Where the maximum in `μ` can be on an observation, the best of those the scan reads.
+      let near = cusps.partition_point(|v| *v < mu);
+      let peak = || {
+        let (low, at) = seat(&cusps, near, REACH, |v| cost(moved(v)));
+        (low < here + slack).then_some(at)
+      };
+      let below = near.saturating_sub(1);
+      let nearer = near == cusps.len() || mu - cusps[below] <= cusps[near] - mu;
+      let nearest = if nearer { below } else { near };
+      // The size the likelihood varies on along `μ` beside a refitted point, in deviations: the
+      // spacing of the observations there. Before the refits it is the deviation, as under `ROUGH`.
+      let (lower, upper) = (nearest.saturating_sub(1), nearest + 1);
+      let spacing = 0.5 * (cusps[upper.min(cusps.len() - 1)] - cusps[lower]) / sd;
+      let along = |u: &[f64]| Some(cost(moved(mu + sd * u[0]))).filter(|c| *c < NO_VALUE);
+      let axis = [Axis {
+        low: f64::NEG_INFINITY,
+        high: f64::INFINITY,
+        scale: if refitted { spacing } else { 1.0 },
+      }];
+      let stepped = || {
+        let read = beside(along, &[0.0], &axis, n);
+        (read.gain > read.bar()).then(|| mu + sd * read.best[0])
+      };
+      // The lowest refit of a round, a climbed seat's from its inner neighbour's refit and
+      // another's from the law in hand.
+      let lowest = refitted.then(|| {
+        let mut steps = 0;
+        let mut fit = |place: usize, from: Option<(usize, &[f64; 3])>| {
+          let [sigma, nu, theta, mu] = from.map_or(natural, |(inner, law)| {
+            [law[0], law[1], law[2], cusps[inner]]
+          });
+          let to = cusps[place];
+          let profile = |q: &[f64]| {
+            let [sigma, nu, theta] = law(q);
+            cost([sigma, nu, theta, to])
+          };
+          // Where the law has no value at the seat, the first stage's best start.
+          let warm = point([sigma, nu, theta + (mu - to)]);
+          let starts = if profile(&warm) < NO_VALUE {
+            vec![warm]
+          } else {
+            cold.clone()
+          };
+          let (at, taken, _) = approach(profile, by_differences, &starts, &held);
+          steps += taken;
+          let [sigma, nu, theta] = law(&at);
+          (cost([sigma, nu, theta, to]), [sigma, nu, theta])
+        };
+        if cusps[nearest] == mu {
+          read[nearest] = Some((here, [sigma, nu, theta]));
+        }
+        let place = refit_round(&mut read, nearest, (REFITS, 4 * REFITS, REACH), &mut fit);
+        let (low, fitted) = read[place].expect("a seat read");
+        (low, cusps[place], fitted, steps)
+      });
+      // The location a search holds next, the law it starts from, and whether it frees the
+      // location: under `ν = 1` the likelihood is differentiable in it beside a refitted point.
+      let to = match (location, lowest) {
+        (_, Some((low, at, fitted, steps))) => {
+          iterations += steps;
+          if low < here - bar(here, n) {
+            Some((at, fitted, false))
+          } else if let Some(to) = (location == Location::Seated).then(stepped).flatten() {
+            let [sigma, nu, drift, _] = moved(to);
+            Some((to, [sigma, nu, drift], floats && nu < 1.0))
+          } else {
+            break;
+          }
+        }
+        (Location::Seated, None) => {
+          let to = match (nu >= ROUGH).then(peak).flatten() {
+            Some(to) => to,
+            None if !seated => mu,
+            None => match stepped() {
+              Some(to) => to,
+              None => break,
+            },
+          };
+          let [sigma, nu, drift, _] = moved(to);
+          Some((to, [sigma, nu, drift], false))
+        }
+        _ => None,
+      };
+      // Out of searches with a move left: a bound the last search named keeps its word.
+      if round == ROUNDS {
+        if !matches!(stop, Some(Stop::Bound(_))) {
+          stop = Some(Stop::NotStationary);
+        }
+        break;
+      }
+      let found = if let Some((to, from, true)) = to {
+        let mut start = point(from);
+        start.push((to + from[2] - mean) / sd);
+        let [s, a, r] = coordinates(sd);
+        let freed = [s, a, r, Coordinate::location(start[3], spacing)];
+        let start = [start];
+        let found = minimise(joint, by_differences, &[&start], &[], &freed, &[], n);
+        natural = placed(&found.at);
+        found
+      } else if let Some((to, from, _)) = to {
+        let start = [point(from)];
+        let profile = |q: &[f64]| {
+          let [sigma, nu, theta] = law(q);
+          cost([sigma, nu, theta, to])
+        };
+        let found = minimise(profile, by_differences, &[&start], &[], &held, &[], n);
+        let [sigma, nu, theta] = law(&found.at);
+        natural = [sigma, nu, theta, to];
+        found
+      } else if location == Location::Beyond {
+        let (end, side) = if mu < ends.0 {
+          (ends.0, -1.0)
+        } else {
+          (ends.1, 1.0)
+        };
+        let outside = |q: &[f64]| {
+          let [sigma, nu, theta] = law(q);
+          cost([sigma, nu, theta, end + side * sd * q[3].exp()])
+        };
+        let mut start = point([sigma, nu, theta]);
+        start.push(((mu - end).abs() / sd).ln().clamp(-DISTANCE, DISTANCE));
+        let start = [start];
+        let found = minimise(outside, by_differences, &[&start], &[], &past, &[], n);
+        let [sigma, nu, theta] = law(&found.at);
+        // Within a first step of the distance's low end the location is the end itself.
+        let to = if rests(found.at[3] + DISTANCE, 0.0, 1.0) {
+          end
+        } else {
+          end + side * sd * found.at[3].exp()
+        };
+        natural = [sigma, nu, theta, to];
+        found
+      } else {
+        let mut start = point([sigma, nu, theta]);
+        start.push((mu + theta - mean) / sd);
+        let start = [start];
+        let found = minimise(joint, by_differences, &[&start], &[], &chart, &[], n);
+        natural = placed(&found.at);
+        found
+      };
+      iterations += found.iterations;
+      began = true;
+      let by = if to.is_some() {
+        Location::Seated
+      } else {
+        location
+      };
+      (stop, last) = (Some(found.stop), Some(by));
     }
-    let found = if let Some(to) = to {
-      let [_, _, drift, _] = moved(to);
-      let start = [point([sigma, nu, drift])];
-      let profile = |q: &[f64]| {
-        let [sigma, nu, theta] = law(q);
-        cost([sigma, nu, theta, to])
-      };
-      let found = minimise(profile, by_differences, &[&start], &[], &held, &[], n);
-      let [sigma, nu, theta] = law(&found.at);
-      natural = [sigma, nu, theta, to];
-      found
-    } else if location == Location::Beyond {
-      let (end, side) = if mu < ends.0 {
-        (ends.0, -1.0)
-      } else {
-        (ends.1, 1.0)
-      };
-      let outside = |q: &[f64]| {
-        let [sigma, nu, theta] = law(q);
-        cost([sigma, nu, theta, end + side * sd * q[3].exp()])
-      };
-      let mut start = point([sigma, nu, theta]);
-      start.push(((mu - end).abs() / sd).ln().clamp(-DISTANCE, DISTANCE));
-      let start = [start];
-      let found = minimise(outside, by_differences, &[&start], &[], &past, &[], n);
-      let [sigma, nu, theta] = law(&found.at);
-      // Within a first step of the distance's low end the location is the end itself.
-      let to = if rests(found.at[3] + DISTANCE, 0.0, 1.0) {
-        end
-      } else {
-        end + side * sd * found.at[3].exp()
-      };
-      natural = [sigma, nu, theta, to];
-      found
-    } else {
-      let mut start = point([sigma, nu, theta]);
-      start.push((mu + theta - mean) / sd);
-      let start = [start];
-      let found = minimise(joint, by_differences, &[&start], &[], &chart, &[], n);
-      natural = placed(&found.at);
-      found
-    };
-    iterations += found.iterations;
-    (stop, last) = (Some(found.stop), Some(location));
   }
   let mut stop = stop.expect("a search follows the first stage");
   // The order's far end is the normal law of the sample's mean and deviation: it is read as that
