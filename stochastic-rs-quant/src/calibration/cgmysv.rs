@@ -239,7 +239,7 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
     )?;
     let fit = fit.with_iterations(iterations);
     Ok(match stop {
-      Some(j) => fit.at_bound(NAMES[j]),
+      Some(j) => fit.at_bound(NAMES[j], &fitted.market),
       None => fit,
     })
   }

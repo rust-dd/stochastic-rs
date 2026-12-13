@@ -89,7 +89,7 @@ pub fn calibrate_ssvi<T: RealExt>(
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
   report
     .fit(params, &market, &model, &LossMetric::ALL, Vec::new())
-    .projected(&["rho", "eta", "gamma"], &before, &after)
+    .projected(&["rho", "eta", "gamma"], (&before, &after), &market)
 }
 
 #[derive(Clone, Debug)]
