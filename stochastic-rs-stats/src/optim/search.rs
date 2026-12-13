@@ -43,7 +43,8 @@ const STEP: f64 = 0.1;
 /// point is up to `7e-11` above the minimum, `1.2e-5` model-based standard errors.
 const SPREAD: f64 = 1e-11;
 
-/// The spread where a finisher always follows, which takes the point the rest of the way.
+/// The spread where a finisher or a search always follows, which takes the point the rest of
+/// the way.
 const FINISHED_SPREAD: f64 = 1e-9;
 
 /// Searches from the point of a gain the check found, `fit_mle`'s count.
@@ -188,8 +189,30 @@ pub(crate) fn descend(
   starts: &[Vec<f64>],
   coordinates: &[Coordinate],
 ) -> (Vec<f64>, usize, bool) {
+  stage(objective, finish, starts, coordinates, SPREAD)
+}
+
+/// [`descend`] stopped at the spread a finisher follows, with none: a point to compare, which a
+/// search takes the rest of the way where it is kept.
+pub(crate) fn approach(
+  objective: impl Fn(&[f64]) -> f64,
+  finish: impl Finish,
+  starts: &[Vec<f64>],
+  coordinates: &[Coordinate],
+) -> (Vec<f64>, usize, bool) {
+  stage(objective, finish, starts, coordinates, FINISHED_SPREAD)
+}
+
+/// The simplex alone from the best of `starts` to `spread`, the finisher only where it capped.
+fn stage(
+  objective: impl Fn(&[f64]) -> f64,
+  finish: impl Finish,
+  starts: &[Vec<f64>],
+  coordinates: &[Coordinate],
+  spread: f64,
+) -> (Vec<f64>, usize, bool) {
   let boxed = boxed(&objective, coordinates);
-  let stop = (Spread::Absolute(SPREAD), false);
+  let stop = (Spread::Absolute(spread), false);
   let start = best_start(starts, &boxed).expect("a non-empty starting grid");
   descent(&boxed, &finish, start, coordinates, (stop, CAP))
 }

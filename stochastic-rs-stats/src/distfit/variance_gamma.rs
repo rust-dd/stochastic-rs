@@ -25,6 +25,7 @@ use crate::optim::search::AT_LIMIT;
 use crate::optim::search::Coordinate;
 use crate::optim::search::LOGIT;
 use crate::optim::search::NO_VALUE;
+use crate::optim::search::approach;
 use crate::optim::search::by_differences;
 use crate::optim::search::descend;
 use crate::optim::search::minimise;
@@ -390,7 +391,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
           } else {
             cold.clone()
           };
-          let (at, taken, _) = descend(profile, by_differences, &starts, &held);
+          let (at, taken, _) = approach(profile, by_differences, &starts, &held);
           steps += taken;
           let [sigma, nu, theta] = law(&at);
           (cost([sigma, nu, theta, to]), [sigma, nu, theta])
