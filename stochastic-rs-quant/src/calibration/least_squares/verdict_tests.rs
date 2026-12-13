@@ -164,7 +164,7 @@ fn a_fit_without_a_point_or_with_a_flat_jacobian_is_never_exact() {
 /// One residual at the point, eight for a column whose cosine is over the bound and thirty rungs.
 #[test]
 fn the_check_spends_at_most_its_bound_and_one_evaluation_at_a_minimum() {
-  let bound = |dimension: usize| 1 + 8 * dimension + 30;
+  let bound = |dimension: usize| 1 + 8 * dimension + 35;
   let mut optimum = tests::Rosenbrock::new();
   optimum.set_params(ndarray::array![1.0, 1.0].view());
   let (_, rested) = minimize(optimum, LmOptions::default());

@@ -25,9 +25,9 @@ pub(super) const STATIONARY: f64 = 3e-3;
 /// overshoots where a bound's map bends the residual.
 const STEP_LADDER: [f64; 4] = [1.0, 0.25, 0.0625, 0.015625];
 
-/// The dampings `σ₁²·4⁻ᵏ` of the path's steps: from a sixty-fifth of the strongest direction's
-/// Gauss–Newton step, near the ladder's last share, to the whole step of each one above `σ₁√ε`.
-const RUNGS: RangeInclusive<i32> = -3..=26;
+/// The dampings `σ₁²·4⁻ᵏ` of the path's steps: `pred(λ) ≤ 2·4ᵏ‖r‖²` clears `9e-6·‖r‖²` only from
+/// `k = −8`, and at `k = 26` each direction above `σ₁√ε` takes its whole Gauss–Newton step.
+const RUNGS: RangeInclusive<i32> = -8..=26;
 
 /// The pricers' relative accuracy, the Fourier integrals' own tolerance: an rmse this share of
 /// the quotes' root mean square is noise, and its angle to the Jacobian means nothing.
