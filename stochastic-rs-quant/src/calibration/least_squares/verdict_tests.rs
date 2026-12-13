@@ -1,6 +1,7 @@
 use super::in_box::tests::folded;
 use super::in_box::tests::outward;
 use super::*;
+use crate::calibration::stencil::room;
 
 /// `r = [(a − 1) + (b − 1), ε(b − 1) + 1, (a − 1)² + (b − 1)²]`: at `(1, 1)` the columns `(1, 0)`
 /// and `(1, ε)` meet the residual `(0, 1)` at cosines 0 and `ε`, and it lies in their span.
@@ -84,6 +85,78 @@ fn a_valley_no_column_runs_along_is_not_stationary() {
   assert_eq!(report.message(), "not stationary");
 }
 
+/// `Valley` with a third coordinate `c` beside the first, `θ = −|c|` folded at a cap of 0 and
+/// started `gap` under it: `r₁ = (a − 1) + (b − 1) + (θ + gap)` is 0 there, and so is `c`'s slope.
+struct Jammed {
+  x: Array1<f64>,
+  gap: f64,
+}
+
+impl LeastSquaresProblem for Jammed {
+  fn set_params(&mut self, x: ArrayView1<f64>) {
+    self.x.assign(&x);
+  }
+
+  fn params(&self) -> Array1<f64> {
+    self.x.clone()
+  }
+
+  fn residuals(&mut self) -> Option<Array1<f64>> {
+    let (a, b, theta) = (self.x[0] - 1.0, self.x[1] - 1.0, -self.x[2].abs());
+    Some(ndarray::array![
+      a + b + (theta + self.gap),
+      SLANT * b + 1.0,
+      a * a + b * b
+    ])
+  }
+
+  fn jacobian(&self) -> Option<Array2<f64>> {
+    let (a, b) = (self.x[0] - 1.0, self.x[1] - 1.0);
+    let fold = if self.x[2] > 0.0 { -1.0 } else { 1.0 };
+    Some(ndarray::array![
+      [1.0, 1.0, fold],
+      [0.0, SLANT, 0.0],
+      [2.0 * a, 2.0 * b, 0.0]
+    ])
+  }
+}
+
+fn capped_rooms(x: ArrayView1<f64>) -> Room {
+  let values = ndarray::array![x[0], x[1], -x[2].abs()];
+  let free = (f64::NEG_INFINITY, f64::INFINITY);
+  let folds = ndarray::array![1.0, 1.0, if x[2] > 0.0 { -1.0 } else { 1.0 }];
+  room(
+    &values,
+    &[free, free, (f64::NEG_INFINITY, 0.0)],
+    folds.view(),
+  )
+}
+
+/// `1e-9` under the cap every path step carries `c` over it and the fold turns `r₁` back; the
+/// path holds `c` and steps over the valley's own columns. A quarter under, `c` stays in its box.
+#[test]
+fn a_valley_jammed_beside_a_cap_is_not_stationary() {
+  let options = LmOptions {
+    tolerance: Some(1e3),
+    ..LmOptions::default()
+  };
+  for gap in [1e-9, 0.25] {
+    let start = ndarray::array![1.0, 1.0, -gap];
+    let jammed = Jammed {
+      x: start.clone(),
+      gap,
+    };
+    let (fitted, report) = minimize_in_box(jammed, options.clone(), capped_rooms);
+    assert!(report.solver_converged(), "{gap}: {report:?}");
+    assert_eq!(fitted.x, start, "{gap}");
+    assert!(
+      !report.converged && report.stationarity > STATIONARY,
+      "{gap}: {report:?}"
+    );
+    assert_eq!(report.message(), "not stationary", "{gap}");
+  }
+}
+
 /// One iteration is the cap and the step onto the minimum: the solver has not stopped itself.
 #[test]
 fn a_minimum_reached_at_the_cap_is_converged() {
@@ -161,7 +234,8 @@ fn a_fit_without_a_point_or_with_a_flat_jacobian_is_never_exact() {
   );
 }
 
-/// One residual at the point, eight for a column whose cosine is over the bound and thirty rungs.
+/// One residual at the point, eight for a column whose cosine is over the bound and
+/// thirty-five rungs.
 #[test]
 fn the_check_spends_at_most_its_bound_and_one_evaluation_at_a_minimum() {
   let bound = |dimension: usize| 1 + 8 * dimension + 35;
