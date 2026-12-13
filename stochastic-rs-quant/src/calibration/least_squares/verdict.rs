@@ -98,7 +98,8 @@ impl<P: LeastSquaresProblem> Objective<P> {
   ///
   /// $$
   /// s(\lambda)=-V\,\mathrm{diag}\Big(\frac{\sigma_i}{\sigma_i^2+\lambda}\Big)U^\top r,\qquad
-  /// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\,\frac{\sigma_i^2(\sigma_i^2+2\lambda)}{(\sigma_i^2+\lambda)^2}
+  /// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\,
+  /// \frac{\sigma_i^2(\sigma_i^2+2\lambda)}{(\sigma_i^2+\lambda)^2}
   /// $$
   fn path(&self, x: &Array1<f64>, r: &Array1<f64>, j: &Array2<f64>) -> f64 {
     let cost = r.dot(r);

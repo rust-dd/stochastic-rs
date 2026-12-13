@@ -2,8 +2,8 @@ use super::in_box::tests::folded;
 use super::in_box::tests::outward;
 use super::*;
 
-/// `r = [(a − 1) + (b − 1), ε(b − 1) + 1, (a − 1)² + (b − 1)²]`: at `(1, 1)` the columns `(1, 0)` and
-/// `(1, ε)` meet the residual `(0, 1)` at cosines 0 and `ε`, and it lies in their span.
+/// `r = [(a − 1) + (b − 1), ε(b − 1) + 1, (a − 1)² + (b − 1)²]`: at `(1, 1)` the columns `(1, 0)`
+/// and `(1, ε)` meet the residual `(0, 1)` at cosines 0 and `ε`, and it lies in their span.
 struct Valley {
   x: Array1<f64>,
 }
@@ -98,7 +98,7 @@ fn a_minimum_reached_at_the_cap_is_converged() {
   assert_eq!((report.message(), report.checked), ("converged", 1));
 }
 
-/// A cap, a budget and a failed trial: three stops that are not the solver's own, short of a minimum.
+/// A cap, a budget and a failed trial: stops that are not the solver's own, short of a minimum.
 fn stops() -> [(SolverStop, LmReport); 3] {
   let stopped = |options: LmOptions, fail_at: Option<usize>| {
     let mut problem = tests::Rosenbrock::new();

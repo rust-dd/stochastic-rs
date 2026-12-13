@@ -96,7 +96,7 @@ pub struct LmReport {
   /// Residual evaluations, the budget's unit: the solve's, which the budget bounds, and `checked`.
   pub evaluations: usize,
   /// Those of `evaluations` the first-order check at the returned point made, outside the budget:
-  /// at most `1 + 8p + 30` for `p` coordinates, none past the first at a minimum.
+  /// at most `1 + 8p + 30` for `p` coordinates, one where the residual is normal to every column.
   pub checked: usize,
   /// Stepper iterations, one that rejects its trial included: the cap's unit.
   pub iterations: usize,
@@ -105,9 +105,8 @@ pub struct LmReport {
   pub started: bool,
   /// The fit stopped where `‖Dx‖ ≤ ε‖r‖`: no step the size of `x` moves a residual's last bit.
   pub flat: bool,
-  /// The first-order reading at the returned point: MINPACK's `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the
-  /// columns a step lowers the cost along, or the root of the share a path step lowers it by; NaN
-  /// where it could not be evaluated.
+  /// The first-order reading at the returned point: `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the columns a
+  /// step lowers the cost along, or the root of the share a path step lowers it by; NaN if unread.
   pub stationarity: f64,
 }
 
