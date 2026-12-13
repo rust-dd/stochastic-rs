@@ -31,7 +31,7 @@ pub(crate) fn reseat(units: &mut [f64], cosines: &[f64]) -> Option<usize> {
 }
 
 /// `minimize`, restarted from `reseated`'s start up to `MAX_RESEATS` times on one iteration budget;
-/// the last pass, its report, every pass's iterations and the coordinate it still stops on, if any.
+/// the last pass, its report, every pass's iterations and the coordinate `reseated` names there.
 pub(crate) fn minimize_reseated<P: LeastSquaresProblem, S>(
   problem: P,
   lm: &LmOptions,
@@ -42,14 +42,12 @@ pub(crate) fn minimize_reseated<P: LeastSquaresProblem, S>(
   let (mut fitted, mut report) = minimize(problem, lm.clone());
   let (mut iterations, mut restarts) = (report.iterations, 0);
   loop {
-    let bound = report
-      .solver_converged()
-      .then(|| reseated(&mut fitted))
-      .flatten();
+    let bound = report.started.then(|| reseated(&mut fitted)).flatten();
     let Some((start, coordinate)) = bound else {
       return (fitted, report, iterations, None);
     };
-    if restarts == MAX_RESEATS {
+    // Only the solver's own stop restarts: a pass a limit cut short has spent what a restart needs.
+    if !report.solver_converged() || restarts == MAX_RESEATS {
       return (fitted, report, iterations, Some(coordinate));
     }
     let left = cap.saturating_sub(iterations);
