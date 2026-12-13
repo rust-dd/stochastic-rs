@@ -57,7 +57,7 @@ thread_local! {
 
 /// The bounds' side of a fit: the set held on its bounds through one solve, and what ends it.
 pub(super) struct Bounds {
-  rooms: Rooms,
+  pub(super) rooms: Rooms,
   /// The coordinates on a bound, their columns zero: the scaling matrix diagonal in the set.
   active: RefCell<Vec<bool>>,
   /// The set and the cost at the iterate whose set is not `active`, which stopped the solve.

@@ -51,6 +51,67 @@ pub(crate) fn boxed_stop(
   squares_stop(cost, at, boxed, floor, STATIONARY * STATIONARY, search)
 }
 
+/// The Levenberg–Marquardt steps from a point over the columns `free`, `Ĵ = UΣVᵀ` those columns
+/// of the Jacobian at unit norm.
+///
+/// $$
+/// s(\lambda)=-V\,\mathrm{diag}\Big(\frac{\sigma_i}{\sigma_i^2+\lambda}\Big)U^\top r,\qquad
+/// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\,
+/// \frac{\sigma_i^2(\sigma_i^2+2\lambda)}{(\sigma_i^2+\lambda)^2}
+/// $$
+struct Steps<'a> {
+  free: Vec<usize>,
+  norms: &'a [f64],
+  sigma: Array1<f64>,
+  along: Array1<f64>,
+  vt: Array2<f64>,
+}
+
+impl<'a> Steps<'a> {
+  /// `None` where the factorisation fails.
+  fn over(j: &Array2<f64>, r: &Array1<f64>, norms: &'a [f64], free: Vec<usize>) -> Option<Self> {
+    let unit = Array2::from_shape_fn((j.nrows(), free.len()), |(row, c)| {
+      j[[row, free[c]]] / norms[free[c]]
+    });
+    let (u, sigma, vt) = svd_thin(unit.view())?;
+    let along = u.t().dot(r);
+    Some(Self {
+      free,
+      norms,
+      sigma,
+      along,
+      vt,
+    })
+  }
+
+  /// The damping of rung `k`, `σ₁²·4⁻ᵏ`.
+  fn damping(&self, rung: i32) -> f64 {
+    let top = f64::max_or_nan_fold(self.sigma.iter().copied());
+    top * top * 4f64.powi(-rung)
+  }
+
+  fn weights(&self, damping: f64) -> impl Iterator<Item = (f64, f64)> + '_ {
+    let terms = self.sigma.iter().zip(&self.along);
+    terms.map(move |(s, a)| (*s, s * a / (s * s + damping)))
+  }
+
+  fn predicted(&self, damping: f64) -> f64 {
+    let terms = self.weights(damping);
+    terms.map(|(s, w)| w * w * (s * s + 2.0 * damping)).sum()
+  }
+
+  /// `x` moved by the step at `damping`.
+  fn from(&self, x: &Array1<f64>, damping: f64) -> Array1<f64> {
+    let weights = self.weights(damping).map(|(_, w)| w);
+    let step = self.vt.t().dot(&weights.collect::<Array1<f64>>());
+    let mut moved = x.clone();
+    for (c, column) in self.free.iter().enumerate() {
+      moved[*column] -= step[c] / self.norms[*column];
+    }
+    moved
+  }
+}
+
 impl<P: LeastSquaresProblem> Objective<P> {
   /// The first-order reading at `x`, whatever stopped the solve there: [`columns`](Self::columns),
   /// and where they pass the root of [`path`](Self::path); NaN where `x` has no rows.
@@ -94,13 +155,7 @@ impl<P: LeastSquaresProblem> Objective<P> {
   }
 
   /// The largest share of `‖r‖²` a Levenberg–Marquardt step from `x` realises, for the valley no
-  /// column runs along; `Ĵ = UΣVᵀ` is the Jacobian over its nonzero columns, each at unit norm.
-  ///
-  /// $$
-  /// s(\lambda)=-V\,\mathrm{diag}\Big(\frac{\sigma_i}{\sigma_i^2+\lambda}\Big)U^\top r,\qquad
-  /// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\,
-  /// \frac{\sigma_i^2(\sigma_i^2+2\lambda)}{(\sigma_i^2+\lambda)^2}
-  /// $$
+  /// column runs along; in a box a coordinate a step would carry across its bound is held from it.
   fn path(&self, x: &Array1<f64>, r: &Array1<f64>, j: &Array2<f64>) -> f64 {
     let cost = r.dot(r);
     let norms = j
@@ -114,45 +169,48 @@ impl<P: LeastSquaresProblem> Objective<P> {
     if cost == 0.0 || live.is_empty() {
       return 0.0;
     }
-    let unit = Array2::from_shape_fn((j.nrows(), live.len()), |(row, c)| {
-      j[[row, live[c]]] / norms[live[c]]
-    });
-    let Some((u, sigma, vt)) = svd_thin(unit.view()) else {
+    let room = self.bounds.as_ref().map(|bounds| (bounds.rooms)(x.view()));
+    let Some(mut steps) = Steps::over(j, r, &norms, live) else {
       return f64::NAN;
     };
-    let along = u.t().dot(r);
-    let top = f64::max_or_nan_fold(sigma.iter().copied());
     let bar = STATIONARY * STATIONARY * cost;
-    let weight = |s: &f64, a: &f64, damping: f64| s * a / (s * s + damping);
-    let stepped = |damping: f64| {
-      let weights = sigma.iter().zip(&along).map(|(s, a)| weight(s, a, damping));
-      let step = vt.t().dot(&weights.collect::<Array1<f64>>());
-      let mut moved = x.clone();
-      for (c, column) in live.iter().enumerate() {
-        moved[*column] -= step[c] / norms[*column];
-      }
-      moved
-    };
-    let damping = |rung: i32| top * top * 4f64.powi(-rung);
     // A point its longest step leaves in place is on the model's minimum to its last bit.
-    if stepped(damping(*RUNGS.end())) == *x {
+    if steps.from(x, steps.damping(*RUNGS.end())) == *x {
       return 0.0;
     }
     let mut fall = 0.0_f64;
     // From the shortest step whose predicted fall clears the bar, four times less damping while
     // the cost falls: the prediction is no reading, the fall a step realises is.
-    for damping in RUNGS.map(damping) {
-      let terms = sigma.iter().zip(&along);
-      let predicted = terms
-        .map(|(s, a)| weight(s, a, damping).powi(2) * (s * s + 2.0 * damping))
-        .sum::<f64>();
-      if predicted <= bar {
+    for rung in RUNGS {
+      let moved = loop {
+        let damping = steps.damping(rung);
+        if steps.predicted(damping) <= bar {
+          break None;
+        }
+        let moved = steps.from(x, damping);
+        let inside = |c: &usize| {
+          let step = moved[*c] - x[*c];
+          room
+            .as_ref()
+            .is_none_or(|room| -room.down[*c] <= step && step <= room.up[*c])
+        };
+        let kept = steps.free.iter().copied().filter(inside);
+        let kept = kept.collect::<Vec<_>>();
+        if kept.len() == steps.free.len() {
+          break Some(moved);
+        }
+        if kept.is_empty() {
+          return fall / cost;
+        }
+        // The reduced step of the projected method: the rest step with that coordinate where it is.
+        match Steps::over(j, r, &norms, kept) {
+          Some(held) => steps = held,
+          None => return f64::NAN,
+        }
+      };
+      let Some(moved) = moved.filter(|moved| moved != x) else {
         continue;
-      }
-      let moved = stepped(damping);
-      if moved == *x {
-        continue;
-      }
+      };
       let gain = Residual::residual(&self, &moved).map_or(f64::NAN, |q| cost - q.dot(&q));
       if gain.is_nan() || gain <= 0.0 {
         break;
