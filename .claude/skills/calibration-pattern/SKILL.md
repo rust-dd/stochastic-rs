@@ -257,10 +257,14 @@ impl LeastSquaresProblem for XyzProblem<'_> {
 `report.calibrated` is the one Levenberg–Marquardt tail: it reprices for `loss` and
 `max_error`, takes `iterations` from the solve and answers a start the optimiser
 could not evaluate with `Err(QuantError::Optimizer)`. Its `converged` is read at the
-point the fit returns, whatever stopped the solve: the first-order check there (the
-columns' steps and the Levenberg–Marquardt path, `least_squares/verdict.rs`), or
-quotes repriced to `PRICER_ACCURACY`; `message` is `converged` then, and else the
-solver's stop. Another optimiser
+point the fit returns, whatever stopped the solve: quotes repriced to
+`PRICER_ACCURACY` first, or else the first-order check there (the columns' steps and
+the Levenberg–Marquardt path, `least_squares/verdict.rs`); `message` is `converged`
+then, and else the solver's stop. A bound reading comes after exactness
+(`Calibrated::at_bound`, which takes the quotes): a fit that does not reprice them
+and ends on a bound its calibrator names (`minimize_reseated`'s coordinate, a
+validity bound, a projection) is not converged and says `stopped at the bound of
+<name>`. Another optimiser
 calls `options.check(&[..])` with the knobs it cannot read and builds the result
 itself, `Calibrated::new(params, loss, converged)` with `.with_iterations(..)`,
 `.with_max_error(..)`, `.with_message(..)` and `.with_history(..)`; its `converged`
