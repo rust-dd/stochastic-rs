@@ -124,7 +124,7 @@ impl crate::traits::Calibrator for RoughHestonCalibrator {
       fitted.trail.into_entries(),
     )?;
     let fit = match held(fit.params, &self.cf) {
-      Some(name) => fit.at_bound(name),
+      Some(name) => fit.at_bound(name, &fitted.market),
       None => fit,
     };
     Ok(fit.with_diagnostics(self.cf))

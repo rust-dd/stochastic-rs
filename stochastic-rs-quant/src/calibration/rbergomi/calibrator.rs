@@ -344,7 +344,7 @@ fn slice_seed(base: u64, idx: usize, tau: f64) -> u64 {
 
 /// Why the Adam loop ended; the fit converged only on `config`'s own criterion.
 #[derive(Clone, Copy, PartialEq)]
-enum Exit {
+pub(super) enum Exit {
   StopLoss,
   Improvement,
   NoDescent,
@@ -352,11 +352,11 @@ enum Exit {
 }
 
 impl Exit {
-  fn message(self) -> &'static str {
+  pub(super) fn message(self) -> &'static str {
     match self {
       Exit::StopLoss => "loss reached stop_loss",
       Exit::Improvement => "improvement below improvement_tol",
-      Exit::NoDescent => "no descent step",
+      Exit::NoDescent => SolverStop::NoProgress.words(),
       Exit::Cap => SolverStop::IterationCap.words(),
     }
   }

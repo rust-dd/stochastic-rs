@@ -306,7 +306,7 @@ pub fn calibrate_svi<T: RealExt>(
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
   report
     .fit(params, &result.ws, &model, &LossMetric::ALL, Vec::new())
-    .projected(&names, &before, &after)
+    .projected(&names, (&before, &after), &result.ws)
 }
 
 /// Heuristic initial guess for SVI from data moments.

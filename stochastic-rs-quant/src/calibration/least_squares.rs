@@ -19,7 +19,6 @@ use basin::StepOutcome;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
-use stochastic_rs_distributions::RealExt;
 
 use crate::LossMetric;
 use crate::QuantError;
@@ -91,11 +90,14 @@ impl LmOptions {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LmReport {
-  /// The solver stopped at a stationary point, or at a fit [`settled`](Self::settled) as exact;
-  /// `message()` is `converged` exactly then.
+  /// The returned point is stationary, or a fit [`settled`](Self::settled) as exact, whatever
+  /// stopped the solve; `message()` is `converged` exactly then.
   pub converged: bool,
-  /// Residual evaluations, the budget's unit.
+  /// Residual evaluations, the budget's unit: the solve's, which the budget bounds, and `checked`.
   pub evaluations: usize,
+  /// Those of `evaluations` the first-order check at the returned point made, outside the budget:
+  /// at most `1 + 8p + 35` for `p` coordinates, one where the residual is normal to every column.
+  pub checked: usize,
   /// Stepper iterations, one that rejects its trial included: the cap's unit.
   pub iterations: usize,
   reason: SolverStop,
@@ -103,14 +105,10 @@ pub struct LmReport {
   pub started: bool,
   /// The fit stopped where `‖Dx‖ ≤ ε‖r‖`: no step the size of `x` moves a residual's last bit.
   pub flat: bool,
-  /// MINPACK's orthogonality measure `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the columns a step lowers
-  /// the cost along, where the solver stopped; NaN where it could not be evaluated, 0 otherwise.
+  /// The first-order reading at the returned point: `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the columns a
+  /// step lowers the cost along, or the root of the share a path step lowers it by; NaN if unread.
   pub stationarity: f64,
 }
-
-/// The shares of a column's Gauss–Newton step the first-order check tries: the whole step
-/// overshoots where a bound's map bends the residual.
-const STEP_LADDER: [f64; 4] = [1.0, 0.25, 0.0625, 0.015625];
 
 /// `Jⱼᵀr / (‖Jⱼ‖‖r‖)` per column, signed; 0 for a zero column or a zero residual.
 fn column_cosines(residuals: &Array1<f64>, jacobian: &Array2<f64>) -> Vec<f64> {
@@ -180,7 +178,7 @@ pub(crate) fn natural_cosines<P: LeastSquaresProblem>(
 
 impl LmReport {
   /// The fit as a `Calibrated`: loss and worst error of `model` against `market`, and this stop,
-  /// converged only if stationary or exact; `Optimizer` when the start left nothing to step from.
+  /// converged if its point is stationary or exact; `Optimizer` when the start left none.
   pub(crate) fn calibrated<P>(
     &self,
     params: P,
@@ -249,39 +247,6 @@ impl<P: LeastSquaresProblem> Objective<P> {
     }
     // Reusing the same coordinates preserves the surrogate's cached forward pass.
     model
-  }
-}
-
-impl<P: LeastSquaresProblem> Objective<P> {
-  /// The largest `|Jⱼᵀr| / (‖Jⱼ‖‖r‖)` at `x` over the columns with a share `t` of whose
-  /// Gauss–Newton step, to either side, `‖r‖²` falls by half the `t(2 − t)·cos²·‖r‖²` it predicts.
-  fn stationarity(&self, x: &Array1<f64>) -> f64 {
-    let rows = Residual::residual(&self, x).and_then(|r| Ok((r, Jacobian::jacobian(&self, x)?)));
-    let Ok((r, j)) = rows else {
-      return if self.flat.get() { 0.0 } else { f64::NAN };
-    };
-    let cost = r.dot(&r);
-    let lowers = |column: usize, step: f64, predicted: f64| {
-      let mut beside = x.clone();
-      beside[column] += step;
-      Residual::residual(&self, &beside).is_ok_and(|q| q.dot(&q) < cost - 0.5 * predicted)
-    };
-    let cosines = column_cosines(&r, &j).into_iter().enumerate();
-    f64::max_or_nan_fold(cosines.map(|(column, cosine)| {
-      // A bound or a kink leaves an angle no step can use; a wrong Jacobian leaves one that the
-      // step against its own sign can.
-      let step = cosine * cost.sqrt() / j.column(column).dot(&j.column(column)).sqrt();
-      let open = cosine.abs() > STATIONARY
-        && STEP_LADDER.iter().any(|share| {
-          let predicted = share * (2.0 - share) * cosine * cosine * cost;
-          lowers(column, -share * step, predicted) || lowers(column, share * step, predicted)
-        });
-      if open || cosine.is_nan() {
-        cosine.abs()
-      } else {
-        0.0
-      }
-    }))
   }
 }
 
@@ -400,6 +365,7 @@ fn drive<P: LeastSquaresProblem>(
       LmReport {
         converged: false,
         evaluations: 0,
+        checked: 0,
         iterations: 0,
         reason: SolverStop::Failed,
         started: false,
@@ -440,12 +406,13 @@ fn drive<P: LeastSquaresProblem>(
     }
     None => best,
   };
-  let stationarity = match reason == SolverStop::Converged {
+  let solved = objective.evaluations.get();
+  let stationarity = match started {
     true => objective.stationarity(&best),
     false => 0.0,
   };
   let flat = objective.flat.get();
-  let converged = reason == SolverStop::Converged && !flat && stationarity <= STATIONARY;
+  let converged = started && !flat && stationarity <= STATIONARY;
   let evaluations = objective.evaluations.get();
   let mut model = objective.model.into_inner();
   if flat && !started {
@@ -458,6 +425,7 @@ fn drive<P: LeastSquaresProblem>(
     LmReport {
       converged,
       evaluations,
+      checked: evaluations - solved,
       iterations,
       reason,
       started: started || flat,
@@ -554,3 +522,6 @@ pub(crate) mod checks;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod verdict_tests;

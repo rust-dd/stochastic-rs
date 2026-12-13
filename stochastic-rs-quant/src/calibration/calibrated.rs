@@ -8,6 +8,8 @@ use crate::LossMetric;
 use crate::QuantError;
 use crate::calibration::Regularization;
 use crate::calibration::least_squares::LmOptions;
+use crate::calibration::least_squares::PRICER_ACCURACY;
+use crate::calibration::least_squares::exact;
 use crate::traits::CalibrationResult;
 
 /// What every calibrator returns: the parameters, the fit, and the trail when history was recorded.
@@ -82,18 +84,27 @@ impl<P, D> Calibrated<P, D> {
     self
   }
 
-  /// Not converged, in the quant stop words of a fit held on the bound of `name`.
-  pub(crate) fn at_bound(mut self, name: &str) -> Self {
+  /// Not converged, in the quant stop words of a fit held on the bound of `name`; a converged fit
+  /// that reprices `market` within the pricers' accuracy is left as it is: exactness comes first.
+  pub(crate) fn at_bound(mut self, name: &str, market: &[f64]) -> Self {
+    if self.converged && exact(self.loss.get(LossMetric::Rmse), market, PRICER_ACCURACY) {
+      return self;
+    }
     self.converged = false;
     self.with_message(format!("stopped at the bound of {name}"))
   }
 
   /// [`at_bound`](Self::at_bound) of the first of `names` a projection moved beyond rounding, from
   /// `before` to `after`; unchanged where it moved none.
-  pub(crate) fn projected(self, names: &[&str], before: &[f64], after: &[f64]) -> Self {
+  pub(crate) fn projected(
+    self,
+    names: &[&str],
+    (before, after): (&[f64], &[f64]),
+    market: &[f64],
+  ) -> Self {
     let moved = |(b, a): (&f64, &f64)| (b - a).abs() > 1e-12 * b.abs().max_or_nan(1.0);
     match before.iter().zip(after).position(moved) {
-      Some(j) => self.at_bound(names[j]),
+      Some(j) => self.at_bound(names[j], market),
       None => self,
     }
   }

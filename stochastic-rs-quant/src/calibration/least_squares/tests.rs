@@ -3,17 +3,17 @@ use super::in_box::tests::outward;
 use super::*;
 use crate::calibration::CalibrationOptions;
 
-struct Rosenbrock {
+pub(super) struct Rosenbrock {
   x: Array1<f64>,
   calls: Cell<usize>,
-  fail_at: Option<usize>,
+  pub(super) fail_at: Option<usize>,
   reject_outside_domain: bool,
   nonfinite_trials: Cell<usize>,
   accepted: Vec<Array1<f64>>,
 }
 
 impl Rosenbrock {
-  fn new() -> Self {
+  pub(super) fn new() -> Self {
     Self {
       x: Array1::from_vec(vec![-1.2, 1.0]),
       calls: Cell::new(0),
@@ -177,7 +177,7 @@ fn evaluation_budget_is_not_convergence() {
   assert!(!report.converged, "{report:?}");
   assert_eq!(report.reason, SolverStop::EvaluationBudget);
   assert_eq!(report.message(), "evaluation budget exhausted");
-  assert_eq!(report.evaluations, 3);
+  assert_eq!(report.evaluations - report.checked, 3);
   assert!(problem.x.iter().all(|v| v.is_finite()));
 }
 
@@ -210,7 +210,7 @@ fn failed_trial_restores_the_last_accepted_parameters() {
   assert!(!report.converged);
   assert_eq!(report.reason, SolverStop::Failed);
   assert_eq!(report.message(), "solver failed");
-  assert_eq!(report.evaluations, 2);
+  assert_eq!(report.evaluations - report.checked, 2);
   assert_eq!(problem.params(), initial);
 }
 
@@ -308,7 +308,7 @@ fn distance_to_optimum(x: ArrayView1<f64>) -> f64 {
   distance.dot(&distance).sqrt()
 }
 
-struct Flat;
+pub(super) struct Flat;
 
 impl LeastSquaresProblem for Flat {
   fn set_params(&mut self, _: ArrayView1<f64>) {}
