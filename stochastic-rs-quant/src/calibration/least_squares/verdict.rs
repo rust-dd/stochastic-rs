@@ -123,29 +123,33 @@ impl<P: LeastSquaresProblem> Objective<P> {
     let along = u.t().dot(r);
     let top = f64::max_or_nan_fold(sigma.iter().copied());
     let bar = STATIONARY * STATIONARY * cost;
-    let mut fall = 0.0_f64;
-    // From the shortest step whose predicted fall clears the bar, four times less damping while
-    // the cost falls: the prediction is no reading, the fall a step realises is.
-    for rung in RUNGS {
-      let damping = top * top * 4f64.powi(-rung);
-      let weights = Array1::from_iter(
-        sigma
-          .iter()
-          .zip(&along)
-          .map(|(s, a)| s * a / (s * s + damping)),
-      );
-      let terms = sigma.iter().zip(&weights);
-      let predicted = terms
-        .map(|(s, w)| w * w * (s * s + 2.0 * damping))
-        .sum::<f64>();
-      if predicted <= bar {
-        continue;
-      }
-      let step = vt.t().dot(&weights);
+    let weight = |s: &f64, a: &f64, damping: f64| s * a / (s * s + damping);
+    let stepped = |damping: f64| {
+      let weights = sigma.iter().zip(&along).map(|(s, a)| weight(s, a, damping));
+      let step = vt.t().dot(&weights.collect::<Array1<f64>>());
       let mut moved = x.clone();
       for (c, column) in live.iter().enumerate() {
         moved[*column] -= step[c] / norms[*column];
       }
+      moved
+    };
+    let damping = |rung: i32| top * top * 4f64.powi(-rung);
+    // A point its longest step leaves in place is on the model's minimum to its last bit.
+    if stepped(damping(*RUNGS.end())) == *x {
+      return 0.0;
+    }
+    let mut fall = 0.0_f64;
+    // From the shortest step whose predicted fall clears the bar, four times less damping while
+    // the cost falls: the prediction is no reading, the fall a step realises is.
+    for damping in RUNGS.map(damping) {
+      let terms = sigma.iter().zip(&along);
+      let predicted = terms
+        .map(|(s, a)| weight(s, a, damping).powi(2) * (s * s + 2.0 * damping))
+        .sum::<f64>();
+      if predicted <= bar {
+        continue;
+      }
+      let moved = stepped(damping);
       if moved == *x {
         continue;
       }
