@@ -32,8 +32,8 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most, then as many rounds of refits and a fifth that reads its
-/// refits only to word the fit: a bound its last search named, or else `not stationary`.
+/// Searches after the first stage at most, then as many rounds of refits and a fifth read only to
+/// word a fit with a move left: a bound its last search named, or else `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
@@ -89,8 +89,8 @@ pub struct VarianceGammaFit {
   pub bic: f64,
   /// Number of observations.
   pub nobs: usize,
-  /// Refits count. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves on, and
-  /// a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
+  /// Refits are counted. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves
+  /// on, and a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
   /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.

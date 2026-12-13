@@ -43,8 +43,8 @@ const STEP: f64 = 0.1;
 /// point is up to `7e-11` above the minimum, `1.2e-5` model-based standard errors.
 const SPREAD: f64 = 1e-11;
 
-/// The spread where a finisher or a search always follows, which takes the point the rest of
-/// the way.
+/// The spread where a finisher follows, or a search where the point is kept: either takes it the
+/// rest of the way.
 const FINISHED_SPREAD: f64 = 1e-9;
 
 /// Searches from the point of a gain the check found, `fit_mle`'s count.
