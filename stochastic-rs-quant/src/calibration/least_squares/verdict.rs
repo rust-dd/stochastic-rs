@@ -17,8 +17,8 @@ use super::Objective;
 use super::column_cosines;
 use crate::linalg::svd_thin;
 
-/// The bound on the reading of a converged fit: the crate's own fits read 6.6e-4 or less at a
-/// minimum, 1.7e-2 resting on a clamp, which stays converged, and 7.2e-2 or more short of one.
+/// The bound on the reading of a converged fit: read at every stop, the crate's own fits have
+/// cosines of 6.6e-4 or less on a minimum and read 3.3e-3 or more short of one.
 pub(super) const STATIONARY: f64 = 3e-3;
 
 /// The shares of a column's Gauss–Newton step the first-order check tries: the whole step
