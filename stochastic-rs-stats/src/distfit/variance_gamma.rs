@@ -236,6 +236,31 @@ pub(super) fn climb<L>(
   }
 }
 
+/// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
+/// `reach` either side and `most` in all, and the two `4^k reach ≤ far` places off for `k ≥ 1`.
+fn refit_round<L>(
+  read: &mut [Option<(f64, L)>],
+  nearest: usize,
+  (reach, most, far): (usize, usize, usize),
+  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
+) -> usize {
+  let strides = successors(Some(4 * reach), |step| Some(4 * step));
+  let rungs = strides.take_while(|step| *step <= far).flat_map(|step| {
+    let above = Some(nearest + step).filter(|place| *place < read.len());
+    [nearest.checked_sub(step), above]
+  });
+  let rungs = rungs.flatten().collect::<Vec<_>>();
+  for place in &rungs {
+    if read[*place].is_none() {
+      read[*place] = Some(refit(*place, None));
+    }
+  }
+  let best = climb(read, nearest, (reach, most), &mut refit);
+  let low = |place: usize| read[place].as_ref().map_or(NO_VALUE, |(low, _)| *low);
+  let lower = |a: usize, b: usize| if low(b) < low(a) { b } else { a };
+  rungs.into_iter().fold(best, lower)
+}
+
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_variance_gamma<T: FloatExt>(
@@ -310,7 +335,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
       let refitted = refits && searched && location != Location::Mean && nu >= ROUGH;
       // A point that stays where its search held the location has that search's verdict, and
       // the refits begin from no other point than one they read.
-      if !refitted && (if began { searched && !seated } else { refits }) {
+      if !refitted && ((searched && !seated) || !began) {
         break;
       }
       // `μ` moves at the law's mean: the drift takes up what the location gives.
@@ -323,12 +348,11 @@ pub fn fit_variance_gamma<T: FloatExt>(
         (false, false) => bar(here, n),
       };
       // Where the maximum in `μ` can be on an observation, the best of those the scan reads.
+      let near = cusps.partition_point(|v| *v < mu);
       let peak = || {
-        let near = cusps.partition_point(|v| *v < mu);
         let (low, at) = seat(&cusps, near, REACH, |v| cost(moved(v)));
         (low < here + slack).then_some(at)
       };
-      let near = cusps.partition_point(|v| *v < mu);
       let below = near.saturating_sub(1);
       let nearer = near == cusps.len() || mu - cusps[below] <= cusps[near] - mu;
       let nearest = if nearer { below } else { near };
@@ -346,8 +370,8 @@ pub fn fit_variance_gamma<T: FloatExt>(
         let read = beside(along, &[0.0], &axis, n);
         (read.gain > read.bar()).then(|| mu + sd * read.best[0])
       };
-      // The lowest refit among the seats a climb from the nearest reads and those four and
-      // sixteen times as far each way, a climbed seat's from its inner neighbour's.
+      // The lowest refit of a round, a climbed seat's from its inner neighbour's refit and
+      // another's from the law in hand.
       let lowest = refitted.then(|| {
         let mut steps = 0;
         let mut fit = |place: usize, from: Option<(usize, &[f64; 3])>| {
@@ -374,22 +398,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
         if cusps[nearest] == mu {
           read[nearest] = Some((here, [sigma, nu, theta]));
         }
-        let strides = successors(Some(4 * REFITS), |step| Some(4 * step));
-        let rungs = strides.take_while(|step| *step <= REACH).flat_map(|step| {
-          let above = Some(nearest + step).filter(|place| *place < cusps.len());
-          [nearest.checked_sub(step), above]
-        });
-        let rungs = rungs.flatten().collect::<Vec<_>>();
-        for place in &rungs {
-          if read[*place].is_none() {
-            read[*place] = Some(fit(*place, None));
-          }
-        }
-        let best = climb(&mut read, nearest, (REFITS, 4 * REFITS), &mut fit);
-        let low = |place: usize| read[place].map_or(NO_VALUE, |(low, _)| low);
-        let place = rungs
-          .into_iter()
-          .fold(best, |a, b| if low(b) < low(a) { b } else { a });
+        let place = refit_round(&mut read, nearest, (REFITS, 4 * REFITS, REACH), &mut fit);
         let (low, fitted) = read[place].expect("a seat read");
         (low, cusps[place], fitted, steps)
       });
