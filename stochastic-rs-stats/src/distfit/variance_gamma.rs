@@ -32,8 +32,8 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most, and rounds of refits after them. A fit with a move
-/// left then keeps a bound its last search named, and else reads `not stationary`.
+/// Searches after the first stage at most, then as many rounds of refits and a fifth that reads its
+/// refits only to word the fit: a bound its last search named, or else `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
@@ -89,8 +89,8 @@ pub struct VarianceGammaFit {
   pub bic: f64,
   /// Number of observations.
   pub nobs: usize,
-  /// Iterations of every simplex and L-BFGS polish, refits included. From `ν = ⅔` a scan reads up
-  /// to 1,282 likelihoods besides or more, and a round refits the law at 37 seats, 68 at most.
+  /// Refits count. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves on, and
+  /// a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
   /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
@@ -310,7 +310,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
   // The first stage's starts in the held chart: where a seat's refit has no law to begin from.
   let cold = centre.iter().chain(&face).map(|start| start[..3].to_vec());
   let cold = cold.collect::<Vec<_>>();
-  // Each seat's refit that a round has read: its cost and its law.
+  // Each seat's refit that a round has read, its cost and its law: a seat is refitted once a fit.
   let mut read = vec![None::<(f64, [f64; 3])>; cusps.len()];
   // The last search's stop, and what it held the location by.
   let (mut stop, mut last) = (None, None::<Location>);
