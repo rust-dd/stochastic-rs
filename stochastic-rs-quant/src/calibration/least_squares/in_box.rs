@@ -467,7 +467,8 @@ pub(super) mod tests {
     let slopes = |v: &[f64]| ndarray::array![[-20.0 * v[0], 10.0], [-1.0, 0.0]];
     for (start, patience) in [([-1.2, 1.0], 7), ([0.8, 0.3], 4)] {
       let (_, report) = fit(start, [0.8, FREE], rows, slopes, patience);
-      assert_eq!(report.evaluations - report.checked, 3 * patience);
+      let solved = report.evaluations - report.checked;
+      assert_eq!(solved, 3 * patience, "{start:?}: {report:?}");
     }
   }
 
