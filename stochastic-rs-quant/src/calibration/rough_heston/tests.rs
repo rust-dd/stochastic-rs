@@ -358,7 +358,7 @@ fn a_pade_fit_stops_at_its_vol_of_vol_bound_where_an_adams_fit_goes_on() {
   );
   let pade = RoughHestonCalibrator::new(S, R, 0.0, market.clone())
     .with_start(RoughHestonParams { nu: 0.399, ..TRUTH })
-    .with_options(capped.clone().with_max_iterations(20))
+    .with_options(capped.clone())
     .calibrate(None)
     .unwrap();
   let stop = pade.message.as_deref();
