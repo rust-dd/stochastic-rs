@@ -72,9 +72,10 @@ mod tests {
     assert_eq!(share(0.5, 1.5, 0.04, range), 1.0);
   }
 
-  /// A NaN `κ`, `θ` or share gives a NaN cap and σ, so the fit reads no model there.
+  /// A NaN `κ` or `θ` gives a NaN cap and σ, and a NaN share a NaN σ, so the fit reads no
+  /// model there.
   #[test]
-  fn a_nan_kappa_theta_or_share_gives_a_nan_cap_and_sigma() {
+  fn a_nan_kappa_or_theta_gives_a_nan_cap_and_sigma_and_a_nan_share_a_nan_sigma() {
     let range = (0.01, 1.0);
     for (kappa, theta) in [(f64::NAN, 0.04), (1.5, f64::NAN)] {
       let (cap, sigma) = (cap(kappa, theta, range.1), sigma(0.5, kappa, theta, range));
