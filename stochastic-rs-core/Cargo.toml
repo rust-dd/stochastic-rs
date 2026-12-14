@@ -23,3 +23,6 @@ unstable-dual-stream-rng = []
 ndarray = { workspace = true, optional = true }
 rand = { workspace = true }
 wide = { workspace = true }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

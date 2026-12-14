@@ -47,3 +47,6 @@ criterion = { workspace = true }
 name = "euler_metal"
 harness = false
 required-features = ["metal"]
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
