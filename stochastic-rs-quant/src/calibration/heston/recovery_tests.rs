@@ -273,6 +273,8 @@ fn a_start_at_the_correlation_bound_reaches_the_minimum_of_a_rippled_surface() {
   }
 }
 
+/// Nine short of the free fit, the cap stops the pass after the re-seat, before its point reprices
+/// the quotes: the passes share one budget, and the fit says its cap.
 #[test]
 fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
   let start = HestonParams {
@@ -281,7 +283,7 @@ fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
   };
   let calibrator = calibrator(&CASES[0], HestonJacobianMethod::CuiAnalytic);
   let free = calibrator.calibrate(Some(start)).unwrap();
-  let cap = free.iterations.unwrap() - 5;
+  let cap = free.iterations.unwrap() - 9;
   let capped = calibrator
     .with_options(CalibrationOptions::default().with_max_iterations(cap))
     .calibrate(Some(start))
