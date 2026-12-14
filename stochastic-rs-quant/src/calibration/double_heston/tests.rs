@@ -426,3 +426,47 @@ fn a_start_maps_to_its_shares_and_back() {
   assert!((capped.sigma - want.sigma).abs() < 1e-15, "{capped:?}");
   assert!(capped.sigma * capped.sigma <= 2.0 * capped.kappa * capped.theta);
 }
+
+/// Each value of either factor at NaN or ±∞ projects to NaN, the reflection turning ±∞ into NaN
+/// first, and the factor's `violation` names it.
+#[test]
+fn a_nan_or_infinite_value_projects_to_nan_and_violation_names_it() {
+  let names = ["v0", "kappa", "theta", "sigma", "rho"];
+  for j in 0..10 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = ndarray::Array1::from(START);
+      x[j] = value;
+      let projected = DoubleHestonParams::from(x).projected();
+      let factor = if j < 5 {
+        projected.first
+      } else {
+        projected.second
+      };
+      let reason = factor.violation().unwrap_or_default();
+      let named = reason.starts_with(&format!("{} must satisfy", names[j % 5]));
+      let at = ndarray::Array1::from(projected)[j];
+      assert!(at.is_nan() && named, "{j} at {value} gives {projected:?}");
+    }
+  }
+}
+
+/// A NaN or infinite raw coordinate, each σ's share among them, is no model: each row is NaN, a
+/// step the solver rejects.
+#[test]
+fn a_nan_or_infinite_raw_coordinate_prices_nan_rows() {
+  use super::loss::DoubleHestonProblem;
+  use crate::calibration::least_squares::LeastSquaresProblem;
+  let calibrator = DoubleHestonCalibrator::new(100.0, 0.05, 0.0, heston_ref_quotes());
+  let mut problem = DoubleHestonProblem::new(&calibrator, START);
+  let start = problem.params();
+  for j in 0..10 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = start.clone();
+      x[j] = value;
+      problem.set_params(x.view());
+      let rows = problem.residuals().unwrap();
+      let nan = rows.len() == STRIKES.len() && rows.iter().all(|r| r.is_nan());
+      assert!(nan, "{j} at {value}: {rows}");
+    }
+  }
+}

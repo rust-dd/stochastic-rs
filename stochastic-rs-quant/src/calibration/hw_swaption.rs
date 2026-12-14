@@ -11,6 +11,7 @@
 use std::convert::Infallible;
 
 use basin::CostFunction;
+use stochastic_rs_distributions::RealExt;
 
 use crate::QuantError;
 use crate::calibration::Calibrated;
@@ -304,8 +305,8 @@ impl CostFunction for HullWhiteCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let a = x[0].abs().max(1e-6);
-    let sigma = x[1].abs().max(1e-6);
+    let a = x[0].abs().max_or_nan(1e-6);
+    let sigma = x[1].abs().max_or_nan(1e-6);
     let (market_prices, model_prices) = self.price_series(a, sigma);
     let loss = weighted_sse(&self.quotes, &market_prices, &model_prices);
     let penalty = self
@@ -344,6 +345,9 @@ pub(crate) fn serialize_curve(curve: &DiscountCurve<f64>) -> CurveSnapshot {
     method: curve.method(),
   }
 }
+
+#[cfg(test)]
+mod cost_tests;
 
 #[cfg(test)]
 mod tests {

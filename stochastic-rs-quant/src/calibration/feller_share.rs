@@ -3,6 +3,7 @@
 
 use ndarray::Array2;
 use ndarray::ArrayView1;
+use stochastic_rs_distributions::RealExt;
 
 use super::heston::params::feller_sigma_cap;
 
@@ -10,7 +11,7 @@ pub(crate) const P_SHARE: (f64, f64) = (0.0, 1.0);
 
 /// The largest σ with `σ² ≤ 2κθ`, at most the box's `ceiling`.
 pub(crate) fn cap(kappa: f64, theta: f64, ceiling: f64) -> f64 {
-  feller_sigma_cap(kappa, theta).min(ceiling)
+  feller_sigma_cap(kappa, theta).min_or_nan(ceiling)
 }
 
 /// $\sigma = \sigma_{lo} + w\,(\mathrm{cap}(\kappa,\theta) - \sigma_{lo})$ in σ's box
@@ -18,7 +19,7 @@ pub(crate) fn cap(kappa: f64, theta: f64, ceiling: f64) -> f64 {
 pub(crate) fn sigma(share: f64, kappa: f64, theta: f64, (floor, ceiling): (f64, f64)) -> f64 {
   let cap = cap(kappa, theta, ceiling);
   // At `w = 1` the sum can round an ulp past the cap.
-  (floor + share * (cap - floor)).min(cap)
+  (floor + share * (cap - floor)).min_or_nan(cap)
 }
 
 /// [`sigma`]'s inverse at a point of the box; 1 for a σ past the cap.
@@ -69,6 +70,21 @@ mod tests {
       }
     }
     assert_eq!(share(0.5, 1.5, 0.04, range), 1.0);
+  }
+
+  /// A NaN `κ` or `θ` gives a NaN cap and σ, and a NaN share a NaN σ, so the fit reads no
+  /// model there.
+  #[test]
+  fn a_nan_kappa_or_theta_gives_a_nan_cap_and_sigma_and_a_nan_share_a_nan_sigma() {
+    let range = (0.01, 1.0);
+    for (kappa, theta) in [(f64::NAN, 0.04), (1.5, f64::NAN)] {
+      let (cap, sigma) = (cap(kappa, theta, range.1), sigma(0.5, kappa, theta, range));
+      assert!(
+        cap.is_nan() && sigma.is_nan(),
+        "({kappa}, {theta}): {cap}, {sigma}"
+      );
+    }
+    assert!(sigma(f64::NAN, 1.5, 0.04, range).is_nan());
   }
 
   /// At `2κθ = 1` the cap meets σ's ceiling of 1: σ is continuous across it, and its slope in `κ`

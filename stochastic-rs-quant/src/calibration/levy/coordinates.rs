@@ -4,6 +4,7 @@
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
+use stochastic_rs_distributions::RealExt;
 
 use super::loss::DOMAIN_MARGIN;
 use super::loss::NIG_SPAN;
@@ -66,7 +67,7 @@ pub(super) fn to_values(model_type: LevyModelType, c: &[f64]) -> Vec<f64> {
     LevyModelType::VarianceGamma => {
       let (floor, cap) = variance_gamma_edges(c[0], c[1]);
       // At a share of 1 the sum can round an ulp past the cap.
-      values[2] = (floor + c[2] * (cap - floor)).min(cap);
+      values[2] = (floor + c[2] * (cap - floor)).min_or_nan(cap);
     }
     LevyModelType::Nig => (values[0], values[1]) = nig_values(c[0], c[1]),
     _ => {}

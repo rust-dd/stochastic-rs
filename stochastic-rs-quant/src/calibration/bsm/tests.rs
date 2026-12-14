@@ -174,9 +174,9 @@ fn sigma_is_reflected_not_clamped() {
   );
 
   problem.set_params(Array1::from_vec(vec![f64::NAN]).view());
-  assert_eq!(
-    problem.params.sigma, V_MIN,
-    "a projection onto a set must be total"
+  assert!(
+    problem.params.sigma.is_nan(),
+    "a NaN iterate stays NaN, a step the solver rejects"
   );
 
   let cal = cal.with_start(BsmParams { sigma: -0.4 });
@@ -184,6 +184,17 @@ fn sigma_is_reflected_not_clamped() {
     cal.start.sigma, 0.4,
     "the starting point is stored inside the box"
   );
+}
+
+/// A NaN `sigma` projects to NaN, which prices NaN rows: no model, a step the solver rejects.
+#[test]
+fn a_nan_sigma_projects_to_nan_and_prices_nan_rows() {
+  assert!(BsmParams { sigma: f64::NAN }.projected().sigma.is_nan());
+  let cal = synthetic(0.2);
+  let mut problem = BsmProblem::new(&cal, cal.start);
+  problem.set_params(Array1::from_vec(vec![f64::NAN]).view());
+  let rows = problem.residuals().unwrap();
+  assert!(rows.iter().all(|r| r.is_nan()), "{rows}");
 }
 
 /// The read path: the optimiser prices the start before it has a step to hand back.

@@ -90,6 +90,26 @@ fn no_raw_step_across_a_bound_leaves_its_coordinate_where_it_was() {
   }
 }
 
+/// A NaN or infinite raw coordinate of Variance Gamma, the share of `ν`'s room among them, is no
+/// model: each row is NaN, a step the solver rejects.
+#[test]
+fn a_nan_or_infinite_variance_gamma_coordinate_prices_nan_rows() {
+  let model = LevyModelType::VarianceGamma;
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, quotes());
+  let mut problem = LevyProblem::new(&calibrator, default_params(model));
+  let base = problem.params();
+  for j in 0..3 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = base.clone();
+      x[j] = value;
+      problem.set_params(x.view());
+      let rows = problem.residuals().unwrap();
+      let nan = rows.len() == STRIKES.len() && rows.iter().all(|r| r.is_nan());
+      assert!(nan, "{j} at {value}: {rows}");
+    }
+  }
+}
+
 /// `β = (u − v − 1)/2` spans `[−49.99, 48.99]`: at either end of `u`'s box, each step of `v`
 /// across its own moves the model's `β`.
 #[test]

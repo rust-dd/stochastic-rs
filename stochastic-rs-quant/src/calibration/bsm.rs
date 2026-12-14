@@ -51,9 +51,9 @@ pub struct BsmParams {
 
 impl BsmParams {
   /// Reflect `sigma` onto `[V_MIN, ∞)`, keeping the magnitude of a step that overshot below zero,
-  /// where it would price a finite put-shaped call; a NaN iterate lands on `V_MIN`.
+  /// where it would price a finite put-shaped call; a NaN stays NaN.
   pub fn project_in_place(&mut self) {
-    self.sigma = self.sigma.abs().max(V_MIN);
+    self.sigma = self.sigma.abs().max_or_nan(V_MIN);
   }
 
   /// [`project_in_place`](Self::project_in_place), by value.
