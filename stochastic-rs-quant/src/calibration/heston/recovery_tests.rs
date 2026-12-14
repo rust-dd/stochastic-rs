@@ -273,6 +273,8 @@ fn a_start_at_the_correlation_bound_reaches_the_minimum_of_a_rippled_surface() {
   }
 }
 
+/// Nine short of the free fit, the cap stops the pass after the re-seat, before its point reprices
+/// the quotes: the passes share one budget, and the fit says its cap.
 #[test]
 fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
   let start = HestonParams {
@@ -281,7 +283,7 @@ fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
   };
   let calibrator = calibrator(&CASES[0], HestonJacobianMethod::CuiAnalytic);
   let free = calibrator.calibrate(Some(start)).unwrap();
-  let cap = free.iterations.unwrap() - 5;
+  let cap = free.iterations.unwrap() - 9;
   let capped = calibrator
     .with_options(CalibrationOptions::default().with_max_iterations(cap))
     .calibrate(Some(start))
@@ -290,20 +292,20 @@ fn the_restarts_from_a_bound_draw_on_one_iteration_budget() {
   assert_eq!(capped.message(), Some("iteration cap reached"));
 }
 
-/// Capped at the 53 iterations its first pass takes, the fit stops on the cap inside that pass,
-/// before it converges and so before a re-seat is asked, and says its cap was reached.
+/// The first step throws ρ onto its lower bound, which the quotes pull it from: capped deep inside
+/// the first pass, the fit is asked its bound reading there and stops at the bound of rho.
 #[test]
-fn a_fit_capped_inside_its_first_pass_reports_its_cap() {
+fn a_fit_capped_inside_its_first_pass_stops_at_the_bound_of_rho() {
   let start = HestonParams {
     rho: 1.0,
     ..NEAR_START
   };
   let capped = calibrator(&CASES[0], HestonJacobianMethod::CuiAnalytic)
-    .with_options(CalibrationOptions::default().with_max_iterations(53))
+    .with_options(CalibrationOptions::default().with_max_iterations(30))
     .calibrate(Some(start))
     .unwrap();
-  assert_eq!((capped.converged, capped.iterations), (false, Some(53)));
-  assert_eq!(capped.message(), Some("iteration cap reached"));
+  assert_eq!((capped.converged, capped.iterations), (false, Some(30)));
+  assert_eq!(capped.message(), Some("stopped at the bound of rho"));
 }
 
 /// The pull holds ρ at its anchor against the quotes, so the price rows alone fall inward there.
