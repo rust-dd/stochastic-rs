@@ -7,6 +7,7 @@
 use std::convert::Infallible;
 
 use basin::CostFunction;
+use stochastic_rs_distributions::RealExt;
 
 use super::hw_swaption::CurveSnapshot;
 use super::hw_swaption::MarketSwaption;
@@ -196,7 +197,7 @@ impl crate::traits::Calibrator for BlackKarasinskiSwaptionCalibrator<'_> {
     let step = |x: f64| start_vertex(x, 1.5);
     let simplex = vec![vec![a0, s0], vec![step(a0), s0], vec![a0, step(s0)]];
     nelder_mead_fit(problem.clone(), simplex, &self.options, 400, |x| {
-      let (mean_reversion, sigma) = (x[0].abs().max(1e-6), x[1].abs().max(1e-6));
+      let (mean_reversion, sigma) = (x[0].abs().max_or_nan(1e-6), x[1].abs().max_or_nan(1e-6));
       let (market, model) = problem.price_series(mean_reversion, sigma);
       let params = BlackKarasinskiParams {
         mean_reversion,
@@ -220,22 +221,28 @@ struct BlackKarasinskiCost {
 }
 
 impl BlackKarasinskiCost {
+  /// The market's prices and the model's, NaN where `a` or `σ` is not finite: the tree refuses it,
+  /// and the simplex reads the NaN cost as no model.
   fn price_series(&self, a: f64, sigma: f64) -> (Vec<f64>, Vec<f64>) {
     let curve = self.curve_points.rebuild();
-    let model = BlackKarasinskiTreeModel::new(BlackKarasinskiParams {
-      mean_reversion: a,
-      sigma,
-      initial_rate: self.initial_rate,
-      long_run_rate: self.long_run_rate,
+    let model = (a.is_finite() && sigma.is_finite()).then(|| {
+      BlackKarasinskiTreeModel::new(BlackKarasinskiParams {
+        mean_reversion: a,
+        sigma,
+        initial_rate: self.initial_rate,
+        long_run_rate: self.long_run_rate,
+      })
     });
     let mut model_prices = Vec::with_capacity(self.quotes.len());
     let mut market_prices = Vec::with_capacity(self.quotes.len());
     for quote in &self.quotes {
       let market = market_swaption(quote, &curve, self.notional);
-      let (horizon, steps, swaption) =
-        tree_swaption(quote, &market, self.notional, self.steps_per_year);
-      let tree = BlackKarasinskiTree::new(model.clone(), horizon, steps);
-      model_prices.push(swaption.npv(&tree));
+      let price = model.as_ref().map_or(f64::NAN, |model| {
+        let (horizon, steps, swaption) =
+          tree_swaption(quote, &market, self.notional, self.steps_per_year);
+        swaption.npv(&BlackKarasinskiTree::new(model.clone(), horizon, steps))
+      });
+      model_prices.push(price);
       market_prices.push(market.market_price);
     }
     (market_prices, model_prices)
@@ -248,7 +255,7 @@ impl CostFunction for BlackKarasinskiCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let (a, sigma) = (x[0].abs().max(1e-6), x[1].abs().max(1e-6));
+    let (a, sigma) = (x[0].abs().max_or_nan(1e-6), x[1].abs().max_or_nan(1e-6));
     let (market, model) = self.price_series(a, sigma);
     let penalty = self
       .regularization
@@ -389,10 +396,10 @@ impl G2ppCost {
   /// clamp would leave the simplex a flat face to collapse on.
   fn params(&self, x: &[f64]) -> G2ppParams {
     G2ppParams {
-      mean_reversion_x: x[0].abs().max(1e-6),
-      mean_reversion_y: x[1].abs().max(1e-6),
-      sigma_x: x[2].abs().max(1e-6),
-      sigma_y: x[3].abs().max(1e-6),
+      mean_reversion_x: x[0].abs().max_or_nan(1e-6),
+      mean_reversion_y: x[1].abs().max_or_nan(1e-6),
+      sigma_x: x[2].abs().max_or_nan(1e-6),
+      sigma_y: x[3].abs().max_or_nan(1e-6),
       rho: periodic_map(x[4], -0.999, 0.999),
       phi: self.phi,
     }
