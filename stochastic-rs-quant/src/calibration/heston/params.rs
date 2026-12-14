@@ -1,5 +1,6 @@
 use ndarray::Array1;
 use num_complex::Complex64;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_stats::heston_mle::HestonMleFit;
 
 use super::super::periodic_map;
@@ -61,12 +62,12 @@ impl HestonParams {
   /// Wrap each value into its range, `v0` and `sigma` into the ones given, and floor it at its
   /// minimum; the double-Heston factors share it with their own two ranges.
   pub(crate) fn project_box(&mut self, v0: (f64, f64), sigma: (f64, f64)) {
-    self.v0 = periodic_map(self.v0, v0.0, v0.1).max(0.0);
-    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max(KAPPA_MIN);
-    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max(THETA_MIN);
+    self.v0 = periodic_map(self.v0, v0.0, v0.1).max_or_nan(0.0);
+    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max_or_nan(KAPPA_MIN);
+    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max_or_nan(THETA_MIN);
     self.sigma = periodic_map(self.sigma, sigma.0, sigma.1)
       .abs()
-      .max(SIGMA_MIN);
+      .max_or_nan(SIGMA_MIN);
     self.rho = periodic_map(self.rho, P_RHO.0, P_RHO.1).clamp(-RHO_BOUND, RHO_BOUND);
   }
 
@@ -79,7 +80,9 @@ impl HestonParams {
   /// idempotent, and the box keeps √(2κθ) ≥ √(2·0.1·0.001) above σ's floor of 0.01.
   pub fn project_feller_in_place(&mut self) {
     self.project_in_place();
-    self.sigma = self.sigma.min(feller_sigma_cap(self.kappa, self.theta));
+    self.sigma = self
+      .sigma
+      .min_or_nan(feller_sigma_cap(self.kappa, self.theta));
   }
 
   pub fn projected(mut self) -> Self {
