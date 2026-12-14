@@ -1,5 +1,6 @@
 use ndarray::Array1;
 use ndarray::ArrayView1;
+use stochastic_rs_distributions::RealExt;
 
 use super::calibrator::KAPPA_MIN;
 use super::calibrator::SIGMA_V_MIN;
@@ -75,18 +76,18 @@ impl SvjParams {
   }
 
   fn project_box(&mut self) {
-    self.v0 = periodic_map(self.v0, P_V0.0, P_V0.1).max(0.0);
-    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max(KAPPA_MIN);
-    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max(THETA_MIN);
+    self.v0 = periodic_map(self.v0, P_V0.0, P_V0.1).max_or_nan(0.0);
+    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max_or_nan(KAPPA_MIN);
+    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max_or_nan(THETA_MIN);
     self.sigma = periodic_map(self.sigma, P_SIGMA_V.0, P_SIGMA_V.1)
       .abs()
-      .max(SIGMA_V_MIN);
+      .max_or_nan(SIGMA_V_MIN);
     self.rho = periodic_map(self.rho, -1.0, 1.0).clamp(-RHO_BOUND, RHO_BOUND);
-    self.lambda = periodic_map(self.lambda, P_LAMBDA.0, P_LAMBDA.1).max(0.0);
+    self.lambda = periodic_map(self.lambda, P_LAMBDA.0, P_LAMBDA.1).max_or_nan(0.0);
     self.mu_j = periodic_map(self.mu_j, P_MU_J.0, P_MU_J.1);
     self.sigma_j = periodic_map(self.sigma_j, P_SIGMA_J.0, P_SIGMA_J.1)
       .abs()
-      .max(P_SIGMA_J.0);
+      .max_or_nan(P_SIGMA_J.0);
   }
 
   fn project_feller(&mut self) {
