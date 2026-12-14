@@ -34,3 +34,6 @@ stochastic-rs-distributions = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

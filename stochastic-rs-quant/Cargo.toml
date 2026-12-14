@@ -52,3 +52,6 @@ stochastic-rs-stochastic = { workspace = true }
 
 [dev-dependencies]
 syn = { workspace = true }
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
