@@ -1,6 +1,7 @@
 //! Copula hot paths: conditional-inversion sampling (closed form, Brent, Marshall–Olkin atom),
 //! elliptical, vine and nested Clayton samplers and cdfs, nested density, fits, τ matrix, GoF.
 
+use std::hint::black_box;
 use std::time::Duration;
 
 use criterion::Criterion;
@@ -35,6 +36,13 @@ use stochastic_rs::copulas::multivariate::gaussian::GaussianMultivariate;
 use stochastic_rs::copulas::multivariate::nac::NacNode;
 use stochastic_rs::copulas::multivariate::nac::NestedArchimedean;
 use stochastic_rs::copulas::multivariate::t::TMultivariate;
+use stochastic_rs::distributions::DistributionExt;
+use stochastic_rs::distributions::DistributionSampler;
+use stochastic_rs::distributions::SimdDistribution;
+use stochastic_rs::distributions::chi_square::SimdChiSquared;
+use stochastic_rs::distributions::linalg::spd_cholesky_lower;
+use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::distributions::studentt::SimdStudentT;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::traits::BivariateExt;
 use stochastic_rs::traits::MultivariateExt;
@@ -161,6 +169,51 @@ fn bivariate_sample(c: &mut Criterion) {
   group.bench_function("t_copula_n256", |b| {
     b.iter(|| t.sample(256, &Deterministic::new(42)).unwrap())
   });
+  group.finish();
+}
+
+fn student_sampling(c: &mut Criterion) {
+  let mut group = c.benchmark_group("copulas/student");
+  for (n, d) in [(257, 3), (4096, 8)] {
+    let seed = Deterministic::new(11);
+    let rho = Array2::from_shape_fn((d, d), |(i, j)| if i == j { 1.0 } else { 0.25 });
+    let lower = spd_cholesky_lower(rho.view()).unwrap();
+    let copula = TMultivariate::new(rho, 5.0);
+    group.bench_function(format!("sample/{n}x{d}"), |b| {
+      b.iter(|| copula.sample(n, &seed).unwrap())
+    });
+    let mut normal = SimdNormal::new(0.0, 1.0).seeded(&seed);
+    let mut draws = Array2::zeros((n, d));
+    let mut correlated = || {
+      let (bulk, tail) = draws.as_slice_mut().unwrap().split_at_mut(n * d / 64 * 64);
+      normal.fill_slice(bulk);
+      for z in tail {
+        *z = normal.sample();
+      }
+      draws.dot(&lower.t())
+    };
+    group.bench_function(format!("correlate/{n}x{d}"), |b| b.iter(&mut correlated));
+    let mut chi = SimdChiSquared::new(5.0).seeded(&seed);
+    group.bench_function(format!("chi_square/{n}"), |b| {
+      b.iter(|| {
+        for _ in 0..n {
+          black_box(chi.sample());
+        }
+      })
+    });
+    let mut inputs = correlated();
+    for mut row in inputs.rows_mut() {
+      row *= 1.0 / (chi.sample() / 5.0_f64).max(1e-300).sqrt();
+    }
+    let law = SimdStudentT::new(5.0);
+    group.bench_function(format!("cdf/{n}x{d}"), |b| {
+      b.iter(|| {
+        for &x in &inputs {
+          black_box(law.cdf(x).unwrap());
+        }
+      })
+    });
+  }
   group.finish();
 }
 
@@ -385,6 +438,7 @@ criterion_group!(
   benches,
   bivariate_sample,
   multivariate_sample,
+  student_sampling,
   bivariate_cdf,
   multivariate_cdf,
   multivariate_pdf,

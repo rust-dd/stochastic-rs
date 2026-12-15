@@ -28,9 +28,11 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::DistributionExt;
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::chi_square::SimdChiSquared;
+use stochastic_rs_distributions::studentt::SimdStudentT;
 
 use super::MultivariateFamily;
 use super::correlation_matrix::CorrelationMatrix;
@@ -163,11 +165,16 @@ impl MultivariateExt for TMultivariate {
   fn sample<S: SeedExt>(&self, n: usize, seed: &S) -> Result<Array2<f64>, CopulaError> {
     let mut u = self.fitted()?.normals(n, seed);
     let mut chi = SimdChiSquared::<f64>::new(self.nu).seeded(seed);
+    let marginal = SimdStudentT::new(self.nu);
     for mut row in u.rows_mut() {
       let w = (chi.sample() / self.nu).max(1e-300);
       let scale = 1.0 / w.sqrt();
       for z in &mut row {
-        *z = inside(student_t::cdf(*z * scale, self.nu));
+        *z = inside(
+          marginal
+            .cdf(*z * scale)
+            .expect("the Student-t law has a cdf"),
+        );
       }
     }
     Ok(u)

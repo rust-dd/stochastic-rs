@@ -368,3 +368,26 @@ fn t_copula_fit_of_perfectly_dependent_columns_stops_at_the_floor() {
   let rho = cop.correlation().unwrap()[[0, 1]];
   assert!((0.999 - 1e-6..=0.999).contains(&rho), "{rho}");
 }
+
+#[test]
+fn sampling_reuses_the_marginal_without_changing_draws() {
+  use stochastic_rs_distributions::normal::SimdNormal;
+
+  let corr = array![[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]];
+  for nu in [0.5, 5.0, 30.0] {
+    let copula = TMultivariate::new(corr.clone(), nu);
+    let seed = Deterministic::new(11);
+    let reference = Deterministic::new(11);
+    for n in [0, 1, 21, 22, 257] {
+      let mut normal = SimdNormal::new(0.0, 1.0).seeded(&reference);
+      let g = Array2::from_shape_fn((n, 3), |_| normal.sample());
+      let mut z = g.dot(&copula.fitted().unwrap().chol_lower().t());
+      let mut chi = SimdChiSquared::new(nu).seeded(&reference);
+      for mut row in z.rows_mut() {
+        let scale = 1.0 / (chi.sample() / nu).max(1e-300).sqrt();
+        row.mapv_inplace(|x| inside(student_t::cdf(x * scale, nu)));
+      }
+      assert_eq!(copula.sample(n, &seed).unwrap(), z);
+    }
+  }
+}

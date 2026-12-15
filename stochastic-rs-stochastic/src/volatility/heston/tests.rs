@@ -271,3 +271,54 @@ fn qe_keeps_the_backend_handle() {
   }
   assert_eq!(retag(Heston::default().on::<Cpu>()).backend(), &Cpu);
 }
+
+fn reuse_paths<T: FloatExt, P: ProcessExt<T, Output = [Array1<T>; 2]>>(a: P, b: P) {
+  let (mut filling, mut fresh) = (a.sampler(), b.sampler());
+  let mut out = filling.sample();
+  assert_eq!(out, fresh.sample());
+  let ptrs = [out[0].as_ptr(), out[1].as_ptr()];
+  for _ in 0..3 {
+    for row in &mut out {
+      row.fill(T::nan());
+    }
+    filling.sample_into(&mut out);
+    assert_eq!(out, fresh.sample());
+    assert_eq!(ptrs, [out[0].as_ptr(), out[1].as_ptr()]);
+  }
+}
+
+fn check_reuse<T: FloatExt>() {
+  let f = T::from_f64_fast;
+  for n in [2, 64, 65, 258] {
+    for boundary in [
+      VarianceBoundary::FullTruncation,
+      VarianceBoundary::Absorption,
+      VarianceBoundary::Reflect,
+    ] {
+      let make = || {
+        Heston::new(
+          f(100.0),
+          f(0.05),
+          f(0.4),
+          f(0.2),
+          f(0.6),
+          f(-0.7),
+          f(0.03),
+          n,
+          Some(f(5.0)),
+          HestonPow::Sqrt,
+          boundary,
+          Deterministic::new(31),
+        )
+      };
+      reuse_paths(make(), make());
+      reuse_paths(make().qe(), make().qe());
+    }
+  }
+}
+
+#[test]
+fn repeated_draws_reuse_spot_and_variance_without_shifting_the_stream() {
+  check_reuse::<f32>();
+  check_reuse::<f64>();
+}
