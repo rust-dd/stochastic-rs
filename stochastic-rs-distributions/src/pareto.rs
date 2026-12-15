@@ -16,6 +16,7 @@ use stochastic_rs_core::simd_rng::as_uninit_mut;
 
 use super::SimdFloatExt;
 use crate::seeded::StreamState;
+use crate::simd_float_impls::map_into;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
@@ -83,20 +84,18 @@ impl<T: SimdFloatExt> SimdPareto<T> {
     let one = T::splat(T::one());
     let eps = T::splat(T::min_positive_val());
     let mut u = [T::zero(); 8];
-    let (chunks, rem) = out.as_chunks_mut::<8>();
-    for chunk in chunks {
-      T::fill_uniform_simd(rng, &mut u);
-      let v = T::simd_from_array(u);
+    let transform = |v| {
       let base = T::simd_max(one - v, eps);
-      let x = xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha);
-      *chunk = T::simd_to_array(x).map(MaybeUninit::new);
+      xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha)
+    };
+    let (chunks, tail) = out.as_chunks_mut::<8>();
+    for dst in chunks {
+      T::fill_uniform_simd(rng, &mut u);
+      map_into(&u, dst, transform);
     }
-    if !rem.is_empty() {
+    if !tail.is_empty() {
       T::fill_uniform_simd(rng, &mut u);
-      let v = T::simd_from_array(u);
-      let base = T::simd_max(one - v, eps);
-      let x = T::simd_to_array(xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha));
-      rem.copy_from_slice(&x.map(MaybeUninit::new)[..rem.len()]);
+      map_into(&u[..tail.len()], tail, transform);
     }
   }
 

@@ -166,6 +166,13 @@ fn bivariate_sample(c: &mut Criterion) {
 
 fn multivariate_sample(c: &mut Criterion) {
   let mut group = c.benchmark_group("copulas/multivariate_sample");
+  for d in [8, 32] {
+    let gaussian = GaussianMultivariate::new(corr(d));
+    let seed = Deterministic::new(42);
+    group.bench_function(format!("gaussian_d{d}_n4096"), |b| {
+      b.iter(|| gaussian.sample(4096, &seed).unwrap())
+    });
+  }
   let gaussian = GaussianMultivariate::new(corr(5));
   group.bench_function("gaussian_d5_n10k", |b| {
     b.iter(|| gaussian.sample(10_000, &Deterministic::new(42)).unwrap())

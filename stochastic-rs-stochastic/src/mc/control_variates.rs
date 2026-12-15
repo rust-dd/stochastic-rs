@@ -15,6 +15,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::McEstimate;
 use super::estimate_from_samples;
+use crate::linalg::kernels;
 use crate::traits::FloatExt;
 
 /// `payoff` corrected by a `control` of known mean `control_mean` on the same normals from `seed`;
@@ -45,8 +46,10 @@ where
   }
 
   let n = T::from_usize_(n_paths);
-  let y_mean = ys.sum() / n;
-  let v_mean = vs.sum() / n;
+  let ys = ys.as_slice_mut().expect("contiguous payoffs");
+  let vs = vs.as_slice_mut().expect("contiguous controls");
+  let y_mean = kernels::sum(ys) / n;
+  let v_mean = kernels::sum(vs) / n;
 
   // c* = −Cov(Y,V) / Var(V)
   let mut cov = T::zero();
@@ -67,9 +70,11 @@ where
   };
 
   // Adjusted estimator: W_i = Y_i + c*(V_i − E[V])
-  let adjusted = &ys + &(&vs - control_mean) * c_star;
-
-  estimate_from_samples(adjusted)
+  for v in vs.iter_mut() {
+    *v -= control_mean;
+  }
+  kernels::axpy(c_star, vs, ys);
+  estimate_from_samples(ys.iter().copied())
 }
 
 #[cfg(test)]

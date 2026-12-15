@@ -20,18 +20,10 @@ pub(crate) struct ExtendedCholesky<T> {
   /// `perm[i]` is the original index that pivoted row/column `i` came from,
   /// so `(P q Pᵀ)[i, j] = q[perm[i], perm[j]]`.
   pub perm: Vec<usize>,
-  /// `d × r` lower factor: rows `0..r` are the invertible lower-triangular
-  /// `c_r` (see [`Self::c_r`]), rows `r..d` are `k_r`.
+  /// The first `r` rows of the `d × r` factor form the invertible triangular block `c_r`.
   pub factor: Array2<T>,
   /// Numerical rank `r`.
   pub rank: usize,
-}
-
-impl<T: RealExt> ExtendedCholesky<T> {
-  /// The invertible lower-triangular `r × r` block `c_r`.
-  pub(crate) fn c_r(&self) -> ArrayView2<'_, T> {
-    self.factor.slice(ndarray::s![..self.rank, ..])
-  }
 }
 
 /// Extended Cholesky of a symmetric matrix; panics unless `q` is square and positive semidefinite:
@@ -40,7 +32,23 @@ pub(crate) fn extended_cholesky<T: RealExt>(q: &Array2<T>) -> ExtendedCholesky<T
   let d = q.nrows();
   assert_eq!(q.ncols(), d, "matrix must be square");
   let mut a = q.clone();
-  let mut perm: Vec<usize> = (0..d).collect();
+  let mut perm = vec![0; d];
+  let rank = factor_in_place(&mut a, &mut perm);
+  a.slice_axis_inplace(ndarray::Axis(1), ndarray::Slice::from(..rank));
+  ExtendedCholesky {
+    perm,
+    factor: a,
+    rank,
+  }
+}
+
+/// Overwrites the lower triangle with the factor. Only the first `rank` columns are valid.
+pub(crate) fn factor_in_place<T: RealExt>(a: &mut Array2<T>, perm: &mut [usize]) -> usize {
+  let d = a.nrows();
+  assert_eq!(a.dim(), (perm.len(), perm.len()));
+  for (i, p) in perm.iter_mut().enumerate() {
+    *p = i;
+  }
   let mut max_diag = T::zero();
   for i in 0..d {
     if a[[i, i]] > max_diag {
@@ -68,7 +76,7 @@ pub(crate) fn extended_cholesky<T: RealExt>(q: &Array2<T>) -> ExtendedCholesky<T
       break;
     }
     if pivot != k {
-      swap_symmetric(&mut a, k, pivot);
+      swap_symmetric(a, k, pivot);
       perm.swap(k, pivot);
     }
     let s = a[[k, k]].sqrt();
@@ -84,13 +92,12 @@ pub(crate) fn extended_cholesky<T: RealExt>(q: &Array2<T>) -> ExtendedCholesky<T
     }
     rank += 1;
   }
-  let mut factor = Array2::<T>::zeros((d, rank));
   for j in 0..rank {
-    for i in j..d {
-      factor[[i, j]] = a[[i, j]];
+    for i in 0..j {
+      a[[i, j]] = T::zero();
     }
   }
-  ExtendedCholesky { perm, factor, rank }
+  rank
 }
 
 /// Swaps rows `i ↔ j` and columns `i ↔ j` of a square matrix.
@@ -109,22 +116,20 @@ pub(crate) fn swap_symmetric<T: RealExt>(a: &mut Array2<T>, i: usize, j: usize) 
 }
 
 /// Solves `L y = rhs` for a lower-triangular `L` by forward substitution.
-pub(crate) fn solve_lower<T: RealExt>(l: ArrayView2<'_, T>, rhs: &[T]) -> Vec<T> {
-  let n = rhs.len();
+pub(crate) fn solve_lower<T: RealExt>(l: ArrayView2<'_, T>, y: &mut [T]) {
+  let n = y.len();
   assert_eq!(
     l.dim(),
     (n, n),
     "triangular system must be square and match the right-hand side"
   );
-  let mut y = vec![T::zero(); n];
   for i in 0..n {
-    let mut acc = rhs[i];
+    let mut acc = y[i];
     for j in 0..i {
       acc -= l[[i, j]] * y[j];
     }
     y[i] = acc / l[[i, i]];
   }
-  y
 }
 
 #[cfg(test)]
@@ -162,7 +167,7 @@ mod tests {
     assert_eq!(ec.rank, 2);
     assert_eq!(ec.factor.dim(), (4, 2));
     assert!(reconstruction_error(&q, &ec) < 1e-12);
-    assert!(ec.c_r()[[0, 0]] > 0.0 && ec.c_r()[[1, 1]] > 0.0 && ec.c_r()[[0, 1]] == 0.0);
+    assert!(ec.factor[[0, 0]] > 0.0 && ec.factor[[1, 1]] > 0.0 && ec.factor[[0, 1]] == 0.0);
     // Rows `rank..d` of the factor are `k_r`.
     assert_eq!(ec.factor.slice(ndarray::s![ec.rank.., ..]).dim(), (2, 2));
     // The first pivot is the largest diagonal entry (index 2, value 9).
@@ -175,6 +180,20 @@ mod tests {
     let ec = extended_cholesky(&q);
     assert_eq!(ec.rank, 3);
     assert!(reconstruction_error(&q, &ec) < 1e-12);
+  }
+
+  #[test]
+  fn a_reused_factor_resets_the_permutation_and_rank() {
+    let mut perm = [0; 3];
+    let mut a = array![[0.0_f64, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 4.0]];
+    assert_eq!(factor_in_place(&mut a, &mut perm), 2);
+    assert_eq!(perm, [2, 1, 0]);
+    a.fill(0.0);
+    assert_eq!(factor_in_place(&mut a, &mut perm), 0);
+    assert_eq!(perm, [0, 1, 2]);
+    a.assign(&Array2::eye(3));
+    assert_eq!(factor_in_place(&mut a, &mut perm), 3);
+    assert_eq!(a, Array2::<f64>::eye(3));
   }
 
   #[test]
@@ -194,8 +213,9 @@ mod tests {
   #[test]
   fn forward_substitution_solves_the_lower_system() {
     let l = array![[2.0_f64, 0.0, 0.0], [1.0, 3.0, 0.0], [0.5, -1.0, 4.0]];
-    let y = solve_lower(l.view(), &[4.0, 11.0, 6.0]);
-    let back = l.dot(&ndarray::Array1::from_vec(y.clone()));
+    let mut y = [4.0, 11.0, 6.0];
+    solve_lower(l.view(), &mut y);
+    let back = l.dot(&ndarray::ArrayView1::from(&y));
     assert!(
       (back[0] - 4.0).abs() < 1e-14
         && (back[1] - 11.0).abs() < 1e-14

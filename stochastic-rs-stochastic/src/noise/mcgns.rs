@@ -11,6 +11,7 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::ArrayViewMut2;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
@@ -19,6 +20,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
 use crate::linalg::cholesky_lower;
+use crate::linalg::kernels::axpy;
 use crate::linalg::validate_correlation;
 use crate::precondition::assert_entries;
 use crate::traits::FloatExt;
@@ -82,7 +84,12 @@ impl<T: FloatExt, S: SeedExt, B> Mcgns<T, S, B> {
 
   /// Fills `out` (`k × n`) with correlated increments: row `i` is the
   /// `i`-th stream, each increment has variance $\Delta t$.
-  pub(crate) fn fill_increments<S2: SeedExt>(&self, seed: &S2, out: &mut Array2<T>) {
+  pub(crate) fn fill_increments<S2: SeedExt>(
+    &self,
+    seed: &S2,
+    mut out: ArrayViewMut2<'_, T>,
+    white: &mut Array2<T>,
+  ) {
     let k = self.dims();
     assert_eq!(out.dim(), (k, self.n), "output must be k × n");
     if self.n == 0 {
@@ -90,17 +97,26 @@ impl<T: FloatExt, S: SeedExt, B> Mcgns<T, S, B> {
     }
     let sqrt_dt = self.dt().sqrt();
     let mut normal = SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-    let mut white = Array2::<T>::zeros((k, self.n));
+    debug_assert_eq!(white.dim(), out.dim());
     for mut row in white.rows_mut() {
       normal.fill_slice(row.as_slice_mut().expect("Mcgns rows must be contiguous"));
     }
-    for j in 0..self.n {
-      for i in 0..k {
-        let mut acc = T::zero();
-        for l in 0..=i {
-          acc += self.chol[(i, l)] * white[(l, j)];
+    // Each AXPY spans time. Keep the Cholesky sum in increasing column order for every draw.
+    let noise = white.as_slice().expect("white noise is row-major");
+    for (i, mut row) in out.rows_mut().into_iter().enumerate() {
+      if let Some(y) = row.as_slice_mut() {
+        y.fill(T::zero());
+        for (l, x) in noise.chunks_exact(self.n).take(i + 1).enumerate() {
+          axpy(self.chol[(i, l)], x, y);
         }
-        out[(i, j)] = acc;
+      } else {
+        for (j, value) in row.iter_mut().enumerate() {
+          let mut acc = T::zero();
+          for l in 0..=i {
+            acc += self.chol[(i, l)] * white[(l, j)];
+          }
+          *value = acc;
+        }
       }
     }
   }
@@ -221,6 +237,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 
   fn sampler(&self) -> McgnsSampler<T, S> {
     McgnsSampler {
+      white: Array2::zeros((self.dims(), self.n)),
       noise: Mcgns {
         backend: Cpu,
         rho: self.rho.clone(),
@@ -314,6 +331,7 @@ fn slots_to_matrix<T: FloatExt>(slots: [Array1<T>; 4], k: usize) -> Array2<T> {
 #[derive(Debug)]
 pub struct McgnsSampler<T: FloatExt, S: SeedExt> {
   noise: Mcgns<T, S>,
+  white: Array2<T>,
 }
 
 impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for McgnsSampler<T, S> {}
@@ -324,7 +342,9 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for McgnsSampler<T, S> {
   fn sample_into(&mut self, out: &mut Array2<T>) {
     // Pass the derived seed by reference: each `SimdNormal::new` advances
     // its state, so consecutive paths of one chunk draw fresh increments.
-    self.noise.fill_increments(&self.noise.seed, out);
+    self
+      .noise
+      .fill_increments(&self.noise.seed, out.view_mut(), &mut self.white);
   }
 
   fn sample(&mut self) -> Array2<T> {
@@ -340,6 +360,42 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  fn compare_rows<T: FloatExt>() {
+    for (d, n) in [(1, 1), (3, 15), (5, 64), (7, 257)] {
+      let rho = Array2::from_shape_fn((d, d), |(i, j)| {
+        if i == j {
+          T::one()
+        } else {
+          T::from_f64_fast(-0.1)
+        }
+      });
+      let noise = Mcgns::new(rho, n, Some(T::from_f64_fast(0.75)), Deterministic::new(13));
+      let mut sampler = noise.sampler();
+      let seed = Deterministic::new(13).derive();
+      let mut expected = Array2::zeros((d, n));
+      let mut white = Array2::zeros((d, n));
+      let mut row_major = Array2::from_elem((d, n), T::nan());
+      let mut strided = Array2::from_elem((n, d), T::nan()).reversed_axes();
+      for out in [&mut row_major, &mut strided] {
+        let mut normal = SimdNormal::new(T::zero(), noise.dt().sqrt()).seeded(&seed);
+        for mut row in white.rows_mut() {
+          normal.fill_slice(row.as_slice_mut().unwrap());
+        }
+        for ((i, j), x) in expected.indexed_iter_mut() {
+          *x = (0..=i).fold(T::zero(), |a, l| a + noise.chol[(i, l)] * white[(l, j)]);
+        }
+        sampler.sample_into(out);
+        assert_eq!(*out, expected);
+      }
+    }
+  }
+
+  #[test]
+  fn row_updates_match_scalar_draws_for_dense_and_strided_outputs() {
+    compare_rows::<f64>();
+    compare_rows::<f32>();
+  }
 
   /// The sample cross-covariance of the increments reproduces ρΔt.
   #[test]

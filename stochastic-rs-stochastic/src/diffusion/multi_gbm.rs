@@ -16,6 +16,7 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::s;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
@@ -111,7 +112,7 @@ impl<T: FloatExt, S: SeedExt, B> MultiGbm<T, S, B> {
     self.rho.nrows()
   }
 
-  fn fill_paths<S2: SeedExt>(&self, seed: &S2, out: &mut Array2<T>) {
+  fn fill_paths<S2: SeedExt>(&self, seed: &S2, out: &mut Array2<T>, white: &mut Array2<T>) {
     let k = self.assets();
     assert_eq!(out.dim(), (k, self.n), "output must be k × n");
     for i in 0..k {
@@ -122,12 +123,17 @@ impl<T: FloatExt, S: SeedExt, B> MultiGbm<T, S, B> {
     }
     let steps = self.n - 1;
     let dt = self.t.unwrap_or(T::one()) / T::from_usize_(steps);
-    let mut dw = Array2::<T>::zeros((k, steps));
-    self.driver.fill_increments(seed, &mut dw);
-    for i in 0..k {
-      let drift = (self.mu[i] - self.sigma[i] * self.sigma[i] / T::from_f64_fast(2.0)) * dt;
-      for j in 1..self.n {
-        out[(i, j)] = out[(i, j - 1)] * (drift + self.sigma[i] * dw[(i, j - 1)]).exp();
+    // The increment at j is dead as soon as the price at j has been written.
+    self
+      .driver
+      .fill_increments(seed, out.slice_mut(s![.., 1..]), white);
+    for (i, mut row) in out.rows_mut().into_iter().enumerate() {
+      let sigma = self.sigma[i];
+      let drift = (self.mu[i] - sigma * sigma / T::from_f64_fast(2.0)) * dt;
+      let mut price = self.x0[i];
+      for value in row.iter_mut().skip(1) {
+        price = price * (drift + sigma * *value).exp();
+        *value = price;
       }
     }
   }
@@ -264,6 +270,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   fn sampler(&self) -> MultiGbmSampler<T, S> {
     let seed = self.seed.derive();
     MultiGbmSampler {
+      white: Array2::zeros((self.assets(), self.n - 1)),
       process: MultiGbm::new(
         self.mu.clone(),
         self.sigma.clone(),
@@ -368,6 +375,7 @@ fn slots_to_matrix<T: FloatExt>(slots: [Array1<T>; 4], k: usize) -> Array2<T> {
 #[derive(Debug)]
 pub struct MultiGbmSampler<T: FloatExt, S: SeedExt> {
   process: MultiGbm<T, S>,
+  white: Array2<T>,
 }
 
 impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for MultiGbmSampler<T, S> {}
@@ -378,7 +386,9 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultiGbmSampler<T, S> {
   fn sample_into(&mut self, out: &mut Array2<T>) {
     // Same by-reference seed as `McgnsSampler`: the derived seed advances
     // on every call, so the paths of one chunk are independent.
-    self.process.fill_paths(&self.process.seed, out);
+    self
+      .process
+      .fill_paths(&self.process.seed, out, &mut self.white);
   }
 
   fn sample(&mut self) -> Array2<T> {

@@ -31,7 +31,6 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::chi_square::SimdChiSquared;
-use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::MultivariateFamily;
 use super::correlation_matrix::CorrelationMatrix;
@@ -162,23 +161,13 @@ impl MultivariateExt for TMultivariate {
   /// Demarta & McNeil (2005, §2.3): $X = Z/\sqrt{W}$, $U_j = t_\nu(X_j)$; the normal and $\chi^2$
   /// streams both come from `seed`, which advances between them.
   fn sample<S: SeedExt>(&self, n: usize, seed: &S) -> Result<Array2<f64>, CopulaError> {
-    let corr = self.fitted()?;
-    let d = corr.dim();
-    let l = corr.chol_lower();
-    // Z ~ N(0, Σ) by L · G with G ~ N(0, I).
-    let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(seed);
-    let g = Array2::from_shape_fn((n, d), |_| normal.sample());
-    let z = g.dot(&l.t());
-    // W ~ χ²_ν / ν, independently per row.
+    let mut u = self.fitted()?.normals(n, seed);
     let mut chi = SimdChiSquared::<f64>::new(self.nu).seeded(seed);
-    let mut u = Array2::<f64>::zeros((n, d));
-    for r in 0..n {
-      let w_raw = chi.sample();
-      let w = (w_raw / self.nu).max(1e-300);
+    for mut row in u.rows_mut() {
+      let w = (chi.sample() / self.nu).max(1e-300);
       let scale = 1.0 / w.sqrt();
-      for c in 0..d {
-        let xc = z[[r, c]] * scale;
-        u[[r, c]] = inside(student_t::cdf(xc, self.nu));
+      for z in &mut row {
+        *z = inside(student_t::cdf(*z * scale, self.nu));
       }
     }
     Ok(u)

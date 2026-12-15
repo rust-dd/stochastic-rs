@@ -144,3 +144,37 @@ fn rejects_an_indefinite_correlation_matrix() {
     Unseeded,
   );
 }
+
+#[test]
+fn in_place_steps_match_the_same_drivers_in_both_layouts() {
+  let k = 7;
+  let n = 66;
+  let rho = Array2::from_shape_fn((k, k), |(i, j)| if i == j { 1.0_f64 } else { 0.25 });
+  let process = MultiGbm::new(
+    Array1::from_elem(k, 0.04),
+    Array1::from_elem(k, 0.2),
+    rho,
+    n,
+    Array1::from_elem(k, 100.0),
+    Some(1.0),
+    Deterministic::new(11),
+  );
+  let mut sampler = process.sampler();
+  let mut driver = process.driver.sampler();
+  let mut dense = Array2::from_elem((k, n), f64::NAN);
+  let mut strided = Array2::from_elem((n, k), f64::NAN).reversed_axes();
+  for out in [&mut dense, &mut strided] {
+    let dw = driver.sample();
+    sampler.sample_into(out);
+    for i in 0..k {
+      let sigma = process.sigma[i];
+      let drift = (process.mu[i] - sigma * sigma / 2.0) * process.driver.dt();
+      let mut price = process.x0[i];
+      assert_eq!(out[(i, 0)], price);
+      for j in 1..n {
+        price *= (drift + sigma * dw[(i, j - 1)]).exp();
+        assert_eq!(out[(i, j)], price);
+      }
+    }
+  }
+}

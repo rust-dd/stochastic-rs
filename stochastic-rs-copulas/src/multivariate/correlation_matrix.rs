@@ -2,8 +2,12 @@
 //! Reference: Higham et al. (2016), eq. (2.1), Alg. 3.1, eqs. (5.6), (5.8), DOI 10.1137/140996112.
 
 use ndarray::Array2;
+use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::linalg::is_spd;
 use stochastic_rs_distributions::linalg::spd_factors;
+use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::error::CopulaError;
 
@@ -80,6 +84,20 @@ impl CorrelationMatrix {
     &self.chol_lower
   }
 
+  /// Draw rows of G Lᵀ in the same stream order as repeated single normal draws.
+  pub(crate) fn normals<S: SeedExt>(&self, n: usize, seed: &S) -> Array2<f64> {
+    let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(seed);
+    let mut g = Array2::zeros((n, self.dim()));
+    let values = g.as_slice_mut().expect("row-major normals");
+    // A single draw refills 64 values. A shorter bulk fill would use a different scalar tail.
+    let (bulk, tail) = values.split_at_mut(values.len() / 64 * 64);
+    normal.fill_slice(bulk);
+    for value in tail {
+      *value = normal.sample();
+    }
+    g.dot(&self.chol_lower().t())
+  }
+
   pub(crate) fn inverse(&self) -> &Array2<f64> {
     &self.inverse
   }
@@ -121,6 +139,7 @@ pub(crate) fn shrink_to_spd(corr: Array2<f64>) -> Array2<f64> {
 #[cfg(test)]
 mod tests {
   use ndarray::array;
+  use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
   use crate::multivariate::spectrum::condition_number;
@@ -130,6 +149,31 @@ mod tests {
   /// code's constants.
   const TOLERANCE: f64 = 1e-6;
   const FLOOR: f64 = 1e-3;
+
+  #[test]
+  fn batched_normals_preserve_the_scalar_stream_across_refill_boundaries() {
+    for d in [2, 3, 7] {
+      let corr = Array2::from_shape_fn((d, d), |(i, j)| if i == j { 1.0 } else { 0.25 });
+      let matrix = CorrelationMatrix::try_new(corr).unwrap();
+      for n in [0, 1, 21, 31, 32, 33, 63, 64, 65, 257, 8193] {
+        let a = Deterministic::new(8);
+        let b = Deterministic::new(8);
+        for _ in 0..2 {
+          let mut rng = SimdNormal::<f64>::new(0.0, 1.0).seeded(&a);
+          let old = Array2::from_shape_fn((n, d), |_| rng.sample()).dot(&matrix.chol_lower().t());
+          let new = matrix.normals(n, &b);
+          assert_eq!(old.dim(), new.dim());
+          assert!(
+            old
+              .iter()
+              .zip(&new)
+              .all(|(x, y)| x.to_bits() == y.to_bits()),
+            "n={n}, d={d}"
+          );
+        }
+      }
+    }
+  }
 
   #[test]
   fn a_correlation_matrix_is_square_symmetric_unit_diagonal_and_positive_definite() {

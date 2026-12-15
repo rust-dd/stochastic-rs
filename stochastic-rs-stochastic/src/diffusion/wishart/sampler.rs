@@ -14,6 +14,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 
   fn sampler(&self) -> WishartSampler<T, S> {
     WishartSampler {
+      work: workspace::Workspace::new(self.dim()),
       process: Wishart {
         backend: Cpu,
         alpha: self.alpha,
@@ -104,6 +105,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 #[derive(Debug)]
 pub struct WishartSampler<T: FloatExt, S: SeedExt> {
   process: Wishart<T, S>,
+  work: workspace::Workspace<T>,
 }
 
 impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for WishartSampler<T, S> {}
@@ -114,7 +116,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for WishartSampler<T, S> {
   fn sample_into(&mut self, out: &mut Array3<T>) {
     // The derived seed travels by reference: every constructor call advances
     // it, so consecutive paths of one chunk are independent.
-    self.process.fill_path(&self.process.seed, out);
+    self.work.fill_path(&self.process, out);
   }
 
   fn sample(&mut self) -> Array3<T> {

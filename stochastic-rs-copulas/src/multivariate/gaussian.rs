@@ -10,8 +10,6 @@ use ndarray::Array2;
 use ndarray::ArrayView2;
 use ndarray::Axis;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::special::ndtri;
 use stochastic_rs_distributions::special::norm_cdf;
 
@@ -117,21 +115,8 @@ impl MultivariateExt for GaussianMultivariate {
   }
 
   fn sample<S: SeedExt>(&self, n: usize, seed: &S) -> Result<Array2<f64>, CopulaError> {
-    let corr = self.fitted()?;
-    let d = corr.dim();
-    let l = corr.chol_lower();
-    // Sample standard normals G ~ N(0, I) of shape (n x d)
-    let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(seed);
-    let g = Array2::from_shape_fn((n, d), |_| normal.sample());
-    // z = g * L^T
-    let z = g.dot(&l.t());
-    // Transform to uniforms using standard normal CDF
-    let mut u = z.clone();
-    for mut row in u.axis_iter_mut(Axis(0)) {
-      for val in row.iter_mut() {
-        *val = inside(norm_cdf(*val));
-      }
-    }
+    let mut u = self.fitted()?.normals(n, seed);
+    u.mapv_inplace(|z| inside(norm_cdf(z)));
     Ok(u)
   }
 

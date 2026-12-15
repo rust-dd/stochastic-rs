@@ -17,6 +17,7 @@ use super::SimdFloatExt;
 use super::normal::SimdNormal;
 use crate::seeded::Buffered;
 use crate::seeded::StreamState;
+use crate::simd_float_impls::map_into;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
@@ -74,37 +75,17 @@ impl<T: SimdFloatExt> SimdLogNormal<T> {
     let mm = T::splat(self.mu);
     let ss = T::splat(self.sigma);
     let mut tmp = [T::zero(); 16];
-    let (chunks, rem) = out.as_chunks_mut::<16>();
-    for chunk in chunks {
-      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp[..16]);
-      for half in 0..2 {
-        let base = half * 8;
-        let mut a = [T::zero(); 8];
-        a.copy_from_slice(&tmp[base..base + 8]);
-        let z = T::simd_from_array(a);
-        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
-        chunk[base..base + 8].copy_from_slice(&x.map(MaybeUninit::new));
-      }
+    let transform = |z| T::simd_exp(mm + ss * z);
+    // Keep 16-draw groups intact. A shorter Ziggurat fill takes the scalar RNG path.
+    let (bulk, tail) = out.as_chunks_mut::<16>();
+    for dst in bulk {
+      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp);
+      map_into(&tmp, dst, transform);
     }
-    if !rem.is_empty() {
-      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp[..rem.len()]);
-      let mut done = 0;
-      while done + 8 <= rem.len() {
-        let mut a = [T::zero(); 8];
-        a.copy_from_slice(&tmp[done..done + 8]);
-        let z = T::simd_from_array(a);
-        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
-        rem[done..done + 8].copy_from_slice(&x.map(MaybeUninit::new));
-        done += 8;
-      }
-      if done < rem.len() {
-        let left = rem.len() - done;
-        let mut a = [T::zero(); 8];
-        a[..left].copy_from_slice(&tmp[done..done + left]);
-        let z = T::simd_from_array(a);
-        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
-        rem[done..done + left].copy_from_slice(&x.map(MaybeUninit::new)[..left]);
-      }
+    if !tail.is_empty() {
+      let src = &mut tmp[..tail.len()];
+      SimdNormal::<T>::fill_standard(&mut normal.rng, src);
+      map_into(src, tail, transform);
     }
   }
 
