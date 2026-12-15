@@ -182,9 +182,9 @@ dependencies = [
 
 [[package]]
 name = "basin"
-version = "3.5.0"
+version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b0ea8cc5224c7a53c4086c95846765d5dd433da8e9f49dda2dfecccb051ceb1e"
+checksum = "ea574f22238bd1ff7e5fd678a47e920b6a94f5cc99d5b8a006fa2707d3cff7b8"
 dependencies = [
  "ndarray",
  "num-traits",

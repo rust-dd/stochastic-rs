@@ -377,7 +377,7 @@ fn drive<P: LeastSquaresProblem>(
   let solver = || {
     LevenbergMarquardt::<Array1<f64>, Array2<f64>>::new()
       .with_damping(LmDamping::TrustRegion)
-      .with_absolute_gradient_tolerance(None)
+      .with_absolute_gradient_infinity_tolerance(None)
       .with_gradient_orthogonality_tolerance(gradient_tolerance)
       .with_relative_model_reduction_tolerance(tolerance)
       .with_relative_trust_radius_tolerance(tolerance)
@@ -472,7 +472,10 @@ where
         objective.model.borrow_mut().accept();
       }
       loop {
-        let cost = stepper.state().best_cost();
+        let cost = stepper
+          .state()
+          .best()
+          .map_or(f64::INFINITY, |(_, cost)| cost);
         match stepper.step() {
           Err(()) => break SolverStop::Failed,
           Ok(outcome) => {
