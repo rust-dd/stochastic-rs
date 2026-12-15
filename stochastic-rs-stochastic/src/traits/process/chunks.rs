@@ -1,8 +1,11 @@
+use std::convert::Infallible;
+
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::*;
+use crate::buffer::try_collect_chunks;
 
 /// Upper bound on the chunks of `sample_par` / `sample_map`: each costs one sequential `sampler()`
 /// call, which is not cheap for `Cir2F` with a Python `Fn1D`; 64 still saturates any rayon pool.
@@ -35,31 +38,27 @@ pub(crate) fn sample_map_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized, R: Send
   if m == 1 {
     return vec![f(&p.sample())];
   }
-  p.chunked_samplers(m)
-    .into_par_iter()
-    .map(|(mut sampler, len)| {
-      let mut slot: Option<P::Output> = None;
-      (0..len)
-        .map(|_| {
-          if let Some(buf) = slot.as_mut() {
-            sampler.sample_into(buf);
-            return f(buf);
-          }
-          // First path in this chunk: sample fresh (no wasted draw) and
-          // keep the buffer to reuse for the rest of the chunk.
-          let buf = sampler.sample();
-          let r = f(&buf);
-          slot = Some(buf);
-          r
-        })
-        .collect::<Vec<_>>()
-    })
-    // An indexed parallel iterator collects in chunk order whatever the completion order, so the
-    // flattened result is the global path order.
-    .collect::<Vec<_>>()
-    .into_iter()
-    .flatten()
-    .collect()
+  let chunks = p.chunked_samplers(m);
+  if chunks.len() == m {
+    return chunks
+      .into_par_iter()
+      .map(|(mut sampler, _)| f(&sampler.sample()))
+      .collect();
+  }
+  let f = &f;
+  try_collect_chunks(chunks, m, |mut sampler| {
+    let mut slot = None;
+    move || {
+      let path = if let Some(buf) = &mut slot {
+        sampler.sample_into(buf);
+        buf
+      } else {
+        slot.insert(sampler.sample())
+      };
+      Ok::<_, Infallible>(f(path))
+    }
+  })
+  .unwrap()
 }
 
 /// The trait's default `sample_par`: chunked host samplers on rayon, chunk order
@@ -74,14 +73,17 @@ pub(crate) fn sample_par_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized>(
   if m == 1 {
     return vec![p.sample()];
   }
-  p.chunked_samplers(m)
-    .into_par_iter()
-    .map(|(mut sampler, len)| (0..len).map(|_| sampler.sample()).collect::<Vec<_>>())
-    // Same order-preserving collect-then-flatten as `sample_map` above.
-    .collect::<Vec<_>>()
-    .into_iter()
-    .flatten()
-    .collect()
+  let chunks = p.chunked_samplers(m);
+  if chunks.len() == m {
+    return chunks
+      .into_par_iter()
+      .map(|(mut sampler, _)| sampler.sample())
+      .collect();
+  }
+  try_collect_chunks(chunks, m, |mut sampler| {
+    move || Ok::<_, Infallible>(sampler.sample())
+  })
+  .unwrap()
 }
 
 /// [`sample_par_chunked`] through `try_sample`: the same chunks and samplers in the same order, so
@@ -96,16 +98,9 @@ pub(crate) fn try_sample_par_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized>(
   if m == 1 {
     return Ok(vec![p.try_sample()?]);
   }
-  let chunks = p
-    .chunked_samplers(m)
-    .into_par_iter()
-    .map(|(mut sampler, len)| {
-      (0..len)
-        .map(|_| sampler.try_sample())
-        .collect::<Result<Vec<_>, DeviceError>>()
-    })
-    .collect::<Result<Vec<_>, DeviceError>>()?;
-  Ok(chunks.into_iter().flatten().collect())
+  try_collect_chunks(p.chunked_samplers(m), m, |mut sampler| {
+    move || sampler.try_sample()
+  })
 }
 
 /// Keep each stream's draws together. Only complete groups of eight use the vector recurrence.
@@ -166,4 +161,40 @@ pub(crate) fn normal_terminals<T: FloatExt>(
 #[inline]
 pub(crate) fn gather_step<T: FloatExt>(draws: &[T], steps: usize, i: usize) -> T::Simd {
   T::simd_from_array(std::array::from_fn(|lane| draws[lane * steps + i]))
+}
+
+#[cfg(test)]
+mod tests {
+  use rayon::ThreadPoolBuilder;
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+  use crate::diffusion::gbm::Gbm;
+
+  #[test]
+  fn uneven_chunks_preserve_order_and_the_next_draw() {
+    let run = |threads| {
+      ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
+        .install(|| {
+          let model = || Gbm::new(0.05_f64, 0.2, 17, 100.0, None, Deterministic::new(17));
+          let (mapped, sampled, fallible) = (model(), model(), model());
+          let mut results = Vec::new();
+          for n in [0, 1, 32, 63, 64, 65, 127, 513] {
+            let paths = sample_par_chunked(&sampled, n);
+            let owned = sample_map_chunked(&mapped, n, Clone::clone);
+            assert_eq!(owned, paths);
+            assert_eq!(try_sample_par_chunked(&fallible, n).unwrap(), paths);
+            let next = sampled.sample();
+            assert_eq!(mapped.sample(), next);
+            assert_eq!(fallible.sample(), next);
+            results.push((paths, next));
+          }
+          results
+        })
+    };
+    assert_eq!(run(1), run(4));
+  }
 }
