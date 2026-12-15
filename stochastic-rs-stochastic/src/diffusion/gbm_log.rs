@@ -202,7 +202,10 @@ pub struct GbmLogSampler<T: FloatExt> {
 }
 
 impl<T: FloatExt> GbmLogSampler<T> {
-  fn fill_path(&mut self, out: &mut [T]) {
+  /// Fill a contiguous path, including a row borrowed from a pricing matrix.
+  #[doc(hidden)]
+  pub fn fill_path(&mut self, out: &mut [T]) {
+    assert_eq!(out.len(), self.n, "output must have n points");
     if out.is_empty() {
       return;
     }

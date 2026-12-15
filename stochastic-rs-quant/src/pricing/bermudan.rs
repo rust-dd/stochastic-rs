@@ -11,6 +11,7 @@
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
+use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::linalg::lstsq;
 use stochastic_rs_stochastic::diffusion::gbm_log::GbmLog;
@@ -161,11 +162,19 @@ pub fn generate_gbm_paths(
     Some(t),
     seed.derive(),
   );
-  let samples = process.sample_par(n_paths);
-  let mut paths = Array2::<f64>::zeros((n_paths, n_steps + 1));
-  for (i, sample) in samples.into_iter().enumerate() {
-    paths.row_mut(i).assign(&sample);
+  let mut paths = Array2::zeros((n_paths, n_steps + 1));
+  let mut remaining = paths.as_slice_mut().unwrap();
+  let mut chunks = Vec::new();
+  for (sampler, len) in process.chunked_samplers(n_paths) {
+    let (chunk, rest) = remaining.split_at_mut(len * (n_steps + 1));
+    chunks.push((sampler, chunk));
+    remaining = rest;
   }
+  chunks.into_par_iter().for_each(|(mut sampler, chunk)| {
+    for row in chunk.chunks_exact_mut(n_steps + 1) {
+      sampler.fill_path(row);
+    }
+  });
   paths
 }
 
@@ -175,6 +184,27 @@ mod tests {
   use stochastic_rs_core::simd_rng::Unseeded;
 
   use super::*;
+
+  #[test]
+  fn direct_rows_preserve_the_seeded_path_order() {
+    for n in [0, 1, 63, 64, 65, 513] {
+      let seed = || Deterministic::new(4);
+      let process = GbmLog::<f64, _>::new(
+        Drift::CostOfCarry(0.05 - 0.01),
+        0.2,
+        17,
+        100.0,
+        Some(1.0),
+        seed().derive(),
+      );
+      let want = process.sample_par(n);
+      let got = generate_gbm_paths(100.0, 0.05, 0.01, 0.2, 1.0, n, 16, &seed());
+      assert_eq!(got.dim(), (n, 17));
+      for (row, path) in got.rows().into_iter().zip(&want) {
+        assert_eq!(row, path.view());
+      }
+    }
+  }
 
   /// Bermudan put on the *full* exercise grid (every step) should match an
   /// American LSM and exceed the European put.

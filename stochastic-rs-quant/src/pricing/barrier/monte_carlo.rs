@@ -1,5 +1,6 @@
 //! Monte Carlo barrier pricing on Gbm paths monitored at every step.
 
+use ndarray::Array1;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -13,7 +14,7 @@ use crate::OptionType;
 use crate::pricing::digital::not_positive;
 use crate::pricing::exotic::BarrierOption;
 use crate::pricing::exotic::assert_sigma;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_with;
 use crate::traits::RealExt;
 
 /// Monte Carlo price of the [`BarrierOption`] the closed form prices, rebate included, on
@@ -98,13 +99,12 @@ impl<S: SeedExt> McBarrierPricer<S> {
     let discount = (-r * tau).exp();
     let base_seed = self.seed.clone().next_seed();
 
-    let payoff_of = |path: usize| -> f64 {
+    let payoff_of = |z_buf: &mut Array1<f64>, path: usize| -> f64 {
       // Golden-ratio stride keeps consecutive path seeds far apart in the
       // splitmix state space, so neighbouring paths do not share a stream.
       let seed = base_seed.wrapping_add((path as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
       let mut normals = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(seed));
-      let mut z_buf = vec![0.0_f64; self.n_steps];
-      normals.fill_slice(&mut z_buf);
+      normals.fill_slice(z_buf.as_slice_mut().unwrap());
 
       let mut s_curr = s;
       let mut hit = breached(s).then_some(0);
@@ -126,6 +126,11 @@ impl<S: SeedExt> McBarrierPricer<S> {
         (false, Some(step)) => rebate * (r * (tau - step as f64 * dt)).exp(),
       }
     };
-    par_estimate(self.n_paths, discount, payoff_of)
+    par_estimate_with(
+      self.n_paths,
+      discount,
+      || Array1::zeros(self.n_steps),
+      payoff_of,
+    )
   }
 }

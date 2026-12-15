@@ -6,11 +6,17 @@ use std::alloc::System;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_quant::OptionType;
 use stochastic_rs_quant::pricing::barrier::BarrierType;
 use stochastic_rs_quant::pricing::barrier::McBarrierPricer;
+use stochastic_rs_quant::pricing::basket::BasketAverageType;
+use stochastic_rs_quant::pricing::basket::McBasketPricer;
+use stochastic_rs_quant::pricing::bermudan::generate_gbm_paths;
 use stochastic_rs_quant::pricing::exotic::BarrierOption;
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
 
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 
@@ -22,6 +28,7 @@ unsafe impl GlobalAlloc for Counting {
   unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
     let ptr = unsafe { System.alloc(layout) };
     if !ptr.is_null() {
+      CALLS.fetch_add(1, Ordering::SeqCst);
       let live = LIVE.fetch_add(layout.size(), Ordering::SeqCst) + layout.size();
       PEAK.fetch_max(live, Ordering::SeqCst);
     }
@@ -37,8 +44,18 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+fn measure<R>(f: impl FnOnce() -> R) -> (R, usize, usize) {
+  let base = LIVE.load(Ordering::SeqCst);
+  PEAK.store(base, Ordering::SeqCst);
+  let before = CALLS.load(Ordering::SeqCst);
+  let result = f();
+  let calls = CALLS.load(Ordering::SeqCst) - before;
+  (result, calls, PEAK.load(Ordering::SeqCst) - base)
+}
+
+// Keep all cases in one test because the allocator sees every thread in this binary.
 #[test]
-fn the_barrier_holds_no_payoff_per_path() {
+fn monte_carlo_reuses_scratch_across_paths() {
   let option = BarrierOption {
     strike: 100.0,
     barrier: 130.0,
@@ -54,14 +71,50 @@ fn the_barrier_holds_no_payoff_per_path() {
   // The first call starts rayon's pool, whose allocations are not the estimate's.
   price(1_024);
   let n = 1 << 18;
-  let base = LIVE.load(Ordering::SeqCst);
-  PEAK.store(base, Ordering::SeqCst);
-  let est = price(n);
-  let grown = PEAK.load(Ordering::SeqCst) - base;
+  let (est, calls, peak) = measure(|| price(n));
   assert_eq!(est.n_samples, n);
+  assert!(calls < n / 16, "{calls} allocations for {n} barrier paths");
+  assert!(peak < n, "{peak} bytes for {n} barrier paths");
+
+  for avg in [BasketAverageType::Arithmetic, BasketAverageType::Geometric] {
+    let pricer = McBasketPricer::new(
+      array![0.2, 0.3, 0.5],
+      avg,
+      array![0.2, 0.25, 0.3],
+      array![[1.0, 0.3, 0.4], [0.3, 1.0, 0.5], [0.4, 0.5, 1.0]],
+      n,
+    )
+    .with_seed(Deterministic::new(17));
+    let spots = array![90.0, 100.0, 110.0];
+    let yields = array![0.01, 0.02, 0.03];
+    let (est, calls, peak) =
+      measure(|| pricer.price_call(spots.view(), 100.0, 0.05, yields.view(), 1.0));
+    assert_eq!(est.n_samples, n);
+    assert!(
+      calls < n / 16,
+      "{calls} allocations for {n} {avg:?} basket paths"
+    );
+    assert!(peak < 2 * n, "{peak} bytes for {n} {avg:?} basket paths");
+  }
+
+  let rows = 10_001;
+  let (grid, calls, peak) = measure(|| {
+    generate_gbm_paths(
+      100.0,
+      0.03,
+      0.01,
+      0.2,
+      1.0,
+      rows,
+      64,
+      &Deterministic::new(17),
+    )
+  });
+  assert_eq!(grid.dim(), (rows, 65));
+  assert!(calls < rows / 8, "{calls} allocations for {rows} rows");
   assert!(
-    grown < n,
-    "{grown} bytes at the peak for {n} paths, where a payoff per path takes {}",
-    8 * n
+    peak < grid.len() * 12,
+    "{peak} bytes for {} values",
+    grid.len()
   );
 }
