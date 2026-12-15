@@ -1,0 +1,38 @@
+name: Release branch checks
+
+on:
+  pull_request:
+    branches: ["release/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      RAYON_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check random streams and deterministic sampling
+        run: |
+          cargo test --locked --release -p stochastic-rs-core --lib
+          cargo test --locked --release -p stochastic-rs-stochastic --lib \
+            --test deterministic_parallelism --test deterministic_parallelism_bates_rough_heston \
+            --test process_clone_seed_semantics --test reproducibility_all_processes \
+            --test try_sample_matches_sample
+          cargo test --locked --release -p stochastic-rs-quant --test mc_memory --test mc_seeds
+      - name: Run Criterion benchmarks once in test mode
+        run: >-
+          cargo test --locked --release -p stochastic-rs
+          --bench calibration --bench copulas --bench distributions
+          --bench fgn_fbm --bench mc_antithetic --bench pricing
+          --bench process_generation --bench risk --bench rl_rough --bench sampler_compare
