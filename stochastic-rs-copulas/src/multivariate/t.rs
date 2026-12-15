@@ -168,23 +168,25 @@ impl MultivariateExt for TMultivariate {
     let mut chi = SimdChiSquared::<f64>::new(self.nu).seeded(seed);
     let marginal = SimdStudentT::new(self.nu);
     let cdf = |x| inside(marginal.cdf(x).expect("the Student-t law has a cdf"));
-    let batch = u.len() >= 4096;
-    // Keep chi-square draws in row order. Only the expensive, independent CDFs can run in parallel.
-    for mut row in u.rows_mut() {
-      let w = (chi.sample() / self.nu).max(1e-300);
-      let scale = 1.0 / w.sqrt();
-      if batch {
-        row *= scale;
-      } else {
-        row.mapv_inplace(|x| cdf(x * scale));
+    let mut draw_scale = || 1.0 / (chi.sample() / self.nu).max(1e-300).sqrt();
+    if u.len() < 4096 {
+      for mut row in u.rows_mut() {
+        let scale = draw_scale();
+        for z in &mut row {
+          *z = cdf(*z * scale);
+        }
       }
+      return Ok(u);
     }
-    if batch {
-      u.view_mut()
-        .into_par_iter()
-        .with_min_len(512)
-        .for_each(|x| *x = cdf(*x));
+
+    // Keep chi-square draws in row order. Only the independent CDFs run in parallel.
+    for mut row in u.rows_mut() {
+      row *= draw_scale();
     }
+    u.view_mut()
+      .into_par_iter()
+      .with_min_len(512)
+      .for_each(|x| *x = cdf(*x));
     Ok(u)
   }
 
