@@ -16,6 +16,28 @@ use crate::traits::SimdFloatExt;
 
 mod markov_lift;
 
+/// Apply a lane-wise transform directly into the sampler output. The final partial vector
+/// takes the same SIMD path, so a bulk draw and its tail agree on the math implementation.
+#[inline(always)]
+pub(crate) fn map_into<T: SimdFloatExt>(
+  src: &[T],
+  dst: &mut [MaybeUninit<T>],
+  transform: impl Fn(T::Simd) -> T::Simd,
+) {
+  assert_eq!(src.len(), dst.len());
+  let (input, rest) = src.as_chunks::<8>();
+  let (output, tail) = dst.as_chunks_mut::<8>();
+  for (&x, y) in input.iter().zip(output) {
+    *y = T::simd_to_array(transform(T::simd_from_array(x))).map(MaybeUninit::new);
+  }
+  if !rest.is_empty() {
+    let mut x = [T::zero(); 8];
+    x[..rest.len()].copy_from_slice(rest);
+    let y = T::simd_to_array(transform(T::simd_from_array(x)));
+    tail.copy_from_slice(&y.map(MaybeUninit::new)[..rest.len()]);
+  }
+}
+
 fn fill_f32_zero_one<R: Rng + ?Sized>(rng: &mut R, out: &mut [f32]) {
   for x in out.iter_mut() {
     *x = rng.random();

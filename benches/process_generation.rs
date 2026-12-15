@@ -11,18 +11,25 @@ use rand_distr::Distribution;
 use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::ndarray::Array1;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::ndarray::array;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::autoregressive::ar::Ar;
 use stochastic_rs::stochastic::autoregressive::arima::Arima;
 use stochastic_rs::stochastic::autoregressive::ma::Ma;
+use stochastic_rs::stochastic::diffusion::multi_gbm::MultiGbm;
 use stochastic_rs::stochastic::diffusion::ou::Ou;
+use stochastic_rs::stochastic::diffusion::wishart::Wishart;
 use stochastic_rs::stochastic::jump::cgmy::Cgmy;
 use stochastic_rs::stochastic::jump::cts::Cts;
+use stochastic_rs::stochastic::mc::importance_sampling;
 use stochastic_rs::stochastic::noise::gn::Gn;
+use stochastic_rs::stochastic::noise::mcgns::Mcgns;
 use stochastic_rs::stochastic::params::VarianceBoundary;
 use stochastic_rs::stochastic::process::bm::Bm;
+use stochastic_rs::stochastic::traits::PathSampler;
 use stochastic_rs::stochastic::volatility::HestonPow;
 use stochastic_rs::stochastic::volatility::heston::Euler;
 use stochastic_rs::stochastic::volatility::heston::Heston;
@@ -264,9 +271,90 @@ fn bench_heston_hull_white_2f(c: &mut Criterion) {
   group.finish();
 }
 
+fn bench_correlated<T: FloatExt>(c: &mut Criterion, precision: &str) {
+  let mut group = c.benchmark_group(format!("CorrelatedPaths/{precision}"));
+  group.measurement_time(Duration::from_secs(3));
+  group.warm_up_time(Duration::from_millis(500));
+  let f = T::from_f64_fast;
+  for (k, n) in [
+    (2, 256),
+    (8, 252),
+    (32, 256),
+    (64, 256),
+    (32, 4000),
+    (32, 4096),
+  ] {
+    let rho = Array2::from_shape_fn((k, k), |(i, j)| if i == j { T::one() } else { f(0.25) });
+    let noise = Mcgns::new(rho.clone(), n, None, Deterministic::new(11));
+    let gbm = MultiGbm::new(
+      Array1::from_elem(k, f(0.04)),
+      Array1::from_elem(k, f(0.2)),
+      rho,
+      n + 1,
+      Array1::from_elem(k, f(100.0)),
+      None,
+      Deterministic::new(11),
+    );
+    let shape = format!("{k}x{n}");
+    group.throughput(Throughput::Elements((k * n) as u64));
+    group.bench_function(BenchmarkId::new("Mcgns", &shape), |b| {
+      b.iter(|| black_box(noise.sample()));
+    });
+    group.bench_function(BenchmarkId::new("MultiGbm", &shape), |b| {
+      b.iter(|| black_box(gbm.sample()));
+    });
+    let mut sampler = gbm.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("MultiGbmInto", &shape), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)));
+    });
+  }
+  for d in [2, 3, 4, 8] {
+    let drift = Array2::from_shape_fn((d, d), |(i, j)| if i == j { f(-0.5) } else { f(0.02) });
+    let vol = Array2::from_shape_fn((d, d), |(i, j)| if i == j { f(0.3) } else { f(0.01) });
+    let x = Array2::from_shape_fn((d, d), |(i, j)| if i == j { T::one() } else { f(0.1) });
+    let wishart = Wishart::new(
+      f(d as f64 + 0.5),
+      drift,
+      vol,
+      x,
+      257,
+      None,
+      Deterministic::new(11),
+    );
+    group.throughput(Throughput::Elements(256));
+    group.bench_function(BenchmarkId::new("Wishart", d), |b| {
+      b.iter(|| black_box(wishart.sample()));
+    });
+  }
+  let seed = Deterministic::new(11);
+  for d in [1, 16, 256] {
+    let shift = Array1::from_elem(d, f(0.01));
+    group.throughput(Throughput::Elements(128));
+    group.bench_function(BenchmarkId::new("ImportanceSampling", d), |b| {
+      b.iter(|| {
+        black_box(importance_sampling::estimate(
+          128,
+          d,
+          |x| x[0],
+          &shift,
+          &seed,
+        ))
+      });
+    });
+  }
+  group.finish();
+}
+
+fn bench_correlated_paths(c: &mut Criterion) {
+  bench_correlated::<f32>(c, "f32");
+  bench_correlated::<f64>(c, "f64");
+}
+
 criterion_group!(
   benches,
   bench_process_generation,
+  bench_correlated_paths,
   bench_heston_hull_white_2f
 );
 criterion_main!(benches);

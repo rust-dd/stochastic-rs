@@ -15,6 +15,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::McEstimate;
 use super::estimate_from_samples;
+use crate::linalg::kernels;
 use crate::traits::FloatExt;
 
 /// `E[payoff(Z)]` for `Z ~ N(0, I)`, from `seed`'s normals moved by `shift` and reweighted by
@@ -34,14 +35,17 @@ where
   assert_eq!(shift.len(), dim, "shift dimension must match dim");
 
   let two = T::from_f64_fast(2.0);
-  let shift_norm_sq: T = shift.iter().map(|&s| s * s).sum();
+  let shift = shift.as_standard_layout();
+  let shift = shift.as_slice().expect("standard layout");
+  let shift_norm_sq = kernels::sum_sq(shift);
 
   let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
   let mut z = Array1::<T>::zeros(dim);
   estimate_from_samples((0..n_paths).map(|_| {
-    normal.fill_slice(z.as_slice_mut().expect("contiguous"));
-    z += shift;
-    let dot: T = z.iter().zip(shift.iter()).map(|(&zi, &si)| zi * si).sum();
+    let values = z.as_slice_mut().expect("contiguous");
+    normal.fill_slice(values);
+    kernels::axpy(T::one(), shift, values);
+    let dot = kernels::dot(values, shift);
     let log_weight = -dot + shift_norm_sq / two;
     let weight = log_weight.exp();
     payoff(&z) * weight
