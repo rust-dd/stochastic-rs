@@ -6,6 +6,7 @@ use std::alloc::System;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use ndarray::Array1;
 use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_quant::OptionType;
@@ -18,6 +19,15 @@ use stochastic_rs_quant::pricing::basket::McBasketPricer;
 use stochastic_rs_quant::pricing::bermudan::generate_gbm_paths;
 use stochastic_rs_quant::pricing::exotic::BarrierOption;
 use stochastic_rs_quant::risk::xva::irs::HullWhiteSwapExposure;
+use stochastic_rs_stochastic::mc::antithetic;
+use stochastic_rs_stochastic::mc::stratified;
+use stochastic_rs_stochastic::params::VarianceBoundary;
+use stochastic_rs_stochastic::process::lfsm::Lfsm;
+use stochastic_rs_stochastic::traits::PathSampler;
+use stochastic_rs_stochastic::traits::ProcessExt;
+use stochastic_rs_stochastic::volatility::fheston::Fheston;
+use stochastic_rs_stochastic::volatility::heston2d::Heston2D;
+use stochastic_rs_stochastic::volatility::rough_bergomi::RoughBergomi;
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -56,9 +66,89 @@ fn measure<R>(f: impl FnOnce() -> R) -> (R, usize, usize) {
   (result, calls, PEAK.load(Ordering::SeqCst) - base)
 }
 
+fn check_refills<P: ProcessExt<f64>>(process: P) {
+  let mut sampler = process.sampler();
+  let mut out = sampler.sample();
+  sampler.sample_into(&mut out);
+  let (_, calls, peak) = measure(|| {
+    for _ in 0..4 {
+      sampler.sample_into(std::hint::black_box(&mut out));
+    }
+  });
+  assert_eq!((calls, peak), (0, 0), "{}", std::any::type_name::<P>());
+}
+
+fn warmed_path_buffers() {
+  let seed = || Deterministic::new(73);
+  let n = 253;
+  check_refills(Fheston::new(
+    0.12,
+    0.2,
+    0.04,
+    2.0,
+    0.3,
+    None,
+    None,
+    None,
+    n,
+    seed(),
+  ));
+  check_refills(Heston2D::new(
+    [0.0; 2],
+    [0.04; 2],
+    [0.01; 2],
+    [0.04; 2],
+    [2.0; 2],
+    [0.3; 2],
+    [0.3, -0.5, 0.0, 0.0, -0.5, 0.3],
+    n,
+    None,
+    VarianceBoundary::Absorption,
+    seed(),
+  ));
+  check_refills(Lfsm::new(1.7, 0.2, 0.8, 1.0, n, None, None, seed()));
+  check_refills(RoughBergomi::new(
+    0.12,
+    1.2,
+    0.2,
+    100.0,
+    0.01,
+    -0.6,
+    n,
+    None,
+    seed(),
+  ));
+}
+
+fn streaming_estimates() {
+  let n = 65_537;
+  let payoff = |z: &Array1<f64>| z[0].max(0.0);
+  let pairs = |paths| antithetic::estimate_par(paths, 7, payoff, &Deterministic::new(31));
+  pairs(1025);
+  let (est, calls, peak) = measure(|| pairs(n));
+  assert_eq!(est.n_samples, n);
+  assert!(calls < 256, "{calls} allocations for {n} antithetic pairs");
+  assert!(peak < 4 * n, "{peak} bytes for {n} antithetic pairs");
+
+  for dim in [1, 8] {
+    let run = |paths| stratified::estimate(paths, dim, payoff, &Deterministic::new(37));
+    run(1025);
+    let (est, calls, peak) = measure(|| run(n));
+    assert_eq!(est.n_samples, n);
+    assert!(
+      calls < 32,
+      "{calls} allocations for {n} strata in {dim} dimensions"
+    );
+    // Even one column of the full draw matrix would exceed this bound.
+    assert!(peak < n, "{peak} bytes for {n} strata in {dim} dimensions");
+  }
+}
+
 // Keep all cases in one test because the allocator sees every thread in this binary.
 #[test]
 fn monte_carlo_reuses_scratch_across_paths() {
+  warmed_path_buffers();
+  streaming_estimates();
   let option = BarrierOption {
     strike: 100.0,
     barrier: 130.0,
