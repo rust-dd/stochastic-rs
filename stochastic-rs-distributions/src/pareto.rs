@@ -16,6 +16,7 @@ use stochastic_rs_core::simd_rng::as_uninit_mut;
 
 use super::SimdFloatExt;
 use crate::seeded::StreamState;
+#[cfg(target_arch = "aarch64")]
 use crate::simd_float_impls::map_into;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
@@ -84,23 +85,40 @@ impl<T: SimdFloatExt> SimdPareto<T> {
     let one = T::splat(T::one());
     let eps = T::splat(T::min_positive_val());
     let mut u = [T::zero(); 8];
-    let transform = |v| {
-      let base = T::simd_max(one - v, eps);
-      xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha)
-    };
-    let (chunks, tail) = out.as_chunks_mut::<8>();
-    for dst in chunks {
-      T::fill_uniform_simd(rng, &mut u);
-      // The direct eight-lane transform is faster on AVX-512, the slice kernel on NEON.
-      if cfg!(target_arch = "aarch64") {
+    // On NEON the slice transform speeds up f32. Keep the direct loop for AVX-512 f64.
+    #[cfg(target_arch = "aarch64")]
+    {
+      let transform = |v| {
+        let base = T::simd_max(one - v, eps);
+        xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha)
+      };
+      let (chunks, tail) = out.as_chunks_mut::<8>();
+      for dst in chunks {
+        T::fill_uniform_simd(rng, &mut u);
         map_into(&u, dst, transform);
-      } else {
-        *dst = T::simd_to_array(transform(T::simd_from_array(u))).map(MaybeUninit::new);
+      }
+      if !tail.is_empty() {
+        T::fill_uniform_simd(rng, &mut u);
+        map_into(&u[..tail.len()], tail, transform);
       }
     }
-    if !tail.is_empty() {
-      T::fill_uniform_simd(rng, &mut u);
-      map_into(&u[..tail.len()], tail, transform);
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+      let (chunks, rem) = out.as_chunks_mut::<8>();
+      for chunk in chunks {
+        T::fill_uniform_simd(rng, &mut u);
+        let v = T::simd_from_array(u);
+        let base = T::simd_max(one - v, eps);
+        let x = xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha);
+        *chunk = T::simd_to_array(x).map(MaybeUninit::new);
+      }
+      if !rem.is_empty() {
+        T::fill_uniform_simd(rng, &mut u);
+        let v = T::simd_from_array(u);
+        let base = T::simd_max(one - v, eps);
+        let x = T::simd_to_array(xm * T::simd_exp(T::simd_ln(base) * neg_inv_alpha));
+        rem.copy_from_slice(&x.map(MaybeUninit::new)[..rem.len()]);
+      }
     }
   }
 
