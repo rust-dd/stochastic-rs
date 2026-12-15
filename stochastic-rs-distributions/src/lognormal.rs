@@ -75,17 +75,22 @@ impl<T: SimdFloatExt> SimdLogNormal<T> {
     let mm = T::splat(self.mu);
     let ss = T::splat(self.sigma);
     let mut tmp = [T::zero(); 16];
-    let transform = |z| T::simd_exp(mm + ss * z);
-    // Keep 16-draw groups intact. A shorter Ziggurat fill takes the scalar RNG path.
-    let (bulk, tail) = out.as_chunks_mut::<16>();
-    for dst in bulk {
-      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp);
-      map_into(&tmp, dst, transform);
+    let (chunks, rem) = out.as_chunks_mut::<16>();
+    for chunk in chunks {
+      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp[..16]);
+      for half in 0..2 {
+        let base = half * 8;
+        let mut a = [T::zero(); 8];
+        a.copy_from_slice(&tmp[base..base + 8]);
+        let z = T::simd_from_array(a);
+        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
+        chunk[base..base + 8].copy_from_slice(&x.map(MaybeUninit::new));
+      }
     }
-    if !tail.is_empty() {
-      let src = &mut tmp[..tail.len()];
+    if !rem.is_empty() {
+      let src = &mut tmp[..rem.len()];
       SimdNormal::<T>::fill_standard(&mut normal.rng, src);
-      map_into(src, tail, transform);
+      map_into(src, rem, |z| T::simd_exp(mm + ss * z));
     }
   }
 
