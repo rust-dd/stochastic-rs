@@ -10,9 +10,13 @@ Nineteen distributions, generic over `f32` / `f64`, with closed-form
 analytics and SIMD-accelerated bulk generation.
 
 On macOS, the optional `accelerate` feature uses Apple vForce for bulk
-`SimdLogNormal`, `SimdPareto` and `SimdWeibull` draws and BLAS for large
-`SimdWishart` matrices. The random stream advances identically, but rounding
-can differ between builds. Other targets keep the portable kernels.
+`SimdLogNormal`, `SimdPareto` and `SimdWeibull` draws. It also enables SME on
+compatible Apple silicon and BLAS as a fallback for large `SimdWishart` draws.
+
+On x86-64, large Wishart draws automatically use AVX-512F or AVX2 with FMA
+when available. Both platforms use tiled products for compatible dimensions
+of 64 or more. Other sizes retain the BLAS or portable implementation.
+The random stream advances identically, but rounding can differ across kernels.
 
 ## What is in it
 

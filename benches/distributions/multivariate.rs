@@ -19,7 +19,11 @@ pub fn bench_wishart(c: &mut Criterion) {
     let mut stream = SimdWishart::<f64>::new(8.0, scale.clone()).seeded(&Unseeded);
     b.iter(|| black_box(stream.sample()))
   });
-  for p in [16, 32, 64, 128, 256] {
+  for p in [16, 32, 64, 96, 128, 256, 512] {
+    group.bench_with_input(BenchmarkId::new("sample_f32", p), &p, |b, &p| {
+      let mut stream = SimdWishart::<f32>::new((p + 8) as f32, Array2::eye(p)).seeded(&Unseeded);
+      b.iter(|| black_box(stream.sample()))
+    });
     group.bench_with_input(BenchmarkId::new("sample_f64", p), &p, |b, &p| {
       let mut stream = SimdWishart::<f64>::new((p + 8) as f64, Array2::eye(p)).seeded(&Unseeded);
       b.iter(|| black_box(stream.sample()))

@@ -66,12 +66,17 @@ fn dual_stream_matches_short_fills() {
 fn wishart<T: SimdFloatExt>(p: usize) {
   let l = Array2::from_shape_fn((p, p), |(i, j)| match i.checked_sub(j) {
     Some(0) => T::from_f64_fast(1.25),
-    Some(1) => T::from_f64_fast(0.125),
-    _ => T::zero(),
+    // Dyadic entries keep L exactly recoverable while exercising every panel.
+    Some(_) => T::from_f64_fast((((i * 13 + j * 7) % 17) as f64 - 8.0) / 128.0),
+    None => T::zero(),
   });
   let nu = T::from_usize_(p + 8);
   let law = SimdWishart::new(nu, l.dot(&l.t()));
-  let sample = law.seeded(&Deterministic::new(42)).sample();
+  let mut stream = law.seeded(&Deterministic::new(42));
+  let mut replay = stream.clone();
+  let sample = stream.sample();
+  assert_eq!(sample, replay.sample());
+  assert_eq!(stream.sample(), replay.sample());
   let seed = Deterministic::new(42);
   let mut a = Array2::<T>::zeros((p, p));
   for j in 0..p {
@@ -94,8 +99,9 @@ fn wishart<T: SimdFloatExt>(p: usize) {
 }
 
 #[test]
-fn wishart_matches_bartlett_at_the_blas_cutoff() {
-  for p in [63, 64, 65] {
+fn wishart_matches_bartlett_at_tile_boundaries() {
+  // 72 (f64) and 80 (f32) exercise the narrower kernel even on AVX-512 hosts.
+  for p in [63, 64, 65, 72, 80, 96, 128] {
     wishart::<f32>(p);
     wishart::<f64>(p);
   }
