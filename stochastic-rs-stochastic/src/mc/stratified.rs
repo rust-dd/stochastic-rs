@@ -18,6 +18,7 @@ use stochastic_rs_distributions::special::ndtri;
 use stochastic_rs_distributions::uniform::SimdUniform;
 
 use super::McEstimate;
+use super::Welford;
 use super::estimate_from_samples;
 use crate::traits::FloatExt;
 
@@ -31,10 +32,16 @@ pub fn stratified_normals_1d<T: FloatExt, S: SeedExt>(n: usize, seed: &S) -> Arr
 /// Use `f64` for `k + u` since `f32` would retain only seven bits of `u` at k = 10⁵.
 fn strata<T: FloatExt>(values: &[f64]) -> impl Iterator<Item = T> + '_ {
   let n = values.len() as f64;
-  values.iter().enumerate().map(move |(k, &u)| {
-    let p = (k as f64 + u) / n;
-    T::from_f64_fast(ndtri(p.clamp(1e-10, 1.0 - 1e-10)))
-  })
+  values
+    .iter()
+    .enumerate()
+    .map(move |(k, &u)| stratum(k, u, n))
+}
+
+#[inline]
+fn stratum<T: FloatExt>(k: usize, u: f64, n: f64) -> T {
+  let p = (k as f64 + u) / n;
+  T::from_f64_fast(ndtri(p.clamp(1e-10, 1.0 - 1e-10)))
 }
 
 /// `(n_samples, dim)` stratified standard normals, each column stratified on its own, all from one
@@ -64,6 +71,9 @@ where
   F: Fn(&Array1<T>) -> T,
   S: SeedExt,
 {
+  if n_paths >= 1024 && dim > 0 {
+    return estimate_blocks(n_paths, dim, payoff, seed);
+  }
   let samples = stratified_normals::<T, S>(n_paths, dim, seed);
 
   let mut draw = Array1::zeros(dim);
@@ -71,6 +81,60 @@ where
     draw.assign(&row);
     payoff(&draw)
   }))
+}
+
+fn estimate_blocks<T: FloatExt, S: SeedExt>(
+  n: usize,
+  dim: usize,
+  payoff: impl Fn(&Array1<T>) -> T,
+  seed: &S,
+) -> McEstimate<T> {
+  const BLOCK: usize = 128;
+  // All interior boundaries are SIMD-aligned. Keep the last 128..255 draws on the bulk path.
+  let blocks = (0..n / BLOCK).map(|i| {
+    let start = i * BLOCK;
+    let left = n - start;
+    (start, if left < 2 * BLOCK { left } else { BLOCK })
+  });
+  let mut stream = SimdUniform::<f64>::unit().seeded(seed);
+  let mut uniforms = [0.0; 2 * BLOCK];
+  let mut draw = Array1::zeros(dim);
+  let mut acc = Welford::default();
+  if dim == 1 {
+    for (start, len) in blocks {
+      stream.fill_slice(&mut uniforms[..len]);
+      for (i, &u) in uniforms[..len].iter().enumerate() {
+        draw[0] = stratum(start + i, u, n as f64);
+        acc.push(payoff(&draw));
+      }
+    }
+    return McEstimate::from(&acc);
+  }
+
+  // Snapshot each column's start in the original single stream before visiting rows by block.
+  let mut columns = Vec::with_capacity(dim);
+  for j in 0..dim {
+    columns.push(stream.clone());
+    if j + 1 < dim {
+      for (_, len) in blocks.clone() {
+        stream.fill_slice(&mut uniforms[..len]);
+      }
+    }
+  }
+  let mut tile = Array2::zeros((2 * BLOCK, dim));
+  for (start, len) in blocks {
+    for (stream, mut col) in columns.iter_mut().zip(tile.columns_mut()) {
+      stream.fill_slice(&mut uniforms[..len]);
+      for (i, (dst, &u)) in col.iter_mut().zip(&uniforms[..len]).enumerate() {
+        *dst = stratum(start + i, u, n as f64);
+      }
+    }
+    for row in tile.rows().into_iter().take(len) {
+      draw.assign(&row);
+      acc.push(payoff(&draw));
+    }
+  }
+  McEstimate::from(&acc)
 }
 
 #[cfg(test)]
@@ -105,5 +169,37 @@ mod tests {
       "Stratified mean {:.4} far from expected {expected:.4}",
       strat.mean
     );
+  }
+
+  fn check_blocks<T: FloatExt>() {
+    for dim in [1, 5] {
+      for n in [1023, 1024, 1025, 1039, 1040, 1151, 1152, 8195] {
+        let a = Deterministic::new(407);
+        let b = a.clone();
+        let matrix = stratified_normals::<T, _>(n, dim, &a);
+        let index = std::cell::Cell::new(0);
+        let result = estimate(
+          n,
+          dim,
+          |draw: &Array1<T>| {
+            let i = index.get();
+            assert_eq!(draw.view(), matrix.row(i));
+            index.set(i + 1);
+            draw[0] + draw[dim - 1]
+          },
+          &b,
+        );
+        let reference = estimate_from_samples(matrix.rows().into_iter().map(|z| z[0] + z[dim - 1]));
+        assert_eq!(index.get(), n);
+        assert_eq!(result, reference);
+        assert_eq!(a.next_seed(), b.next_seed());
+      }
+    }
+  }
+
+  #[test]
+  fn blocked_draws_match_every_stratum_and_column_in_order() {
+    check_blocks::<f32>();
+    check_blocks::<f64>();
   }
 }
