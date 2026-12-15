@@ -1,6 +1,6 @@
 {
   "format": 3,
-  "artifact": "f08f4d2e41b9e960d1439c6cad7f03c138695ffa15993facb23110ae8d568705",
+  "artifact": "2e5288613fc1fc33908d9440caf620e06b7e3e0f083b8126fcfffd5166e87221",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
@@ -21,7 +21,7 @@
     "metal-oxide-macros 0.1.0-alpha.1 registry+https://github.com/rust-lang/crates.io-index"
   ],
   "files": {
-    "../Cargo.toml": "34e4177378e3bdfa2e555762795dbaf1c59d707ff3a7014c136673f34254223e",
+    "../Cargo.toml": "e5469930e788a654181356a1d67db29de1262b3705d5da725ea13d819ef01d13",
     "../stochastic-rs-metal-kernels/Cargo.toml": "0567c5d8ccc2c985fd3131a07eecc4f83829674b95551bce135d61d1917ef06e",
     "../stochastic-rs-metal-kernels/src/euler/args.rs": "cb9f5c1cf531151fe3fd102c97f846af8face76aee8cabacde116267c8b6db40",
     "../stochastic-rs-metal-kernels/src/euler/draws.rs": "4d5165dcac16ddfdd1628d33bbd0e2dd7c5b42f14f703064ce20125dd779d6ba",
