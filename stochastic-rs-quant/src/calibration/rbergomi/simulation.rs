@@ -1,5 +1,4 @@
-use std::sync::Arc;
-
+use ndarray::Array1;
 use ndarray::Array2;
 use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
@@ -146,65 +145,64 @@ fn simulate_mirrored<const N: usize>(
   let dt = maturity / steps as f64;
   let sqrt_dt = dt.sqrt();
 
-  let engine = Arc::new(MsoeEngine::new(
-    params.hurst,
-    dt,
-    maturity,
-    steps,
-    msoe_terms.max(2),
-  ));
+  let engine = MsoeEngine::new(params.hurst, dt, maturity, steps, msoe_terms);
+  let dim = engine.dim();
+  let sqrt_2h = (2.0 * engine.h).sqrt();
   let rho = params.rho;
   let rho_orth = (1.0 - rho * rho).max(0.0).sqrt();
   let seed = seed.next_seed();
   let xi0_start = params.xi0.value(0.0).max(XI0_MIN);
+  let curve = Array1::from_shape_fn(steps, |i| {
+    let t = (i + 1) as f64 * engine.dt;
+    let forward = params.xi0.value(t).max(XI0_MIN);
+    let correction = 0.5 * params.eta * params.eta * engine.second_moment[i].max(1e-14);
+    (forward, correction)
+  });
 
   (0..paths)
     .into_par_iter()
-    .map(|path_idx| {
-      let path_seed = seed
-        .wrapping_add(0xD134_2543_DE82_EF95_u64.wrapping_mul((path_idx as u64).wrapping_add(1)));
-      let seed_ext = Deterministic::new(path_seed);
-      let mut normal =
-        stochastic_rs_distributions::normal::SimdNormal::<f64>::new(0.0, 1.0).seeded(&seed_ext);
-      let dim = engine.dim();
-      let mut z = vec![0.0_f64; dim];
-      let mut xi = vec![0.0_f64; dim];
-      let mut history = [(); N].map(|_| vec![0.0_f64; engine.terms()]);
-      let mut s = [s0; N];
-      let mut v_prev = [xi0_start; N];
+    .map_init(
+      || Array1::<f64>::zeros(2 * dim + engine.terms()),
+      |work, path_idx| {
+        let path_seed = seed
+          .wrapping_add(0xD134_2543_DE82_EF95_u64.wrapping_mul((path_idx as u64).wrapping_add(1)));
+        let seed_ext = Deterministic::new(path_seed);
+        let mut normal =
+          stochastic_rs_distributions::normal::SimdNormal::<f64>::new(0.0, 1.0).seeded(&seed_ext);
+        let (z, rest) = work.as_slice_mut().unwrap().split_at_mut(dim);
+        let (xi, history) = rest.split_at_mut(dim);
+        history.fill(0.0);
+        let mut s = [s0; N];
+        let mut v_prev = [xi0_start; N];
 
-      for step in 1..=steps {
-        for zi in z.iter_mut() {
-          *zi = normal.sample();
-        }
-        engine.transform(&z, &mut xi);
-        let d_w_perp = normal.sample() * sqrt_dt;
-        let t = step as f64 * engine.dt;
-        let forward_var = params.xi0.value(t).max(XI0_MIN);
-        let second_moment = engine.second_moment[step - 1].max(1e-14);
-
-        for (leg, &sign) in signs.iter().enumerate() {
-          let drift = (r - q - 0.5 * v_prev[leg]) * dt;
-          let shock = rho * (sign * xi[0]) + rho_orth * (sign * d_w_perp);
-          s[leg] *= (drift + v_prev[leg].sqrt() * shock).exp();
-
-          let mut past_sum = 0.0;
-          for (idx, item) in history[leg].iter().enumerate().take(engine.terms()) {
-            past_sum += engine.weights[idx] * item;
+        for &(forward, correction) in &curve {
+          for zi in z.iter_mut() {
+            *zi = normal.sample();
           }
-          let i_hat = sign * xi[dim - 1] + (2.0 * engine.h).sqrt() * past_sum;
-          let v_new = forward_var
-            * (params.eta * i_hat - 0.5 * params.eta * params.eta * second_moment).exp();
-          v_prev[leg] = v_new.max(XI0_MIN);
+          engine.transform(z, xi);
+          let d_w_perp = normal.sample() * sqrt_dt;
+          let shock = rho * xi[0] + rho_orth * d_w_perp;
 
-          for k in 0..engine.terms() {
-            history[leg][k] = engine.decay[k] * (history[leg][k] + sign * xi[1 + k]);
+          // The mSOE recurrence is linear. Flipping all shocks negates the entire history.
+          let past = engine
+            .weights
+            .iter()
+            .zip(history.iter())
+            .fold(0.0, |sum, (&w, &y)| sum + w * y);
+          let driver = xi[dim - 1] + sqrt_2h * past;
+          for (leg, &sign) in signs.iter().enumerate() {
+            let drift = (r - q - 0.5 * v_prev[leg]) * dt;
+            s[leg] *= (drift + v_prev[leg].sqrt() * (sign * shock)).exp();
+            let v_new = forward * (params.eta * (sign * driver) - correction).exp();
+            v_prev[leg] = v_new.max(XI0_MIN);
+          }
+          for ((y, &decay), &dx) in history.iter_mut().zip(&engine.decay).zip(&xi[1..]) {
+            *y = decay * (*y + dx);
           }
         }
-      }
-
-      s
-    })
+        s
+      },
+    )
     .collect()
 }
 
