@@ -1,13 +1,15 @@
 use std::hint::black_box;
 use std::time::Duration;
 
+use criterion::BenchmarkId;
 use criterion::Criterion;
+use ndarray::Array2;
 use ndarray::array;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::wishart::SimdWishart;
 use stochastic_rs::simd_rng::Unseeded;
 
-/// One Bartlett draw of a 3 × 3 Wishart matrix from the buffered stream.
+/// One Bartlett draw, including both matrix products.
 pub fn bench_wishart(c: &mut Criterion) {
   let mut group = c.benchmark_group("Wishart");
   group.measurement_time(Duration::from_secs(3));
@@ -17,5 +19,15 @@ pub fn bench_wishart(c: &mut Criterion) {
     let mut stream = SimdWishart::<f64>::new(8.0, scale.clone()).seeded(&Unseeded);
     b.iter(|| black_box(stream.sample()))
   });
+  for p in [16, 32, 64, 96, 128, 256, 512] {
+    group.bench_with_input(BenchmarkId::new("sample_f32", p), &p, |b, &p| {
+      let mut stream = SimdWishart::<f32>::new((p + 8) as f32, Array2::eye(p)).seeded(&Unseeded);
+      b.iter(|| black_box(stream.sample()))
+    });
+    group.bench_with_input(BenchmarkId::new("sample_f64", p), &p, |b, &p| {
+      let mut stream = SimdWishart::<f64>::new((p + 8) as f64, Array2::eye(p)).seeded(&Unseeded);
+      b.iter(|| black_box(stream.sample()))
+    });
+  }
   group.finish();
 }
