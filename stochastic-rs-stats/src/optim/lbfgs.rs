@@ -10,6 +10,7 @@ use basin::CostFunction;
 use basin::Executor;
 use basin::FirstOrderState;
 use basin::Gradient;
+use basin::Lbfgs;
 use basin::Lbfgsb;
 use basin::LineSearch;
 use basin::MoreThuente;
@@ -54,10 +55,9 @@ where
     + Gradient<Gradient = Vec<f64>>,
 {
   let Ok(start_cost) = problem.cost(&theta);
-  let solver = Lbfgsb::<Vec<f64>, f64, _>::with_line_search(more_thuente())
+  let solver = Lbfgs::<Vec<f64>, f64, _>::with_line_search(more_thuente())
     .with_m_capacity(HISTORY)
-    .unbounded()
-    .with_absolute_gradient_tolerance(f64::EPSILON.sqrt())
+    .with_absolute_gradient_l2_tolerance(f64::EPSILON.sqrt())
     .with_absolute_cost_change_tolerance(f64::EPSILON);
   let state = FirstOrderState::new(theta.clone());
   let Ok(result) = Executor::new(problem, solver, state).max_iter(200).run();
@@ -114,6 +114,36 @@ mod tests {
     fn constraints(&self) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
       ConstraintSet::new().with_bounds(BoxBounds::new(Some(&self.low), Some(&self.high)))
     }
+  }
+
+  #[test]
+  fn polish_tests_the_euclidean_norm_of_the_gradient() {
+    struct Bowl;
+
+    impl CostFunction for Bowl {
+      type Param = Vec<f64>;
+      type Output = f64;
+      type Error = Infallible;
+
+      fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+        Ok(0.5 * x.iter().map(|v| v * v).sum::<f64>())
+      }
+    }
+
+    impl Gradient for Bowl {
+      type Gradient = Vec<f64>;
+
+      fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+        Ok(x.clone())
+      }
+    }
+
+    // Each component is below 1e-8, but together they exceed the √ε threshold.
+    let start = vec![9e-9; 4];
+    let (best, _) = polish(Bowl, start.clone());
+    assert!(Bowl.cost(&best).unwrap() < Bowl.cost(&start).unwrap());
+    let small = vec![5e-9; 4];
+    assert_eq!(polish(Bowl, small.clone()).0, small);
   }
 
   #[test]

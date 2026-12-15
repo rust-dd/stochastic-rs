@@ -2,10 +2,8 @@ use basin::CostFunction;
 use basin::Gradient;
 use basin::LineSearch;
 use basin::LineSearchBounds;
-use basin::LineSearchEvaluation;
-use basin::LineSearchOutcome;
+use basin::LineSearchContext;
 use basin::LineSearchResult;
-use basin::Problem;
 
 use crate::optim::more_thuente;
 
@@ -21,65 +19,53 @@ pub(super) trait Walled {
 /// Moré–Thuente that steps back: a search that met a point without a value runs again under a
 /// step cap, halved until none is met, so no interpolation reads the penalty.
 /// Reference: basin's `HagerZhang`, whose non-finite trials "cause the search to contract".
-pub(super) struct SteppingBack;
+pub(super) struct SteppingBack<'a, P>(pub(super) &'a P);
 
-impl<P> LineSearch<P, Vec<f64>, f64> for SteppingBack
+impl<P> LineSearch<&P, Vec<f64>, f64> for SteppingBack<'_, P>
 where
   P: CostFunction<Param = Vec<f64>, Output = f64> + Gradient<Gradient = Vec<f64>> + Walled,
 {
   type Error = P::Error;
 
-  fn next(
+  fn search(
     &mut self,
-    problem: &mut Problem<P>,
-    param: &Vec<f64>,
-    cost: f64,
-    gradient: &Vec<f64>,
-    direction: &Vec<f64>,
-  ) -> Result<f64, Self::Error> {
-    more_thuente().next(problem, param, cost, gradient, direction)
-  }
-
-  fn next_with_bounds(
-    &mut self,
-    problem: &mut Problem<P>,
-    param: &Vec<f64>,
-    cost: f64,
-    gradient: &Vec<f64>,
-    direction: &Vec<f64>,
-    bounds: LineSearchBounds<f64>,
-  ) -> Result<LineSearchResult<Vec<f64>, f64>, Self::Error> {
+    context: &mut LineSearchContext<'_, &P, Vec<f64>>,
+  ) -> Result<LineSearchResult<Vec<f64>>, Self::Error> {
+    let Some(bounds) = context.bounds() else {
+      return more_thuente().search(context);
+    };
     // A trial below the least step, the first one `1/‖d‖` on a steep start or the step to a bound,
-    // would be lifted `√ε ‖d‖` away or refused: the least step is then that fraction of the trial.
+    // would be lifted `√ε ‖d‖` away or refused. Scale the least step with that trial.
     let trial = bounds.initial();
     let search = more_thuente();
     let least = search.stpmin * if trial < search.stpmin { trial } else { 1.0 };
     let mut search = search.stpmin(least);
-    let mut run = |problem: &mut Problem<P>, bounds| {
-      problem.inner().watch(true);
-      let result = search.next_with_bounds(problem, param, cost, gradient, direction, bounds);
-      let walled = problem.inner().walled();
-      problem.inner().watch(false);
+    let cost = context.cost();
+    let mut run = |bounds| {
+      self.0.watch(true);
+      let result = context.with_restricted_bounds(bounds, |ctx| search.search(ctx));
+      let walled = self.0.walled();
+      self.0.watch(false);
       result.map(|result| (!walled).then_some(result))
     };
-    if let Some(result) = run(problem, bounds)? {
+    if let Some(result) = run(bounds)? {
       return Ok(result);
     }
     // Moré–Thuente takes no step below its least one, which ends the halving.
-    let mut cap = bounds.initial();
+    let mut cap = trial;
     while cap > 0.0 && cap >= least {
-      if let Some(result) = run(problem, LineSearchBounds::new(cap, cap))? {
-        // A capped step that does not lower the cost would read as the solver's cost tolerance:
-        // the wall stopped it, not a flat likelihood, so it is no step.
-        let gained = |taken: &LineSearchEvaluation<Vec<f64>, f64>| cost - taken.cost > f64::EPSILON;
-        if result.evaluation.as_ref().is_some_and(gained) {
+      if let Some(result) = run(LineSearchBounds::new(cap, cap))? {
+        // A capped step without a gain would trip the solver's cost tolerance at the wall.
+        if let LineSearchResult::Accepted { cost: next, .. } = &result
+          && cost - next > f64::EPSILON
+        {
           return Ok(result);
         }
         break;
       }
       cap *= 0.5;
     }
-    Ok(LineSearchResult::new(LineSearchOutcome::Failed))
+    Ok(LineSearchResult::Failed)
   }
 }
 
@@ -87,6 +73,8 @@ where
 mod tests {
   use std::cell::Cell;
   use std::convert::Infallible;
+
+  use basin::Problem;
 
   use super::*;
 
@@ -143,30 +131,45 @@ mod tests {
     }
   }
 
-  fn cliff() -> Problem<Cliff> {
-    Problem::new(Cliff {
+  fn cliff() -> Cliff {
+    Cliff {
       watching: Cell::new(false),
       met: Cell::new(false),
       seen: std::cell::RefCell::new(Vec::new()),
-    })
+    }
   }
 
   /// From 0 along `+6` the unit step lands at 6, past the cliff at 1: the search halves its cap to
   /// `1/8`, where every probe has a value, and returns a step whose point and slope have one.
   #[test]
   fn a_search_past_a_point_without_a_value_steps_back_to_one_with_it() {
-    let mut problem = cliff();
+    let objective = cliff();
+    let mut problem = Problem::new(&objective);
     let bounds = LineSearchBounds::new(1.0, 10.0);
     let (at, slope, along) = (vec![0.0], vec![-6.0], vec![6.0]);
-    let result = SteppingBack
-      .next_with_bounds(&mut problem, &at, 9.0, &slope, &along, bounds)
-      .unwrap();
-    assert_eq!(result.outcome, LineSearchOutcome::Step(0.125));
-    let taken = result.evaluation.expect("the accepted point's values");
-    assert_eq!(taken.param, vec![0.75]);
-    assert!((taken.cost - 5.0625).abs() < 1e-12 && taken.gradient[0] < 0.0);
+    let mut context =
+      LineSearchContext::new(&mut problem, &at, 9.0, &slope, &along).with_bounds(bounds);
+    let result = SteppingBack(&objective).search(&mut context).unwrap();
+    let LineSearchResult::Accepted {
+      step,
+      param,
+      cost,
+      gradient: Some(gradient),
+    } = result
+    else {
+      panic!("expected an evaluated step");
+    };
+    assert_eq!(step, 0.125);
+    assert_eq!(param, vec![0.75]);
+    assert!((cost - 5.0625).abs() < 1e-12 && gradient[0] < 0.0);
     // The accepted run starts after the last penalty: nothing in it was read from the constant.
-    let seen = problem.inner().seen.borrow();
+    let seen = objective.seen.borrow();
+    assert_eq!(context.bounds(), Some(bounds));
+    let counts = context.counts();
+    assert_eq!(
+      seen.len() as u64,
+      counts.cost_evals + 2 * counts.gradient_evals
+    );
     let last_penalty = seen.iter().rposition(|&v| v == PENALTY).unwrap();
     assert_eq!(seen.len() - last_penalty - 1, 3, "{seen:?}");
   }
@@ -174,15 +177,17 @@ mod tests {
   /// The plain search reads the penalty into its interpolation: its step is `1.5e-4` for `1/8`.
   #[test]
   fn the_plain_search_interpolates_through_the_penalty() {
-    let mut problem = cliff();
+    let objective = cliff();
+    let mut problem = Problem::new(&objective);
     let bounds = LineSearchBounds::new(1.0, 10.0);
     let (at, slope, along) = (vec![0.0], vec![-6.0], vec![6.0]);
-    let result = more_thuente()
-      .next_with_bounds(&mut problem, &at, 9.0, &slope, &along, bounds)
-      .unwrap();
-    let LineSearchOutcome::Step(step) = result.outcome else {
-      panic!("no step")
-    };
+    let mut context =
+      LineSearchContext::new(&mut problem, &at, 9.0, &slope, &along).with_bounds(bounds);
+    let step = more_thuente()
+      .search(&mut context)
+      .unwrap()
+      .step()
+      .expect("a step");
     assert!(step < 1e-3, "step {step}");
   }
 
@@ -221,30 +226,18 @@ mod tests {
   fn a_first_trial_below_the_least_step_is_not_lifted_to_it() {
     let bounds = LineSearchBounds::new(1e-20, 1e10);
     let (at, slope, along) = (vec![1.0], vec![1e20], vec![-1e20]);
-    let result = SteppingBack
-      .next_with_bounds(
-        &mut Problem::new(Steep),
-        &at,
-        0.5e20,
-        &slope,
-        &along,
-        bounds,
-      )
-      .unwrap();
-    assert_eq!(result.outcome, LineSearchOutcome::Step(1e-20));
-    assert_eq!(result.evaluation.expect("the accepted point").cost, 0.0);
-    let plain = more_thuente()
-      .next_with_bounds(
-        &mut Problem::new(Steep),
-        &at,
-        0.5e20,
-        &slope,
-        &along,
-        bounds,
-      )
-      .unwrap();
-    assert_eq!(plain.outcome, LineSearchOutcome::Step(f64::EPSILON.sqrt()));
-    assert!(plain.evaluation.expect("the returned point").cost > 0.5e20);
+    let mut problem = Problem::new(&Steep);
+    let mut context =
+      LineSearchContext::new(&mut problem, &at, 0.5e20, &slope, &along).with_bounds(bounds);
+    let result = SteppingBack(&Steep).search(&mut context).unwrap();
+    assert_eq!(result.step(), Some(1e-20));
+    assert!(matches!(
+      result,
+      LineSearchResult::Accepted { cost: 0.0, .. }
+    ));
+    let plain = more_thuente().search(&mut context).unwrap();
+    assert_eq!(plain.step(), Some(f64::EPSILON.sqrt()));
+    assert!(matches!(plain, LineSearchResult::Accepted { cost, .. } if cost > 0.5e20));
   }
 
   /// `x` from 1 along `−10¹²` with a bound at `1 − 0.1`: the step to it, `10⁻¹³`, is below the
@@ -279,27 +272,26 @@ mod tests {
     }
     let bounds = LineSearchBounds::new(1e-13, 1e-13);
     let (at, slope, along) = (vec![1.0], vec![1.0], vec![-1e12]);
-    let mut problem = Problem::new(Slope);
-    let result = SteppingBack
-      .next_with_bounds(&mut problem, &at, 1.0, &slope, &along, bounds)
-      .unwrap();
-    assert_eq!(result.outcome, LineSearchOutcome::Step(1e-13));
-    assert_eq!(result.evaluation.expect("the bound").param, vec![0.9]);
-    let plain = more_thuente()
-      .next_with_bounds(&mut problem, &at, 1.0, &slope, &along, bounds)
-      .unwrap();
-    assert_eq!(plain.outcome, LineSearchOutcome::Failed);
+    let mut problem = Problem::new(&Slope);
+    let mut context =
+      LineSearchContext::new(&mut problem, &at, 1.0, &slope, &along).with_bounds(bounds);
+    let result = SteppingBack(&Slope).search(&mut context).unwrap();
+    assert_eq!(result.step(), Some(1e-13));
+    assert!(matches!(result, LineSearchResult::Accepted { param, .. } if param == [0.9]));
+    let plain = more_thuente().search(&mut context).unwrap();
+    assert_eq!(plain, LineSearchResult::Failed);
   }
 
   /// With no value anywhere along the direction there is no step, and the solver ends unconverged.
   #[test]
   fn a_direction_without_any_value_is_a_failed_search() {
-    let mut problem = cliff();
+    let objective = cliff();
+    let mut problem = Problem::new(&objective);
     let bounds = LineSearchBounds::new(1.0, 10.0);
     let (at, slope, along) = (vec![1.0], vec![-4.0], vec![4.0]);
-    let result = SteppingBack
-      .next_with_bounds(&mut problem, &at, 4.0, &slope, &along, bounds)
-      .unwrap();
-    assert!(!matches!(result.outcome, LineSearchOutcome::Step(step) if step > 0.0));
+    let mut context =
+      LineSearchContext::new(&mut problem, &at, 4.0, &slope, &along).with_bounds(bounds);
+    let result = SteppingBack(&objective).search(&mut context).unwrap();
+    assert_eq!(result, LineSearchResult::Failed);
   }
 }

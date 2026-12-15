@@ -165,21 +165,6 @@ pub struct SimplexRun {
   pub trail: Vec<Vec<f64>>,
 }
 
-struct Shared<'a, P>(&'a P);
-
-impl<P> CostFunction for Shared<'_, P>
-where
-  P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>,
-{
-  type Param = Vec<f64>;
-  type Output = f64;
-  type Error = Infallible;
-
-  fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
-    self.0.cost(x)
-  }
-}
-
 /// Kelley's simplex gradient `V⁻ᵀδ` of a sorted simplex, with the edge lengths `‖xⱼ − x₁‖`;
 /// `None` when the edges are linearly dependent.
 fn simplex_gradient(vertices: &[Vec<f64>], costs: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
@@ -337,8 +322,9 @@ where
   let mut alpha = None;
   let (stop, best) = 'run: loop {
     let state = SimplexProgress::from_simplex(simplex);
-    let mut stepper = Executor::new(Shared(&problem), standard_simplex(), state)
+    let mut stepper = Executor::new(&problem, standard_simplex(), state)
       .max_iter(max_iters - iterations)
+      .into_local()
       .stop_when({
         let criterion = criterion.clone();
         move |state| criterion.check(state)
@@ -357,7 +343,7 @@ where
         let best = state.param().clone();
         let stop = match &report.termination {
           Termination::Application(spread) if spread.code == SPREAD_SMALL => {
-            match factorial_test(&problem, &best, state.cost(), &steps) {
+            match factorial_test(&problem, &best, state.costs()[0], &steps) {
               Factorial::Minimum => SimplexStop::Converged,
               Factorial::Flat => SimplexStop::Flat,
               Factorial::Lower(_) if iterations == max_iters => SimplexStop::IterationCap,

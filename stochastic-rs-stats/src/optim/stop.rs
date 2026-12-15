@@ -22,11 +22,7 @@ impl From<&Termination> for SolverStop {
       Termination::Converged(_) => Self::Converged,
       Termination::Limit(limits) => match limits.first() {
         Some(ExecutionLimit::Iterations { .. }) => Self::IterationCap,
-        Some(
-          ExecutionLimit::CostEvaluations { .. }
-          | ExecutionLimit::GradientEvaluations { .. }
-          | ExecutionLimit::Evaluations { .. },
-        ) => Self::EvaluationBudget,
+        Some(ExecutionLimit::Evaluations { .. }) => Self::EvaluationBudget,
         _ => Self::Other,
       },
       Termination::Stalled(Stall::Numerical { .. }) => Self::NoProgress,
@@ -65,7 +61,8 @@ mod tests {
       observed: 200,
       limit: 200,
     };
-    let costs = ExecutionLimit::CostEvaluations {
+    let costs = ExecutionLimit::Evaluations {
+      kind: EvaluationKind::Cost,
       observed: 50,
       limit: 50,
     };
@@ -124,7 +121,8 @@ mod tests {
       observed: 600,
       limit: 600,
     };
-    let costs = ExecutionLimit::CostEvaluations {
+    let costs = ExecutionLimit::Evaluations {
+      kind: EvaluationKind::Cost,
       observed: 600,
       limit: 600,
     };

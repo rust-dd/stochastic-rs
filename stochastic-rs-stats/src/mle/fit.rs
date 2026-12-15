@@ -96,13 +96,13 @@ fn verdict(problem: &MleProblem<'_>, at: &[f64], lower: &[f64], upper: &[f64]) -
 fn search(problem: MleProblem<'_>, start: &[f64]) -> Search {
   let units = problem.units();
   let from = units.of(start);
-  let solver = lbfgsb(SteppingBack);
-  let result = Executor::new(problem, solver, FirstOrderState::new(from.clone()))
+  let solver = lbfgsb(SteppingBack(&problem));
+  let result = Executor::new(&problem, solver, FirstOrderState::new(from.clone()))
     .max_iter(200)
     .run()
     .expect("the box is ordered and the MLE objective infallible");
-  let cost = result.best_cost();
-  let best = units.params(result.state.best().map_or(&from, |(best, _)| best));
+  let (best, cost) = result.state.best().unwrap_or((&from, f64::INFINITY));
+  let best = units.params(best);
   let reason = SolverStop::from(&result.report.termination);
   let (params, converged, iterations) = resolve_fit_outcome(best, reason, result.iter());
   Search {
