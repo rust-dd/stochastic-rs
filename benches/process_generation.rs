@@ -351,8 +351,46 @@ fn bench_correlated_paths(c: &mut Criterion) {
   bench_correlated::<f64>(c, "f64");
 }
 
+fn bench_heston_reuse<T: FloatExt>(c: &mut Criterion, precision: &str) {
+  let mut group = c.benchmark_group(format!("HestonReuse/{precision}"));
+  let f = T::from_f64_fast;
+  for n in [64, 257, 1025] {
+    let h = Heston::new(
+      f(100.0),
+      f(0.05),
+      f(0.4),
+      f(0.2),
+      f(0.6),
+      f(-0.7),
+      f(0.03),
+      n,
+      Some(f(5.0)),
+      HestonPow::Sqrt,
+      VarianceBoundary::default(),
+      Deterministic::new(31),
+    );
+    let mut sampler = h.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("euler", n), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+    let qe = h.qe();
+    let mut sampler = qe.sampler();
+    group.bench_function(BenchmarkId::new("qe", n), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
+fn bench_heston_samplers(c: &mut Criterion) {
+  bench_heston_reuse::<f32>(c, "f32");
+  bench_heston_reuse::<f64>(c, "f64");
+}
+
 criterion_group!(
   benches,
+  bench_heston_samplers,
   bench_process_generation,
   bench_correlated_paths,
   bench_heston_hull_white_2f

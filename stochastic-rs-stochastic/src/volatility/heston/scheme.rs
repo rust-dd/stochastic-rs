@@ -11,28 +11,39 @@ use crate::traits::FloatExt;
 use crate::volatility::HestonPow;
 
 mod sealed {
+  use super::*;
+
   #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot implement the sealed trait `HestonScheme`",
     note = "the variance schemes are `Euler` and `AndersenQe`"
   )]
-  pub trait Sealed {}
+  pub trait Sealed {
+    fn fill_paths<T: FloatExt, S: SeedExt, B>(
+      model: &Heston<T, Self, S, B>,
+      seed: &S,
+      out: &mut [Array1<T>; 2],
+    ) where
+      Self: HestonScheme + Sized;
+  }
 }
 
-impl sealed::Sealed for Euler {}
+impl HestonScheme for Euler {}
 
-impl sealed::Sealed for AndersenQe {}
+impl HestonScheme for AndersenQe {}
 
 /// Compile-time selector of the variance discretisation [`Heston`](super::Heston) runs: a
 /// zero-sized marker per scheme, monomorphised on its own; sealed to [`Euler`] and [`AndersenQe`].
 pub trait HestonScheme: sealed::Sealed + Send + Sync + 'static {
   /// `[stock path, variance path]` under this scheme, drawing from `seed`: the basis the calling
   /// [`HestonSampler`](super::HestonSampler) owns, never `model.seed`, so chunks do not race on it.
-  fn simulate<T: FloatExt, S: SeedExt, B>(
-    model: &Heston<T, Self, S, B>,
-    seed: &S,
-  ) -> [Array1<T>; 2]
+  fn simulate<T: FloatExt, S: SeedExt, B>(model: &Heston<T, Self, S, B>, seed: &S) -> [Array1<T>; 2]
   where
-    Self: Sized;
+    Self: Sized,
+  {
+    let mut out = std::array::from_fn(|_| Array1::zeros(model.n));
+    Self::fill_paths(model, seed, &mut out);
+    out
+  }
 }
 
 /// Euler–Maruyama, the default scheme: the model's `boundary` picks full truncation, absorption
@@ -48,16 +59,17 @@ pub struct Euler;
 #[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct AndersenQe;
 
-impl HestonScheme for Euler {
-  fn simulate<T: FloatExt, S: SeedExt, B>(
+impl sealed::Sealed for Euler {
+  fn fill_paths<T: FloatExt, S: SeedExt, B>(
     model: &Heston<T, Euler, S, B>,
     seed: &S,
-  ) -> [Array1<T>; 2] {
+    [s, v]: &mut [Array1<T>; 2],
+  ) {
     let dt = model.cgns.dt();
-    let [cgn1, cgn2] = &model.cgns.sample_impl(seed);
-
-    let mut s = Array1::<T>::zeros(model.n);
-    let mut v = Array1::<T>::zeros(model.n);
+    let s = s.as_slice_mut().expect("contiguous spot");
+    let v = v.as_slice_mut().expect("contiguous variance");
+    // Each increment is consumed before its slot receives the state at the next time point.
+    model.cgns.fill_increments(seed, &mut s[1..], &mut v[1..]);
 
     s[0] = model.s0;
     v[0] = model.v0.max(T::zero());
@@ -65,7 +77,7 @@ impl HestonScheme for Euler {
     let mut carried = v[0];
     for i in 1..model.n {
       let v_prev = model.boundary.observed(carried);
-      s[i] = s[i - 1] + model.mu * s[i - 1] * dt + s[i - 1] * v_prev.sqrt() * cgn1[i - 1];
+      s[i] = s[i - 1] + model.mu * s[i - 1] * dt + s[i - 1] * v_prev.sqrt() * s[i];
 
       carried = match model.pow {
         HestonPow::Sqrt => model.boundary.square_root_step(
@@ -74,29 +86,28 @@ impl HestonScheme for Euler {
           model.theta,
           model.sigma,
           dt,
-          cgn2[i - 1],
+          v[i],
         ),
         HestonPow::ThreeHalves => {
           let dv = model.kappa * (model.theta - v_prev) * dt
-            + model.sigma * v_prev.powf(T::from_f64_fast(1.5)) * cgn2[i - 1];
+            + model.sigma * v_prev.powf(T::from_f64_fast(1.5)) * v[i];
           model.boundary.carried(carried + dv)
         }
       };
       v[i] = model.boundary.observed(carried);
     }
-
-    [s, v]
   }
 }
 
 /// The step keeps the variance non-negative by construction, so it does not read `boundary`.
-impl HestonScheme for AndersenQe {
+impl sealed::Sealed for AndersenQe {
   /// Andersen (2008) QE step: `V = a(b+Z_V)²` (eq. 23/27/28) when `ψ ≤ ψ_c`, else `V = Ψ⁻¹(U)`
   /// (eq. 24-26/29/30), then the asset (eq. 33); the `K` constants carry the correlation.
-  fn simulate<T: FloatExt, S: SeedExt, B>(
+  fn fill_paths<T: FloatExt, S: SeedExt, B>(
     model: &Heston<T, AndersenQe, S, B>,
     seed: &S,
-  ) -> [Array1<T>; 2] {
+    [s, v]: &mut [Array1<T>; 2],
+  ) {
     model.assert_qe_parameters();
 
     let n = model.n;
@@ -125,8 +136,6 @@ impl HestonScheme for AndersenQe {
     let s0 = model.s0;
     let v0 = model.v0.max(T::zero());
 
-    let mut s = Array1::<T>::zeros(n);
-    let mut v = Array1::<T>::zeros(n);
     s[0] = s0;
     v[0] = v0;
 
@@ -174,7 +183,5 @@ impl HestonScheme for AndersenQe {
       s[i] = log_s.exp();
       v_prev = v_next;
     }
-
-    [s, v]
   }
 }

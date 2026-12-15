@@ -4,9 +4,12 @@ use criterion::BenchmarkId;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::noise::fgn::Fgn;
 use stochastic_rs::stochastic::process::fbm::Fbm;
+use stochastic_rs::stochastic::sheet::fbs::Fbs;
+use stochastic_rs::stochastic::traits::PathSampler;
 use stochastic_rs::traits::ProcessExt;
 
 fn bench_fgn_by_size(c: &mut Criterion) {
@@ -118,8 +121,27 @@ fn bench_fbm_sample_par(c: &mut Criterion) {
   group.finish();
 }
 
+fn bench_fbs(c: &mut Criterion) {
+  let mut group = c.benchmark_group("Fbs");
+  for (m, n) in [(9, 9), (33, 33), (32, 64), (129, 129)] {
+    let grid = format!("{m}x{n}");
+    let make = || Fbs::new(0.7_f64, m, n, 1.0, Deterministic::new(311));
+    group.bench_function(BenchmarkId::new("construct_and_sample", &grid), |b| {
+      b.iter(|| make().sample())
+    });
+    let field = make();
+    let mut sampler = field.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("sample_into", &grid), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_fbs,
   bench_fgn_by_size,
   bench_fgn_by_hurst,
   bench_fgn_f32_vs_f64,
