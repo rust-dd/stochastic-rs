@@ -49,6 +49,28 @@ pub(crate) fn sum_sq<T: FloatExt>(x: &[T]) -> T {
   dot(x, x)
 }
 
+/// Return the dot product of the shifted draw with its shift, keeping the lane order of `dot`.
+#[inline]
+pub(crate) fn shift_dot<T: FloatExt>(values: &mut [T], shift: &[T]) -> T {
+  assert_eq!(values.len(), shift.len());
+  let (xs, xt) = values.as_chunks_mut::<8>();
+  let (ys, yt) = shift.as_chunks::<8>();
+  let mut acc = T::splat(T::zero());
+  for (x, &y) in xs.iter_mut().zip(ys) {
+    let delta = T::simd_from_array(y);
+    let shifted = T::simd_from_array(*x) + delta;
+    *x = T::simd_to_array(shifted);
+    acc = acc + shifted * delta;
+  }
+  finish::<T>(
+    acc,
+    xt.iter_mut().zip(yt).map(|(x, &y)| {
+      *x += y;
+      *x * y
+    }),
+  )
+}
+
 #[cfg(test)]
 mod tests {
   use ndarray::ArrayView1;
@@ -65,6 +87,15 @@ mod tests {
       let scale = x.iter().zip(y).map(|(&v, &w)| (v * w).abs()).sum::<T>();
       assert!((dot(x, y) - reference).abs() <= T::from_usize_(n) * T::machine_epsilon() * scale);
       assert_eq!(sum_sq(x), dot(x, x));
+      let mut reference = a;
+      axpy(T::one(), y, &mut reference[..n]);
+      let mut shifted = a;
+      let actual = shift_dot(&mut shifted[..n], y);
+      assert_eq!(shifted, reference);
+      assert_eq!(
+        actual.to_f64().unwrap().to_bits(),
+        dot(&reference[..n], y).to_f64().unwrap().to_bits()
+      );
       let mut dst = a;
       axpy(T::from_f64_fast(-0.25), x, &mut dst[..n]);
       for i in 0..n {

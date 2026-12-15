@@ -46,11 +46,10 @@ where
   S: SeedExt,
 {
   let two = T::from_f64_fast(2.0);
-  let acc = par_welford_seeded(n_paths, seed, |_, normal| {
-    let mut z = normal.sample_n(dim);
-    let up = payoff(&z);
+  let acc = par_welford_seeded(n_paths, dim, seed, |_, z| {
+    let up = payoff(z);
     z.mapv_inplace(|v: T| -v);
-    (up + payoff(&z)) / two
+    (up + payoff(z)) / two
   });
   McEstimate::from(&acc)
 }
@@ -137,5 +136,20 @@ mod tests {
     let (one, four) = (run(1), run(4));
     assert_eq!(one.mean.to_bits(), four.mean.to_bits());
     assert_eq!(one.std_err.to_bits(), four.std_err.to_bits());
+  }
+
+  #[test]
+  fn odd_payoffs_cancel_on_every_reused_draw() {
+    for paths in [2, 63, 64, 65, 1031] {
+      for dim in [1, 7, 8, 17] {
+        let v = estimate_par(
+          paths,
+          dim,
+          |z: &Array1<f32>| z.sum(),
+          &Deterministic::new(71),
+        );
+        assert_eq!((v.mean, v.std_err, v.n_samples), (0.0, 0.0, paths));
+      }
+    }
   }
 }

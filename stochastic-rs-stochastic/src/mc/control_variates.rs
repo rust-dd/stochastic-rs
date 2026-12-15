@@ -46,8 +46,16 @@ where
   }
 
   let n = T::from_usize_(n_paths);
-  let ys = ys.as_slice_mut().expect("contiguous payoffs");
-  let vs = vs.as_slice_mut().expect("contiguous controls");
+  let ys = ys.as_slice().expect("contiguous payoffs");
+  let vs = vs.as_slice().expect("contiguous controls");
+  // A rounded mean can give a constant control a spurious variance above the cutoff.
+  if control_mean.is_finite()
+    && vs
+      .first()
+      .is_some_and(|&first| first.is_finite() && vs[1..].iter().all(|&v| v == first))
+  {
+    return estimate_from_samples(ys.iter().copied());
+  }
   let y_mean = kernels::sum(ys) / n;
   let v_mean = kernels::sum(vs) / n;
 
@@ -69,12 +77,11 @@ where
     T::zero()
   };
 
-  // Adjusted estimator: W_i = Y_i + c*(V_i − E[V])
-  for v in vs.iter_mut() {
-    *v -= control_mean;
-  }
-  kernels::axpy(c_star, vs, ys);
-  estimate_from_samples(ys.iter().copied())
+  estimate_from_samples(
+    ys.iter()
+      .zip(vs)
+      .map(|(&y, &v)| y + c_star * (v - control_mean)),
+  )
 }
 
 #[cfg(test)]
@@ -107,5 +114,61 @@ mod tests {
       "CV mean {:.4} far from expected {expected:.4}",
       cv.mean
     );
+  }
+
+  fn check_control<T: FloatExt>() {
+    let f = T::from_f64_fast;
+    for scale in [0.0, 1e-9, 1e-6, 0.7] {
+      let center = f(0.25);
+      let a = Deterministic::new(87);
+      let b = a.clone();
+      let payoff = |z: &Array1<T>| z[0].max(T::zero()) + z[2];
+      let control = |z: &Array1<T>| center + f(scale) * z[0];
+      let n = 1031;
+      let actual = estimate(n, 3, payoff, control, center, &a);
+      let mut normal = SimdNormal::new(T::zero(), T::one()).seeded(&b);
+      let mut ys = Array1::zeros(n);
+      let mut vs = Array1::zeros(n);
+      for (y, v) in ys.iter_mut().zip(&mut vs) {
+        let z = normal.sample_n(3);
+        *y = payoff(&z);
+        *v = control(&z);
+      }
+      let count = T::from_usize_(n);
+      let my = ys.sum() / count;
+      let mv = vs.sum() / count;
+      let mut cov = T::zero();
+      let mut var = T::zero();
+      for (&y, &v) in ys.iter().zip(&vs) {
+        cov += (y - my) * (v - mv);
+        var += (v - mv) * (v - mv);
+      }
+      let c = if var / count > f(1e-15) {
+        -(cov / count) / (var / count)
+      } else {
+        T::zero()
+      };
+      vs.mapv_inplace(|v| v - center);
+      kernels::axpy(c, vs.as_slice().unwrap(), ys.as_slice_mut().unwrap());
+      assert_eq!(actual, estimate_from_samples(ys));
+      assert_eq!(a.next_seed(), b.next_seed());
+    }
+  }
+
+  #[test]
+  fn adjusted_estimates_match_stored_samples_near_the_variance_cutoff() {
+    check_control::<f32>();
+    check_control::<f64>();
+  }
+
+  #[test]
+  fn a_constant_sample_disables_the_control_even_when_the_rounded_mean_drifts() {
+    let n = 16_387;
+    let seed = Deterministic::new(73);
+    let mut normal = SimdNormal::new(0.0_f32, 1.0).seeded(&seed.clone());
+    let plain = estimate_from_samples((0..n).map(|_| normal.sample_n(1)[0].max(0.0)));
+    // A rare event may be absent from the sample even though its control has a different mean.
+    let actual = estimate(n, 1, |z: &Array1<f32>| z[0].max(0.0), |_| 0.1, 0.2, &seed);
+    assert_eq!(actual, plain);
   }
 }
