@@ -91,7 +91,12 @@ impl<T: SimdFloatExt> SimdPareto<T> {
     let (chunks, tail) = out.as_chunks_mut::<8>();
     for dst in chunks {
       T::fill_uniform_simd(rng, &mut u);
-      map_into(&u, dst, transform);
+      // The direct eight-lane transform is faster on AVX-512, the slice kernel on NEON.
+      if cfg!(target_arch = "aarch64") {
+        map_into(&u, dst, transform);
+      } else {
+        *dst = T::simd_to_array(transform(T::simd_from_array(u))).map(MaybeUninit::new);
+      }
     }
     if !tail.is_empty() {
       T::fill_uniform_simd(rng, &mut u);
