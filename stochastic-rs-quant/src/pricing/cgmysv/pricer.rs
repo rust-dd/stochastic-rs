@@ -5,9 +5,12 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_stochastic::mc::McEstimate;
+use stochastic_rs_stochastic::mc::Welford;
+use stochastic_rs_stochastic::traits::PathSampler;
 use stochastic_rs_stochastic::volatility::svcgmy::Svcgmy;
 
 use super::model::CgmysvParams;
@@ -116,14 +119,11 @@ impl<S: SeedExt> CgmysvPricer<S> {
     }
   }
 
-  /// Generate risk-neutral price paths $S_{n,m}$ and variance paths $v_{n,m}$.
-  ///
-  /// $S_{n,m} = S_0\exp\\!\bigl((r-q)\\,t_m + L_{n,m} - \omega(t_m)\bigr)$
-  fn generate_price_paths(&self, s: f64, r: f64, q: f64, tau: f64) -> (Array2<f64>, Array2<f64>) {
+  fn process(&self, tau: f64) -> Svcgmy<f64, S> {
     let p = &self.params;
     let n = self.n_steps + 1;
 
-    let process = Svcgmy::new(
+    Svcgmy::new(
       p.lambda_plus,
       p.lambda_minus,
       p.alpha,
@@ -137,10 +137,16 @@ impl<S: SeedExt> CgmysvPricer<S> {
       p.v0,
       Some(tau),
       self.seed.clone(),
-    );
+    )
+  }
 
-    let results = process.sample_par(self.n_paths);
-
+  /// Generate risk-neutral price paths $S_{n,m}$ and variance paths $v_{n,m}$.
+  ///
+  /// $S_{n,m} = S_0\exp\\!\bigl((r-q)\\,t_m + L_{n,m} - \omega(t_m)\bigr)$
+  fn generate_price_paths(&self, s: f64, r: f64, q: f64, tau: f64) -> (Array2<f64>, Array2<f64>) {
+    let p = &self.params;
+    let n = self.n_steps + 1;
+    let results = self.process(tau).sample_par(self.n_paths);
     let dt = tau / self.n_steps as f64;
     let mut omega = vec![0.0_f64; n];
     for (m, slot) in omega.iter_mut().enumerate().skip(1) {
@@ -175,10 +181,37 @@ impl<S: SeedExt> CgmysvPricer<S> {
     if let Some(expired) = off_paths(s, k, r, q, tau, || vanilla_payoff(option_type, s, k)) {
       return expired;
     }
-    let (s_paths, _) = self.generate_price_paths(s, r, q, tau);
-    self.european_on_paths(&s_paths, k, r, tau, option_type)
+    let process = self.process(tau);
+    let time = self.n_steps as f64 * (tau / self.n_steps as f64);
+    let drift = (r - q) * time;
+    let omega = self.params.omega(time);
+    let chunks = process
+      .chunked_samplers(self.n_paths)
+      .into_par_iter()
+      .map(|(mut sampler, count)| {
+        let mut stats = Welford::default();
+        let mut out = std::array::from_fn(|_| Array1::zeros(self.n_steps + 1));
+        for _ in 0..count {
+          sampler.sample_into(&mut out);
+          let price = s * (drift + out[0][self.n_steps] - omega).exp();
+          stats.push(vanilla_payoff(option_type, price, k));
+        }
+        stats
+      })
+      .collect::<Vec<_>>();
+    let mut result = Welford::default();
+    for chunk in chunks {
+      result.merge(&chunk);
+    }
+    let discount = (-r * tau).exp();
+    McEstimate::new(
+      discount * result.mean(),
+      discount * result.std_err(),
+      result.count(),
+    )
   }
 
+  #[cfg(test)]
   fn european_on_paths(
     &self,
     s_paths: &Array2<f64>,
@@ -442,6 +475,8 @@ fn mc_stats(payoffs: &[f64], discount: f64) -> McEstimate<f64> {
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
   use super::*;
   use crate::pricing::cgmysv::CgmysvModel;
   use crate::pricing::fourier::FourierModelExt;
@@ -460,6 +495,39 @@ mod tests {
 
   fn paper_pricer(n_paths: usize) -> CgmysvPricer {
     CgmysvPricer::new(paper_params(), n_paths, 100, 1024)
+  }
+
+  #[test]
+  fn streamed_european_matches_the_full_grid_on_every_pool() {
+    let close = |x: f64, y: f64| {
+      assert!(
+        (x.is_nan() && y.is_nan()) || (x - y).abs() <= 128.0 * f64::EPSILON * (1.0 + y.abs()),
+        "{x} vs {y}"
+      );
+    };
+    for n in [1, 2, 65, 513] {
+      let mut pricer = paper_pricer(n).with_seed(Deterministic::new(17));
+      pricer.n_steps = 32;
+      pricer.n_jumps = 64;
+      let paths = pricer.generate_price_paths(S, R, Q, 0.5).0;
+      for side in [OptionType::Call, OptionType::Put] {
+        let want = pricer.european_on_paths(&paths, 2500.0, R, 0.5, side);
+        let run = |threads| {
+          let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+          pool.install(|| pricer.price_european(S, 2500.0, R, Q, 0.5, side))
+        };
+        let got = run(1);
+        let parallel = run(4);
+        assert_eq!(got.mean.to_bits(), parallel.mean.to_bits());
+        assert_eq!(got.std_err.to_bits(), parallel.std_err.to_bits());
+        assert_eq!(got.n_samples, want.n_samples);
+        close(got.mean, want.mean);
+        close(got.std_err, want.std_err);
+      }
+    }
   }
 
   /// Table 4: Lewis's call against the paper's FFT `19.659` at `K = 2500`; the maturities are
