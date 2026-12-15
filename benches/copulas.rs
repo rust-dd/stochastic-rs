@@ -23,6 +23,7 @@ use stochastic_rs::copulas::bivariate::marshall_olkin::MarshallOlkin;
 use stochastic_rs::copulas::bivariate::plackett::Plackett;
 use stochastic_rs::copulas::bivariate::t_copula::TCopula;
 use stochastic_rs::copulas::correlation::kendall_tau;
+use stochastic_rs::copulas::empirical::EmpiricalCopula2D;
 use stochastic_rs::copulas::gof::GofConfig;
 use stochastic_rs::copulas::gof::gof_cramer_von_mises;
 use stochastic_rs::copulas::gof::pseudo_observations;
@@ -434,8 +435,26 @@ fn gof(c: &mut Criterion) {
   group.finish();
 }
 
+fn empirical_cdf(c: &mut Criterion) {
+  let mut group = c.benchmark_group("copulas/empirical_cdf");
+  group.warm_up_time(Duration::from_millis(500));
+  group.measurement_time(Duration::from_secs(3));
+  group.sample_size(15);
+  for (n, q) in [(32, 8), (257, 257), (4096, 1), (4096, 64), (4096, 4096)] {
+    let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(42));
+    let data = normal.sample_matrix(n, 2);
+    let model = EmpiricalCopula2D::new(data.column(0), data.column(1)).unwrap();
+    let queries = pseudo_observations(normal.sample_matrix(q, 2).view());
+    group.bench_function(format!("{n}x{q}"), |b| {
+      b.iter(|| model.cdf(black_box(queries.view())).unwrap())
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  empirical_cdf,
   bivariate_sample,
   multivariate_sample,
   student_sampling,

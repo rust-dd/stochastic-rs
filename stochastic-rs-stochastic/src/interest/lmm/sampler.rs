@@ -1,9 +1,13 @@
-use ndarray::Axis;
+use std::sync::Arc;
+
+use ndarray::linalg::general_mat_mul;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::*;
+use crate::traits::process::chunk_count;
+use crate::traits::process::chunk_lens;
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for Lmm<T, S, B>
@@ -17,19 +21,18 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   where
     Self: 's;
 
-  /// Derives `self.seed` into the sampler, never clones it, so chunks are decorrelated. It
-  /// re-validates `tenor`, `l0` and `sigma` jointly, which the setters leave to sampling.
   fn sampler(&self) -> LmmSampler<T, S> {
-    self.validate_lmm_inputs();
-    LmmSampler {
-      tenor: self.tenor.clone(),
-      l0: self.l0.clone(),
-      sigma: self.sigma.clone(),
-      chol: self.chol.clone(),
-      n: self.n,
-      t: self.t,
-      seed: self.seed.derive(),
+    LmmSampler::new(Arc::new(LmmGrid::new(self)), self.seed.derive())
+  }
+
+  fn chunked_samplers(&self, m: usize) -> Vec<(LmmSampler<T, S>, usize)> {
+    if m == 0 {
+      return Vec::new();
     }
+    let grid = Arc::new(LmmGrid::new(self));
+    chunk_lens(m, chunk_count(m))
+      .map(|len| (LmmSampler::new(Arc::clone(&grid), self.seed.derive()), len))
+      .collect()
   }
 
   /// Through the Euler engine when the curve fits a launch's four slots; a wider one stays on
@@ -102,135 +105,141 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 }
 
-/// Reusable [`Lmm`] sampling state: the tenor, the initial curve, the volatilities, the Cholesky
-/// factor and the seed source; [`LmmSampler::fill_matrix`] holds the drift coupling and the step.
+/// The drift weights are fixed across all paths and time steps of one sampling call.
+#[derive(Debug)]
+struct LmmGrid<T: FloatExt> {
+  tenor: Array1<T>,
+  delta: Array1<T>,
+  l0: Array1<T>,
+  sigma: Array1<T>,
+  correlated: Option<(Array2<T>, Array2<T>)>,
+  n: usize,
+  dt: T,
+}
+
+impl<T: FloatExt> LmmGrid<T> {
+  fn new<S: SeedExt, B>(model: &Lmm<T, S, B>) -> Self {
+    model.validate_lmm_inputs();
+    let m = model.l0.len();
+    let t_max = model.tenor[m];
+    let horizon = model.horizon();
+    if model.n > 1 {
+      assert!(
+        horizon > T::zero() && horizon <= t_max,
+        "horizon must satisfy `horizon > T::zero() && horizon <= t_max`, got horizon = {horizon:?}, t_max = {t_max:?}"
+      );
+    }
+    let delta = Array1::from_shape_fn(m, |j| model.tenor[j + 1] - model.tenor[j]);
+    let correlated = model.chol.as_ref().map(|chol| {
+      let mut weights = Array2::zeros((m, m));
+      for i in 0..m {
+        for j in 0..=i {
+          let mut rho = T::zero();
+          for p in 0..=j {
+            rho += chol[(i, p)] * chol[(j, p)];
+          }
+          weights[(i, j)] = delta[j] * rho * model.sigma[j];
+        }
+      }
+      (chol.clone(), weights)
+    });
+    Self {
+      tenor: model.tenor.clone(),
+      delta,
+      l0: model.l0.clone(),
+      sigma: model.sigma.clone(),
+      correlated,
+      n: model.n,
+      dt: model.dt(),
+    }
+  }
+}
+
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct LmmSampler<T: FloatExt, S: SeedExt> {
-  tenor: Array1<T>,
-  l0: Array1<T>,
-  sigma: Array1<T>,
-  chol: Option<Array2<T>>,
-  n: usize,
-  t: Option<T>,
+  grid: Arc<LmmGrid<T>>,
   seed: S,
+  rates: Array1<T>,
+  eps: Option<Array2<T>>,
 }
 
 impl<T: FloatExt, S: SeedExt> LmmSampler<T, S> {
+  fn new(grid: Arc<LmmGrid<T>>, seed: S) -> Self {
+    Self {
+      rates: grid.l0.clone(),
+      grid,
+      seed,
+      eps: None,
+    }
+  }
+
   fn fill_matrix(&mut self, path: &mut Array2<T>) {
-    let m = self.l0.len();
-    let n_steps = self.n;
-    if n_steps == 0 {
+    let grid = &*self.grid;
+    if grid.n == 0 {
+      return;
+    }
+    path.column_mut(0).assign(&grid.l0);
+    if grid.n == 1 {
       return;
     }
 
-    for (n, &l0) in self.l0.iter().enumerate() {
-      path[(n, 0)] = l0;
-    }
-    if n_steps == 1 {
-      return;
-    }
-
-    let t_max = self.tenor[m];
-    let horizon = self.t.unwrap_or(t_max);
-    assert!(
-      horizon > T::zero() && horizon <= t_max,
-      "horizon must satisfy `horizon > T::zero() && horizon <= t_max`, got horizon = {horizon:?}, t_max = {t_max:?}"
-    );
-
-    let n_increments = n_steps - 1;
-    let dt = horizon / T::from_usize_(n_increments);
+    let m = grid.l0.len();
+    let dt = grid.dt;
     let sqrt_dt = dt.sqrt();
     let half = T::from_f64_fast(0.5);
-
-    // Day-count fractions delta_j = T_{j+1} - T_j (length M).
-    let delta: Array1<T> = (0..m).map(|j| self.tenor[j + 1] - self.tenor[j]).collect();
-
-    // Standard normal innovations for one full simulation: M factors × n_increments.
-    let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
-    let mut eps = Array2::<T>::zeros((m, n_increments));
-    {
-      let buf = eps
-        .as_slice_mut()
-        .expect("LMM eps buffer must be contiguous");
-      normal.fill_slice(buf);
+    // Only chunks that have started on a worker need a full matrix of innovations.
+    let eps = self
+      .eps
+      .get_or_insert_with(|| Array2::zeros((m, grid.n - 1)));
+    SimdNormal::<T>::new(T::zero(), T::one())
+      .seeded(&self.seed)
+      .fill_slice(eps.as_slice_mut().expect("contiguous innovations"));
+    if let Some((chol, _)) = &grid.correlated {
+      general_mat_mul(
+        T::one(),
+        chol,
+        eps,
+        T::zero(),
+        &mut path.slice_mut(s![.., 1..]),
+      );
     }
 
-    // Pre-compute correlated standard normals: Z_n,k = Σ_j chol_{n,j} eps_{j,k}
-    // (only when chol is provided; identity otherwise).
-    let z_corr: Array2<T> = match &self.chol {
-      Some(chol) => chol.dot(&eps),
-      None => eps,
-    };
-
-    // Step loop. Each step uses spot-LIBOR drift with the active set
-    // η(t) ≤ n, where η(t) = min{n : T_n > t}.
-    let mut t_now = T::zero();
-    let mut eta: usize = 0;
-    let mut prev = self.l0.clone();
-    for k in 0..n_increments {
-      // Advance η(t) so that T_{eta} > t_now (i.e. Libor 0..eta have reset).
-      while eta < m && self.tenor[eta] <= t_now {
+    let rates = &mut self.rates;
+    rates.assign(&grid.l0);
+    let mut t = T::zero();
+    let mut eta = 0;
+    for k in 0..grid.n - 1 {
+      while eta < m && grid.tenor[eta] <= t {
         eta += 1;
       }
-
-      // μ_n(t) = σ_n · Σ_{j=η..=n} (δ_j ρ_{n,j} σ_j L_j) / (1 + δ_j L_j) for each alive n ≥ η
-      // (Glasserman & Zhao 2000, eq. (8)); under the identity correlation it is the j = n term.
-      let mut next = prev.clone();
-      for n in eta..m {
-        if self.sigma[n] <= T::zero() {
-          // Zero-vol Libor stays at its current value.
-          continue;
-        }
-        // Drift μ_n.
-        let mut drift = T::zero();
-        match &self.chol {
-          Some(_chol) => {
-            // The full correlated sum, with ρ_{n,j} = Σ_p chol_{n,p} chol_{j,p} rebuilt here.
-            let chol_ref = self.chol.as_ref().unwrap();
-            for j in eta..=n {
-              let mut rho_nj = T::zero();
-              for p in 0..=j.min(n) {
-                rho_nj += chol_ref[(n, p)] * chol_ref[(j, p)];
+      // The drift for i only reads j <= i. Descending order keeps those rates at the old step.
+      for i in (0..m).rev() {
+        let sigma = grid.sigma[i];
+        if i >= eta && sigma > T::zero() {
+          let (drift, z) = match &grid.correlated {
+            Some((_, weights)) => {
+              let mut sum = T::zero();
+              for j in eta..=i {
+                sum += weights[(i, j)] * rates[j] / (T::one() + grid.delta[j] * rates[j]);
               }
-              let denom = T::one() + delta[j] * prev[j];
-              drift += (delta[j] * rho_nj * self.sigma[j] * prev[j]) / denom;
+              (sum * sigma, path[(i, k + 1)])
             }
-            drift = drift * self.sigma[n];
-          }
-          None => {
-            // Identity correlation: only j = n term survives.
-            let denom = T::one() + delta[n] * prev[n];
-            drift = self.sigma[n] * self.sigma[n] * delta[n] * prev[n] / denom;
-          }
+            None => {
+              let denom = T::one() + grid.delta[i] * rates[i];
+              (
+                sigma * sigma * grid.delta[i] * rates[i] / denom,
+                eps[(i, k)],
+              )
+            }
+          };
+          let log_inc = (drift - half * sigma * sigma) * dt + sigma * sqrt_dt * z;
+          rates[i] = rates[i] * log_inc.exp();
         }
-
-        // Log-Euler step with frozen drift.
-        let z_nk = z_corr[(n, k)];
-        let log_inc =
-          (drift - half * self.sigma[n] * self.sigma[n]) * dt + self.sigma[n] * sqrt_dt * z_nk;
-        next[n] = prev[n] * log_inc.exp();
+        path[(i, k + 1)] = rates[i];
       }
-
-      // A Libor whose reset has passed (T_n ≤ t_now + dt) is frozen at its reset value:
-      // `prev[n]` is left untouched from then on.
-      let t_next = t_now + dt;
-      for n in 0..m {
-        if self.tenor[n] <= t_now {
-          // Already reset — keep prev[n]. (Skip in next pass via eta.)
-          next[n] = prev[n];
-        }
-      }
-
-      for n in 0..m {
-        path[(n, k + 1)] = next[n];
-      }
-      prev = next;
-      t_now = t_next;
+      t += dt;
     }
-
-    let _ = path.axis_iter(Axis(0));
-    let _ = path.slice(s![.., ..]);
   }
 }
 
@@ -244,7 +253,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for LmmSampler<T, S> {
   }
 
   fn sample(&mut self) -> Array2<T> {
-    let mut path = Array2::<T>::zeros((self.l0.len(), self.n));
+    let mut path = Array2::<T>::zeros((self.grid.l0.len(), self.grid.n));
     self.fill_matrix(&mut path);
     path
   }

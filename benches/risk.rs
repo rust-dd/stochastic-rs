@@ -1,6 +1,9 @@
 //! Risk-metrics benches: Gaussian / historical VaR, ES and max drawdown on 100k observations,
 //! bucket DV01 on a 10-pillar curve, and a stress-test engine over 8 curve / spot scenarios.
 
+use std::time::Duration;
+
+use criterion::BenchmarkId;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
@@ -18,6 +21,9 @@ use stochastic_rs::quant::risk::gaussian_var;
 use stochastic_rs::quant::risk::historical_var;
 use stochastic_rs::quant::risk::max_drawdown;
 use stochastic_rs::quant::risk::var::PnlOrLoss;
+use stochastic_rs::quant::risk::xva::ExposureProfile;
+use stochastic_rs::quant::risk::xva::irs::HullWhiteSwapExposure;
+use stochastic_rs::simd_rng::Deterministic;
 
 fn pnl_samples(n: usize, mean: f64, sigma: f64) -> Array1<f64> {
   let mut s: u64 = 0xDEAD_BEEF;
@@ -167,8 +173,39 @@ fn bench_stress_test(c: &mut Criterion) {
   });
 }
 
+fn bench_xva(c: &mut Criterion) {
+  let mut group = c.benchmark_group("risk/xva");
+  group.sample_size(10);
+  group.warm_up_time(Duration::from_millis(500));
+  group.measurement_time(Duration::from_secs(3));
+  let curve = DiscountCurve::from_zero_rates(
+    array![0.25, 1.0, 3.0, 5.0, 10.0, 20.0].view(),
+    array![0.02, 0.023, 0.025, 0.03, 0.035, 0.033].view(),
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  );
+  for (paths, dates) in [(64, 8), (1_024, 40)] {
+    let times = (1..=dates).map(|i| i as f64 * 0.5).collect();
+    let swap = HullWhiteSwapExposure::new(0.1, 0.01, 1e6, 0.03, times, 0.5).with_steps_per_year(12);
+    let seed = Deterministic::new(42);
+    group.bench_function(BenchmarkId::new("mtm", format!("{paths}x{dates}")), |b| {
+      b.iter(|| swap.mtm_matrix(&curve, paths, &seed))
+    });
+  }
+  for paths in [256, 16_384] {
+    let times = (1..=12).map(|i| i as f64 * 0.5).collect::<Vec<_>>();
+    let mtm = pnl_samples(paths * 12, 0.0, 0.01)
+      .into_shape_with_order((paths, 12))
+      .unwrap();
+    group.bench_function(BenchmarkId::new("profile", paths), |b| {
+      b.iter(|| ExposureProfile::from_mtm(mtm.view(), times.clone(), 0.95))
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_xva,
   bench_var,
   bench_es,
   bench_drawdown,

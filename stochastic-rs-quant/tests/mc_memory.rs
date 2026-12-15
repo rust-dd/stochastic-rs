@@ -1,4 +1,4 @@
-//! A Monte Carlo estimate holds one pair of moments per chunk of paths, never a payoff per path.
+//! Monte Carlo estimators and exposure grids bound scratch space by chunk size.
 
 use std::alloc::GlobalAlloc;
 use std::alloc::Layout;
@@ -9,12 +9,15 @@ use std::sync::atomic::Ordering;
 use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_quant::OptionType;
+use stochastic_rs_quant::curves::DiscountCurve;
+use stochastic_rs_quant::curves::InterpolationMethod;
 use stochastic_rs_quant::pricing::barrier::BarrierType;
 use stochastic_rs_quant::pricing::barrier::McBarrierPricer;
 use stochastic_rs_quant::pricing::basket::BasketAverageType;
 use stochastic_rs_quant::pricing::basket::McBasketPricer;
 use stochastic_rs_quant::pricing::bermudan::generate_gbm_paths;
 use stochastic_rs_quant::pricing::exotic::BarrierOption;
+use stochastic_rs_quant::risk::xva::irs::HullWhiteSwapExposure;
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 
@@ -116,5 +119,22 @@ fn monte_carlo_reuses_scratch_across_paths() {
     peak < grid.len() * 12,
     "{peak} bytes for {} values",
     grid.len()
+  );
+
+  let curve = DiscountCurve::from_zero_rates(
+    array![0.25, 1.0, 5.0, 20.0].view(),
+    array![0.02, 0.023, 0.03, 0.033].view(),
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  );
+  let times = (1..=40).map(|i| i as f64 * 0.5).collect();
+  let swap = HullWhiteSwapExposure::new(0.1, 0.01, 1e6, 0.03, times, 0.5).with_steps_per_year(12);
+  let rows = 1_024;
+  let (mtm, calls, peak) = measure(|| swap.mtm_matrix(&curve, rows, &Deterministic::new(42)));
+  assert_eq!(mtm.dim(), (rows, 40));
+  // Retaining the 241-point factor paths would cost more than six times the output alone.
+  assert!(calls < rows / 2, "{calls} allocations for {rows} swaps");
+  assert!(
+    peak < 3 * mtm.len() * size_of::<f64>(),
+    "{peak} bytes for {rows} swaps"
   );
 }

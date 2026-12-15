@@ -8,9 +8,13 @@
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §3.3, eq. 3.36
 //! Reference: Gregory (2015), "The xVA Challenge", Ch. 7
 
+use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::Axis;
+use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_stochastic::interest::hull_white::HullWhite as HullWhiteProcess;
+use stochastic_rs_stochastic::traits::PathSampler;
 use stochastic_rs_stochastic::traits::ProcessExt;
 
 use super::ExposureProfile;
@@ -113,30 +117,34 @@ impl HullWhiteSwapExposure {
   /// Swap value at `t` given the short rate `r_t`, on the initial `curve`
   /// (whose knots should start no later than the first exposure date).
   pub fn value_at(&self, curve: &DiscountCurve<f64>, t: f64, r_t: f64) -> f64 {
-    let remaining: Vec<f64> = self
-      .payment_times
-      .iter()
-      .copied()
-      .filter(|&ti| ti > t + 1e-12)
-      .collect();
+    let remaining = self.remaining_times(t);
     let Some(&maturity) = remaining.last() else {
       return 0.0;
     };
-    // At inception the bonds are the curve itself: it is flat below its first knot, so P(0, ·)
-    // must not go through the formula's P(0, t) normalisation at t = 0.
-    let bond = |tau: f64| {
-      if t <= 0.0 {
-        curve.discount_factor(tau)
-      } else {
-        HullWhite::from_curve(curve, self.mean_reversion, self.sigma, t, tau)
-          .zero_coupon_price(r_t, tau)
-      }
-    };
-    let annuity: f64 = remaining
-      .iter()
-      .map(|&ti| self.accrual * bond(ti - t))
-      .sum();
-    self.notional * (1.0 - bond(maturity - t) - self.fixed_rate * annuity)
+    // At inception the curve itself prices each bond, even when its first knot is after zero.
+    if t <= 0.0 {
+      return self.swap_value(remaining.iter().map(|&ti| curve.discount_factor(ti - t)));
+    }
+    let model = HullWhite::from_curve(curve, self.mean_reversion, self.sigma, t, maturity - t);
+    self.swap_value(
+      remaining
+        .iter()
+        .map(|&ti| model.zero_coupon_price(r_t, ti - t)),
+    )
+  }
+
+  fn remaining_times(&self, t: f64) -> &[f64] {
+    &self.payment_times[self.payment_times.partition_point(|&ti| ti <= t + 1e-12)..]
+  }
+
+  fn swap_value(&self, prices: impl Iterator<Item = f64>) -> f64 {
+    let mut annuity = 0.0;
+    let mut last = 1.0;
+    for price in prices {
+      annuity += self.accrual * price;
+      last = price;
+    }
+    self.notional * (1.0 - last - self.fixed_rate * annuity)
   }
 
   /// Par fixed rate of the swap at inception on `curve`.
@@ -169,20 +177,64 @@ impl HullWhiteSwapExposure {
       Some(maturity),
       seed.derive(),
     );
-    let factor_paths = process.sample_par(paths);
-    let a = self.mean_reversion;
-    let shift = |t: f64| {
-      let f0 = instantaneous_forward(curve, t);
-      f0 + self.sigma * self.sigma * (1.0 - (-a * t).exp()).powi(2) / (2.0 * a * a)
-    };
-    let mut mtm = Array2::<f64>::zeros((paths, self.payment_times.len()));
-    for (p, path) in factor_paths.iter().enumerate() {
-      for (c, &t) in self.payment_times.iter().enumerate() {
-        let idx = ((t / dt).round() as usize).min(steps);
-        let r_t = path[idx] + shift(t);
-        mtm[(p, c)] = self.value_at(curve, t, r_t);
-      }
+    let dates = self.payment_times.len();
+    let mut mtm = Array2::zeros((paths, dates));
+    if paths == 0 {
+      return mtm;
     }
+    let indices = self
+      .payment_times
+      .iter()
+      .map(|&t| ((t / dt).round() as usize).min(steps))
+      .collect::<Vec<_>>();
+
+    // Give each deterministic stream its own rows. Keep only the payment-date factors.
+    let mut rows = mtm.as_slice_mut().expect("contiguous output");
+    let samplers = process.chunked_samplers(paths);
+    let mut chunks = Vec::with_capacity(samplers.len());
+    for &(_, len) in &samplers {
+      let (chunk, rest) = rows.split_at_mut(len * dates);
+      chunks.push(chunk);
+      rows = rest;
+    }
+    samplers
+      .into_par_iter()
+      .zip(chunks)
+      .for_each(|((mut sampler, _), chunk)| {
+        let mut path = Array1::zeros(steps + 1);
+        for row in chunk.chunks_exact_mut(dates) {
+          sampler.sample_into(&mut path);
+          for (x, &idx) in row.iter_mut().zip(&indices) {
+            *x = path[idx];
+          }
+        }
+      });
+
+    // Project the curve once per date. Each worker holds just one row of bond coefficients.
+    let a = self.mean_reversion;
+    mtm
+      .axis_iter_mut(Axis(1))
+      .into_par_iter()
+      .enumerate()
+      .for_each(|(c, mut col)| {
+        let t = self.payment_times[c];
+        let remaining = self.remaining_times(t);
+        if remaining.is_empty() {
+          col.fill(0.0);
+          return;
+        }
+        let shift = instantaneous_forward(curve, t)
+          + self.sigma * self.sigma * (1.0 - (-a * t).exp()).powi(2) / (2.0 * a * a);
+        let model = HullWhite::from_curve(curve, a, self.sigma, t, maturity - t);
+        let bonds = remaining
+          .iter()
+          .map(|&ti| model.coefficients(ti - t))
+          .collect::<Vec<_>>();
+        for x in &mut col {
+          let r = *x + shift;
+          *x = self.swap_value(bonds.iter().map(|bond| bond.price(r)));
+        }
+      });
     mtm
   }
 
