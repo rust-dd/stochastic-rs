@@ -152,9 +152,7 @@ fn table_indices(table: &[f64], u: [f64; 4]) -> [u64; 4] {
     let half = size / 2;
     for i in 0..4 {
       let mid = base[i] + half;
-      if table[mid] < u[i] {
-        base[i] = mid;
-      }
+      base[i] = std::hint::select_unpredictable(table[mid] < u[i], mid, base[i]);
     }
     size -= half;
   }
