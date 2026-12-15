@@ -1,4 +1,5 @@
-//! Rough Bergomi, flat `ξ_0(t) = v_0²`, by the hybrid scheme at `κ = 1`: exact first term, `O(n²)`.
+//! Rough Bergomi, flat `ξ_0(t) = v_0²`, by the hybrid scheme at `κ = 1`: exact first term.
+//! The default history costs `O(n²)`. [FFT history](RoughBergomi::with_fft_history) costs `O(n log n)`.
 //!
 //! $$
 //! dS_t = r S_t\,dt + S_t\sqrt{v_t}\,dW^1_t,\qquad
@@ -27,12 +28,18 @@
 //! Reference: Bayer et al. (2016), Quant. Finance 16(6), 887–904, DOI 10.1080/14697688.2015.1099717
 //! Reference: Bennedsen et al. (2017), Finance Stoch. 21, 931–965, DOI 10.1007/s00780-017-0335-5
 
+mod history;
+
+use std::sync::Arc;
+
 use ndarray::Array1;
+use num_complex::Complex;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 
+use self::history::History;
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
 use crate::precondition::check_n;
@@ -40,6 +47,8 @@ use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::chunk_count;
+use crate::traits::process::chunk_lens;
 
 #[derive(Debug, Clone)]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -65,6 +74,7 @@ pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
   pub seed: S,
   cgns: Cgns<T>,
+  fft_history: bool,
   /// The sampling backend: [`Cpu`] by default, a device handle after
   /// [`on`](Self::on).
   pub backend: B,
@@ -95,6 +105,7 @@ impl<T: FloatExt, S: SeedExt> RoughBergomi<T, S> {
       n,
       t,
       seed,
+      fft_history: false,
       cgns: Cgns::new(rho, n - 1, t, Unseeded),
     }
   }
@@ -184,6 +195,16 @@ impl<T: FloatExt, S: SeedExt, B> RoughBergomi<T, S, B> {
     check_t(t);
     self.t = t;
     self.cgns = Cgns::new(self.rho, self.n - 1, t, Unseeded);
+    self
+  }
+
+  /// Use a zero-padded FFT for the history on long grids. This opts into host sampling.
+  ///
+  /// The default direct sum preserves the original addition order. The FFT uses the same
+  /// draws and weights, but roundoff can change individual path values. Its setup cost is
+  /// shared across paths in a batch and may outweigh the savings on short grids.
+  pub fn with_fft_history(mut self, enabled: bool) -> Self {
+    self.fft_history = enabled;
     self
   }
 
@@ -279,7 +300,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] RoughBergomi<T, S> { hurst, nu, v0, s0, r, rho, n, t, seed, cgns } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] RoughBergomi<T, S> { hurst, nu, v0, s0, r, rho, n, t, seed, cgns, fft_history } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for RoughBergomi<T, S, B>
@@ -298,23 +319,22 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   /// Derives `self.seed` into the sampler, never clones it: the mixed next tick hash-scrambles
   /// chunk `i`'s basis against chunk `i+1`'s, where a raw snapshot leaves them one stride apart.
   fn sampler(&self) -> RoughBergomiSampler<T, S> {
-    let dt = self.cgns.dt();
-    let (kernel, integral_on_increment, integral_residual_sd) =
-      RoughBergomiSampler::<T, S>::hybrid_weights(self.hurst, dt, self.n);
-    RoughBergomiSampler {
-      n: self.n,
-      hurst: self.hurst,
-      nu: self.nu,
-      v0_sq: self.v0.powi(2),
-      s0: self.s0,
-      r: self.r,
-      dt,
-      kernel,
-      integral_on_increment,
-      integral_residual_sd,
-      cgns: self.cgns,
-      seed: self.seed.derive(),
+    RoughBergomiSampler::new(Arc::new(Grid::new(self)), self.seed.derive())
+  }
+
+  fn chunked_samplers(&self, m: usize) -> Vec<(RoughBergomiSampler<T, S>, usize)> {
+    if m == 0 {
+      return Vec::new();
     }
+    let grid = Arc::new(Grid::new(self));
+    chunk_lens(m, chunk_count(m))
+      .map(|len| {
+        (
+          RoughBergomiSampler::new(Arc::clone(&grid), self.seed.derive()),
+          len,
+        )
+      })
+      .collect()
   }
 
   /// Through the Euler engine when the grid fits the kernels' per-path history; a longer grid
@@ -361,39 +381,76 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// What a device runs here: the grid fits the kernels'
-  /// per-path history. A longer grid samples on the host.
   fn device_fallback(&self) -> Option<&'static str> {
-    (!(self.n <= crate::euler::HISTORY_SLOTS))
+    if self.fft_history {
+      return Some("FFT history runs on the host");
+    }
+    (self.n > crate::euler::HISTORY_SLOTS)
       .then_some("a grid longer than the kernels' per-path history")
   }
 }
 
-/// Reusable [`RoughBergomi`] sampling state: the correlated-Gaussian generator, the
-/// hybrid-scheme kernel weights and the seed source.
-#[doc(hidden)]
 #[derive(Debug)]
-pub struct RoughBergomiSampler<T: FloatExt, S: SeedExt> {
+struct Grid<T: FloatExt> {
   n: usize,
-  hurst: T,
-  nu: T,
+  scale: T,
   v0_sq: T,
   s0: T,
   r: T,
   dt: T,
-  /// `g(b_k^* Δ)` for `k = 2..n`, stored at index `k`, index 0 and 1 unused.
-  kernel: Vec<T>,
-  /// Regression coefficient of the exact last-interval integral on the
-  /// Brownian increment, `Δ^α / (α + 1)`.
+  compensator: Array1<T>,
+  history: History<T>,
   integral_on_increment: T,
-  /// Conditional standard deviation of that integral,
-  /// `Δ^{α + 1/2} √(1/(2α+1) − 1/(α+1)²)`.
   integral_residual_sd: T,
   cgns: Cgns<T>,
+}
+
+impl<T: FloatExt> Grid<T> {
+  fn new<S: SeedExt, B>(model: &RoughBergomi<T, S, B>) -> Self {
+    let dt = model.cgns.dt();
+    let (kernel, integral_on_increment, integral_residual_sd) =
+      RoughBergomiSampler::<T, S>::hybrid_weights(model.hurst, dt, model.n);
+    let two_h = T::from_usize_(2) * model.hurst;
+    let half_nu_sq = T::from_f64_fast(0.5) * model.nu.powi(2);
+    let compensator = Array1::from_shape_fn(model.n - 1, |i| {
+      half_nu_sq * (T::from_usize_(i + 1) * dt).powf(two_h)
+    });
+    Self {
+      n: model.n,
+      scale: model.nu * two_h.sqrt(),
+      v0_sq: model.v0.powi(2),
+      s0: model.s0,
+      r: model.r,
+      dt,
+      compensator,
+      history: History::new(Array1::from_vec(kernel), model.fft_history),
+      integral_on_increment,
+      integral_residual_sd,
+      cgns: model.cgns,
+    }
+  }
+}
+
+/// One chunk's random stream and work buffers, sharing the immutable grid across chunks.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct RoughBergomiSampler<T: FloatExt, S: SeedExt> {
+  grid: Arc<Grid<T>>,
   seed: S,
+  increments: Option<Array1<T>>,
+  fft_work: Option<Array1<Complex<T>>>,
 }
 
 impl<T: FloatExt, S: SeedExt> RoughBergomiSampler<T, S> {
+  fn new(grid: Arc<Grid<T>>, seed: S) -> Self {
+    Self {
+      grid,
+      seed,
+      increments: None,
+      fft_work: None,
+    }
+  }
+
   /// Bennedsen–Lunde–Pakkanen hybrid scheme with `κ = 1` (2017, eq. (3.6)): the last interval's
   /// kernel integral is drawn exactly, earlier ones at the optimal `b_k^*` (Proposition 2.8).
   pub(crate) fn hybrid_weights(hurst: T, dt: T, n: usize) -> (Vec<T>, T, T) {
@@ -414,36 +471,27 @@ impl<T: FloatExt, S: SeedExt> RoughBergomiSampler<T, S> {
   }
 
   fn fill_paths(&mut self, s: &mut [T], v2: &mut [T]) {
-    if self.n == 0 {
-      return;
+    let grid = &*self.grid;
+    let z = self
+      .increments
+      .get_or_insert_with(|| Array1::zeros(grid.n - 1));
+    let z = z.as_slice_mut().unwrap();
+
+    // The output rows hold the spot shocks and the Volterra driver until the Euler pass.
+    grid.cgns.fill_increments(&self.seed, &mut s[1..], z);
+    stochastic_rs_distributions::normal::SimdNormal::<T>::new(T::zero(), T::one())
+      .seeded(&self.seed)
+      .fill_slice(&mut v2[1..]);
+    for (x, &dz) in v2[1..].iter_mut().zip(z.iter()) {
+      *x = grid.integral_on_increment * dz + grid.integral_residual_sd * *x;
     }
-    let dt = self.dt;
-    let [cgn1, z] = &self.cgns.sample_impl(&self.seed);
-    let steps = self.n - 1;
-    let mut eps = vec![T::zero(); steps];
-    if steps > 0 {
-      stochastic_rs_distributions::normal::SimdNormal::<T>::new(T::zero(), T::one())
-        .seeded(&self.seed)
-        .fill_slice(&mut eps);
-    }
-    let sqrt_2h = (T::from_usize_(2) * self.hurst).sqrt();
-    let two_h = T::from_usize_(2) * self.hurst;
+    grid.history.add(v2, z, &mut self.fft_work);
 
-    s[0] = self.s0;
-    v2[0] = self.v0_sq;
-
-    for i in 1..self.n {
-      s[i] = s[i - 1] + self.r * s[i - 1] * dt + v2[i - 1].sqrt() * s[i - 1] * cgn1[i - 1];
-
-      // Volterra process X_{t_i} = Σ_k kernel-weighted increments; the k = 1
-      // term is the exact integral over the last interval.
-      let mut x = self.integral_on_increment * z[i - 1] + self.integral_residual_sd * eps[i - 1];
-      for k in 2..=i {
-        x += self.kernel[k] * z[i - k];
-      }
-      let t = T::from_usize_(i) * dt;
-      v2[i] = self.v0_sq
-        * (self.nu * sqrt_2h * x - T::from_f64_fast(0.5) * self.nu.powi(2) * t.powf(two_h)).exp();
+    s[0] = grid.s0;
+    v2[0] = grid.v0_sq;
+    for i in 1..grid.n {
+      s[i] = s[i - 1] + grid.r * s[i - 1] * grid.dt + v2[i - 1].sqrt() * s[i - 1] * s[i];
+      v2[i] = grid.v0_sq * (grid.scale * v2[i] - grid.compensator[i - 1]).exp();
     }
   }
 }
@@ -464,8 +512,8 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RoughBergomiSampler<T, S> {
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
-    let mut s = Array1::<T>::zeros(self.n);
-    let mut v2 = Array1::<T>::zeros(self.n);
+    let mut s = Array1::<T>::zeros(self.grid.n);
+    let mut v2 = Array1::<T>::zeros(self.grid.n);
     self.fill_paths(
       s.as_slice_mut().expect("contiguous"),
       v2.as_slice_mut().expect("contiguous"),

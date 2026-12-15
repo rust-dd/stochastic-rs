@@ -37,6 +37,7 @@ use stochastic_rs::stochastic::volatility::HestonPow;
 use stochastic_rs::stochastic::volatility::heston::Euler;
 use stochastic_rs::stochastic::volatility::heston::Heston;
 use stochastic_rs::stochastic::volatility::heston_hull_white_2f::HestonHullWhite2F;
+use stochastic_rs::stochastic::volatility::rough_bergomi::RoughBergomi;
 use stochastic_rs::traits::FloatExt;
 use stochastic_rs::traits::ProcessExt;
 
@@ -497,6 +498,52 @@ fn lmm_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
   group.finish();
 }
 
+fn rough_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
+  let f = T::from_f64_fast;
+  for (method, fft) in [("direct", false), ("fft", true)] {
+    let mut group = c.benchmark_group(format!("RoughBergomi/{precision}/{method}"));
+    group.warm_up_time(Duration::from_millis(500));
+    group.measurement_time(Duration::from_secs(2));
+    group.sample_size(10);
+    for steps in [64, 256, 1024, 4096] {
+      let n = steps + 1;
+      let model = RoughBergomi::new(
+        f(0.1),
+        f(0.4),
+        f(0.2),
+        f(100.0),
+        f(0.01),
+        f(-0.6),
+        n,
+        None,
+        Deterministic::new(11),
+      )
+      .with_fft_history(fft);
+      group.throughput(Throughput::Elements(steps as u64));
+      let mut sampler = model.sampler();
+      let mut path = std::array::from_fn(|_| Array1::zeros(n));
+      group.bench_function(BenchmarkId::new("warm", steps), |b| {
+        b.iter(|| sampler.sample_into(black_box(&mut path)))
+      });
+      group.bench_function(BenchmarkId::new("one_shot", steps), |b| {
+        b.iter(|| model.sample())
+      });
+      if steps == 1024 {
+        group.throughput(Throughput::Elements(128 * steps as u64));
+        group.bench_function(BenchmarkId::new("map_128", steps), |b| {
+          b.iter(|| model.sample_map(128, |[s, _]| s[steps]))
+        });
+      }
+    }
+    group.finish();
+  }
+}
+
+fn bench_rough_bergomi(c: &mut Criterion) {
+  rough_paths::<f32>(c, "f32");
+  rough_paths::<f64>(c, "f64");
+}
+
 fn bench_lmm(c: &mut Criterion) {
   lmm_paths::<f32>(c, "f32");
   lmm_paths::<f64>(c, "f64");
@@ -504,6 +551,7 @@ fn bench_lmm(c: &mut Criterion) {
 
 criterion_group!(
   benches,
+  bench_rough_bergomi,
   bench_lmm,
   bench_terminal_paths,
   bench_heston_samplers,
