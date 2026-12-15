@@ -74,15 +74,15 @@ macro_rules! kernels {
       fn bartlett_product(l: &Array2<Self>, a: &Array2<Self>) -> Array2<Self> {
         let p = l.nrows();
         assert!(p > 0 && l.ncols() == p && a.dim() == (p, p));
-        assert!(l.is_standard_layout() && a.is_standard_layout());
+        assert!(l.t().is_standard_layout() && a.is_standard_layout());
         let n = i32::try_from(p).expect("BLAS dimension fits C int");
         let mut m = Array2::zeros((p, p));
         let mut x = Array2::zeros((p, p));
-        // SAFETY: all four matrices are contiguous row-major p × p, with disjoint outputs.
+        // SAFETY: Lᵀ, A, M and X are row-major p × p matrices with disjoint outputs.
         unsafe {
           $gemm(
             ROW_MAJOR,
-            NO_TRANS,
+            TRANS,
             NO_TRANS,
             n,
             n,

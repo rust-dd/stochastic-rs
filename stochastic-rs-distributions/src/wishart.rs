@@ -38,6 +38,32 @@ use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
 
+#[cfg(any(
+  target_arch = "x86_64",
+  all(feature = "accelerate", target_os = "macos", target_arch = "aarch64")
+))]
+mod product;
+
+pub(crate) mod backend {
+  use ndarray::Array2;
+
+  pub trait BartlettProduct: Sized {
+    fn tiled_product(l: &Array2<Self>, a: &Array2<Self>) -> Option<Array2<Self>>;
+  }
+
+  #[cfg(not(any(
+    target_arch = "x86_64",
+    all(feature = "accelerate", target_os = "macos", target_arch = "aarch64")
+  )))]
+  impl<T> BartlettProduct for T {
+    fn tiled_product(_: &Array2<T>, _: &Array2<T>) -> Option<Array2<T>> {
+      None
+    }
+  }
+}
+
+const TILED_MIN_DIM: usize = 64;
+
 /// Wishart law `W_p(nu, scale)`: parameters and the scale's Cholesky factor; a [`Seeded`] stream
 /// draws its matrices.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +149,16 @@ impl<T: SimdFloatExt> SimdWishart<T> {
     let chol = cholesky_lower(&scale).unwrap_or_else(|(i, pivot)| {
       panic!("scale must satisfy `pivot[i] > 0.0` (positive definite), got pivot[{i}] = {pivot:?}")
     });
+    // Keep Lᵀ contiguous for the outer products without caching a second copy of L.
+    #[cfg(any(
+      target_arch = "x86_64",
+      all(feature = "accelerate", target_os = "macos")
+    ))]
+    let chol = if p >= TILED_MIN_DIM {
+      chol.t().as_standard_layout().into_owned().reversed_axes()
+    } else {
+      chol
+    };
     let diag = (0..p)
       .map(|j| {
         let k = nu - T::from_usize_(j);
@@ -166,8 +202,11 @@ impl<T: SimdFloatExt> SimdWishart<T> {
         a[[i, j]] = src.normal();
       }
     }
-    #[cfg(all(feature = "accelerate", target_os = "macos"))]
-    if self.p >= 64 {
+    if self.p >= TILED_MIN_DIM {
+      if let Some(x) = T::tiled_product(&self.chol, &a) {
+        return x;
+      }
+      #[cfg(all(feature = "accelerate", target_os = "macos"))]
       return T::bartlett_product(&self.chol, &a);
     }
     let m = self.chol.dot(&a);
