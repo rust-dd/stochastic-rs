@@ -61,7 +61,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base")
     parser.add_argument("bench", choices=["copulas", "process_generation", "sampler_compare",
-                                         "pricing", "fgn_fbm"])
+                                         "pricing", "fgn_fbm", "risk"])
     parser.add_argument("pattern")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--harness", help="revision supplying the benchmark source (defaults to head)")
