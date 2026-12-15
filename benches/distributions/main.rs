@@ -83,6 +83,14 @@ macro_rules! bench_dist {
             black_box(s)
           });
         });
+        group.bench_with_input(BenchmarkId::new("fill_slice/f32", label), &n, |b, &n| {
+          let mut dist = $law_f32.seeded(&Unseeded);
+          let mut out = vec![0.0f32; n];
+          b.iter(|| {
+            dist.fill_slice(&mut out);
+            black_box(&out);
+          });
+        });
         group.bench_with_input(BenchmarkId::new("fill_slice/f64", label), &n, |b, &n| {
           let mut dist = $law_f64.seeded(&Unseeded);
           let mut out = vec![0.0f64; n];
