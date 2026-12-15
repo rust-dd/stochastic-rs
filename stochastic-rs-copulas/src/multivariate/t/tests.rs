@@ -374,11 +374,11 @@ fn sampling_reuses_the_marginal_without_changing_draws() {
   use stochastic_rs_distributions::normal::SimdNormal;
 
   let corr = array![[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]];
-  for nu in [0.5, 5.0, 30.0] {
+  for nu in [0.01, 0.5, 5.0, 30.0] {
     let copula = TMultivariate::new(corr.clone(), nu);
     let seed = Deterministic::new(11);
     let reference = Deterministic::new(11);
-    for n in [0, 1, 21, 22, 257] {
+    for n in [0, 1, 21, 22, 257, 1365, 1366, 4096, 1] {
       let mut normal = SimdNormal::new(0.0, 1.0).seeded(&reference);
       let g = Array2::from_shape_fn((n, 3), |_| normal.sample());
       let mut z = g.dot(&copula.fitted().unwrap().chol_lower().t());
