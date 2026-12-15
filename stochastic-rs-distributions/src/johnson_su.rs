@@ -32,7 +32,6 @@ use super::lognormal::NormalDerivedState;
 use super::normal::SimdNormal;
 use crate::seeded::Buffered;
 use crate::seeded::StreamState;
-use crate::simd_float_impls::map_into;
 use crate::special::ndtri;
 use crate::special::norm_cdf;
 use crate::traits::distribution::Sealed;
@@ -132,11 +131,16 @@ impl<T: SimdFloatExt> SimdJohnsonSu<T> {
     let (chunks, rem) = out.as_chunks_mut::<64>();
     for chunk in chunks {
       SimdNormal::<T>::fill_standard(&mut normal.rng, &mut zbuf);
-      map_into(&zbuf, chunk, |z| {
-        let y = (z - gamma) * inv_delta;
+      for (sub, z8) in chunk
+        .as_chunks_mut::<8>()
+        .0
+        .iter_mut()
+        .zip(zbuf.as_chunks::<8>().0.iter())
+      {
+        let y = (T::simd_from_array(*z8) - gamma) * inv_delta;
         let sinh = T::simd_exp(y) - T::simd_exp(zero - y);
-        xi + half_lambda * sinh
-      });
+        *sub = T::simd_to_array(xi + half_lambda * sinh).map(MaybeUninit::new);
+      }
     }
     if !rem.is_empty() {
       let n = rem.len();
