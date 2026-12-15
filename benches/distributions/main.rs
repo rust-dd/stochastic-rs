@@ -36,6 +36,7 @@ use stochastic_rs::traits::RealExt;
 mod discrete;
 mod heavy_tailed;
 mod multivariate;
+mod streams;
 mod truncated;
 
 const SMALL: usize = 1_000;
@@ -473,6 +474,7 @@ criterion_group!(
   discrete::bench_poisson_ptrs,
   bench_pareto,
   bench_uniform,
+  streams::bench_uniform_streams,
   heavy_tailed::bench_alpha_stable,
   heavy_tailed::bench_nig,
   heavy_tailed::bench_inverse_gauss,
