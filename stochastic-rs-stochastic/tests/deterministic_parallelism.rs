@@ -4,9 +4,12 @@
 use ndarray::Array1;
 use rayon::ThreadPoolBuilder;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_stochastic::diffusion::cir::Cir;
 use stochastic_rs_stochastic::diffusion::gbm::Gbm;
+use stochastic_rs_stochastic::diffusion::ou::Ou;
 use stochastic_rs_stochastic::jump::cgmy::Cgmy;
 use stochastic_rs_stochastic::params::VarianceBoundary;
+use stochastic_rs_stochastic::traits::FloatExt;
 use stochastic_rs_stochastic::traits::ProcessExt;
 use stochastic_rs_stochastic::volatility::HestonPow;
 use stochastic_rs_stochastic::volatility::heston::Euler;
@@ -339,4 +342,121 @@ fn sample_par_degenerate_m() {
 
   let one_map = gbm(SEED).sample_map(1, |p: &Array1<f64>| *p.last().unwrap());
   assert_eq!(one_map.len(), 1);
+}
+
+fn terminal_replay<T: FloatExt>() {
+  let f = T::from_f64_fast;
+  let seed = || Deterministic::new(SEED);
+  let boundaries = [
+    VarianceBoundary::FullTruncation,
+    VarianceBoundary::Absorption,
+    VarianceBoundary::Reflect,
+  ];
+  for n in [12, 34, 257] {
+    let g = Gbm::new(f(0.05), f(0.2), n, f(100.0), None, seed());
+    let ou = Ou::new(f(1.5), f(0.08), f(0.1), n, Some(f(0.2)), None, seed());
+    let last = |path: &Array1<T>| path[n - 1];
+    let last_spot = |path: &[Array1<T>; 2]| last(&path[0]);
+    let counts: &[usize] = if n == 34 {
+      &[0, 1, 511, 512, 513, 977, 1024]
+    } else {
+      &[513]
+    };
+    for &m in counts {
+      let check = |got: Array1<T>, want: Vec<T>| {
+        assert_eq!(got.len(), m);
+        for (i, (&x, y)) in got.iter().zip(want).enumerate() {
+          assert_eq!(x, y, "path {i} of {m}, grid {n}");
+        }
+      };
+      check(g.clone().sample_terminal(m), g.clone().sample_map(m, last));
+      check(
+        ou.clone().sample_terminal(m),
+        ou.clone().sample_map(m, last),
+      );
+      for boundary in boundaries {
+        let cir = Cir::new(
+          f(1.5),
+          f(0.04),
+          f(0.55),
+          n,
+          Some(f(0.01)),
+          None,
+          boundary,
+          seed(),
+        );
+        check(cir.clone().sample_terminal(m), cir.sample_map(m, last));
+        for pow in [HestonPow::Sqrt, HestonPow::ThreeHalves] {
+          let h = Heston::new(
+            f(100.0),
+            f(0.04),
+            f(2.0),
+            f(0.04),
+            f(0.4),
+            f(-0.7),
+            f(0.03),
+            n,
+            None,
+            pow,
+            boundary,
+            seed(),
+          );
+          let fast = h.clone();
+          check(fast.sample_terminal_spot(m), h.sample_map(m, last_spot));
+          assert_eq!(fast.sample(), h.sample());
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn terminal_batches_preserve_path_order_and_stream_position() {
+  for threads in [1, 8] {
+    let pool = ThreadPoolBuilder::new()
+      .num_threads(threads)
+      .build()
+      .unwrap();
+    pool.install(terminal_replay::<f32>);
+    pool.install(terminal_replay::<f64>);
+  }
+}
+
+#[test]
+fn terminal_rates_match_the_euler_moments() {
+  let (steps, paths) = (128, 16_384);
+  let seed = || Deterministic::new(SEED);
+  let (theta, mu, sigma, x0) = (2.0_f64, 0.04, 0.10, 0.06);
+  let dt = 1.0 / steps as f64;
+  let check = |xs: Array1<f64>, square_root: bool| {
+    let (mut mean, mut var) = (x0, 0.0);
+    for _ in 0..steps {
+      let scale = if square_root { mean } else { 1.0 };
+      var = (1.0 - theta * dt).powi(2) * var + sigma * sigma * scale * dt;
+      mean += theta * (mu - mean) * dt;
+    }
+    let se = (var / paths as f64).sqrt();
+    assert!((xs.mean().unwrap() - mean).abs() < 6.0 * se);
+    assert!((xs.var(1.0) - var).abs() < 0.08 * var);
+  };
+  let ou = Ou::new(theta, mu, sigma, steps + 1, Some(x0), None, seed());
+  check(ou.sample_terminal(paths), false);
+  // Far above the Feller threshold the untruncated recursion gives the CIR moments.
+  for boundary in [
+    VarianceBoundary::FullTruncation,
+    VarianceBoundary::Absorption,
+    VarianceBoundary::Reflect,
+  ] {
+    let cir = Cir::new(
+      theta,
+      mu,
+      sigma,
+      steps + 1,
+      Some(x0),
+      None,
+      boundary,
+      seed(),
+    );
+    check(cir.sample_terminal(paths), true);
+  }
 }

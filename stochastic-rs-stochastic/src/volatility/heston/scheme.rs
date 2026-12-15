@@ -8,6 +8,8 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::Heston;
 use crate::traits::FloatExt;
+use crate::traits::process::gather_step;
+use crate::traits::process::terminal_chunks;
 use crate::volatility::HestonPow;
 
 mod sealed {
@@ -57,6 +59,13 @@ pub struct Euler;
 #[derive(Debug, Clone, Copy)]
 pub struct AndersenQe;
 
+fn variance_exponent<T: FloatExt>(pow: HestonPow) -> T {
+  match pow {
+    HestonPow::Sqrt => T::from_f64_fast(0.5),
+    HestonPow::ThreeHalves => T::from_f64_fast(1.5),
+  }
+}
+
 impl sealed::Sealed for Euler {
   fn fill_paths<T: FloatExt, S: SeedExt, B>(
     model: &Heston<T, Euler, S, B>,
@@ -78,12 +87,7 @@ impl sealed::Sealed for Euler {
       s[i] = s[i - 1] + model.mu * s[i - 1] * dt + s[i - 1] * v_prev.sqrt() * s[i];
 
       let dv = model.kappa * (model.theta - v_prev) * dt
-        + model.sigma
-          * v_prev.powf(match model.pow {
-            HestonPow::Sqrt => T::from_f64_fast(0.5),
-            HestonPow::ThreeHalves => T::from_f64_fast(1.5),
-          })
-          * v[i];
+        + model.sigma * v_prev.powf(variance_exponent::<T>(model.pow)) * v[i];
 
       carried = model.boundary.carried(carried + dv);
       v[i] = model.boundary.observed(carried);
@@ -175,5 +179,43 @@ impl sealed::Sealed for AndersenQe {
       s[i] = log_s.exp();
       v_prev = v_next;
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt> Heston<T, Euler, S> {
+  /// Terminal Euler spot prices of `m` paths in `sample_map` order. Variance stays internal.
+  pub fn sample_terminal_spot(&self, m: usize) -> Array1<T> {
+    let last = |path: &[Array1<T>; 2]| path[0][self.n - 1];
+    terminal_chunks(self, m, last, |sampler, groups| {
+      let steps = self.n - 1;
+      let mut spot = Array1::zeros(8 * steps);
+      let mut variance = Array1::zeros(8 * steps);
+      let ds = spot.as_slice_mut().unwrap();
+      let dv = variance.as_slice_mut().unwrap();
+      let dt = T::splat(self.cgns.dt());
+      let mu = T::splat(self.mu);
+      let kappa = T::splat(self.kappa);
+      let theta = T::splat(self.theta);
+      let sigma = T::splat(self.sigma);
+      let exponent = variance_exponent::<T>(self.pow);
+      for group in groups {
+        for (a, b) in ds.chunks_exact_mut(steps).zip(dv.chunks_exact_mut(steps)) {
+          self.cgns.fill_increments(&sampler.seed, a, b);
+        }
+        let mut s = T::splat(self.s0);
+        let mut carried = T::splat(self.v0.max(T::zero()));
+        for i in 0..steps {
+          let v = self.boundary.observed_simd::<T>(carried);
+          let vol = T::simd_sqrt(v);
+          s = s + mu * s * dt + s * vol * gather_step::<T>(ds, steps, i);
+          // Scalar Euler uses powf for the variance. Its rounding can differ from sqrt.
+          let diffusion = T::simd_from_array(T::simd_to_array(v).map(|x| x.powf(exponent)));
+          let change =
+            kappa * (theta - v) * dt + sigma * diffusion * gather_step::<T>(dv, steps, i);
+          carried = self.boundary.carried_simd::<T>(carried + change);
+        }
+        *group = T::simd_to_array(s);
+      }
+    })
   }
 }

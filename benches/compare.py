@@ -1,9 +1,9 @@
 """Run one Criterion harness against two committed revisions on the same host.
 
     python3 benches/compare.py release/v3-rc6 copulas 'copulas/student'
-    python3 benches/compare.py HEAD~1 process_generation HestonReuse --pairs 5
+    python3 benches/compare.py HEAD~1 process_generation HestonReuse --harness HEAD~1
 
-The head harness must compile on both revisions. Only run trusted commits.
+The selected harness must compile on both revisions. Only run trusted commits.
 If the paired speedups span more than 15%, repeat both orders once.
 """
 
@@ -64,17 +64,22 @@ def main():
                                          "pricing", "fgn_fbm"])
     parser.add_argument("pattern")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--harness", help="revision supplying the benchmark source (defaults to head)")
     parser.add_argument("--pairs", type=int, default=3)
     args = parser.parse_args()
     if args.pairs < 2:
         parser.error("use at least two pairs to alternate execution order")
     root = Path(output("git", "rev-parse", "--show-toplevel"))
     os.chdir(root)
-    revisions = [output("git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
-                 for ref in (args.base, args.head)]
-    harness = subprocess.check_output(["git", "show", f"{revisions[1]}:benches/{args.bench}.rs"])
+
+    def commit(ref):
+        return output("git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
+
+    revisions = [commit(args.base), commit(args.head)]
+    source = commit(args.harness) if args.harness else revisions[1]
+    harness = subprocess.check_output(["git", "show", f"{source}:benches/{args.bench}.rs"])
     os.environ.setdefault("RAYON_NUM_THREADS", "4")
-    print("base, head", *revisions)
+    print("base, head", *revisions, "harness", source)
     for key in sorted(os.environ):
         if key.startswith(("CARGO_PROFILE_BENCH_", "CARGO_PROFILE_RELEASE_")):
             print(key, os.environ[key])

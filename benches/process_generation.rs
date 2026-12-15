@@ -19,6 +19,8 @@ use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::autoregressive::ar::Ar;
 use stochastic_rs::stochastic::autoregressive::arima::Arima;
 use stochastic_rs::stochastic::autoregressive::ma::Ma;
+use stochastic_rs::stochastic::diffusion::cir::Cir;
+use stochastic_rs::stochastic::diffusion::gbm::Gbm;
 use stochastic_rs::stochastic::diffusion::multi_gbm::MultiGbm;
 use stochastic_rs::stochastic::diffusion::ou::Ou;
 use stochastic_rs::stochastic::diffusion::wishart::Wishart;
@@ -388,8 +390,80 @@ fn bench_heston_samplers(c: &mut Criterion) {
   bench_heston_reuse::<f64>(c, "f64");
 }
 
+fn terminal_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
+  let mut group = c.benchmark_group(format!("TerminalPaths/{precision}"));
+  group
+    .sample_size(20)
+    .measurement_time(Duration::from_secs(2))
+    .warm_up_time(Duration::from_millis(500));
+  let f = T::from_f64_fast;
+  let seed = || Deterministic::new(31);
+  for (m, n) in [(4096, 257), (1024, 1025)] {
+    let size = format!("{m}x{n}");
+    group.throughput(Throughput::Elements(m as u64));
+    let g = Gbm::new(f(0.03), f(0.2), n, f(100.0), None, seed());
+    let ou = Ou::new(f(2.0), f(0.04), f(0.1), n, Some(f(0.06)), None, seed());
+    let cir = Cir::new(
+      f(2.0),
+      f(0.04),
+      f(0.1),
+      n,
+      Some(f(0.06)),
+      None,
+      VarianceBoundary::default(),
+      seed(),
+    );
+    let h = Heston::new(
+      f(100.0),
+      f(0.04),
+      f(2.0),
+      f(0.04),
+      f(0.4),
+      f(-0.7),
+      f(0.03),
+      n,
+      None,
+      HestonPow::Sqrt,
+      VarianceBoundary::default(),
+      seed(),
+    );
+    let last = |path: &Array1<T>| path[n - 1];
+    group.bench_function(BenchmarkId::new("gbm_map", &size), |b| {
+      b.iter(|| g.sample_map(m, last))
+    });
+    group.bench_function(BenchmarkId::new("gbm_terminal", &size), |b| {
+      b.iter(|| g.sample_terminal(m))
+    });
+    group.bench_function(BenchmarkId::new("heston_map", &size), |b| {
+      b.iter(|| h.sample_map(m, |x| last(&x[0])))
+    });
+    group.bench_function(BenchmarkId::new("heston_terminal", &size), |b| {
+      b.iter(|| h.sample_terminal_spot(m))
+    });
+    group.bench_function(BenchmarkId::new("ou_map", &size), |b| {
+      b.iter(|| ou.sample_map(m, last))
+    });
+    group.bench_function(BenchmarkId::new("ou_terminal", &size), |b| {
+      b.iter(|| ou.sample_terminal(m))
+    });
+    group.bench_function(BenchmarkId::new("cir_map", &size), |b| {
+      b.iter(|| cir.sample_map(m, last))
+    });
+    group.bench_function(BenchmarkId::new("cir_terminal", &size), |b| {
+      b.iter(|| cir.sample_terminal(m))
+    });
+  }
+  group.finish();
+}
+
+fn bench_terminal_paths(c: &mut Criterion) {
+  terminal_paths::<f32>(c, "f32");
+  terminal_paths::<f64>(c, "f64");
+}
+
 criterion_group!(
   benches,
+  bench_terminal_paths,
   bench_heston_samplers,
   bench_process_generation,
   bench_correlated_paths,

@@ -1,3 +1,7 @@
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::Seeded;
+use stochastic_rs_distributions::normal::SimdNormal;
+
 use super::*;
 
 /// Upper bound on the chunks of `sample_par` / `sample_map`: each costs one sequential `sampler()`
@@ -102,4 +106,64 @@ pub(crate) fn try_sample_par_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized>(
     })
     .collect::<Result<Vec<_>, DeviceError>>()?;
   Ok(chunks.into_iter().flatten().collect())
+}
+
+/// Keep each stream's draws together. Only complete groups of eight use the vector recurrence.
+pub(crate) fn terminal_chunks<'a, T: FloatExt, P: ProcessExt<T>>(
+  process: &'a P,
+  m: usize,
+  last: impl Fn(&P::Output) -> T + Sync,
+  batch: impl Fn(&mut P::Sampler<'a>, &mut [[T; 8]]) + Sync,
+) -> Array1<T> {
+  if m < MAX_CHUNKS * 8 {
+    return Array1::from_vec(process.sample_map(m, last));
+  }
+  let mut out = Array1::zeros(m);
+  let mut rest = out.as_slice_mut().unwrap();
+  let mut work = Vec::with_capacity(chunk_count(m));
+  for (sampler, len) in process.chunked_samplers(m) {
+    let (here, tail) = rest.split_at_mut(len);
+    work.push((sampler, here));
+    rest = tail;
+  }
+  work.into_par_iter().for_each(|(mut sampler, dst)| {
+    let (groups, tail) = dst.as_chunks_mut::<8>();
+    batch(&mut sampler, groups);
+    if let Some((first, rest)) = tail.split_first_mut() {
+      let mut path = sampler.sample();
+      *first = last(&path);
+      for value in rest {
+        sampler.sample_into(&mut path);
+        *value = last(&path);
+      }
+    }
+  });
+  out
+}
+
+/// One normal fill per path keeps the stream identical even at a non-vector-sized time grid.
+pub(crate) fn normal_terminals<T: FloatExt>(
+  normal: &mut Seeded<SimdNormal<T>>,
+  steps: usize,
+  groups: &mut [[T; 8]],
+  initial: T,
+  step: impl Fn(T::Simd, T::Simd) -> T::Simd,
+) {
+  let mut buf = Array1::zeros(steps * 8);
+  let draws = buf.as_slice_mut().unwrap();
+  for group in groups {
+    for lane in draws.chunks_exact_mut(steps) {
+      normal.fill_slice(lane);
+    }
+    let mut x = T::splat(initial);
+    for i in 0..steps {
+      x = step(x, gather_step::<T>(draws, steps, i));
+    }
+    *group = T::simd_to_array(x);
+  }
+}
+
+#[inline]
+pub(crate) fn gather_step<T: FloatExt>(draws: &[T], steps: usize, i: usize) -> T::Simd {
+  T::simd_from_array(std::array::from_fn(|lane| draws[lane * steps + i]))
 }

@@ -25,6 +25,8 @@ use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::normal_terminals;
+use crate::traits::process::terminal_chunks;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Ou<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -70,6 +72,27 @@ impl<T: FloatExt, S: SeedExt> Ou<T, S> {
       seed,
       backend: Cpu,
     }
+  }
+
+  /// Terminal Euler values of `m` paths in `sample_map` order, on the same grid and seed stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    terminal_chunks(
+      self,
+      m,
+      |path| path[self.n - 1],
+      |sampler, groups| {
+        let drift = T::splat(sampler.drift_scale);
+        let mu = T::splat(sampler.mu);
+        let sigma = T::splat(sampler.diff_scale);
+        normal_terminals(
+          &mut sampler.normal,
+          sampler.n - 1,
+          groups,
+          sampler.x0,
+          |x, z| x + drift * (mu - x) + sigma * z,
+        );
+      },
+    )
   }
 }
 

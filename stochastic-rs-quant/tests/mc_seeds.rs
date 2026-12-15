@@ -21,6 +21,7 @@ use stochastic_rs_quant::pricing::exotic::AutocallableNote;
 use stochastic_rs_quant::pricing::exotic::BarrierOption;
 use stochastic_rs_quant::pricing::exotic::CliquetOption;
 use stochastic_rs_quant::pricing::heston::HestonParams;
+use stochastic_rs_quant::pricing::heston::HestonPricer;
 use stochastic_rs_quant::pricing::heston_malliavin::HestonMalliavinConfig;
 use stochastic_rs_quant::pricing::heston_malliavin::HestonMalliavinEstimator;
 use stochastic_rs_quant::pricing::heston_malliavin::HestonModel;
@@ -36,6 +37,12 @@ use stochastic_rs_quant::pricing::rainbow::McRainbowPricer;
 use stochastic_rs_quant::pricing::rainbow::RainbowPayoff;
 use stochastic_rs_quant::pricing::spread::McSpreadPricer;
 use stochastic_rs_quant::traits::ModelPricer;
+use stochastic_rs_stochastic::diffusion::gbm::Gbm;
+use stochastic_rs_stochastic::mc::Welford;
+use stochastic_rs_stochastic::params::VarianceBoundary;
+use stochastic_rs_stochastic::traits::ProcessExt;
+use stochastic_rs_stochastic::volatility::HestonPow;
+use stochastic_rs_stochastic::volatility::heston::Heston;
 
 fn barrier(barrier: f64, rebate: f64, barrier_type: BarrierType) -> BarrierOption {
   BarrierOption {
@@ -333,4 +340,58 @@ fn every_malliavin_estimator_is_seeded_the_same_way() {
     mt.cross_gamma(&put, 0, 1).to_bits()
   );
   assert_eq!(mt.all_deltas(&put), mt.all_deltas(&put));
+}
+
+#[test]
+fn terminal_calls_match_full_paths_and_analytic_prices() {
+  let (s, k, r, q, t) = (100.0, 100.0, 0.05_f64, 0.02, 1.0);
+  let (m, n) = (16_385, 129);
+  let payoff = |x: f64| (-r * t).exp() * (x - k).max(0.0);
+  let check = |spots: Array1<f64>, full: Vec<f64>, analytic: f64| {
+    let mut mc = Welford::default();
+    mc.extend(spots.into_iter().map(payoff));
+    let mut reference = Welford::default();
+    reference.extend(full);
+    assert_eq!(mc.mean().to_bits(), reference.mean().to_bits());
+    assert_eq!(mc.std_err().to_bits(), reference.std_err().to_bits());
+    // Four sampling errors plus five cents for the one-year, 128-step Euler bias.
+    assert!(
+      (mc.mean() - analytic).abs() < 4.0 * mc.std_err() + 0.05,
+      "{} vs {analytic}",
+      mc.mean()
+    );
+  };
+  let gbm = Gbm::new(r - q, 0.2, n, s, Some(t), Deterministic::new(17));
+  let bs = BsmPricer::new(0.2, BsmCoc::Merton1973);
+  check(
+    gbm.clone().sample_terminal(m),
+    gbm.sample_map(m, |x| payoff(x[n - 1])),
+    bs.price_call(s, k, r, q, t),
+  );
+  let p = HestonParams {
+    v0: 0.04,
+    kappa: 1.5,
+    theta: 0.04,
+    sigma: 0.3,
+    rho: -0.7,
+  };
+  let h = Heston::new(
+    s,
+    p.v0,
+    p.kappa,
+    p.theta,
+    p.sigma,
+    p.rho,
+    r - q,
+    n,
+    Some(t),
+    HestonPow::Sqrt,
+    VarianceBoundary::default(),
+    Deterministic::new(31),
+  );
+  check(
+    h.clone().sample_terminal_spot(m),
+    h.sample_map(m, |x| payoff(x[0][n - 1])),
+    HestonPricer::new(p).price_call(s, k, r, q, t),
+  );
 }

@@ -25,6 +25,8 @@ use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::normal_terminals;
+use crate::traits::process::terminal_chunks;
 
 mod transition;
 
@@ -97,6 +99,36 @@ impl<T: FloatExt, S: SeedExt> Cir<T, S> {
       seed,
       backend: Cpu,
     }
+  }
+
+  /// Terminal Euler values of `m` paths in `sample_map` order, on the same grid and seed stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    terminal_chunks(
+      self,
+      m,
+      |path| path[self.n - 1],
+      |sampler, groups| {
+        let theta = T::splat(sampler.theta);
+        let mu = T::splat(sampler.mu);
+        let dt = T::splat(sampler.dt);
+        let sigma = T::splat(sampler.diff_scale);
+        let boundary = sampler.boundary;
+        normal_terminals(
+          &mut sampler.normal,
+          sampler.n - 1,
+          groups,
+          boundary.carried(sampler.x0),
+          |prev, z| {
+            let x = boundary.observed_simd::<T>(prev);
+            let dx = theta * (mu - x) * dt + sigma * T::simd_sqrt(x) * z;
+            boundary.carried_simd::<T>(prev + dx)
+          },
+        );
+        for group in groups {
+          *group = group.map(|x| boundary.observed(x));
+        }
+      },
+    )
   }
 }
 
