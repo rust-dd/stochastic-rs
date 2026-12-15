@@ -228,26 +228,23 @@ fn zig_batch8<T: SimdFloatExt, R: SimdRngExt, const STANDARD: bool>(
     let hz_float = T::simd_from_i32x8(hz);
     let result = hz_float * T::simd_from_array(wn_arr);
 
-    if accept.all() {
-      let scaled = if STANDARD {
-        result
-      } else {
-        mu_simd + sigma_simd * result
-      };
-      out[..8].copy_from_slice(&T::simd_to_array(scaled).map(MaybeUninit::new));
+    let mut values = T::simd_to_array(if STANDARD {
+      result
     } else {
+      mu_simd + sigma_simd * result
+    });
+    if !accept.all() {
       let hz_arr = hz.to_array();
-      let accept_arr = accept.to_array();
-      let result_arr = T::simd_to_array(result);
-      for i in 0..8 {
-        let z = if accept_arr[i] != 0 {
-          result_arr[i]
-        } else {
-          nfix::<T, R>(hz_arr[i], iz_arr[i] as usize, tables, rng)
-        };
-        out[i].write(if STANDARD { z } else { mu + sigma * z });
+      // Rejections share the same random stream. Resolve lanes from left to right.
+      let mut rejected = (!accept).to_bitmask();
+      while rejected != 0 {
+        let i = rejected.trailing_zeros() as usize;
+        let z = nfix::<T, R>(hz_arr[i], iz_arr[i] as usize, tables, rng);
+        values[i] = if STANDARD { z } else { mu + sigma * z };
+        rejected &= rejected - 1;
       }
     }
+    out[..8].copy_from_slice(&values.map(MaybeUninit::new));
   }
 }
 

@@ -475,6 +475,7 @@ criterion_group!(
   bench_pareto,
   bench_uniform,
   streams::bench_uniform_streams,
+  streams::bench_sampler_regimes,
   heavy_tailed::bench_alpha_stable,
   heavy_tailed::bench_nig,
   heavy_tailed::bench_inverse_gauss,
