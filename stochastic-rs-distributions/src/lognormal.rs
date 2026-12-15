@@ -71,6 +71,12 @@ impl<T: SimdFloatExt> SimdLogNormal<T> {
     normal: &mut StreamState<T, R, 64>,
     out: &mut [MaybeUninit<T>],
   ) {
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    let out = crate::traits::float::accelerate::fill_blocks(out, |xs| {
+      // SAFETY: the normal kernel fills the whole block, including its affine transform.
+      SimdNormal::new(self.mu, self.sigma).fill(normal, unsafe { as_uninit_mut(xs) });
+      T::exp_in_place(xs);
+    });
     let mm = T::splat(self.mu);
     let ss = T::splat(self.sigma);
     let mut tmp = [T::zero(); 16];

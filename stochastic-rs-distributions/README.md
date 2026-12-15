@@ -9,6 +9,11 @@
 Nineteen distributions, generic over `f32` / `f64`, with closed-form
 analytics and SIMD-accelerated bulk generation.
 
+On macOS, the optional `accelerate` feature uses Apple vForce for bulk
+`SimdLogNormal`, `SimdPareto` and `SimdWeibull` draws and BLAS for large
+`SimdWishart` matrices. The random stream advances identically, but rounding
+can differ between builds. Other targets keep the portable kernels.
+
 ## What is in it
 
 - **`Simd*` distributions** — `SimdNormal`, `SimdExp`, `SimdGamma`,

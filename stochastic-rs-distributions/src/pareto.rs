@@ -78,6 +78,20 @@ impl<T: SimdFloatExt> SimdPareto<T> {
       }
       return;
     }
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    let out = crate::traits::float::accelerate::fill_blocks(out, |xs| {
+      // A dual f32 engine consumes a different stream on fills wider than eight.
+      for u in xs.as_chunks_mut::<8>().0 {
+        T::fill_uniform_simd(rng, u);
+      }
+      for x in xs.iter_mut() {
+        *x = (T::one() - *x).max(T::min_positive_val());
+      }
+      T::pow_in_place(xs, -T::one() / self.alpha);
+      for x in xs {
+        *x = self.x_m * *x;
+      }
+    });
     let xm = T::splat(self.x_m);
     let neg_inv_alpha = T::splat(-T::one() / self.alpha);
     let one = T::splat(T::one());

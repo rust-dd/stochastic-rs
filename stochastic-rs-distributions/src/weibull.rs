@@ -75,9 +75,18 @@ impl<T: SimdFloatExt> SimdWeibull<T> {
     self.k
   }
 
-  /// `λ·E^{1/k}` over `Exp(1)` magnitudes drawn in 64-blocks, the power running 8-wide.
+  /// `λ·E^{1/k}` over `Exp(1)` magnitudes from the stream's own engine.
   fn fill_parts<R: SimdRngExt>(&self, exp: &mut StreamState<T, R, 64>, out: &mut [MaybeUninit<T>]) {
     let exp1 = SimdExp::<T>::standard();
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    let out = crate::traits::float::accelerate::fill_blocks(out, |xs| {
+      // SAFETY: the exponential kernel fills the whole block.
+      exp1.fill(exp, unsafe { as_uninit_mut(xs) });
+      T::pow_in_place(xs, self.inv_k);
+      for x in xs {
+        *x = self.lambda * *x;
+      }
+    });
     let lambda = T::splat(self.lambda);
     let inv_k = self.inv_k;
     let mut tmp = [T::zero(); 64];

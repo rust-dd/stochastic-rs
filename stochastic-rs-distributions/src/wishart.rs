@@ -166,6 +166,10 @@ impl<T: SimdFloatExt> SimdWishart<T> {
         a[[i, j]] = src.normal();
       }
     }
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    if self.p >= 64 {
+      return T::bartlett_product(&self.chol, &a);
+    }
     let m = self.chol.dot(&a);
     m.dot(&m.t())
   }

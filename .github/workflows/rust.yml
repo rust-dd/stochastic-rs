@@ -118,6 +118,10 @@ jobs:
         run: cargo check -p stochastic-rs-py --features metal,accelerate --all-targets --locked
       - name: Device handle environment contract (metal)
         run: cargo test -p stochastic-rs-stochastic --features metal --test device_handle_env --locked
+      - name: Accelerate distribution transforms
+        run: >-
+          cargo test -p stochastic-rs-distributions --features accelerate,unstable-dual-stream-rng
+          --test bulk_transforms --test stream_snapshots --locked
 
   # Off macOS the Apple back-ends are inert: their features compile the crates without them.
   check_apple_features_inert:
