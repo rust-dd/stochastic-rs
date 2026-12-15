@@ -7,7 +7,10 @@
 //!
 //! Reference: Stoev & Taqqu (2004), Fractals 12, 95–121, DOI 10.1142/S0218348X04002379
 
+use std::sync::Arc;
+
 use ndarray::Array1;
+use num_complex::Complex;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
@@ -20,6 +23,9 @@ use crate::device::Cpu;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::chunk_count;
+use crate::traits::process::chunk_lens;
+use crate::traits::process::history::History;
 
 /// Linear (Lévy) fractional stable motion by a one-sided moving average of α-stable innovations:
 /// `X_i = X_{i-1} + Σ_{k<i} w_k ξ_{i-1-k}`, `w_k = dt^d ((k+1)^d − k^d)`, `d = H − 1/α`.
@@ -115,6 +121,12 @@ impl<T: FloatExt, S: SeedExt> Lfsm<T, S> {
       t,
       seed,
     }
+  }
+
+  /// Use an FFT for long CPU histories. The draws are identical, but rounding can differ,
+  /// especially with extreme innovations. The direct sum remains the default.
+  pub fn fft_history(self) -> impl ProcessExt<T, Output = Array1<T>> + Clone {
+    FftLfsm(self)
   }
 }
 
@@ -212,15 +224,11 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     Self: 's;
 
   fn sampler(&self) -> LfsmSampler<T> {
-    let stable =
-      SimdAlphaStable::<T>::new(self.alpha, self.beta, self.innovation_scale(), T::zero())
-        .seeded(&self.seed);
-    LfsmSampler {
-      n: self.n,
-      x0: self.x0.unwrap_or(T::zero()),
-      stable,
-      weights: Array1::from(self.kernel_weights(self.n.saturating_sub(1))),
-    }
+    self.sampler_with(self.history(false))
+  }
+
+  fn chunked_samplers(&self, m: usize) -> Vec<(LfsmSampler<T>, usize)> {
+    self.chunks(m, false)
   }
 
   /// Through the Euler engine when the grid fits the kernels' per-path history and `α ≠ 1`;
@@ -287,6 +295,64 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 }
 
+impl<T: FloatExt, S: SeedExt, B> Lfsm<T, S, B> {
+  fn history(&self, fft: bool) -> Arc<History<T>> {
+    Arc::new(History::new(
+      Array1::from(self.kernel_weights(self.n.saturating_sub(1))),
+      fft,
+    ))
+  }
+
+  fn sampler_with(&self, history: Arc<History<T>>) -> LfsmSampler<T> {
+    let stable =
+      SimdAlphaStable::<T>::new(self.alpha, self.beta, self.innovation_scale(), T::zero())
+        .seeded(&self.seed);
+    LfsmSampler {
+      n: self.n,
+      x0: self.x0.unwrap_or(T::zero()),
+      stable,
+      history,
+      innovations: None,
+      fft_work: None,
+    }
+  }
+
+  fn chunks(&self, m: usize, fft: bool) -> Vec<(LfsmSampler<T>, usize)> {
+    if m == 0 {
+      return Vec::new();
+    }
+    let history = self.history(fft);
+    chunk_lens(m, chunk_count(m))
+      .map(|len| (self.sampler_with(Arc::clone(&history)), len))
+      .collect()
+  }
+}
+
+#[derive(Clone)]
+struct FftLfsm<T: FloatExt, S: SeedExt>(Lfsm<T, S>);
+
+impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for FftLfsm<T, S> {}
+
+impl<T: FloatExt, S: SeedExt> ProcessExt<T> for FftLfsm<T, S> {
+  type Output = Array1<T>;
+  type Sampler<'a>
+    = LfsmSampler<T>
+  where
+    Self: 'a;
+
+  fn sampler(&self) -> LfsmSampler<T> {
+    self.0.sampler_with(self.0.history(true))
+  }
+
+  fn chunked_samplers(&self, m: usize) -> Vec<(LfsmSampler<T>, usize)> {
+    self.0.chunks(m, true)
+  }
+
+  fn device_fallback(&self) -> Option<&'static str> {
+    Some("FFT history runs on the host")
+  }
+}
+
 /// Reusable [`Lfsm`] sampling state: the owned alpha-stable innovation source
 /// and the precomputed fractional moving-average weights.
 #[doc(hidden)]
@@ -295,7 +361,9 @@ pub struct LfsmSampler<T: FloatExt> {
   n: usize,
   x0: T,
   stable: Seeded<SimdAlphaStable<T>>,
-  weights: Array1<T>,
+  history: Arc<History<T>>,
+  innovations: Option<Array1<T>>,
+  fft_work: Option<Array1<Complex<T>>>,
 }
 
 impl<T: FloatExt> LfsmSampler<T> {
@@ -311,17 +379,18 @@ impl<T: FloatExt> LfsmSampler<T> {
     }
     out[0] = self.x0;
 
-    let mut innovations = Array1::<T>::zeros(out.len() - 1);
-    self.stable.fill_slice(innovations.as_slice_mut().unwrap());
-
+    let increments = &mut out[1..];
+    let innovations = self
+      .innovations
+      .get_or_insert_with(|| Array1::zeros(self.n - 1));
+    let z = &mut innovations.as_slice_mut().unwrap()[..increments.len()];
+    self.stable.fill_slice(z);
+    increments.fill(T::zero());
+    self.history.add(increments, z, &mut self.fft_work);
     let mut prev = self.x0;
-    for i in 1..out.len() {
-      let mut inc = T::zero();
-      for k in 0..i {
-        inc += self.weights[k] * innovations[i - 1 - k];
-      }
-      prev += inc;
-      out[i] = prev;
+    for x in increments {
+      prev += *x;
+      *x = prev;
     }
   }
 }
@@ -350,7 +419,119 @@ py_process_1d!(PyLfsm, Lfsm,
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
   use super::*;
+
+  fn check_history<T: FloatExt>() {
+    let f = T::from_f64_fast;
+    for steps in [1, 15, 64, 257, 1024] {
+      let model = Lfsm::new(
+        f(1.7),
+        f(-0.3),
+        f(0.8),
+        f(1.2),
+        steps + 1,
+        Some(f(0.35)),
+        Some(f(0.7)),
+        Deterministic::new(73),
+      );
+      let fft = model.clone().fft_history();
+      let mut fast = fft.sampler();
+      let mut noise =
+        SimdAlphaStable::new(model.alpha, model.beta, model.innovation_scale(), T::zero())
+          .seeded(&model.seed.clone());
+      let mut direct = model.sampler();
+      let weights = model.kernel_weights(steps);
+      let mut z = vec![T::zero(); steps];
+      let mut x = Array1::from_elem(steps + 1, T::nan());
+      let mut y = x.clone();
+      for _ in 0..3 {
+        noise.fill_slice(&mut z);
+        direct.sample_into(&mut x);
+        fast.sample_into(&mut y);
+        let mut reference = model.x0.unwrap();
+        assert_eq!((x[0], y[0]), (reference, reference));
+        for i in 0..steps {
+          let mut inc = T::zero();
+          for k in 0..=i {
+            inc += weights[k] * z[i - k];
+          }
+          reference += inc;
+          assert_eq!(
+            x[i + 1].to_f64().unwrap().to_bits(),
+            reference.to_f64().unwrap().to_bits()
+          );
+        }
+        let scale = x.iter().fold(T::one(), |s, v| s.max(v.abs()));
+        let bound = f(8.0) * T::from_usize_(steps).sqrt() * T::machine_epsilon() * scale;
+        for (&a, &b) in x.iter().zip(&y) {
+          assert!(
+            (a - b).abs() <= bound,
+            "steps={steps}, {a:?} vs {b:?}, bound={bound:?}"
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn direct_and_fft_history_use_the_same_stable_draws() {
+    check_history::<f32>();
+    check_history::<f64>();
+  }
+
+  #[test]
+  fn fft_preserves_paired_heavy_tail_quantiles() {
+    let model = Lfsm::new(
+      1.3_f64,
+      -0.3,
+      0.87,
+      1.0,
+      258,
+      None,
+      None,
+      Deterministic::new(31),
+    );
+    let fft = model.clone().fft_history();
+    let mut x = model.sample_map(1024, |p| p[257]);
+    let mut y = fft.sample_map(1024, |p| p[257]);
+    for (&a, &b) in x.iter().zip(&y) {
+      assert!((a - b).abs() <= 1e-11 * a.abs().max(1.0));
+    }
+    x.sort_unstable_by(f64::total_cmp);
+    y.sort_unstable_by(f64::total_cmp);
+    for quantile in [0.01, 0.50, 0.99] {
+      let i = (quantile * (x.len() - 1) as f64).round() as usize;
+      assert!((x[i] - y[i]).abs() <= 1e-12 * x[i].abs().max(1.0));
+    }
+  }
+
+  #[test]
+  fn alternating_prefix_and_full_draws_reuse_the_same_workspace() {
+    let model = Lfsm::new(
+      1.7_f64,
+      0.2,
+      0.8,
+      1.0,
+      258,
+      None,
+      None,
+      Deterministic::new(7),
+    );
+    let fft = model.clone().fft_history();
+    let mut a = model.sampler();
+    let mut b = fft.sampler();
+    for n in [17, 258, 2, 258] {
+      let mut x = Array1::zeros(n);
+      let mut y = Array1::zeros(n);
+      a.sample_into(&mut x);
+      b.sample_into(&mut y);
+      for (s, t) in x.iter().zip(&y) {
+        assert!((s - t).abs() <= 1e-12 * s.abs().max(1.0));
+      }
+    }
+  }
 
   #[test]
   fn lfsm_path_is_finite() {

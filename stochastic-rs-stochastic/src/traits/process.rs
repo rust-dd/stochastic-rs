@@ -9,6 +9,7 @@ use super::sampler::PathSampler;
 use crate::device::DeviceError;
 
 mod chunks;
+pub(crate) mod history;
 mod markers;
 
 pub(crate) use chunks::chunk_count;

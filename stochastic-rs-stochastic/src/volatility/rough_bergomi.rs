@@ -28,8 +28,6 @@
 //! Reference: Bayer et al. (2016), Quant. Finance 16(6), 887–904, DOI 10.1080/14697688.2015.1099717
 //! Reference: Bennedsen et al. (2017), Finance Stoch. 21, 931–965, DOI 10.1007/s00780-017-0335-5
 
-mod history;
-
 use std::sync::Arc;
 
 use ndarray::Array1;
@@ -39,7 +37,6 @@ use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 
-use self::history::History;
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
 use crate::precondition::check_n;
@@ -49,6 +46,7 @@ use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 use crate::traits::process::chunk_count;
 use crate::traits::process::chunk_lens;
+use crate::traits::process::history::History;
 
 #[derive(Debug, Clone)]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -423,7 +421,10 @@ impl<T: FloatExt> Grid<T> {
       r: model.r,
       dt,
       compensator,
-      history: History::new(Array1::from_vec(kernel), model.fft_history),
+      history: History::new(
+        Array1::from_vec(kernel).slice_move(ndarray::s![2..]),
+        model.fft_history,
+      ),
       integral_on_increment,
       integral_residual_sd,
       cgns: model.cgns,
@@ -485,7 +486,10 @@ impl<T: FloatExt, S: SeedExt> RoughBergomiSampler<T, S> {
     for (x, &dz) in v2[1..].iter_mut().zip(z.iter()) {
       *x = grid.integral_on_increment * dz + grid.integral_residual_sd * *x;
     }
-    grid.history.add(v2, z, &mut self.fft_work);
+    // The exact first interval is already in v2. Lag two starts the convolution.
+    grid
+      .history
+      .add(&mut v2[2..], &z[..grid.n - 2], &mut self.fft_work);
 
     s[0] = grid.s0;
     v2[0] = grid.v0_sq;

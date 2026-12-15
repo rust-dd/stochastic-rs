@@ -431,16 +431,12 @@ impl<T: FloatExt> Heston2DSampler<T> {
     if self.n == 0 {
       return;
     }
-    let n_steps = self.n - 1;
-    let mut e1 = Array1::<T>::zeros(n_steps);
-    let mut e2 = Array1::<T>::zeros(n_steps);
-    let mut e3 = Array1::<T>::zeros(n_steps);
-    let mut e4 = Array1::<T>::zeros(n_steps);
+    // Each date consumes all four independent shocks before overwriting their slots.
     let [n1, n2, n3, n4] = &mut self.normals;
-    n1.fill_slice(e1.as_slice_mut().expect("noise slice contiguous"));
-    n2.fill_slice(e2.as_slice_mut().expect("noise slice contiguous"));
-    n3.fill_slice(e3.as_slice_mut().expect("noise slice contiguous"));
-    n4.fill_slice(e4.as_slice_mut().expect("noise slice contiguous"));
+    n1.fill_slice(&mut x1[1..self.n]);
+    n2.fill_slice(&mut v1[1..self.n]);
+    n3.fill_slice(&mut x2[1..self.n]);
+    n4.fill_slice(&mut v2[1..self.n]);
 
     let [l11, l21, l22, l31, l32, l33, l41, l42, l43, l44] = self.chol;
 
@@ -457,10 +453,11 @@ impl<T: FloatExt> Heston2DSampler<T> {
     };
     let (mut carried1, mut carried2) = (v1[0], v2[0]);
     for i in 1..self.n {
-      let dz1 = l11 * e1[i - 1];
-      let dz2 = l21 * e1[i - 1] + l22 * e2[i - 1];
-      let dw1 = l31 * e1[i - 1] + l32 * e2[i - 1] + l33 * e3[i - 1];
-      let dw2 = l41 * e1[i - 1] + l42 * e2[i - 1] + l43 * e3[i - 1] + l44 * e4[i - 1];
+      let (e1, e2, e3, e4) = (x1[i], v1[i], x2[i], v2[i]);
+      let dz1 = l11 * e1;
+      let dz2 = l21 * e1 + l22 * e2;
+      let dw1 = l31 * e1 + l32 * e2 + l33 * e3;
+      let dw2 = l41 * e1 + l42 * e2 + l43 * e3 + l44 * e4;
 
       let v1_prev = self.boundary.observed(carried1);
       let v2_prev = self.boundary.observed(carried2);

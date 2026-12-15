@@ -357,3 +357,55 @@ fn rejects_zero_initial_variance_like_matlab() {
     Deterministic::new(11),
   );
 }
+
+#[test]
+fn reused_paths_recover_the_four_driver_covariance() {
+  let rho = [0.15, -0.3, 0.1, 0.25, -0.2, 0.4];
+  let mut model = ValidInputs {
+    v0: [1.0; 2],
+    theta: [1.0; 2],
+    sigma: [0.1; 2],
+    rho,
+    ..ValidInputs::default()
+  }
+  .build();
+  model.n = 2;
+  let mut sampler = model.sampler();
+  let mut path = sampler.sample();
+  let draws = 32_768;
+  let mut sums = [0.0; 4];
+  let mut products = [[0.0; 4]; 4];
+  for _ in 0..draws {
+    sampler.sample_into(&mut path);
+    // Unit variance and a single unit step expose each standardised driver.
+    let z = [
+      (path.v1[1] - 1.0) / 0.1,
+      (path.v2[1] - 1.0) / 0.1,
+      path.x1[1] + 0.5,
+      path.x2[1] + 0.5,
+    ];
+    for i in 0..4 {
+      sums[i] += z[i];
+      for j in i..4 {
+        products[i][j] += z[i] * z[j];
+      }
+    }
+  }
+  let n = f64::from(draws);
+  let mut off_diagonal = rho.into_iter();
+  for i in 0..4 {
+    for j in i..4 {
+      let target = if i == j {
+        1.0
+      } else {
+        off_diagonal.next().unwrap()
+      };
+      let cov = (products[i][j] - sums[i] * sums[j] / n) / (n - 1.0);
+      let se = ((1.0 + target * target) / (n - 1.0)).sqrt();
+      assert!(
+        (cov - target).abs() < 6.0 * se,
+        "cov[{i},{j}] = {cov}, expected {target}"
+      );
+    }
+  }
+}

@@ -4,11 +4,15 @@ use criterion::BenchmarkId;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
+use stochastic_rs::stochastic::process::lfsm::Lfsm;
 use stochastic_rs::stochastic::rough::rl_bs::RlBlackScholes;
 use stochastic_rs::stochastic::rough::rl_fbm::RlFbm;
 use stochastic_rs::stochastic::rough::rl_fou::RlFou;
 use stochastic_rs::stochastic::rough::rl_heston::RlHeston;
+use stochastic_rs::stochastic::traits::PathSampler;
+use stochastic_rs::traits::FloatExt;
 use stochastic_rs::traits::ProcessExt;
 
 fn bench_rl_fbm_by_size(c: &mut Criterion) {
@@ -148,8 +152,44 @@ fn bench_rl_heston_throughput(c: &mut Criterion) {
   group.finish();
 }
 
+fn lfsm_history<T: FloatExt>(c: &mut Criterion, precision: &str) {
+  let f = T::from_f64_fast;
+  let mut group = c.benchmark_group(format!("Lfsm/{precision}"));
+  for steps in [256, 1024, 4096] {
+    group.throughput(criterion::Throughput::Elements(steps as u64));
+    let p = Lfsm::new(
+      f(1.7),
+      f(0.2),
+      f(0.8),
+      T::one(),
+      steps + 1,
+      None,
+      None,
+      Deterministic::new(73),
+    );
+    let fft = p.clone().fft_history();
+    let mut direct = p.sampler();
+    let mut fast = fft.sampler();
+    let mut out = direct.sample();
+    fast.sample_into(&mut out);
+    group.bench_function(BenchmarkId::new("direct", steps), |b| {
+      b.iter(|| direct.sample_into(black_box(&mut out)))
+    });
+    group.bench_function(BenchmarkId::new("fft", steps), |b| {
+      b.iter(|| fast.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
+fn bench_lfsm_history(c: &mut Criterion) {
+  lfsm_history::<f32>(c, "f32");
+  lfsm_history::<f64>(c, "f64");
+}
+
 criterion_group!(
   benches,
+  bench_lfsm_history,
   bench_rl_fbm_by_size,
   bench_rl_fbm_by_hurst,
   bench_rl_fou_and_bs,
