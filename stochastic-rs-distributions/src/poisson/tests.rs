@@ -6,6 +6,7 @@ use super::Sampler;
 use super::SimdPoisson;
 use super::count_once;
 use super::table_index;
+use super::table_indices;
 use super::walk_count;
 use super::zero_first_index;
 use crate::source::uniform53;
@@ -13,6 +14,28 @@ use crate::tests::scalar_chi_square_best_p;
 use crate::traits::DistributionExt;
 use crate::traits::DistributionSampler;
 use crate::traits::SimdDistribution;
+
+#[test]
+fn batched_search_matches_scalar_inversion_at_every_cdf_step() {
+  for lambda in [0.011, 0.5, 4.0, 64.0, 750.0, 999.99] {
+    let table = SimdPoisson::<u32>::build_cdf(lambda);
+    for &p in &table {
+      let u = [p.next_down(), p, p.next_up(), 1.0 - p];
+      assert_eq!(table_indices(&table, u), u.map(|v| table_index(&table, v)));
+    }
+    let dist = SimdPoisson::<u32>::new(lambda);
+    let mut a = dist.seeded(&Deterministic::new(73));
+    let mut b = a.clone();
+    for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 257] {
+      let samples = a.sample_n(len);
+      for &x in &samples {
+        let u = uniform53(rand::Rng::next_u64(&mut b.state_mut().rng));
+        assert_eq!(u64::from(x), table_index(&table, u));
+      }
+    }
+    assert_eq!(a.sample(), b.sample());
+  }
+}
 
 /// Hörmann (1993) above the table: the chi-square against the cdf on the central ±3√λ, scalar and
 /// seeded paths.

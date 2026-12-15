@@ -143,6 +143,24 @@ fn table_index(table: &[f64], u: f64) -> u64 {
   table.partition_point(|&c| c < u) as u64
 }
 
+// Four independent searches can load their next CDF entries together. Equal values stay left.
+#[inline]
+fn table_indices(table: &[f64], u: [f64; 4]) -> [u64; 4] {
+  let mut base = [0; 4];
+  let mut size = table.len();
+  while size > 1 {
+    let half = size / 2;
+    for i in 0..4 {
+      let mid = base[i] + half;
+      if table[mid] < u[i] {
+        base[i] = mid;
+      }
+    }
+    size -= half;
+  }
+  std::array::from_fn(|i| (base[i] + usize::from(table[base[i]] < u[i])) as u64)
+}
+
 #[inline]
 fn zero_first_index(table: &[f64], u: f64) -> u64 {
   if u <= table[0] {
@@ -262,7 +280,12 @@ impl<T: PrimInt> SimdPoisson<T> {
   fn fill_parts<G: Rng + ?Sized>(&self, rng: &mut G, out: &mut [MaybeUninit<T>]) {
     match &self.sampler {
       Sampler::Table(table) => {
-        for x in out.iter_mut() {
+        let (blocks, tail) = out.as_chunks_mut::<4>();
+        for block in blocks {
+          let u = std::array::from_fn(|_| uniform53(rng.next_u64()));
+          *block = table_indices(table, u).map(|k| MaybeUninit::new(Self::count(k)));
+        }
+        for x in tail {
           x.write(Self::count(table_index(table, uniform53(rng.next_u64()))));
         }
       }

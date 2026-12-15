@@ -69,8 +69,8 @@ struct Setup {
   /// $\log g(m)$, the normalisation that keeps every hat in `(0, 1]`.
   log_g_mode: f64,
   m: f64,
-  x0: f64,
-  x_star: f64,
+  x0_power: f64,
+  tail_exp: f64,
   k2: f64,
   k3: f64,
   a1: f64,
@@ -96,8 +96,8 @@ impl Setup {
       regime,
       log_g_mode: 0.0,
       m: 0.0,
-      x0: 0.0,
-      x_star: 0.0,
+      x0_power: 0.0,
+      tail_exp: 0.0,
       k2: 0.0,
       k3: 0.0,
       a1: 0.0,
@@ -110,19 +110,25 @@ impl Setup {
       Regime::Hat => {
         s.m = beta / ((1.0 - lambda) + ((1.0 - lambda).powi(2) + beta * beta).sqrt());
         s.log_g_mode = log_g(s.m);
-        s.x0 = beta / (1.0 - lambda);
-        s.x_star = s.x0.max(2.0 / beta);
-        s.a1 = s.x0;
-        if s.x0 < 2.0 / beta {
+        let x0 = beta / (1.0 - lambda);
+        let x_star = x0.max(2.0 / beta);
+        s.a1 = x0;
+        if x0 < x_star {
           s.k2 = (-beta - s.log_g_mode).exp();
-          s.a2 = if lambda == 0.0 {
-            s.k2 * (2.0 / (beta * beta)).ln()
+          s.x0_power = x0.powf(lambda);
+          s.a2 = if lambda < f64::EPSILON.sqrt() {
+            // Integrate k₂ x^(λ−1) without subtracting nearly equal powers at λ ≈ 0.
+            let width = x_star.ln() - x0.ln();
+            let z = lambda * width;
+            let ratio = if z == 0.0 { 1.0 } else { z.exp_m1() / z };
+            s.k2 * s.x0_power * width * ratio
           } else {
-            s.k2 * ((2.0 / beta).powf(lambda) - s.x0.powf(lambda)) / lambda
+            s.k2 * (x_star.powf(lambda) - s.x0_power) / lambda
           };
         }
-        s.k3 = ((lambda - 1.0) * s.x_star.ln() - s.log_g_mode).exp();
-        s.a3 = 2.0 * s.k3 * (-s.x_star * beta / 2.0).exp() / beta;
+        s.k3 = ((lambda - 1.0) * x_star.ln() - s.log_g_mode).exp();
+        s.tail_exp = (-x_star * beta / 2.0).exp();
+        s.a3 = 2.0 * s.k3 * s.tail_exp / beta;
       }
       Regime::RatioOfUniforms => {
         s.m = beta / ((1.0 - lambda) + ((1.0 - lambda).powi(2) + beta * beta).sqrt());
@@ -165,19 +171,22 @@ impl Setup {
         let u = uniform();
         let v = uniform() * (self.a1 + self.a2 + self.a3);
         let (x, log_h) = if v <= self.a1 {
-          (self.x0 * v / self.a1, 0.0)
+          (self.a1 * v / self.a1, 0.0)
         } else if v <= self.a1 + self.a2 {
           let v = v - self.a1;
-          let x = if self.lambda == 0.0 {
-            self.beta * (v * self.beta.exp()).exp()
+          let x = if self.lambda < f64::EPSILON.sqrt() {
+            // At λ = 0 the inverse of the normalised middle area is x₀ exp(v/k₂).
+            let q = v / (self.k2 * self.x0_power);
+            let z = self.lambda * q;
+            let log_ratio = if z == 0.0 { q } else { q * (z.ln_1p() / z) };
+            self.a1 * log_ratio.exp()
           } else {
-            (self.x0.powf(self.lambda) + v * self.lambda / self.k2).powf(1.0 / self.lambda)
+            (self.x0_power + v * self.lambda / self.k2).powf(1.0 / self.lambda)
           };
           (x, self.k2.ln() + (self.lambda - 1.0) * x.ln())
         } else {
           let v = v - (self.a1 + self.a2);
-          let x = -2.0 / self.beta
-            * ((-self.x_star * self.beta / 2.0).exp() - v * self.beta / (2.0 * self.k3)).ln();
+          let x = -2.0 / self.beta * (self.tail_exp - v * self.beta / (2.0 * self.k3)).ln();
           (x, self.k3.ln() - x * self.beta / 2.0)
         };
         if x > 0.0 && u.ln() + log_h <= self.log_g_normalised(x) {
