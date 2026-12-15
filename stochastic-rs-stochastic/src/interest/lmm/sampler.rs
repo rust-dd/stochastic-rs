@@ -213,29 +213,32 @@ impl<T: FloatExt, S: SeedExt> LmmSampler<T, S> {
       while eta < m && grid.tenor[eta] <= t {
         eta += 1;
       }
-      // The drift for i only reads j <= i. Descending order keeps those rates at the old step.
-      for i in (0..m).rev() {
-        let sigma = grid.sigma[i];
-        if i >= eta && sigma > T::zero() {
-          let (drift, z) = match &grid.correlated {
-            Some((_, weights)) => {
-              let mut sum = T::zero();
-              for j in eta..=i {
-                sum += weights[(i, j)] * rates[j] / (T::one() + grid.delta[j] * rates[j]);
-              }
-              (sum * sigma, path[(i, k + 1)])
+      if let Some((_, weights)) = &grid.correlated {
+        // The drift for i only reads j <= i. Descending order keeps those rates at the old step.
+        for i in (eta..m).rev() {
+          let sigma = grid.sigma[i];
+          if sigma > T::zero() {
+            let mut sum = T::zero();
+            for j in eta..=i {
+              sum += weights[(i, j)] * rates[j] / (T::one() + grid.delta[j] * rates[j]);
             }
-            None => {
-              let denom = T::one() + grid.delta[i] * rates[i];
-              (
-                sigma * sigma * grid.delta[i] * rates[i] / denom,
-                eps[(i, k)],
-              )
-            }
-          };
-          let log_inc = (drift - half * sigma * sigma) * dt + sigma * sqrt_dt * z;
-          rates[i] = rates[i] * log_inc.exp();
+            let drift = sum * sigma;
+            let log_inc = (drift - half * sigma * sigma) * dt + sigma * sqrt_dt * path[(i, k + 1)];
+            rates[i] = rates[i] * log_inc.exp();
+          }
         }
+      } else {
+        for i in eta..m {
+          let sigma = grid.sigma[i];
+          if sigma > T::zero() {
+            let denom = T::one() + grid.delta[i] * rates[i];
+            let drift = sigma * sigma * grid.delta[i] * rates[i] / denom;
+            let log_inc = (drift - half * sigma * sigma) * dt + sigma * sqrt_dt * eps[(i, k)];
+            rates[i] = rates[i] * log_inc.exp();
+          }
+        }
+      }
+      for i in 0..m {
         path[(i, k + 1)] = rates[i];
       }
       t += dt;

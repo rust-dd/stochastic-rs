@@ -27,6 +27,7 @@ use std::sync::OnceLock;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
+use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionExt;
 use stochastic_rs_distributions::RealExt;
@@ -166,16 +167,23 @@ impl MultivariateExt for TMultivariate {
     let mut u = self.fitted()?.normals(n, seed);
     let mut chi = SimdChiSquared::<f64>::new(self.nu).seeded(seed);
     let marginal = SimdStudentT::new(self.nu);
+    let cdf = |x| inside(marginal.cdf(x).expect("the Student-t law has a cdf"));
+    let batch = u.len() >= 4096;
+    // Keep chi-square draws in row order. Only the expensive, independent CDFs can run in parallel.
     for mut row in u.rows_mut() {
       let w = (chi.sample() / self.nu).max(1e-300);
       let scale = 1.0 / w.sqrt();
-      for z in &mut row {
-        *z = inside(
-          marginal
-            .cdf(*z * scale)
-            .expect("the Student-t law has a cdf"),
-        );
+      if batch {
+        row *= scale;
+      } else {
+        row.mapv_inplace(|x| cdf(x * scale));
       }
+    }
+    if batch {
+      u.view_mut()
+        .into_par_iter()
+        .with_min_len(512)
+        .for_each(|x| *x = cdf(*x));
     }
     Ok(u)
   }
