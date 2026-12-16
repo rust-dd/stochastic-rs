@@ -19,6 +19,7 @@ use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::autoregressive::ar::Ar;
 use stochastic_rs::stochastic::autoregressive::arima::Arima;
 use stochastic_rs::stochastic::autoregressive::ma::Ma;
+use stochastic_rs::stochastic::autoregressive::sarima::Sarima;
 use stochastic_rs::stochastic::diffusion::cir::Cir;
 use stochastic_rs::stochastic::diffusion::gbm::Gbm;
 use stochastic_rs::stochastic::diffusion::multi_gbm::MultiGbm;
@@ -549,8 +550,31 @@ fn bench_lmm(c: &mut Criterion) {
   lmm_paths::<f64>(c, "f64");
 }
 
+fn bench_integrated_series(c: &mut Criterion) {
+  let mut group = c.benchmark_group("IntegratedSeries");
+  for n in [7, 257, 4096] {
+    group.throughput(Throughput::Elements(n as u64));
+    let seed = || Deterministic::new(73);
+    let ar = array![0.3_f64, 0.15];
+    let ma = array![-0.2];
+    let arima = Arima::new(ar.clone(), ma.clone(), 2, 1.0, n, seed());
+    let sarima = Sarima::new(ar, ma, array![0.2], array![0.1], 2, 1, 12, 1.0, n, seed());
+    let mut a = arima.sampler();
+    let mut s = sarima.sampler();
+    let mut out = Array1::zeros(n);
+    group.bench_function(BenchmarkId::new("arima", n), |b| {
+      b.iter(|| a.sample_into(black_box(&mut out)))
+    });
+    group.bench_function(BenchmarkId::new("sarima", n), |b| {
+      b.iter(|| s.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_integrated_series,
   bench_rough_bergomi,
   bench_lmm,
   bench_terminal_paths,
