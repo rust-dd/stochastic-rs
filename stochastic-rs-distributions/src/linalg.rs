@@ -49,14 +49,8 @@ pub fn inverse(a: ArrayView2<f64>) -> Option<Array2<f64>> {
 /// panics if `a` is not square.
 pub fn spd_cholesky_lower(a: ArrayView2<f64>) -> Option<Array2<f64>> {
   let llt = Llt::new(a.into_faer(), Side::Lower).ok()?;
-  let mut l = llt.L().into_ndarray().to_owned();
-  let n = l.nrows();
-  for i in 0..n {
-    for j in (i + 1)..n {
-      l[[i, j]] = 0.0;
-    }
-  }
-  Some(l)
+  // Llt already clears the strict upper triangle before exposing L.
+  Some(llt.L().into_ndarray().to_owned())
 }
 
 /// Lower Cholesky factor (strict upper triangle zeroed) and inverse from one factorization, or the
@@ -64,13 +58,7 @@ pub fn spd_cholesky_lower(a: ArrayView2<f64>) -> Option<Array2<f64>> {
 pub fn spd_factors(a: ArrayView2<f64>) -> Result<(Array2<f64>, Array2<f64>), usize> {
   let llt =
     Llt::new(a.into_faer(), Side::Lower).map_err(|LltError::NonPositivePivot { index }| index)?;
-  let mut l = llt.L().into_ndarray().to_owned();
-  let n = l.nrows();
-  for i in 0..n {
-    for j in (i + 1)..n {
-      l[[i, j]] = 0.0;
-    }
-  }
+  let l = llt.L().into_ndarray().to_owned();
   let inverse = llt.inverse().as_ref().into_ndarray().to_owned();
   Ok((l, inverse))
 }
@@ -105,8 +93,38 @@ pub fn symmetric_eigen(a: ArrayView2<f64>) -> Option<(Array1<f64>, Array2<f64>)>
 #[cfg(test)]
 mod tests {
   use ndarray::array;
+  use ndarray::s;
 
   use super::*;
+
+  #[test]
+  fn cholesky_uses_only_the_lower_triangle_on_strided_inputs() {
+    for n in [1usize, 3, 8, 17, 64, 65] {
+      let a = Array2::from_shape_fn((n, n), |(i, j)| match i.cmp(&j) {
+        std::cmp::Ordering::Less => f64::NAN,
+        std::cmp::Ordering::Equal => 4.0 + i as f64,
+        std::cmp::Ordering::Greater => 0.125,
+      });
+      let mut transposed = Array2::zeros((n, n));
+      transposed.view_mut().reversed_axes().assign(&a);
+      let mut padded = Array2::from_elem((2 * n, 3 * n), f64::NAN);
+      padded.slice_mut(s![..;-2, ..;3]).assign(&a);
+      let (expected, inverse) = spd_factors(a.view()).unwrap();
+      for input in [a.view(), transposed.t(), padded.slice(s![..;-2, ..;3])] {
+        let l = spd_cholesky_lower(input).unwrap();
+        let (joint, inv) = spd_factors(input).unwrap();
+        assert_eq!(l, expected);
+        assert_eq!(joint, expected);
+        assert_eq!(inv, inverse);
+        for ((i, j), &x) in l.indexed_iter() {
+          if i < j {
+            assert_eq!(x.to_bits(), 0);
+            assert_eq!(joint[[i, j]].to_bits(), 0);
+          }
+        }
+      }
+    }
+  }
 
   #[test]
   fn lstsq_recovers_exact_coefficients() {
