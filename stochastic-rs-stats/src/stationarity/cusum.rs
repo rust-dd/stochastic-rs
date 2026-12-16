@@ -270,6 +270,11 @@ fn recursive_residuals(y: ArrayView1<f64>, x: ArrayView2<f64>) -> Result<Vec<f64
     let d_t = f_t.max(f64::MIN_POSITIVE).sqrt();
     w.push((y[t] - pred) / d_t);
 
+    // The first product uses faer's layout. The rank-one subtraction yields row-major
+    // storage, which determines the reduction order of all subsequent products.
+    if t == k && !xtx_inv.is_standard_layout() {
+      xtx_inv = xtx_inv.as_standard_layout().into_owned();
+    }
     for i in 0..k {
       for j in 0..k {
         xtx_inv[[i, j]] -= m_xt[i] * m_xt[j] / f_t;
@@ -506,28 +511,27 @@ mod tests {
 
   #[test]
   fn recursive_updates_match_fresh_matrix_products_on_strided_rows() {
-    let x = Array2::from_shape_fn((9, 137), |(j, i)| {
-      if i < 9 {
-        f64::from(i == j)
-      } else {
-        ((i * 13 + j * 7) as f64).sin()
-      }
-    });
     let y = standard_normal(137, 21);
-    let rows = x.t();
-    let got = recursive_residuals(y.view(), rows).unwrap();
-    let mut inv = Array2::<f64>::eye(9);
-    let mut xty = y.slice(ndarray::s![..9]).to_owned();
-    for (t, &residual) in (9..137).zip(&got) {
-      let row = rows.row(t).to_owned();
-      let beta = inv.dot(&xty);
-      let v = inv.dot(&row);
-      let scale = 1.0 + row.dot(&v);
-      let expected = (y[t] - row.dot(&beta)) / scale.sqrt();
-      assert_eq!(residual.to_bits(), expected.to_bits());
-      let outer = Array2::from_shape_fn((9, 9), |(i, j)| v[i] * v[j] / scale);
-      inv = &inv - &outer;
-      xty = &xty + &(&row * y[t]);
+    for k in [7, 8, 9, 16, 19, 24, 32] {
+      let x = Array2::from_shape_fn((k, y.len()), |(j, i)| {
+        f64::from(i == j) + 0.1 * ((i * 13 + j * 7) as f64).sin()
+      });
+      let rows = x.t();
+      let got = recursive_residuals(y.view(), rows).unwrap();
+      let initial = rows.slice(ndarray::s![..k, ..]).to_owned();
+      let mut inv = inverse(initial.t().dot(&initial).view()).unwrap();
+      let mut xty = initial.t().dot(&y.slice(ndarray::s![..k]));
+      for (t, &residual) in (k..y.len()).zip(&got) {
+        let row = rows.row(t).to_owned();
+        let beta = inv.dot(&xty);
+        let v = inv.dot(&row);
+        let scale = 1.0 + row.dot(&v);
+        let expected = (y[t] - row.dot(&beta)) / scale.sqrt();
+        assert_eq!(residual.to_bits(), expected.to_bits(), "k={k}, t={t}");
+        let outer = Array2::from_shape_fn((k, k), |(i, j)| v[i] * v[j] / scale);
+        inv = &inv - &outer;
+        xty = &xty + &(&row * y[t]);
+      }
     }
   }
 }
