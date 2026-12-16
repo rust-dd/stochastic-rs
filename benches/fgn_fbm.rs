@@ -2,10 +2,12 @@ use std::hint::black_box;
 
 use criterion::BenchmarkId;
 use criterion::Criterion;
+use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
+use stochastic_rs::stochastic::noise::cfgns::Cfgns;
 use stochastic_rs::stochastic::noise::fgn::Fgn;
 use stochastic_rs::stochastic::process::fbm::Fbm;
 use stochastic_rs::stochastic::sheet::fbs::Fbs;
@@ -121,6 +123,23 @@ fn bench_fbm_sample_par(c: &mut Criterion) {
   group.finish();
 }
 
+fn bench_cfgns(c: &mut Criterion) {
+  let mut group = c.benchmark_group("Cfgns");
+  for n in [256, 1027, 4096] {
+    group.throughput(Throughput::Elements(2 * n as u64));
+    let pair = Cfgns::new(0.7_f64, -0.65, n, None, Deterministic::new(73));
+    let mut sampler = pair.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("sample_into", n), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+    group.bench_function(BenchmarkId::new("owned", n), |b| {
+      b.iter(|| sampler.sample())
+    });
+  }
+  group.finish();
+}
+
 fn bench_fbs(c: &mut Criterion) {
   let mut group = c.benchmark_group("Fbs");
   for (m, n) in [(9, 9), (33, 33), (32, 64), (129, 129)] {
@@ -132,6 +151,9 @@ fn bench_fbs(c: &mut Criterion) {
     let field = make();
     let mut sampler = field.sampler();
     let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("owned", &grid), |b| {
+      b.iter(|| sampler.sample())
+    });
     group.bench_function(BenchmarkId::new("sample_into", &grid), |b| {
       b.iter(|| sampler.sample_into(black_box(&mut out)))
     });
@@ -141,6 +163,7 @@ fn bench_fbs(c: &mut Criterion) {
 
 criterion_group!(
   benches,
+  bench_cfgns,
   bench_fbs,
   bench_fgn_by_size,
   bench_fgn_by_hurst,

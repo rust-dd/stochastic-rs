@@ -15,6 +15,8 @@ use super::handles::Cuda;
 #[cfg(metal_backend)]
 use super::handles::Metal;
 use crate::buffer::array1_from_fill;
+#[cfg(accelerate_backend)]
+use crate::buffer::try_collect_chunks;
 use crate::noise::fgn::Fgn;
 use crate::traits::FloatExt;
 #[cfg(accelerate_backend)]
@@ -104,6 +106,21 @@ pub trait FgnBackend<T: FloatExt>: Backend {
     Ok((first, second))
   }
 
+  /// The CPU writes the two components of one FFT directly into the caller's rows.
+  #[doc(hidden)]
+  fn try_fill_pair<S: SeedExt, S2: SeedExt>(
+    &self,
+    fgn: &Fgn<T, S, Self>,
+    seed: &S2,
+    real: &mut [T],
+    imag: &mut [T],
+  ) -> Result<(), DeviceError> {
+    let (a, b) = self.try_generate_pair(fgn, seed)?;
+    real.copy_from_slice(a.as_slice().expect("contiguous fGn row"));
+    imag.copy_from_slice(b.as_slice().expect("contiguous fGn row"));
+    Ok(())
+  }
+
   /// Two paths from one batched call.
   fn generate_pair<S: SeedExt, S2: SeedExt>(
     &self,
@@ -153,6 +170,17 @@ impl<T: FloatExt> FgnBackend<T> for Cpu {
     seed: &S2,
   ) -> Result<(Array1<T>, Array1<T>), DeviceError> {
     Ok(fgn.sample_pair_cpu_impl(seed))
+  }
+
+  fn try_fill_pair<S: SeedExt, S2: SeedExt>(
+    &self,
+    fgn: &Fgn<T, S, Self>,
+    seed: &S2,
+    real: &mut [T],
+    imag: &mut [T],
+  ) -> Result<(), DeviceError> {
+    fgn.fill_pair_cpu(seed, real, imag);
+    Ok(())
   }
 }
 
@@ -272,7 +300,11 @@ impl<T: FloatExt> FgnBackend<T> for Accelerate {
     fgn: &Fgn<T, S, Self>,
     seed: &S2,
   ) -> Result<Array1<T>, DeviceError> {
-    Ok(fgn.sample_accelerate_impl(1, seed)?.row(0).to_owned())
+    Ok(
+      fgn
+        .sample_accelerate_impl(1, seed)?
+        .index_axis_move(ndarray::Axis(0), 0),
+    )
   }
 
   fn try_generate_batch<S: SeedExt, S2: SeedExt>(
@@ -281,26 +313,13 @@ impl<T: FloatExt> FgnBackend<T> for Accelerate {
     m: usize,
     seed: &S2,
   ) -> Result<Vec<Array1<T>>, DeviceError> {
-    if m == 0 {
-      return Ok(Vec::new());
+    if m == chunk_count(m) {
+      let chunks = (0..m).map(|_| (seed.derive(), 1)).collect();
+      return try_collect_chunks(chunks, m, |chunk_seed| {
+        move || self.try_generate(fgn, &chunk_seed)
+      });
     }
-    let chunks = chunk_count(m);
-    let chunk_seeds = (0..chunks).map(|_| seed.derive()).collect::<Vec<_>>();
-    chunk_lens(m, chunks)
-      .zip(chunk_seeds)
-      .collect::<Vec<_>>()
-      .into_par_iter()
-      .map(|(len, chunk_seed)| {
-        Ok(
-          fgn
-            .sample_accelerate_impl(len, &chunk_seed)?
-            .outer_iter()
-            .map(|row| row.to_owned())
-            .collect::<Vec<_>>(),
-        )
-      })
-      .collect::<Result<Vec<_>, DeviceError>>()
-      .map(|chunks| chunks.into_iter().flatten().collect())
+    self.try_generate_map(fgn, m, seed, |row| row.to_owned())
   }
 
   /// vDSP fills a chunk as one block, so the rows are read where they lie, not owned first.
@@ -312,25 +331,18 @@ impl<T: FloatExt> FgnBackend<T> for Accelerate {
     seed: &S2,
     f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
   ) -> Result<Vec<R>, DeviceError> {
-    if m == 0 {
-      return Ok(Vec::new());
-    }
-    let chunks = chunk_count(m);
-    let chunk_seeds = (0..chunks).map(|_| seed.derive()).collect::<Vec<_>>();
-    chunk_lens(m, chunks)
-      .zip(chunk_seeds)
-      .collect::<Vec<_>>()
-      .into_par_iter()
-      .map(|(len, chunk_seed)| {
-        Ok(
-          fgn
-            .sample_accelerate_impl(len, &chunk_seed)?
-            .outer_iter()
-            .map(&f)
-            .collect::<Vec<_>>(),
-        )
-      })
-      .collect::<Result<Vec<_>, DeviceError>>()
-      .map(|chunks| chunks.into_iter().flatten().collect())
+    let chunks = chunk_lens(m, chunk_count(m))
+      .map(|len| ((len, seed.derive()), len))
+      .collect();
+    let f = &f;
+    try_collect_chunks(chunks, m, |(len, chunk_seed)| {
+      let block = fgn.sample_accelerate_impl(len, &chunk_seed);
+      let mut i = 0;
+      move || {
+        let row = block.as_ref().map_err(Clone::clone)?.row(i);
+        i += 1;
+        Ok(f(row))
+      }
+    })
   }
 }

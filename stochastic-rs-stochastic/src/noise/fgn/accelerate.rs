@@ -10,6 +10,7 @@ use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 
 use super::Fgn;
+use crate::buffer::array1_from_fill;
 use crate::device::DeviceError;
 use crate::traits::FloatExt;
 
@@ -49,12 +50,10 @@ impl Drop for FftSetup {
   }
 }
 
-/// Reusable split-complex scratch (`real`/`imag`), output staging, and an f32
-/// eigenvalue buffer for the non-`f32` precision path.
+/// Split-complex scratch and the f32 eigenvalues when a wider caller needs conversion.
 struct Scratch {
   real: Vec<f32>,
   imag: Vec<f32>,
-  out: Vec<f32>,
   eig: Vec<f32>,
 }
 
@@ -62,7 +61,6 @@ impl Scratch {
   const EMPTY: Self = Self {
     real: Vec::new(),
     imag: Vec::new(),
-    out: Vec::new(),
     eig: Vec::new(),
   };
 }
@@ -119,12 +117,7 @@ fn sample_f32<T: FloatExt, S: SeedExt>(
   let is_f32 = TypeId::of::<T>() == TypeId::of::<f32>();
 
   SCRATCH.with(|cell| {
-    let Scratch {
-      real,
-      imag,
-      out,
-      eig,
-    } = &mut *cell.borrow_mut();
+    let Scratch { real, imag, eig } = &mut *cell.borrow_mut();
     let setup = cached_setup(log2n)?;
 
     // f32 eigenvalues: zero-copy when `T == f32`, else convert once into the
@@ -165,33 +158,23 @@ fn sample_f32<T: FloatExt, S: SeedExt>(
       unsafe { vDSP_fft_zip(setup, &mut sc, 1, log2n, FFT_FORWARD) };
     }
 
-    // Extract the real parts `[1..=out_size]` with scaling.
-    out.resize(m * out_size, 0.0);
-    for b in 0..m {
-      let base = b * traj_size;
-      let obase = b * out_size;
-      for j in 0..out_size {
-        out[obase + j] = real[base + j + 1] * scale;
+    // Scale in vDSP's precision before widening. Release the scratch before any user callback.
+    let values = array1_from_fill(m * out_size, |dst| {
+      for (row, src) in dst
+        .chunks_exact_mut(out_size)
+        .zip(real.chunks_exact(traj_size))
+      {
+        for (x, &value) in row.iter_mut().zip(&src[1..]) {
+          *x = T::from_f32_fast(value * scale);
+        }
       }
-    }
-
-    Ok(arr2_f32::<T>(out.as_slice(), m, out_size))
+    });
+    Ok(
+      values
+        .into_shape_with_order((m, out_size))
+        .expect("vDSP output shape"),
+    )
   })
-}
-
-fn arr2_f32<T: FloatExt>(data: &[f32], m: usize, cols: usize) -> Array2<T> {
-  if TypeId::of::<T>() == TypeId::of::<f32>() {
-    let out = Array2::<f32>::from_shape_vec((m, cols), data.to_vec()).expect("shape");
-    unsafe { std::mem::transmute::<Array2<f32>, Array2<T>>(out) }
-  } else {
-    let mut out = Array2::<T>::zeros((m, cols));
-    for i in 0..m {
-      for j in 0..cols {
-        out[[i, j]] = T::from_f64_fast(data[i * cols + j] as f64);
-      }
-    }
-    out
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
@@ -217,7 +200,38 @@ mod tests {
 
   use super::*;
 
-  /// `f64` converts its eigenvalues into the scratch, so all four buffers fill.
+  fn repeated_rows<T: FloatExt>() {
+    use crate::device::Accelerate;
+    use crate::traits::ProcessExt;
+
+    let make =
+      || Fgn::new(T::from_f64_fast(0.7), 37, None, Deterministic::new(43)).on::<Accelerate>();
+    let (a, b) = (make(), make());
+    for m in [0, 1, 64, 65, 129, 65] {
+      let owned = a.sample_par(m);
+      let borrowed = b.sample_map_view(m, |row| row.to_owned());
+      assert_eq!(a.seed().current(), b.seed().current());
+      assert_eq!((owned.len(), borrowed.len()), (m, m));
+      for (x, y) in owned.iter().flatten().zip(borrowed.iter().flatten()) {
+        // Both result types come from the same single-precision vDSP transform.
+        assert!((*x - *y).abs() <= T::from_f32_fast(64.0 * f32::EPSILON));
+      }
+    }
+  }
+
+  #[test]
+  fn borrowed_and_owned_batches_advance_the_same_chunk_seeds() {
+    rayon::ThreadPoolBuilder::new()
+      .num_threads(1)
+      .build()
+      .unwrap()
+      .install(|| {
+        repeated_rows::<f32>();
+        repeated_rows::<f64>();
+      });
+  }
+
+  /// `f64` also exercises the eigenvalue conversion buffer.
   #[test]
   fn a_released_thread_holds_no_setup_or_scratch() {
     let fgn = Fgn::<f64, _>::new(0.7, 1024, Some(1.0), Deterministic::new(3));
@@ -228,9 +242,9 @@ mod tests {
     assert!(SCRATCH.with_borrow(|s| s.eig.capacity() > 0));
     release_accelerate_scratch();
     assert!(SETUPS.with_borrow(Vec::is_empty));
-    assert!(SCRATCH.with_borrow(|s| {
-      s.real.capacity() + s.imag.capacity() + s.out.capacity() + s.eig.capacity() == 0
-    }));
+    assert!(
+      SCRATCH.with_borrow(|s| { s.real.capacity() + s.imag.capacity() + s.eig.capacity() == 0 })
+    );
     let after = fgn
       .sample_accelerate_impl(4, &Deterministic::new(5))
       .unwrap();
