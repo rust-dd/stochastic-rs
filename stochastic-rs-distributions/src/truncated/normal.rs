@@ -357,18 +357,22 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedNormal<T> {
     if p == 1.0 {
       return Some(up);
     }
-    let x = match self.analytics()? {
-      Model::Full(t) => {
-        let x = self.located(t.quantile(p))?;
-        // A point whose standardised offset the doubles hold only as a coarse subnormal: the
-        // engine's zone, in logs.
-        match t.zone_quantile(p).filter(|_| self.zone_offset(x).is_some()) {
-          Some(point) => self.located(point)?,
-          None => x,
+    let analytics = self.analytics()?;
+    let x = super::quadrature::interpolate(self, p, |p| {
+      let x = match analytics {
+        Model::Full(t) => {
+          let x = self.located(t.quantile(p))?;
+          // A point whose standardised offset the doubles hold only as a coarse subnormal: the
+          // engine's zone, in logs.
+          match t.zone_quantile(p).filter(|_| self.zone_offset(x).is_some()) {
+            Some(point) => self.located(point)?,
+            None => x,
+          }
         }
-      }
-      Model::Local(l) => l.quantile(p),
-    };
+        Model::Local(l) => l.quantile(p),
+      };
+      Some(x)
+    })?;
     Some(x.clamp(lo, up))
   }
 

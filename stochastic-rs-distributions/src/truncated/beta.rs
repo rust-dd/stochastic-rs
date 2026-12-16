@@ -258,7 +258,7 @@ impl<T: SimdFloatExt> SimdTruncatedBeta<T> {
     let x = match self.analytics() {
       Some(Analytics::Beta(Model::Full(t))) => t.quantile(u).value(),
       Some(Analytics::Beta(Model::Local(l))) => l.quantile(u),
-      Some(Analytics::Gamma(g)) => g.quantile(u).unwrap_or(f64::NAN),
+      Some(Analytics::Gamma(g)) => g.direct_quantile(u).unwrap_or(f64::NAN),
       Some(Analytics::Mirror(m)) => m.quantile(u),
       None => f64::NAN,
     };
@@ -349,12 +349,16 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedBeta<T> {
     if p == 1.0 {
       return Some(up);
     }
-    let x = match self.analytics()? {
-      Analytics::Beta(Model::Full(t)) => t.quantile(p).value(),
-      Analytics::Beta(Model::Local(l)) => l.quantile(p),
-      Analytics::Gamma(g) => g.quantile(p)?,
-      Analytics::Mirror(m) => m.quantile(p),
-    };
+    let analytics = self.analytics()?;
+    let x = super::quadrature::interpolate(self, p, |p| {
+      let x = match analytics {
+        Analytics::Beta(Model::Full(t)) => t.quantile(p).value(),
+        Analytics::Beta(Model::Local(l)) => l.quantile(p),
+        Analytics::Gamma(g) => g.direct_quantile(p)?,
+        Analytics::Mirror(m) => m.quantile(p),
+      };
+      Some(x)
+    })?;
     Some(x.clamp(lo, up))
   }
 

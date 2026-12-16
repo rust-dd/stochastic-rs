@@ -1,9 +1,11 @@
 //! Crate-level test support: the goodness-of-fit and moment helpers the laws' unit tests share.
 
+use ndarray::Array1;
 use ndarray::ArrayView1;
 use num_complex::Complex64;
 use num_traits::ToPrimitive;
 use rand::distr::Distribution;
+use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_stats::goodness_of_fit::chi_square::ChiSquareGofConfig;
 use stochastic_rs_stats::goodness_of_fit::chi_square::bin_observed;
@@ -118,5 +120,27 @@ pub(crate) fn assert_ecf_matches(xs: &[f64], cf: impl Fn(f64) -> Complex64, what
     let im = xs.iter().map(|x| (u * x).sin()).collect::<Vec<_>>();
     assert_mean_within(&re, want.re, 5.0, &format!("{what} Re φ({u})"));
     assert_mean_within(&im, want.im, 5.0, &format!("{what} Im φ({u})"));
+  }
+}
+
+/// Count both scalar and bulk draws below the reference quantiles. The rank's binomial
+/// standard error is independent of the density, even when the law concentrates near α = 1.
+pub(crate) fn assert_quantile_ranks(
+  law: impl crate::traits::distribution::SimdKernel<Item = f64> + Distribution<f64> + Copy,
+  quantiles: [f64; 3],
+) {
+  use crate::traits::DistributionSampler;
+
+  const N: usize = 100_000;
+  let mut rng = SimdRng::from_seed(2718);
+  let scalar = Array1::from_shape_simple_fn(N, || law.sample(&mut rng));
+  let bulk = law.seeded(&Deterministic::new(42)).sample_n(N);
+  for xs in [scalar, bulk] {
+    assert!(xs.iter().all(|x| x.is_finite()));
+    for (p, q) in [0.1_f64, 0.5, 0.9].into_iter().zip(quantiles) {
+      let rank = xs.iter().filter(|&&x| x <= q).count() as f64 / N as f64;
+      let se = (p * (1.0 - p) / N as f64).sqrt();
+      assert!((rank - p).abs() <= 5.0 * se, "q={q}: rank={rank}, want={p}");
+    }
   }
 }
