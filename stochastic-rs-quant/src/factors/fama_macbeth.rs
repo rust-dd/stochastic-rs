@@ -8,10 +8,12 @@
 //!
 //! Reference: Fama & MacBeth (1973), J. Political Economy 81(3), 607–636, DOI 10.1086/260061
 
+use faer::linalg::solvers::ColPivQr;
+use faer::linalg::solvers::SolveLstsqCore;
+use faer_ext::IntoFaer;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
-use stochastic_rs_distributions::linalg::lstsq;
 
 use crate::QuantError;
 
@@ -31,6 +33,23 @@ pub struct FamaMacBethResult {
   pub betas: Array2<f64>,
 }
 
+// Reuse the pivoted QR but keep one response per solve to preserve the reduction order.
+fn fit_columns(design: ArrayView2<f64>, responses: ArrayView2<f64>) -> Array2<f64> {
+  let qr = ColPivQr::new(design.into_faer());
+  let mut rhs = faer::Mat::zeros(design.nrows(), 1);
+  let mut coefficients = Array2::zeros((responses.ncols(), design.ncols()));
+  for (mut row, response) in coefficients.rows_mut().into_iter().zip(responses.columns()) {
+    for (i, &v) in response.iter().enumerate() {
+      rhs[(i, 0)] = v;
+    }
+    qr.solve_lstsq_in_place_with_conj(faer::Conj::No, rhs.as_mut());
+    for (j, v) in row.iter_mut().enumerate() {
+      *v = rhs[(j, 0)];
+    }
+  }
+  coefficients
+}
+
 /// Fama-MacBeth risk premia from `returns[t, i]` (asset `i`) and `factors[t, k]` (factor `k`) at
 /// time `t`; panics where [`try_fama_macbeth`] errs.
 pub fn fama_macbeth(returns: ArrayView2<f64>, factors: ArrayView2<f64>) -> FamaMacBethResult {
@@ -43,7 +62,7 @@ pub fn try_fama_macbeth(
   returns: ArrayView2<f64>,
   factors: ArrayView2<f64>,
 ) -> Result<FamaMacBethResult, QuantError> {
-  let (t, n) = returns.dim();
+  let t = returns.nrows();
   let (tt, k) = factors.dim();
   if t != tt {
     return Err(QuantError::DimensionMismatch {
@@ -59,36 +78,12 @@ pub fn try_fama_macbeth(
       got: t,
     });
   }
-  let mut design_ts = Array2::<f64>::zeros((t, k + 1));
-  for r in 0..t {
-    design_ts[[r, 0]] = 1.0;
-    for c in 0..k {
-      design_ts[[r, c + 1]] = factors[[r, c]];
-    }
-  }
-  let mut betas = Array2::<f64>::zeros((n, k + 1));
-  for asset in 0..n {
-    let y: Array1<f64> = returns.column(asset).to_owned();
-    let sol = lstsq(design_ts.view(), y.view());
-    for j in 0..(k + 1) {
-      betas[[asset, j]] = sol[j];
-    }
-  }
-  let mut design_xs = Array2::<f64>::zeros((n, k + 1));
-  for asset in 0..n {
-    design_xs[[asset, 0]] = 1.0;
-    for j in 0..k {
-      design_xs[[asset, j + 1]] = betas[[asset, j + 1]];
-    }
-  }
-  let mut gamma_series = Array2::<f64>::zeros((t, k + 1));
-  for time in 0..t {
-    let y: Array1<f64> = returns.row(time).to_owned();
-    let sol = lstsq(design_xs.view(), y.view());
-    for j in 0..(k + 1) {
-      gamma_series[[time, j]] = sol[j];
-    }
-  }
+  let mut design_ts = Array2::ones((t, k + 1));
+  design_ts.slice_mut(ndarray::s![.., 1..]).assign(&factors);
+  let betas = fit_columns(design_ts.view(), returns);
+  let mut design_xs = betas.clone();
+  design_xs.column_mut(0).fill(1.0);
+  let gamma_series = fit_columns(design_xs.view(), returns.t());
   let mut gamma_mean = Array1::<f64>::zeros(k + 1);
   for j in 0..(k + 1) {
     gamma_mean[j] = gamma_series.column(j).iter().sum::<f64>() / t as f64;
@@ -129,6 +124,46 @@ mod tests {
   use stochastic_rs_distributions::normal::SimdNormal;
 
   use super::*;
+
+  #[test]
+  fn both_passes_match_individual_qr_solves_on_strided_returns() {
+    use ndarray::s;
+    use stochastic_rs_distributions::linalg::lstsq;
+
+    let data = Array2::from_shape_fn((65, 23), |(i, j)| {
+      ((i * 31 + j * 7 + i * j) % 113) as f64 / 13.0
+    });
+    let returns = data.slice(s![..;-1, 5..;2]);
+    let factors = data.slice(s![..;-1, ..3]);
+    let fit = fama_macbeth(returns, factors);
+    let design = Array2::from_shape_fn(
+      (65, 4),
+      |(i, j)| {
+        if j == 0 { 1.0 } else { factors[[i, j - 1]] }
+      },
+    );
+    let mut cross = Array2::ones((returns.ncols(), 4));
+    for (i, y) in returns.columns().into_iter().enumerate() {
+      let beta = lstsq(design.view(), y);
+      assert_eq!(fit.betas.row(i).mapv(f64::to_bits), beta.mapv(f64::to_bits));
+      cross.slice_mut(s![i, 1..]).assign(&beta.slice(s![1..]));
+    }
+    let mut series = Array2::zeros((65, 4));
+    for (i, y) in returns.rows().into_iter().enumerate() {
+      series.row_mut(i).assign(&lstsq(cross.view(), y));
+    }
+    assert_eq!(
+      fit.gamma_series.mapv(f64::to_bits),
+      series.mapv(f64::to_bits)
+    );
+    for (j, column) in series.columns().into_iter().enumerate() {
+      let mean = column.iter().sum::<f64>() / 65.0;
+      let se = (column.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / 64.0 / 65.0).sqrt();
+      assert_eq!(fit.gamma[j].to_bits(), mean.to_bits());
+      assert_eq!(fit.std_errors[j].to_bits(), se.to_bits());
+      assert_eq!(fit.t_statistics[j].to_bits(), (mean / se).to_bits());
+    }
+  }
 
   #[test]
   fn fama_macbeth_recovers_factor_premium() {
