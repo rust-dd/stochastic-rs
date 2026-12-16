@@ -233,10 +233,10 @@ fn zig_batch8<T: SimdFloatExt, R: SimdRngExt, const STANDARD: bool>(
     } else {
       mu_simd + sigma_simd * result
     });
-    if !accept.all() {
+    let mut rejected = (!accept).to_bitmask();
+    if rejected != 0 {
       let hz_arr = hz.to_array();
       // Rejections share the same random stream. Resolve lanes from left to right.
-      let mut rejected = (!accept).to_bitmask();
       while rejected != 0 {
         let i = rejected.trailing_zeros() as usize;
         let z = nfix::<T, R>(hz_arr[i], iz_arr[i] as usize, tables, rng);
