@@ -108,4 +108,4 @@ jobs:
             & (test(/^noise::fgn::cuda::/)
             | test(/^euler::tests::devices::/)
             | test(=euler::family_parity::every_family_runs_on_the_device)))
-        run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --no-tests=fail -E "$CUDA_TESTS"
+        run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --success-output immediate --no-tests=fail -E "$CUDA_TESTS"
