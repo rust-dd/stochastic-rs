@@ -6,6 +6,7 @@ use super::LogRealizedVarianceQmlConfig;
 use super::LogRealizedVarianceQmlDiagnostics;
 use super::LogRealizedVarianceQmlFit;
 use super::filter::filter_centered_log_observations;
+use super::filter::log_likelihood;
 use super::math::measurement_moments;
 use super::math::validate_config;
 use super::math::validate_observations;
@@ -48,10 +49,8 @@ pub fn fit_log_realized_variance_qml(
     let raw_start = transform.pack(start);
     let objective = |raw: &[f64]| {
       let parameters = transform.unpack(raw);
-      match filter_centered_log_observations(&observations, measurement.log_variance, parameters) {
-        Ok(filtered) if filtered.log_likelihood.is_finite() => -filtered.log_likelihood,
-        _ => NO_VALUE,
-      }
+      log_likelihood(&observations, measurement.log_variance, parameters)
+        .map_or(NO_VALUE, |value| -value)
     };
     let found = minimise_from(
       objective,
@@ -63,14 +62,9 @@ pub fn fit_log_realized_variance_qml(
     );
     total_iterations += found.iterations;
     let parameters = transform.unpack(&found.at);
-    let filtered =
-      match filter_centered_log_observations(&observations, measurement.log_variance, parameters) {
-        Ok(filtered) => filtered,
-        Err(_) => continue,
-      };
-    if !filtered.log_likelihood.is_finite() {
+    let Ok(value) = log_likelihood(&observations, measurement.log_variance, parameters) else {
       continue;
-    }
+    };
     let converged = found.stop.converged();
     converged_starts += usize::from(converged);
     let candidate = SelectedFit {
@@ -78,7 +72,7 @@ pub fn fit_log_realized_variance_qml(
       iterations: found.iterations,
       stop: found.stop,
       parameters,
-      filtered,
+      log_likelihood: value,
     };
     let slot = if converged {
       &mut best
@@ -87,7 +81,7 @@ pub fn fit_log_realized_variance_qml(
     };
     if slot
       .as_ref()
-      .is_none_or(|current| candidate.filtered.log_likelihood > current.filtered.log_likelihood)
+      .is_none_or(|current| candidate.log_likelihood > current.log_likelihood)
     {
       *slot = Some(candidate);
     }
@@ -116,7 +110,7 @@ struct SelectedFit {
   iterations: usize,
   stop: Stop,
   parameters: LogRealizedVarianceParameters,
-  filtered: super::LogRealizedVarianceFilterResult,
+  log_likelihood: f64,
 }
 
 fn finish_result(
@@ -128,9 +122,11 @@ fn finish_result(
   total_iterations: usize,
   converged_starts: usize,
 ) -> Result<LogRealizedVarianceQmlFit, StatsError> {
-  let current_index = selected.filtered.filtered_log_variance_path.len() - 1;
-  let current_log_variance = selected.filtered.filtered_log_variance_path[current_index];
-  let current_covariance = selected.filtered.filtered_state_covariance_path[current_index];
+  let filtered =
+    filter_centered_log_observations(observations, measurement_variance, selected.parameters)?;
+  let current_index = filtered.filtered_log_variance_path.len() - 1;
+  let current_log_variance = filtered.filtered_log_variance_path[current_index];
+  let current_covariance = filtered.filtered_state_covariance_path[current_index];
   let stationary_covariance =
     selected.parameters.q / (1.0 - selected.parameters.phi * selected.parameters.phi);
   let forecast_mean = selected.parameters.mu
@@ -167,8 +163,8 @@ fn finish_result(
   let diagnostics = LogRealizedVarianceQmlDiagnostics {
     log_measurement_bias: measurement_bias,
     log_measurement_variance: measurement_variance,
-    innovation_rmse: selected.filtered.innovation_rmse,
-    log_likelihood: selected.filtered.log_likelihood,
+    innovation_rmse: filtered.innovation_rmse,
+    log_likelihood: filtered.log_likelihood,
     starts_attempted: START_COUNT,
     converged_starts,
     selected_start_index: selected.start_index,
@@ -180,8 +176,8 @@ fn finish_result(
     parameters: selected.parameters,
     current_filtered_log_variance: current_log_variance,
     current_filtered_state_covariance: current_covariance,
-    filtered_log_variance_path: selected.filtered.filtered_log_variance_path,
-    filtered_state_covariance_path: selected.filtered.filtered_state_covariance_path,
+    filtered_log_variance_path: filtered.filtered_log_variance_path,
+    filtered_state_covariance_path: filtered.filtered_state_covariance_path,
     current_arithmetic_variance,
     stationary_arithmetic_variance,
     one_step_arithmetic_variance_forecast,

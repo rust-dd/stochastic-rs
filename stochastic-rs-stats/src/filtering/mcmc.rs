@@ -70,20 +70,24 @@ where
   let mut samples = Array2::<f64>::zeros((n_samples, dim));
   let mut log_targets = Array1::<f64>::zeros(n_samples);
   let mut accepted = 0usize;
-
+  let mut proposal = current.clone();
+  let reversed = current.strides()[0] < 0;
   for it in 0..(burn_in + n_samples) {
-    let mut proposal = current.clone();
-    let mut z = vec![0.0_f64; dim];
-    dist_unit.fill_slice(&mut z);
+    // A reversed input keeps its stride when cloned. Draws belong to logical coordinates.
+    let draws = proposal.as_slice_memory_order_mut().unwrap();
+    dist_unit.fill_slice(draws);
+    if reversed {
+      draws.reverse();
+    }
     for j in 0..dim {
-      proposal[j] += proposal_scale[j] * z[j];
+      proposal[j] = current[j] + proposal_scale[j] * proposal[j];
     }
     let prop_logp = log_target(proposal.view());
     let log_alpha = prop_logp - current_logp;
     let u: f64 = f64::sample_uniform_simd(&mut rng);
     let accept = log_alpha >= 0.0 || u.ln() < log_alpha;
     if accept && prop_logp.is_finite() {
-      current = proposal;
+      std::mem::swap(&mut current, &mut proposal);
       current_logp = prop_logp;
       if it >= burn_in {
         accepted += 1;
@@ -115,6 +119,49 @@ mod tests {
   use ndarray::Array1;
 
   use super::*;
+
+  #[test]
+  fn accepted_and_rejected_proposals_follow_the_seeded_walk() {
+    let seed = 43;
+    let initial = ndarray::array![0.2, 0.1, -0.5];
+    let scales = ndarray::array![1.0, 0.5, 0.25];
+    let target = |x: ArrayView1<f64>| -0.5 * x.dot(&x);
+    let start = initial.slice(ndarray::s![..;-1]);
+    let run = random_walk_metropolis(start, target, scales.view(), 100, 19, seed).unwrap();
+    let mut rng = Deterministic::new(seed).rng();
+    let mut law = SimdNormal::new(0.0, 1.0).seeded(&Deterministic::new(seed + 1));
+    let mut state = start.to_owned();
+    let mut accepted = 0;
+    for (i, row) in run
+      .burn_in_samples
+      .rows()
+      .into_iter()
+      .chain(run.samples.rows())
+      .enumerate()
+    {
+      let mut draw = [0.0; 3];
+      law.fill_slice(&mut draw);
+      let mut proposed = state.clone();
+      for j in 0..3 {
+        proposed[j] += scales[j] * draw[j];
+      }
+      let delta = target(proposed.view()) - target(state.view());
+      let u = f64::sample_uniform_simd(&mut rng);
+      if delta >= 0.0 || u.ln() < delta {
+        state = proposed;
+        accepted += usize::from(i >= 19);
+      }
+      assert_eq!(row, state);
+      if i >= 19 {
+        assert_eq!(
+          run.log_targets[i - 19].to_bits(),
+          target(state.view()).to_bits()
+        );
+      }
+    }
+    assert!(accepted > 0 && accepted < 100);
+    assert_eq!(run.acceptance_rate, accepted as f64 / 100.0);
+  }
 
   #[test]
   fn mh_recovers_standard_normal_moments() {

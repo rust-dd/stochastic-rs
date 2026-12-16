@@ -60,6 +60,8 @@ where
   pub resampling: ResamplingScheme,
   pub effective_threshold: f64,
   rng: SimdRng,
+  scratch: Array2<f64>,
+  weights: Array1<f64>,
 }
 
 impl<F, G> std::fmt::Debug for ParticleFilter<F, G>
@@ -119,6 +121,8 @@ where
       resampling: ResamplingScheme::default(),
       effective_threshold: 0.5 * n_particles as f64,
       rng,
+      scratch: Array2::zeros((n_particles, dim)),
+      weights: Array1::zeros(n_particles),
     }
   }
 
@@ -148,15 +152,8 @@ where
 
   /// Effective sample size $1 / \sum w_i^2$ in the natural scale.
   pub fn effective_sample_size(&self) -> f64 {
-    let max_lw = self.max_log_weight();
-    let weights: Vec<f64> = self
-      .log_weights
-      .iter()
-      .map(|&lw| (lw - max_lw).exp())
-      .collect();
-    let total: f64 = weights.iter().sum();
-    let normalised: Vec<f64> = weights.iter().map(|&w| w / total).collect();
-    1.0 / normalised.iter().map(|w| w * w).sum::<f64>()
+    let mut weights = Array1::zeros(self.log_weights.len());
+    effective_size(&self.log_weights, &mut weights)
   }
 
   /// One step on `y_t`: its incremental log-likelihood, whose sum is the particle marginal one
@@ -166,7 +163,13 @@ where
   /// $$
   pub fn step(&mut self, y_t: ArrayView1<f64>) -> f64 {
     let (n, d) = self.particles.dim();
-    let mut new_particles = Array2::<f64>::zeros((n, d));
+    // Callers can replace the public state, including its shape and strides.
+    if self.scratch.dim() != (n, d) {
+      self.scratch = Array2::zeros((n, d));
+    }
+    if self.weights.len() != n {
+      self.weights = Array1::zeros(n);
+    }
     for i in 0..n {
       let prev = self.particles.row(i);
       let propagated = (self.transition)(prev, &mut self.rng);
@@ -176,17 +179,22 @@ where
         propagated.len()
       );
       for j in 0..d {
-        new_particles[[i, j]] = propagated[j];
+        self.scratch[[i, j]] = propagated[j];
       }
     }
     for i in 0..n {
-      self.log_weights[i] += (self.log_observation_lik)(new_particles.row(i), y_t);
+      self.log_weights[i] += (self.log_observation_lik)(self.scratch.row(i), y_t);
     }
-    self.particles = new_particles;
+    std::mem::swap(&mut self.particles, &mut self.scratch);
+    if !self.scratch.is_standard_layout() {
+      self.scratch = Array2::zeros((n, d));
+    }
     // Before the update the weights summed to 1, so the log of their new total is the incremental
     // log-likelihood, `log Σ_i w_{t-1,i} p(y_t | x_{t,i})`.
     let incremental_loglik = self.normalise_log_weights();
-    if self.effective_sample_size() < self.effective_threshold {
+    if self.effective_threshold > 0.0
+      && effective_size(&self.log_weights, &mut self.weights) < self.effective_threshold
+    {
       self.resample();
     }
     incremental_loglik
@@ -211,54 +219,57 @@ where
 
   fn resample(&mut self) {
     let (n, d) = self.particles.dim();
-    let max_lw = self.max_log_weight();
-    let weights: Vec<f64> = self
-      .log_weights
-      .iter()
-      .map(|&lw| (lw - max_lw).exp())
-      .collect();
-    let total: f64 = weights.iter().sum();
-    let mut cumulative = vec![0.0_f64; n];
-    let mut acc = 0.0_f64;
-    for i in 0..n {
-      acc += weights[i] / total;
-      cumulative[i] = acc;
+    let mut acc = 0.0;
+    for w in &mut self.weights {
+      acc += *w;
+      *w = acc;
     }
+    let cumulative = self.weights.as_slice().unwrap();
     let n_f = n as f64;
-    let mut points = Vec::with_capacity(n);
-    match self.resampling {
-      ResamplingScheme::Multinomial => {
-        for _ in 0..n {
-          let u: f64 = f64::sample_uniform_simd(&mut self.rng);
-          points.push(u);
+    let offset = if self.resampling == ResamplingScheme::Systematic {
+      f64::sample_uniform_simd(&mut self.rng) / n_f
+    } else {
+      0.0
+    };
+    let mut idx = 0;
+    for i in 0..n {
+      // Systematic and stratified points are ordered. Multinomial draws are independent.
+      if self.resampling == ResamplingScheme::Multinomial {
+        let p = f64::sample_uniform_simd(&mut self.rng);
+        idx = cumulative.partition_point(|&c| c < p).min(n - 1);
+      } else {
+        let p = if self.resampling == ResamplingScheme::Systematic {
+          offset + i as f64 / n_f
+        } else {
+          i as f64 / n_f + f64::sample_uniform_simd(&mut self.rng) / n_f
+        };
+        while idx + 1 < n && cumulative[idx] < p {
+          idx += 1;
         }
-      }
-      ResamplingScheme::Systematic => {
-        let u0: f64 = f64::sample_uniform_simd(&mut self.rng) / n_f;
-        for i in 0..n {
-          points.push(u0 + i as f64 / n_f);
-        }
-      }
-      ResamplingScheme::Stratified => {
-        for i in 0..n {
-          let u: f64 = f64::sample_uniform_simd(&mut self.rng) / n_f;
-          points.push(i as f64 / n_f + u);
-        }
-      }
-    }
-    let mut new_particles = Array2::<f64>::zeros((n, d));
-    for (i, &p) in points.iter().enumerate() {
-      let mut idx = 0;
-      while idx + 1 < n && cumulative[idx] < p {
-        idx += 1;
       }
       for j in 0..d {
-        new_particles[[i, j]] = self.particles[[idx, j]];
+        self.scratch[[i, j]] = self.particles[[idx, j]];
       }
     }
-    self.particles = new_particles;
-    self.log_weights.fill(-(n as f64).ln());
+    std::mem::swap(&mut self.particles, &mut self.scratch);
+    self.log_weights.fill(-n_f.ln());
   }
+}
+
+// Keep the normalised weights for the resampling decision and the subsequent CDF.
+fn effective_size(log_weights: &Array1<f64>, weights: &mut Array1<f64>) -> f64 {
+  let max = f64::max_or_nan_fold(log_weights.iter().copied());
+  let mut total = 0.0;
+  for (w, &lw) in weights.iter_mut().zip(log_weights) {
+    *w = (lw - max).exp();
+    total += *w;
+  }
+  let mut sum = 0.0;
+  for w in weights {
+    *w /= total;
+    sum += *w * *w;
+  }
+  1.0 / sum
 }
 
 /// A driftless Gaussian random-walk `transition`: component `j` steps by an `N(0, scales[j]²)`
@@ -294,6 +305,76 @@ mod tests {
   use stochastic_rs_distributions::normal::SimdNormal;
 
   use super::*;
+
+  #[test]
+  fn seeded_resampling_matches_a_fresh_cdf_scan_for_every_point() {
+    let n = 37;
+    let log_obs = |x: ArrayView1<f64>, _: ArrayView1<f64>| -0.1 * x[0];
+    for scheme in [
+      ResamplingScheme::Systematic,
+      ResamplingScheme::Stratified,
+      ResamplingScheme::Multinomial,
+    ] {
+      let mut pf = ParticleFilter::new(2, |_| Array1::zeros(1), |x, _| x.to_owned(), log_obs, 47);
+      pf.resampling = scheme;
+      pf.effective_threshold = n as f64 + 1.0;
+      let mut rng = Deterministic::new(47).rng();
+      let uniform = |rng: &mut SimdRng| f64::sample_uniform_simd(rng);
+      let mut expected = Array2::from_shape_fn((n, 2), |(i, j)| (i + j) as f64);
+      pf.particles = expected.clone();
+      pf.log_weights = Array1::from_elem(n, -(n as f64).ln());
+      let obs = ndarray::array![0.0];
+      for _ in 0..4 {
+        let mut lw = expected.column(0).mapv(|v| -(n as f64).ln() - 0.1 * v);
+        let max = f64::max_or_nan_fold(lw.iter().copied());
+        let ll = lw.iter().map(|w| (w - max).exp()).sum::<f64>().ln() + max;
+        lw -= ll;
+        let max = f64::max_or_nan_fold(lw.iter().copied());
+        let weights = lw.mapv(|w| (w - max).exp());
+        let total = weights.iter().sum::<f64>();
+        let mut acc = 0.0;
+        let cdf = Array1::from_iter(weights.iter().map(|w| {
+          acc += w / total;
+          acc
+        }));
+        let offset = if scheme == ResamplingScheme::Systematic {
+          uniform(&mut rng) / n as f64
+        } else {
+          0.0
+        };
+        let indices = (0..n)
+          .map(|i| {
+            let point = match scheme {
+              ResamplingScheme::Systematic => offset + i as f64 / n as f64,
+              ResamplingScheme::Stratified => i as f64 / n as f64 + uniform(&mut rng) / n as f64,
+              ResamplingScheme::Multinomial => uniform(&mut rng),
+            };
+            cdf.iter().position(|&w| w >= point).unwrap_or(n - 1)
+          })
+          .collect::<Vec<_>>();
+        expected = expected.select(ndarray::Axis(0), &indices);
+        assert_eq!(pf.step(obs.view()).to_bits(), ll.to_bits());
+        assert_eq!(pf.particles, expected);
+        assert!(pf.log_weights.iter().all(|&w| w == -(n as f64).ln()));
+      }
+      assert_eq!(uniform(&mut pf.rng), uniform(&mut rng));
+    }
+  }
+
+  #[test]
+  fn impossible_observations_leave_an_undefined_ess_without_resampling() {
+    let mut pf = ParticleFilter::new(
+      5,
+      |_| Array1::zeros(1),
+      |x, _| x.to_owned(),
+      |_, _| f64::NEG_INFINITY,
+      7,
+    );
+    let ll = pf.step(ndarray::aview1(&[0.0]));
+    assert!(ll.is_nan());
+    assert!(pf.log_weights.iter().all(|w| w.is_nan()));
+    assert!(pf.effective_sample_size().is_nan());
+  }
 
   #[test]
   fn particle_filter_tracks_random_walk() {
