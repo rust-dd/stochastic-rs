@@ -160,11 +160,17 @@ fn table_indices(table: &[f64], u: [f64; 4]) -> [u64; 4] {
 }
 
 #[inline]
-fn zero_first_index(table: &[f64], u: f64) -> u64 {
-  if u <= table[0] {
+fn zero_cutoff(p0: f64) -> u64 {
+  // uniform53 scales the top 53 bits by 2⁻⁵³. Keep the inclusive CDF boundary on that grid.
+  (p0 * (1u64 << 53) as f64) as u64
+}
+
+#[inline]
+fn zero_first_index(table: &[f64], cutoff: u64, bits: u64) -> u64 {
+  if bits >> 11 <= cutoff {
     0
   } else {
-    table_index(table, u)
+    table_index(table, uniform53(bits))
   }
 }
 
@@ -208,7 +214,7 @@ pub(crate) fn count_once<G: Rng + ?Sized>(lambda: f64, rng: &mut G) -> f64 {
 #[derive(Clone, Debug, PartialEq)]
 enum Sampler {
   Table(Box<[f64]>),
-  ZeroFirst(Box<[f64]>),
+  ZeroFirst { table: Box<[f64]>, cutoff: u64 },
   Ptrs(Ptrs),
 }
 
@@ -243,7 +249,10 @@ impl<T: PrimInt> SimdPoisson<T> {
     } else {
       let table = Self::build_cdf(lambda);
       if table[0] >= ZERO_FIRST_FROM {
-        Sampler::ZeroFirst(table)
+        Sampler::ZeroFirst {
+          cutoff: zero_cutoff(table[0]),
+          table,
+        }
       } else {
         Sampler::Table(table)
       }
@@ -287,11 +296,12 @@ impl<T: PrimInt> SimdPoisson<T> {
           x.write(Self::count(table_index(table, uniform53(rng.next_u64()))));
         }
       }
-      Sampler::ZeroFirst(table) => {
+      Sampler::ZeroFirst { table, cutoff } => {
         for x in out.iter_mut() {
           x.write(Self::count(zero_first_index(
             table,
-            uniform53(rng.next_u64()),
+            *cutoff,
+            rng.next_u64(),
           )));
         }
       }
@@ -306,7 +316,9 @@ impl<T: PrimInt> SimdPoisson<T> {
   pub(crate) fn draw_with<G: Rng + ?Sized>(&self, rng: &mut G) -> T {
     match &self.sampler {
       Sampler::Table(table) => Self::count(table_index(table, uniform53(rng.next_u64()))),
-      Sampler::ZeroFirst(table) => Self::count(zero_first_index(table, uniform53(rng.next_u64()))),
+      Sampler::ZeroFirst { table, cutoff } => {
+        Self::count(zero_first_index(table, *cutoff, rng.next_u64()))
+      }
       Sampler::Ptrs(ptrs) => Self::count(ptrs.draw_with(rng) as u64),
     }
   }
