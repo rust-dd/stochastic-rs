@@ -71,27 +71,47 @@ pub(crate) fn par_estimate_draws(
   dim: usize,
   chunks: usize,
   scale: f64,
-  mut fill: impl FnMut(&mut [f64]),
+  mut fill: impl FnMut(&mut [f64]) + Send,
   payoff: impl Fn(&[f64]) -> f64 + Sync,
 ) -> McEstimate<f64> {
-  let batch = CHUNK * chunks.max(1);
-  let mut draws = ndarray::Array1::zeros(n.min(batch + CHUNK - 1) * dim);
-  let mut left = n;
-  let mut sums = (-0.0, -0.0);
-  while left > 0 {
-    // A short final normal fill switches to scalar draws. Keep it with the preceding batch.
-    let count = if left < batch + CHUNK { left } else { batch };
-    let block = &mut draws.as_slice_mut().unwrap()[..count * dim];
-    fill(block);
-    sums = moments(
+  let overlap = chunks >= 2 && n >= CHUNK * (chunks + 1) && rayon::current_num_threads() > 1;
+  let batch = CHUNK * if overlap { chunks / 2 } else { chunks.max(1) };
+  // A short final normal fill switches to scalar draws. Keep it with the preceding batch.
+  let take = |left| if left < batch + CHUNK { left } else { batch };
+  let reduce = |count, sums, block: &[f64]| {
+    moments(
       count,
       sums,
       || (),
       |_, i| payoff(&block[i * dim..(i + 1) * dim]),
-    );
-    left -= count;
+    )
+  };
+  let mut draws = ndarray::Array1::zeros(n.min(batch + CHUNK - 1) * dim);
+  let mut spare = overlap.then(|| ndarray::Array1::zeros(draws.len()));
+  let mut count = take(n);
+  let mut sums = (-0.0, -0.0);
+  let mut left = n - count;
+  if count > 0 {
+    fill(&mut draws.as_slice_mut().unwrap()[..count * dim]);
   }
-  estimate(n, scale, sums)
+  while left > 0 {
+    let next = take(left);
+    if let Some(spare) = &mut spare {
+      // Only the producer touches the RNG. The consumer folds one complete batch at a time.
+      let (_, done) = rayon::join(
+        || fill(&mut spare.as_slice_mut().unwrap()[..next * dim]),
+        || reduce(count, sums, draws.as_slice().unwrap()),
+      );
+      sums = done;
+      std::mem::swap(&mut draws, spare);
+    } else {
+      sums = reduce(count, sums, draws.as_slice().unwrap());
+      fill(&mut draws.as_slice_mut().unwrap()[..next * dim]);
+    }
+    left -= next;
+    count = next;
+  }
+  estimate(n, scale, reduce(count, sums, draws.as_slice().unwrap()))
 }
 
 fn estimate(n: usize, scale: f64, (sum, sum_sq): (f64, f64)) -> McEstimate<f64> {
@@ -155,6 +175,37 @@ mod tests {
         assert_eq!(split.sample(), full.sample(), "{n} paths × {dim} assets");
       }
     }
+  }
+
+  #[test]
+  fn overlapping_odd_batches_match_a_single_worker_at_partial_chunk_boundaries() {
+    let run = |threads| {
+      rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
+        .install(|| {
+          let mut rng = SimdNormal::new(0.0, 1.0).seeded(&Deterministic::new(91));
+          [1, 3, 5, 12].map(|chunks| {
+            [2049, 4095, 4096, 4097].map(|n| {
+              let estimate = par_estimate_draws(
+                n,
+                65,
+                chunks,
+                1.0,
+                |z| rng.fill_slice(z),
+                |row| row.iter().sum(),
+              );
+              (
+                estimate.mean.to_bits(),
+                estimate.std_err.to_bits(),
+                rng.sample().to_bits(),
+              )
+            })
+          })
+        })
+    };
+    assert_eq!(run(1), run(4));
   }
 
   /// Cross-checked against the two-pass definition on the same data.
