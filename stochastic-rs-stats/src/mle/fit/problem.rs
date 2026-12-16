@@ -133,17 +133,20 @@ impl Units {
   /// The parameters at `z`; an end of the solver's box is the caller's bound to the bit, which
   /// the product with the unit may miss by a rounding.
   fn scaled(&self, z: &[f64]) -> Vec<f64> {
-    (0..z.len())
-      .map(|i| {
-        if z[i] == self.low[i] {
-          self.box_low[i]
-        } else if z[i] == self.high[i] {
-          self.box_high[i]
-        } else {
-          self.scale[i] * z[i]
-        }
-      })
+    z.iter()
+      .enumerate()
+      .map(|(i, &v)| self.coordinate(i, v))
       .collect()
+  }
+
+  fn coordinate(&self, i: usize, v: f64) -> f64 {
+    if v == self.low[i] {
+      self.box_low[i]
+    } else if v == self.high[i] {
+      self.box_high[i]
+    } else {
+      self.scale[i] * v
+    }
   }
 }
 
@@ -235,15 +238,28 @@ impl<'a> MleProblem<'a> {
   }
 
   pub(super) fn eval_nll(&self, params: &[f64]) -> f64 {
+    // Line-search probes can leave the box, even with a bounded solver.
+    if params
+      .iter()
+      .enumerate()
+      .any(|(i, &p)| p < self.units.box_low[i] || p > self.units.box_high[i])
+    {
+      let inside = params
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| p.clamp(self.units.box_low[i], self.units.box_high[i]))
+        .collect::<Vec<_>>();
+      return self.likelihood(&inside);
+    }
+    self.likelihood(params)
+  }
+
+  fn likelihood(&self, params: &[f64]) -> f64 {
     if self.probe.load(Ordering::Relaxed) == WALLED {
       return NO_LIKELIHOOD;
     }
-    // Line-search probes can leave the box, even with a bounded solver.
-    let params = (0..params.len())
-      .map(|i| params[i].clamp(self.units.box_low[i], self.units.box_high[i]))
-      .collect::<Vec<_>>();
     let mut model = self.model.lock();
-    model.set_params(&params);
+    model.set_params(params);
     let mut sum = 0.0;
     for i in 1..self.sample.len() {
       let t0 = (i - 1) as f64 * self.dt;
@@ -298,22 +314,33 @@ impl Gradient for MleProblem<'_> {
 
   fn gradient(&self, z: &Self::Param) -> Result<Self::Gradient, Self::Error> {
     let (low, high) = (&self.units.low, &self.units.high);
-    let z = (0..z.len())
-      .map(|i| z[i].clamp(low[i], high[i]))
+    let inside = |i: usize, value: f64| {
+      self
+        .units
+        .coordinate(i, value)
+        .clamp(self.units.box_low[i], self.units.box_high[i])
+    };
+    let mut params = z
+      .iter()
+      .enumerate()
+      .map(|(i, &v)| inside(i, v.clamp(low[i], high[i])))
       .collect::<Vec<_>>();
-    // The central difference's own optimum, `ε^{1/3}`, relative to the coordinate.
+    // Difference in the solver's units, including a one-sided step at a bound.
     let step = f64::EPSILON.cbrt();
     let mut grad = vec![0.0; z.len()];
     for i in 0..z.len() {
-      let h = step * (1.0 + z[i].abs());
-      let mut z_plus = z.clone();
-      let mut z_minus = z.clone();
-      z_plus[i] = (z[i] + h).min(high[i]);
-      z_minus[i] = (z[i] - h).max(low[i]);
-      let actual_2h = z_plus[i] - z_minus[i];
+      let at = z[i].clamp(low[i], high[i]);
+      let h = step * (1.0 + at.abs());
+      let plus = (at + h).min(high[i]);
+      let minus = (at - h).max(low[i]);
+      let actual_2h = plus - minus;
       if actual_2h > 0.0 {
-        let fp = self.eval_nll(&self.units.scaled(&z_plus));
-        let fm = self.eval_nll(&self.units.scaled(&z_minus));
+        let saved = params[i];
+        params[i] = inside(i, plus);
+        let fp = self.likelihood(&params);
+        params[i] = inside(i, minus);
+        let fm = self.likelihood(&params);
+        params[i] = saved;
         grad[i] = (fp - fm) / actual_2h;
       }
     }
