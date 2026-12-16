@@ -36,8 +36,8 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
 use ndarray::s;
+use stochastic_rs_distributions::linalg::LeastSquares;
 use stochastic_rs_distributions::linalg::inverse;
-use stochastic_rs_distributions::linalg::lstsq;
 use stochastic_rs_distributions::linalg::spd_cholesky_lower;
 use stochastic_rs_distributions::linalg::symmetric_eigen;
 
@@ -125,6 +125,7 @@ struct Concentrated {
   z0: Array2<f64>,
   z1: Array2<f64>,
   z2: Array2<f64>,
+  qr: LeastSquares,
   s01: Array2<f64>,
   eigenvalues: Array1<f64>,
   eigenvectors: Array2<f64>,
@@ -177,8 +178,11 @@ fn concentrate(series: ArrayView2<f64>, lags: usize) -> Result<Concentrated, Sta
       }
     }
   }
-  let r0 = residualise(&z0, &z2);
-  let r1 = residualise(&z1, &z2);
+  drop(delta);
+  drop(series);
+  let mut qr = LeastSquares::new(z2.view());
+  let r0 = residualise(&z0, &z2, &mut qr);
+  let r1 = residualise(&z1, &z2, &mut qr);
   let n = n_eff as f64;
   let s00 = r0.t().dot(&r0) / n;
   let s11 = r1.t().dot(&r1) / n;
@@ -190,6 +194,7 @@ fn concentrate(series: ArrayView2<f64>, lags: usize) -> Result<Concentrated, Sta
     z0,
     z1,
     z2,
+    qr,
     s01,
     eigenvalues,
     eigenvectors,
@@ -242,15 +247,12 @@ fn ordered_eigen(
   Ok((eigenvalues, eigenvectors))
 }
 
-fn residualise(y: &Array2<f64>, x: &Array2<f64>) -> Array2<f64> {
+fn residualise(y: &Array2<f64>, x: &Array2<f64>, qr: &mut LeastSquares) -> Array2<f64> {
   let (n, p) = y.dim();
   let (_, q) = x.dim();
   let mut residuals = Array2::<f64>::zeros((n, p));
-  if q == 0 {
-    return y.clone();
-  }
   for col in 0..p {
-    let beta = lstsq(x.view(), y.column(col));
+    let beta = qr.solve(y.column(col));
     for row in 0..n {
       let mut yhat = 0.0;
       for j in 0..q {
@@ -319,7 +321,7 @@ pub fn fit_vecm(series: ArrayView2<f64>, lags: usize, rank: usize) -> Result<Vec
     rank <= k,
     "rank must satisfy `rank <= k`, got rank = {rank:?}, k = {k:?}"
   );
-  let c = concentrate(series, lags)?;
+  let mut c = concentrate(series, lags)?;
   let beta = c.eigenvectors.slice(s![.., ..rank]).to_owned();
   let alpha = c.s01.dot(&beta);
   let pi = alpha.dot(&beta.t());
@@ -327,9 +329,7 @@ pub fn fit_vecm(series: ArrayView2<f64>, lags: usize, rank: usize) -> Result<Vec
   let (n_eff, n_cols) = c.z2.dim();
   let mut coef = Array2::<f64>::zeros((n_cols, k));
   for j in 0..k {
-    coef
-      .column_mut(j)
-      .assign(&lstsq(c.z2.view(), target.column(j)));
+    coef.column_mut(j).assign(&c.qr.solve(target.column(j)));
   }
   let residuals = &target - &c.z2.dot(&coef);
   let sigma = residuals.t().dot(&residuals) / n_eff as f64;

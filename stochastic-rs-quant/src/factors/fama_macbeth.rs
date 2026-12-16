@@ -8,12 +8,10 @@
 //!
 //! Reference: Fama & MacBeth (1973), J. Political Economy 81(3), 607–636, DOI 10.1086/260061
 
-use faer::linalg::solvers::ColPivQr;
-use faer::linalg::solvers::SolveLstsqCore;
-use faer_ext::IntoFaer;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
+use stochastic_rs_distributions::linalg::LeastSquares;
 
 use crate::QuantError;
 
@@ -33,19 +31,11 @@ pub struct FamaMacBethResult {
   pub betas: Array2<f64>,
 }
 
-// Reuse the pivoted QR but keep one response per solve to preserve the reduction order.
 fn fit_columns(design: ArrayView2<f64>, responses: ArrayView2<f64>) -> Array2<f64> {
-  let qr = ColPivQr::new(design.into_faer());
-  let mut rhs = faer::Mat::zeros(design.nrows(), 1);
+  let mut qr = LeastSquares::new(design);
   let mut coefficients = Array2::zeros((responses.ncols(), design.ncols()));
   for (mut row, response) in coefficients.rows_mut().into_iter().zip(responses.columns()) {
-    for (i, &v) in response.iter().enumerate() {
-      rhs[(i, 0)] = v;
-    }
-    qr.solve_lstsq_in_place_with_conj(faer::Conj::No, rhs.as_mut());
-    for (j, v) in row.iter_mut().enumerate() {
-      *v = rhs[(j, 0)];
-    }
+    row.assign(&qr.solve(response));
   }
   coefficients
 }
