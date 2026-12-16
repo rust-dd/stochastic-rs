@@ -24,9 +24,10 @@
 //! Reference: Durbin (1969), Biometrika 56(1), 1-15, DOI: 10.1093/biomet/56.1.1
 //! Reference: Edgerton & Wells (1994), OBES 56(3), 355-365, 10.1111/j.1468-0084.1994.mp56003007.x
 
-use ndarray::Array2;
+use ndarray::Array1;
 use ndarray::ArrayView1;
 use ndarray::ArrayView2;
+use ndarray::linalg::general_mat_vec_mul;
 use stochastic_rs_distributions::linalg::inverse;
 
 use crate::StatsError;
@@ -176,7 +177,7 @@ fn cusum_branch(w: Vec<f64>, n_tilde: f64, k: usize, alpha: f64) -> CusumTest {
 
   let mut path = Vec::with_capacity(w.len());
   let mut boundary = Vec::with_capacity(w.len());
-  let mut excesses = Vec::with_capacity(w.len());
+  let mut max_excess = f64::NEG_INFINITY;
   let mut cum = 0.0_f64;
   let mut breakpoint: Option<usize> = None;
 
@@ -186,12 +187,11 @@ fn cusum_branch(w: Vec<f64>, n_tilde: f64, k: usize, alpha: f64) -> CusumTest {
     let upper = a0 * sqrt_n + 2.0 * a0 * (i as f64 + 1.0) / sqrt_n;
     boundary.push((-upper, upper));
     let excess = cum.abs() - upper;
-    excesses.push(excess);
+    max_excess = max_excess.max_or_nan(excess);
     if excess > 0.0 && breakpoint.is_none() {
       breakpoint = Some(k + i + 1);
     }
   }
-  let max_excess = f64::max_or_nan_fold(excesses);
 
   CusumTest {
     statistic: max_excess,
@@ -214,7 +214,7 @@ fn cusumq_branch(w: Vec<f64>, n_tilde: f64, k: usize, alpha: f64) -> CusumTest {
 
   let mut path = Vec::with_capacity(w.len());
   let mut boundary = Vec::with_capacity(w.len());
-  let mut excesses = Vec::with_capacity(w.len());
+  let mut max_excess = f64::NEG_INFINITY;
   let mut cum_sq = 0.0_f64;
   let mut breakpoint: Option<usize> = None;
 
@@ -225,12 +225,11 @@ fn cusumq_branch(w: Vec<f64>, n_tilde: f64, k: usize, alpha: f64) -> CusumTest {
     path.push(s);
     boundary.push((mean - half_band, mean + half_band));
     let excess = (s - mean).abs() - half_band;
-    excesses.push(excess);
+    max_excess = max_excess.max_or_nan(excess);
     if excess > 0.0 && breakpoint.is_none() {
       breakpoint = Some(k + i + 1);
     }
   }
-  let max_excess = f64::max_or_nan_fold(excesses);
 
   CusumTest {
     statistic: max_excess,
@@ -258,24 +257,25 @@ fn recursive_residuals(y: ArrayView1<f64>, x: ArrayView2<f64>) -> Result<Vec<f64
   let mut xty = x_init.t().dot(&y_init);
 
   let mut w = Vec::with_capacity(t_total - k);
-  let mut outer_buf = Array2::<f64>::zeros((k, k));
-
+  let mut xt = Array1::zeros(k);
+  let mut beta_prev = Array1::zeros(k);
+  let mut m_xt = Array1::zeros(k);
   for t in k..t_total {
-    let xt = x.row(t).to_owned();
-    let beta_prev = xtx_inv.dot(&xty);
+    // Keep an unstrided row so dot uses the same reduction order on column-major designs.
+    xt.assign(&x.row(t));
+    general_mat_vec_mul(1.0, &xtx_inv, &xty, 0.0, &mut beta_prev);
     let pred = xt.dot(&beta_prev);
-    let m_xt = xtx_inv.dot(&xt);
+    general_mat_vec_mul(1.0, &xtx_inv, &xt, 0.0, &mut m_xt);
     let f_t = 1.0 + xt.dot(&m_xt);
     let d_t = f_t.max(f64::MIN_POSITIVE).sqrt();
     w.push((y[t] - pred) / d_t);
 
     for i in 0..k {
       for j in 0..k {
-        outer_buf[[i, j]] = m_xt[i] * m_xt[j] / f_t;
+        xtx_inv[[i, j]] -= m_xt[i] * m_xt[j] / f_t;
       }
+      xty[i] += xt[i] * y[t];
     }
-    xtx_inv = &xtx_inv - &outer_buf;
-    xty = &xty + &(&xt * y[t]);
   }
 
   Ok(w)
@@ -284,6 +284,7 @@ fn recursive_residuals(y: ArrayView1<f64>, x: ArrayView2<f64>) -> Result<Vec<f64
 #[cfg(test)]
 mod tests {
   use ndarray::Array1;
+  use ndarray::Array2;
   use stochastic_rs_core::simd_rng::Deterministic;
   use stochastic_rs_distributions::DistributionSampler;
   use stochastic_rs_distributions::SimdDistribution;
@@ -501,5 +502,32 @@ mod tests {
       rel_err < 0.25,
       "recursive σ² ({s2_w:.4}) far from OLS σ² ({s2_ols:.4}); rel_err = {rel_err:.4}"
     );
+  }
+
+  #[test]
+  fn recursive_updates_match_fresh_matrix_products_on_strided_rows() {
+    let x = Array2::from_shape_fn((9, 137), |(j, i)| {
+      if i < 9 {
+        f64::from(i == j)
+      } else {
+        ((i * 13 + j * 7) as f64).sin()
+      }
+    });
+    let y = standard_normal(137, 21);
+    let rows = x.t();
+    let got = recursive_residuals(y.view(), rows).unwrap();
+    let mut inv = Array2::<f64>::eye(9);
+    let mut xty = y.slice(ndarray::s![..9]).to_owned();
+    for (t, &residual) in (9..137).zip(&got) {
+      let row = rows.row(t).to_owned();
+      let beta = inv.dot(&xty);
+      let v = inv.dot(&row);
+      let scale = 1.0 + row.dot(&v);
+      let expected = (y[t] - row.dot(&beta)) / scale.sqrt();
+      assert_eq!(residual.to_bits(), expected.to_bits());
+      let outer = Array2::from_shape_fn((9, 9), |(i, j)| v[i] * v[j] / scale);
+      inv = &inv - &outer;
+      xty = &xty + &(&row * y[t]);
+    }
   }
 }

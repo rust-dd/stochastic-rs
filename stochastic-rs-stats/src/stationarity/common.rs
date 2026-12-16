@@ -1,5 +1,7 @@
-use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::ArrayView1;
+use ndarray::ArrayView2;
+use ndarray::s;
 use stochastic_rs_distributions::linalg::inverse;
 use stochastic_rs_distributions::linalg::solve;
 
@@ -109,7 +111,17 @@ pub(crate) fn dfgls_critical_values(include_trend: bool) -> CriticalValues {
 /// OLS of `y` on the rows of `x`; `Err(Singular)` on a design singular or past `MAX_CONDITION`, and
 /// a NaN standard error where an overflow or rounding leaves its variance NaN or negative.
 pub(crate) fn ols(y: &[f64], x: &[Vec<f64>]) -> Result<OlsResult, StatsError> {
-  ols_absorbing(y, x, 0)
+  assert!(!y.is_empty(), "OLS requires non-empty response");
+  assert_eq!(y.len(), x.len(), "OLS y/x row mismatch");
+  let n = y.len();
+  let k = x[0].len();
+  assert!(k > 0, "OLS requires at least one regressor");
+  assert!(
+    x.iter().all(|row| row.len() == k),
+    "OLS design matrix must be rectangular"
+  );
+  let design = Array2::from_shape_fn((n, k), |(i, j)| x[i][j]);
+  ols_absorbing(y, design.view(), 0)
 }
 
 /// Past this condition number of the equilibrated normal equations the design is numerically
@@ -137,29 +149,20 @@ fn equilibrated_condition(xtx: &Array2<f64>, xtx_inv: &Array2<f64>) -> f64 {
 
 /// [`ols`] of `y` and `x` that `absorbed` terms were partialled out of: its fit is the full
 /// regression's, whose degrees of freedom and `k` count them.
-fn ols_absorbing(y: &[f64], x: &[Vec<f64>], absorbed: usize) -> Result<OlsResult, StatsError> {
-  assert!(!y.is_empty(), "OLS requires non-empty response");
-  assert_eq!(y.len(), x.len(), "OLS y/x row mismatch");
-  let n = y.len();
-  let k = x[0].len();
-  assert!(k > 0, "OLS requires at least one regressor");
-  assert!(
-    x.iter().all(|row| row.len() == k),
-    "OLS design matrix must be rectangular"
-  );
+fn ols_absorbing(
+  y: &[f64],
+  x_mat: ArrayView2<f64>,
+  absorbed: usize,
+) -> Result<OlsResult, StatsError> {
+  let (n, k) = x_mat.dim();
   assert!(n > k + absorbed, "OLS requires nobs > number of regressors");
-
-  let x_mat = Array2::from_shape_fn((n, k), |(i, j)| x[i][j]);
-  let y_vec = Array1::from_vec(y.to_vec());
-
+  let y_vec = ArrayView1::from(y);
   let xtx = x_mat.t().dot(&x_mat);
   let xty = x_mat.t().dot(&y_vec);
 
   let beta_arr = solve(xtx.view(), xty.view()).ok_or(StatsError::Singular("OLS design"))?;
   let fitted = x_mat.dot(&beta_arr);
-  let residuals_arr = &y_vec - &fitted;
-
-  let residuals: Vec<f64> = residuals_arr.to_vec();
+  let residuals = (&y_vec - fitted).into_raw_vec_and_offset().0;
   let sse = residuals.iter().map(|u| u * u).sum::<f64>();
   let dof = (n - k - absorbed) as f64;
   let sigma2 = sse / dof;
@@ -185,7 +188,7 @@ fn ols_absorbing(y: &[f64], x: &[Vec<f64>], absorbed: usize) -> Result<OlsResult
 }
 
 /// The regressand, the rows (the lagged level first) and how many terms are partialled out of both.
-type AdfDesign = (Vec<f64>, Vec<Vec<f64>>, usize);
+type AdfDesign = (Vec<f64>, Array2<f64>, usize);
 
 /// `v` less its fit on a constant and `centred_trend`, twice: the second pass takes off rounding of
 /// the first, which a level far above the variation makes as large as the variation itself.
@@ -236,17 +239,16 @@ fn build_adf_design(y: &[f64], lags: usize, trend: Trend) -> Result<AdfDesign, S
   if trend != Trend::None {
     reject_exact_fit(y, &level, 1.0)?;
   }
-  let differences = (1..=lags)
-    .map(|i| partialled(&dy[lags - i..n_dy - i]))
-    .collect::<Vec<_>>();
-  let rhs = (0..n_dy - lags)
-    .map(|r| {
-      let mut row = Vec::with_capacity(1 + lags);
-      row.push(level[r]);
-      row.extend(differences.iter().map(|column| column[r]));
-      row
-    })
-    .collect();
+  let mut rhs = Array2::zeros((n_dy - lags, lags + 1));
+  rhs.column_mut(0).assign(&ArrayView1::from(&level));
+  let mut column = level;
+  for lag in 1..=lags {
+    column.copy_from_slice(&dy[lags - lag..n_dy - lag]);
+    if trend != Trend::None {
+      partial_out_terms(&mut column, &centred_trend);
+    }
+    rhs.column_mut(lag).assign(&ArrayView1::from(&column));
+  }
 
   Ok((lhs, rhs, terms))
 }
@@ -260,7 +262,7 @@ pub(crate) fn fit_adf(
   source: &[f64],
 ) -> Result<AdfFit, StatsError> {
   let (lhs, rhs, terms) = build_adf_design(y, lags, trend)?;
-  let ols_fit = ols_absorbing(&lhs, &rhs, terms)?;
+  let ols_fit = ols_absorbing(&lhs, rhs.view(), terms)?;
   reject_exact_fit(source, &ols_fit.residuals, ols_fit.condition)?;
 
   let gamma = ols_fit.beta[0];
@@ -308,11 +310,7 @@ pub(crate) fn choose_lag_for_adf(
   let mut significant = 0;
   for lag in 0..=max_lags {
     let columns = 1 + lag;
-    let rows = rhs
-      .iter()
-      .map(|row| row[..columns].to_vec())
-      .collect::<Vec<_>>();
-    let fit = ols_absorbing(&lhs, &rows, terms)?;
+    let fit = adf_candidate(&lhs, &rhs, terms, columns)?;
     match lag_selection {
       LagSelection::Aic => criteria.push(aic_from_sse(fit.sse, fit.nobs, fit.k)),
       LagSelection::Bic => criteria.push(bic_from_sse(fit.sse, fit.nobs, fit.k)),
@@ -327,6 +325,21 @@ pub(crate) fn choose_lag_for_adf(
     return Ok(significant);
   }
   least_criterion(&criteria)
+}
+
+fn adf_candidate(
+  lhs: &[f64],
+  rhs: &Array2<f64>,
+  terms: usize,
+  columns: usize,
+) -> Result<OlsResult, StatsError> {
+  let design = rhs.slice(s![.., ..columns]);
+  // The single-column fit uses a contiguous dot product. Later fits already have strided columns.
+  if columns == 1 && rhs.ncols() > 1 {
+    ols_absorbing(lhs, design.to_owned().view(), terms)
+  } else {
+    ols_absorbing(lhs, design, terms)
+  }
 }
 
 /// Whether `|beta / se|` reaches the 10 % two-sided normal point; `Err` on a NaN `t`, and on a zero
@@ -537,5 +550,27 @@ mod tests {
       newey_west_long_run_variance(&[0.0; 30], 4).unwrap_err(),
       StatsError::DegenerateData("zero long-run variance")
     );
+  }
+
+  #[test]
+  fn every_adf_lag_matches_a_packed_design_on_the_common_sample() {
+    use super::*;
+    let y = (0..259)
+      .map(|i| ((i * i + 37) as f64).sin())
+      .collect::<Vec<_>>();
+    for trend in [Trend::None, Trend::Constant, Trend::ConstantTrend] {
+      let (lhs, rhs, terms) = build_adf_design(&y, 13, trend).unwrap();
+      for cols in 1..=14 {
+        let packed = rhs.slice(s![.., ..cols]).to_owned();
+        let expected = ols_absorbing(&lhs, packed.view(), terms).unwrap();
+        let fit = adf_candidate(&lhs, &rhs, terms, cols).unwrap();
+        assert_eq!(fit.nobs, y.len() - 14);
+        assert_eq!(fit.k, cols + terms);
+        assert_eq!(fit.sse.to_bits(), expected.sse.to_bits());
+        assert_eq!(fit.beta, expected.beta);
+        assert_eq!(fit.std_err, expected.std_err);
+        assert_eq!(fit.residuals, expected.residuals);
+      }
+    }
   }
 }
