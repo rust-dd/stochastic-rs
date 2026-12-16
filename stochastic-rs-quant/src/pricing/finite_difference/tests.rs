@@ -4,6 +4,22 @@ const S0: f64 = 100.0;
 
 const K: f64 = 100.0;
 
+#[test]
+fn both_boundaries_feed_the_single_interior_node() {
+  for (method, pivot) in [
+    (FiniteDifferenceMethod::Implicit, 1.04),
+    (FiniteDifferenceMethod::CrankNicolson, 1.02),
+  ] {
+    let grid = FiniteDifferencePricer::new(0.2, 1, 2, OptionStyle::European, method);
+    let price = |side| grid.price(100.0, 100.0, 0.0, 0.0, 1.0, side);
+    // At spot 150 the terminal call pays 50. One step adds 2 / pivot to both payoffs.
+    let expected = 100.0 / 3.0 + (2.0 / pivot) * (2.0 / 3.0);
+    for side in [OptionType::Call, OptionType::Put] {
+      assert!((price(side) - expected).abs() < 1e-12);
+    }
+  }
+}
+
 fn atm_pricer(style: OptionStyle, r#type: OptionType, method: FiniteDifferenceMethod) -> f64 {
   FiniteDifferencePricer::new(0.1, 10000, 250, style, method).price(S0, K, 0.05, 0.0, 1.0, r#type)
 }

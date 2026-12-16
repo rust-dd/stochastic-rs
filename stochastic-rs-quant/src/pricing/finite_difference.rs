@@ -103,8 +103,7 @@ impl FiniteDifferencePricer {
     };
     match self.method {
       FiniteDifferenceMethod::Explicit => solve.explicit(),
-      FiniteDifferenceMethod::Implicit => solve.implicit(),
-      FiniteDifferenceMethod::CrankNicolson => solve.crank_nicolson(),
+      FiniteDifferenceMethod::Implicit | FiniteDifferenceMethod::CrankNicolson => solve.implicit(),
     }
   }
 }
@@ -155,8 +154,8 @@ impl FdSolve<'_> {
       option_values[i] = self.payoff(s_i);
     }
 
+    let mut new_option_values = Array1::zeros(s_n + 1);
     for step in 0..time_steps {
-      let mut new_option_values = option_values.clone();
       let elapsed = (step + 1) as f64 * dt;
 
       for i in 1..s_n {
@@ -180,7 +179,7 @@ impl FdSolve<'_> {
       new_option_values[0] = self.boundary_condition(s_values[0], elapsed);
       new_option_values[s_n] = self.boundary_condition(s_values[s_n], elapsed);
 
-      option_values = new_option_values;
+      std::mem::swap(&mut option_values, &mut new_option_values);
     }
 
     self.interpolate(&s_values, &option_values, self.s)
@@ -190,107 +189,59 @@ impl FdSolve<'_> {
     let (dt, ds, s_values, time_steps) = self.calculate_grid();
     let s_n = self.model.s_n;
 
-    let mut a = Array1::<f64>::zeros(s_n - 1);
-    let mut b = Array1::<f64>::zeros(s_n - 1);
-    let mut c = Array1::<f64>::zeros(s_n - 1);
-
-    let mut option_values = Array1::<f64>::zeros(s_n + 1);
-    for (i, &s_i) in s_values.iter().enumerate() {
-      option_values[i] = self.payoff(s_i);
+    let n = s_n - 1;
+    let crank = self.model.method == FiniteDifferenceMethod::CrankNicolson;
+    let (side, center) = if crank {
+      (0.25 * dt, 0.5 * dt)
+    } else {
+      (0.5 * dt, dt)
+    };
+    let mut lower = Array1::zeros(n);
+    let mut diagonal = Array1::zeros(n);
+    let mut upper = Array1::zeros(n);
+    let mut past = crank.then(|| Array1::from_elem(n, [0.0; 3]));
+    for j in 0..n {
+      let spot = s_values[j + 1];
+      let diffusion = self.model.sigma.powi(2) * spot.powi(2) / ds.powi(2);
+      let drift = self.drift() * spot / ds;
+      lower[j] = -side * (diffusion - drift);
+      diagonal[j] = 1.0 + center * (diffusion + self.r);
+      upper[j] = -side * (diffusion + drift);
+      if let Some(weights) = &mut past {
+        weights[j] = [-lower[j], 1.0 - center * (diffusion + self.r), -upper[j]];
+      }
     }
 
+    let left = lower[0];
+    let right = upper[n - 1];
+    let system = Tridiagonal::factor(lower, diagonal, upper);
+    let mut rhs = Array1::zeros(n);
+    let mut values = s_values.mapv(|s| self.payoff(s));
     for step in 0..time_steps {
       let elapsed = (step + 1) as f64 * dt;
-
-      for i in 1..s_n {
-        let s_i = s_values[i];
-        let sigma_sq = self.model.sigma.powi(2);
-
-        a[i - 1] = -0.5 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) - self.drift() * s_i / ds);
-        b[i - 1] = 1.0 + dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.r);
-        c[i - 1] = -0.5 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.drift() * s_i / ds);
+      let low = self.boundary_condition(0.0, elapsed);
+      let high = self.boundary_condition(s_values[s_n], elapsed);
+      if let Some(weights) = &past {
+        for j in 0..n {
+          let [a, b, c] = weights[j];
+          rhs[j] = a * values[j] + b * values[j + 1] + c * values[j + 2];
+        }
+      } else {
+        rhs.assign(&values.slice(s![1..s_n]));
       }
-
-      let mut d = option_values.slice(s![1..s_n]).to_owned();
-
-      d[0] -= a[0] * self.boundary_condition(0.0, elapsed);
-      d[s_n - 2] -= c[s_n - 2] * self.boundary_condition(s_values[s_n], elapsed);
-
-      let new_option_values_inner = solve_tridiagonal(&a, &b, &c, &d);
-
-      for i in 1..s_n {
-        option_values[i] = new_option_values_inner[i - 1];
-
-        if let OptionStyle::American = self.model.option_style {
-          let intrinsic_value = self.payoff(s_values[i]);
-          option_values[i] = option_values[i].max(intrinsic_value);
+      rhs[0] -= left * low;
+      rhs[n - 1] -= right * high;
+      system.solve(&mut rhs);
+      if self.model.option_style == OptionStyle::American {
+        for j in 0..n {
+          rhs[j] = rhs[j].max(self.payoff(s_values[j + 1]));
         }
       }
-
-      option_values[0] = self.boundary_condition(0.0, elapsed);
-      option_values[s_n] = self.boundary_condition(s_values[s_n], elapsed);
+      values.slice_mut(s![1..s_n]).assign(&rhs);
+      values[0] = low;
+      values[s_n] = high;
     }
-
-    self.interpolate(&s_values, &option_values, self.s)
-  }
-
-  fn crank_nicolson(&self) -> f64 {
-    let (dt, ds, s_values, time_steps) = self.calculate_grid();
-    let s_n = self.model.s_n;
-
-    let mut a = Array1::<f64>::zeros(s_n - 1);
-    let mut b = Array1::<f64>::zeros(s_n - 1);
-    let mut c = Array1::<f64>::zeros(s_n - 1);
-
-    let mut option_values = Array1::<f64>::zeros(s_n + 1);
-    for (i, &s_i) in s_values.iter().enumerate() {
-      option_values[i] = self.payoff(s_i);
-    }
-
-    for step in 0..time_steps {
-      let elapsed = (step + 1) as f64 * dt;
-
-      for i in 1..s_n {
-        let s_i = s_values[i];
-        let sigma_sq = self.model.sigma.powi(2);
-
-        a[i - 1] = -0.25 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) - self.drift() * s_i / ds);
-        b[i - 1] = 1.0 + 0.5 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.r);
-        c[i - 1] = -0.25 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.drift() * s_i / ds);
-      }
-
-      let mut d = Array1::<f64>::zeros(s_n - 1);
-      for i in 1..s_n {
-        let s_i = s_values[i];
-        let sigma_sq = self.model.sigma.powi(2);
-
-        let a_past = 0.25 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) - self.drift() * s_i / ds);
-        let b_past = 1.0 - 0.5 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.r);
-        let c_past = 0.25 * dt * (sigma_sq * s_i.powi(2) / ds.powi(2) + self.drift() * s_i / ds);
-
-        d[i - 1] =
-          a_past * option_values[i - 1] + b_past * option_values[i] + c_past * option_values[i + 1];
-      }
-
-      d[0] -= a[0] * self.boundary_condition(0.0, elapsed);
-      d[s_n - 2] -= c[s_n - 2] * self.boundary_condition(s_values[s_n], elapsed);
-
-      let new_option_values_inner = solve_tridiagonal(&a, &b, &c, &d);
-
-      for i in 1..s_n {
-        option_values[i] = new_option_values_inner[i - 1];
-
-        if let OptionStyle::American = self.model.option_style {
-          let intrinsic_value = self.payoff(s_values[i]);
-          option_values[i] = option_values[i].max(intrinsic_value);
-        }
-      }
-
-      option_values[0] = self.boundary_condition(0.0, elapsed);
-      option_values[s_n] = self.boundary_condition(s_values[s_n], elapsed);
-    }
-
-    self.interpolate(&s_values, &option_values, self.s)
+    self.interpolate(&s_values, &values, self.s)
   }
 
   /// Risk-neutral drift of the underlying, `r - q`.
@@ -348,32 +299,37 @@ impl FdSolve<'_> {
   }
 }
 
-fn solve_tridiagonal(
-  a: &Array1<f64>,
-  b: &Array1<f64>,
-  c: &Array1<f64>,
-  d: &Array1<f64>,
-) -> Array1<f64> {
-  let n = d.len();
-  let mut c_star = Array1::<f64>::zeros(n);
-  let mut d_star = Array1::<f64>::zeros(n);
+struct Tridiagonal {
+  lower: Array1<f64>,
+  pivot: Array1<f64>,
+  upper: Array1<f64>,
+}
 
-  c_star[0] = c[0] / b[0];
-  d_star[0] = d[0] / b[0];
-
-  for i in 1..n {
-    let m = b[i] - a[i] * c_star[i - 1];
-    c_star[i] = c[i] / m;
-    d_star[i] = (d[i] - a[i] * d_star[i - 1]) / m;
+impl Tridiagonal {
+  // Retain the pivots themselves so each right-hand side uses the original divisions.
+  fn factor(lower: Array1<f64>, mut pivot: Array1<f64>, mut upper: Array1<f64>) -> Self {
+    upper[0] /= pivot[0];
+    for i in 1..pivot.len() {
+      pivot[i] -= lower[i] * upper[i - 1];
+      upper[i] /= pivot[i];
+    }
+    Self {
+      lower,
+      pivot,
+      upper,
+    }
   }
 
-  let mut x = Array1::<f64>::zeros(n);
-  x[n - 1] = d_star[n - 1];
-  for i in (0..n - 1).rev() {
-    x[i] = d_star[i] - c_star[i] * x[i + 1];
+  fn solve(&self, rhs: &mut Array1<f64>) {
+    rhs[0] /= self.pivot[0];
+    for i in 1..rhs.len() {
+      rhs[i] = (rhs[i] - self.lower[i] * rhs[i - 1]) / self.pivot[i];
+    }
+    for i in (0..rhs.len() - 1).rev() {
+      let correction = self.upper[i] * rhs[i + 1];
+      rhs[i] -= correction;
+    }
   }
-
-  x
 }
 
 #[cfg(test)]
