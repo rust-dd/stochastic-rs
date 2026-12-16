@@ -6,6 +6,7 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::ArrayView1;
 use ndarray::ArrayView2;
 
 use crate::QuantError;
@@ -74,13 +75,13 @@ pub fn align_return_series_by_index(
 }
 
 struct Series<'a> {
-  values: &'a [f64],
+  values: ArrayView1<'a, f64>,
   mean: f64,
   ss: f64,
 }
 
 impl<'a> Series<'a> {
-  fn new(values: &'a [f64]) -> Self {
+  fn new(values: ArrayView1<'a, f64>) -> Self {
     let mean = values.iter().sum::<f64>() / values.len() as f64;
     let ss = values
       .iter()
@@ -91,10 +92,22 @@ impl<'a> Series<'a> {
   // Parallelize across pairs so each covariance still adds observations in time order.
   fn correlate<const N: usize>(&self, others: &[Self; N]) -> [f64; N] {
     let mut cov = [0.0; N];
-    for (i, &v) in self.values.iter().enumerate() {
+    let mut add = |v: f64, values: [f64; N]| {
       let dx = v - self.mean;
       for j in 0..N {
-        cov[j] += dx * (others[j].values[i] - others[j].mean);
+        cov[j] += dx * (values[j] - others[j].mean);
+      }
+    };
+    if let Some(x) = self.values.as_slice() {
+      let rows = others
+        .each_ref()
+        .map(|y| y.values.as_slice().expect("equal row strides"));
+      for (i, &v) in x.iter().enumerate() {
+        add(v, std::array::from_fn(|j| rows[j][i]));
+      }
+    } else {
+      for (i, &v) in self.values.iter().enumerate() {
+        add(v, std::array::from_fn(|j| others[j].values[i]));
       }
     }
     std::array::from_fn(|j| correlation(cov[j], self.ss, others[j].ss))
@@ -139,9 +152,10 @@ pub fn correlation_matrix(aligned_returns: ArrayView2<f64>) -> Array2<f64> {
     return corr;
   }
 
-  let aligned = aligned_returns.as_standard_layout();
-  let data = aligned.as_slice().expect("standard layout");
-  let rows = data.chunks_exact(t).map(Series::new).collect::<Vec<_>>();
+  let rows = aligned_returns
+    .outer_iter()
+    .map(Series::new)
+    .collect::<Vec<_>>();
   for (i, x) in rows.iter().enumerate() {
     let (blocks, tail) = rows[i + 1..].as_chunks::<4>();
     let mut j = i + 1;
