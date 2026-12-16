@@ -117,3 +117,46 @@ mod index_limits {
     assert_eq!(launch_len::<i32>(42, "gen_scale").unwrap(), 42);
   }
 }
+
+#[test]
+fn tiny_and_overflowing_budgets_leave_room_for_one_attempt() {
+  assert_eq!(chunk_rows(1, 200, 8), 1);
+  assert_eq!(chunk_rows(usize::MAX, usize::MAX, 8), 1);
+  assert_eq!(chunk_rows(8 * 73 * 3 - 1, 73, 8), 2);
+  assert_eq!(rows_within_index_limit(usize::MAX, usize::MAX, 64), 1);
+}
+
+#[test]
+fn an_oom_retries_the_same_seed_offset_and_keeps_the_partial_tail() {
+  let mut attempts = Vec::new();
+  let mut offsets = Vec::new();
+  over_chunks(14, 6, |first, len| {
+    attempts.push((first, len));
+    if first != 0 && len > 3 {
+      return Err(DeviceError::OutOfMemory("forced".into()));
+    }
+    offsets.extend((first..first + len).map(|i| i * 128));
+    Ok(())
+  })
+  .unwrap();
+  assert_eq!(attempts, [(0, 6), (6, 6), (6, 3), (9, 3), (12, 2)]);
+  assert_eq!(offsets, (0..14).map(|i| i * 128).collect::<Vec<_>>());
+  over_chunks(0, 0, |_, _| unreachable!()).unwrap();
+}
+
+#[test]
+fn only_recoverable_allocations_retry() {
+  for (error, expected) in [
+    (DeviceError::OutOfMemory("forced".into()), vec![7, 3, 1]),
+    (DeviceError::Launch("forced".into()), vec![7]),
+    (DeviceError::Compile("forced".into()), vec![7]),
+  ] {
+    let mut attempts = Vec::new();
+    let result = over_chunks(7, 100, |_, len| {
+      attempts.push(len);
+      Err(error.clone())
+    });
+    assert_eq!(result, Err(error));
+    assert_eq!(attempts, expected);
+  }
+}

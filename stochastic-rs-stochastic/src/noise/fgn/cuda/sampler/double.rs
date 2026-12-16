@@ -40,23 +40,22 @@ pub(crate) fn sample_f64_device(
         && s.t_bits == t_bits
     },
     || {
-      let plan = cufft::result::plan_1d(args.traj, cufft::sys::cufftType::CUFFT_Z2Z, args.batch)
-        .map_err(|e| DeviceError::Launch(format!("cuFFT plan: {e}")))?;
-      unsafe {
-        cufft::result::set_stream(plan, stream.cu_stream() as _)
-          .map_err(|e| DeviceError::Launch(format!("cuFFT set_stream: {e}")))?;
-      }
       Ok(SizedCtxF64 {
-        fft_plan: plan,
         d_eigs: stream
           .clone_htod(sqrt_eigs)
-          .map_err(|e| DeviceError::Launch(format!("htod eigs: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("htod eigs", e))?,
         d_data: stream
           .alloc_zeros::<f64>(2 * m * traj_size)
-          .map_err(|e| DeviceError::Launch(format!("alloc data: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("alloc data", e))?,
         d_out: stream
           .alloc_zeros::<f64>(m * out_size)
-          .map_err(|e| DeviceError::Launch(format!("alloc out: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("alloc out", e))?,
+        fft_plan: crate::device::cuda::make_plan(
+          &stream,
+          args.traj,
+          args.batch,
+          cufft::sys::cufftType::CUFFT_Z2Z,
+        )?,
         host_pinned: None,
         n,
         m,
@@ -152,23 +151,22 @@ pub(super) fn sample_f64<T: FloatExt>(
         && s.t_bits == t_bits
     },
     || {
-      let plan = cufft::result::plan_1d(args.traj, cufft::sys::cufftType::CUFFT_Z2Z, args.batch)
-        .map_err(|e| DeviceError::Launch(format!("cuFFT plan: {e}")))?;
-      unsafe {
-        cufft::result::set_stream(plan, stream.cu_stream() as _)
-          .map_err(|e| DeviceError::Launch(format!("cuFFT set_stream: {e}")))?;
-      }
       Ok(SizedCtxF64 {
-        fft_plan: plan,
         d_eigs: stream
           .clone_htod(sqrt_eigs)
-          .map_err(|e| DeviceError::Launch(format!("htod eigs: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("htod eigs", e))?,
         d_data: stream
           .alloc_zeros::<f64>(2 * m * traj_size)
-          .map_err(|e| DeviceError::Launch(format!("alloc data: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("alloc data", e))?,
         d_out: stream
           .alloc_zeros::<f64>(m * out_size)
-          .map_err(|e| DeviceError::Launch(format!("alloc out: {e}")))?,
+          .map_err(|e| crate::device::cuda::driver_error("alloc out", e))?,
+        fft_plan: crate::device::cuda::make_plan(
+          &stream,
+          args.traj,
+          args.batch,
+          cufft::sys::cufftType::CUFFT_Z2Z,
+        )?,
         host_pinned: None,
         n,
         m,

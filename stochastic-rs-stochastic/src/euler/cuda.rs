@@ -21,6 +21,7 @@ use super::philox;
 use crate::device::Cuda;
 use crate::device::DeviceError;
 use crate::device::DeviceInfo;
+use crate::device::cuda::driver_error;
 use crate::noise::fgn::cuda::PinnedHost;
 use crate::traits::FloatExt;
 
@@ -110,16 +111,6 @@ fn take_staging<R: CachedOut>(
 /// Puts the host landing buffer back for the next call to grow into.
 fn return_staging<R: CachedOut>(kernels: &mut Kernels, slot: usize, buffer: PinnedHost<R>) {
   R::staging(kernels)[slot] = Some(buffer);
-}
-
-/// A driver failure as a [`DeviceError`], with out-of-memory kept apart: the engine's batch loop
-/// retries it with a smaller chunk, while every other code is the same however the batch is cut.
-fn driver_error(what: &str, e: DriverError) -> DeviceError {
-  if e.0 == cudarc::driver::sys::CUresult::CUDA_ERROR_OUT_OF_MEMORY {
-    DeviceError::OutOfMemory(format!("{what}: {e}"))
-  } else {
-    DeviceError::Launch(format!("{what}: {e}"))
-  }
 }
 
 /// Threads per block. A path's whole state lives in registers and local memory, so register
