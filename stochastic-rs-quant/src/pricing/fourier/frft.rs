@@ -26,46 +26,70 @@ use super::pricer::settled_call;
 use super::pricer::settled_surface;
 use crate::traits::RealExt;
 
+struct Plan {
+  gamma: u64,
+  handler: FftHandler<f64>,
+  chirp: Array1<Complex64>,
+  kernel: Array1<Complex64>,
+}
+
+impl Plan {
+  fn new(n: usize, gamma: f64) -> Self {
+    let m = 2 * n;
+    let handler = FftHandler::new(m);
+    let mut wrap = Array1::zeros(m);
+    let chirp = Array1::from_shape_fn(n, |j| {
+      let phase = PI * j as f64 * j as f64 * gamma;
+      wrap[j] = Complex64::new(0.0, phase).exp();
+      if j != 0 {
+        wrap[m - j] = wrap[j];
+      }
+      Complex64::new(0.0, -phase).exp()
+    });
+    let mut kernel = Array1::zeros(m);
+    ndfft(&wrap, &mut kernel, &handler, 0);
+    Self {
+      gamma: gamma.to_bits(),
+      handler,
+      chirp,
+      kernel,
+    }
+  }
+
+  fn apply(&self, x: ArrayView1<Complex64>) -> Array1<Complex64> {
+    let mut y = Array1::zeros(self.kernel.len());
+    for (j, &v) in x.iter().enumerate() {
+      y[j] = v * self.chirp[j];
+    }
+    let mut fy = Array1::zeros(y.len());
+    ndfft(&y, &mut fy, &self.handler, 0);
+    fy *= &self.kernel;
+    ndifft(&fy, &mut y, &self.handler, 0);
+    Array1::from_shape_fn(x.len(), |j| self.chirp[j] * y[j])
+  }
+}
+
+thread_local! {
+  static PLAN: std::cell::RefCell<Option<Plan>> = const { std::cell::RefCell::new(None) };
+}
+
 /// $G_k = \sum_j x_j e^{-2\pi i \gamma jk}$ by Bailey–Swarztrauber's three FFTs of length `2n`, the
 /// DFT at `gamma = 1 / n`; panics unless `x.len()` is a power of two.
 pub(crate) fn frft(x: ArrayView1<Complex64>, gamma: f64) -> Array1<Complex64> {
   let n = x.len();
   assert!(n.is_power_of_two(), "FRFT length must be a power of two");
-  // n power of two ⟹ m = 2n power of two, so the inner FFTs stay fast.
-  let m = 2 * n;
-
-  let mut y = Array1::<Complex64>::zeros(m);
-  let mut z = Array1::<Complex64>::zeros(m);
-  for j in 0..n {
-    let jj = j as f64;
-    let phase = PI * jj * jj * gamma;
-    y[j] = x[j] * Complex64::new(0.0, -phase).exp();
-    z[j] = Complex64::new(0.0, phase).exp();
+  if n > super::pricer::MAX_CACHED_POINTS {
+    return Plan::new(n, gamma).apply(x);
   }
-  // Kernel wrap-around: h_{-m} = h_m (m² is even), so the negative lags
-  // live in the upper half of the length-2N circular buffer.
-  for j in 1..n {
-    let jj = j as f64;
-    let phase = PI * jj * jj * gamma;
-    z[m - j] = Complex64::new(0.0, phase).exp();
-  }
-
-  let handler = FftHandler::<f64>::new(m);
-  let mut fy = Array1::<Complex64>::zeros(m);
-  let mut fz = Array1::<Complex64>::zeros(m);
-  ndfft(&y, &mut fy, &handler, 0);
-  ndfft(&z, &mut fz, &handler, 0);
-  let prod = &fy * &fz;
-  let mut conv = Array1::<Complex64>::zeros(m);
-  ndifft(&prod, &mut conv, &handler, 0);
-
-  let mut out = Array1::<Complex64>::zeros(n);
-  for k in 0..n {
-    let kk = k as f64;
-    let phase = PI * kk * kk * gamma;
-    out[k] = Complex64::new(0.0, -phase).exp() * conv[k];
-  }
-  out
+  PLAN.with_borrow_mut(|slot| {
+    if slot
+      .as_ref()
+      .is_none_or(|p| p.chirp.len() != n || p.gamma != gamma.to_bits())
+    {
+      *slot = Some(Plan::new(n, gamma));
+    }
+    slot.as_ref().unwrap().apply(x)
+  })
 }
 
 /// Carr–Madan on the fractional FFT, its grid centred on the model's log-asset mean, with `eta`
@@ -163,21 +187,7 @@ impl FrftCarrMadanPricer {
     let mu_t = ln_f + cumulants.c1;
     let b = mu_t - 0.5 * n as f64 * lambda;
 
-    let i_unit = Complex64::i();
-    let disc = (-r * t).exp();
-
-    let mut input = Array1::<Complex64>::zeros(n);
-    for j in 0..n {
-      let v_j = eta * j as f64;
-      let weight = if j == 0 { 0.5 * eta } else { eta };
-      let xi = Complex64::new(v_j, -(alpha + 1.0));
-      let phi = model.chf(t, xi) * (i_unit * xi * ln_f).exp();
-      let denom = Complex64::new(alpha * alpha + alpha - v_j * v_j, (2.0 * alpha + 1.0) * v_j);
-      let psi = disc * phi / denom;
-      // `e^{−iv_jk_u} = e^{−iv_jb}·e^{−2πiγju}`: the b-phase carries the kernel's negative sign.
-      input[j] = (-i_unit * v_j * b).exp() * psi * weight;
-    }
-
+    let input = super::pricer::spectrum(model, (n, alpha, eta), b, ln_f, (-r * t).exp(), t);
     let output = frft(input.view(), gamma);
 
     let mut log_strikes = Array1::<f64>::zeros(n);
@@ -242,6 +252,31 @@ mod tests {
   use super::super::heston::HestonFourier;
   use super::*;
   use crate::pricing::heston::HestonParams;
+
+  #[test]
+  fn alternating_lengths_and_spacings_match_direct_sums() {
+    for (n, gamma) in [
+      (1, 0.0),
+      (32, 0.013),
+      (32, 0.013),
+      (32, -0.013),
+      (16, 0.013),
+      (32, 0.013),
+    ] {
+      let x = Array1::from_shape_fn(n, |j| {
+        Complex64::new((j as f64).sin(), (j as f64 * 0.27).cos())
+      });
+      let result = frft(x.view(), gamma);
+      for (k, &actual) in result.iter().enumerate() {
+        let expected = x
+          .iter()
+          .enumerate()
+          .map(|(j, &z)| z * Complex64::new(0.0, -2.0 * PI * gamma * (j * k) as f64).exp())
+          .sum::<Complex64>();
+        assert!((actual - expected).norm() < 1e-11);
+      }
+    }
+  }
 
   /// FRFT with γ = 1/N must reproduce the standard forward DFT.
   #[test]
