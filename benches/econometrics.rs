@@ -12,6 +12,7 @@ use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::normal::SimdNormal;
 use stochastic_rs::simd_rng::Deterministic;
+use stochastic_rs::stats::acf::acf;
 use stochastic_rs::stats::econometrics::EngleGrangerConfig;
 use stochastic_rs::stats::econometrics::GaussianHmm;
 use stochastic_rs::stats::econometrics::cusum;
@@ -20,6 +21,9 @@ use stochastic_rs::stats::econometrics::fit_vecm;
 use stochastic_rs::stats::econometrics::granger_causality_test;
 use stochastic_rs::stats::econometrics::johansen_test;
 use stochastic_rs::stats::econometrics::pelt;
+use stochastic_rs::stats::kde::GaussianKde;
+use stochastic_rs::stats::spectral::PeriodogramConfig;
+use stochastic_rs::stats::spectral::periodogram_fft;
 use stochastic_rs::stats::stationarity::LagSelection;
 use stochastic_rs::stats::stationarity::adf::AdfConfig;
 use stochastic_rs::stats::stationarity::adf::adf_test;
@@ -142,8 +146,38 @@ fn bench_hmm(c: &mut Criterion) {
   });
 }
 
+fn bench_series(c: &mut Criterion) {
+  let mut group = c.benchmark_group("sample_statistics");
+  let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(13));
+  let x = normal.sample_n(4096);
+  for h in [7, 8, 64, 256, 1024] {
+    group.bench_function(format!("acf_4096_{h}"), |b| {
+      b.iter(|| acf(black_box(x.view()), h).unwrap())
+    });
+  }
+  for (n, nfft) in [(1023, 1023), (4096, 4096), (4096, 8192)] {
+    let signal = x.slice(ndarray::s![..n]);
+    let cfg = PeriodogramConfig {
+      nfft: Some(nfft),
+      ..Default::default()
+    };
+    group.bench_function(format!("periodogram_{n}_{nfft}"), |b| {
+      b.iter(|| periodogram_fft(black_box(signal), cfg).unwrap())
+    });
+  }
+  let kde = GaussianKde::new(x.view(), 0.13).unwrap();
+  for m in [16, 64, 512] {
+    let q = Array1::linspace(-4.0, 4.0, m);
+    group.bench_function(format!("kde_4096_{m}"), |b| {
+      b.iter(|| kde.evaluate_array(black_box(q.view())))
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_series,
   bench_changepoint,
   bench_stationarity,
   bench_cointegration,
