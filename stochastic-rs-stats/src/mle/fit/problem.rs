@@ -260,12 +260,11 @@ impl<'a> MleProblem<'a> {
     }
     let mut model = self.model.lock();
     model.set_params(params);
+    let mut step = self.density.log_steps(&**model, self.dt);
     let mut sum = 0.0;
     for i in 1..self.sample.len() {
       let t0 = (i - 1) as f64 * self.dt;
-      let ln_d = self
-        .density
-        .ln_density(&**model, self.sample[i - 1], self.sample[i], t0, self.dt);
+      let ln_d = step(self.sample[i - 1], self.sample[i], t0);
       // A density of zero, an infinite one and none at all are no likelihood.
       if !ln_d.is_finite() {
         return self.no_likelihood();
