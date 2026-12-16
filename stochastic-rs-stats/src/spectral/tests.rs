@@ -234,3 +234,30 @@ fn the_periodogram_counts_its_points_as_nobs() {
   let p = periodogram_fft(x.view(), PeriodogramConfig::default()).unwrap();
   assert_eq!((p.nobs, p.nfft), (10, 16));
 }
+
+#[test]
+fn the_same_fft_length_accepts_shorter_signals_and_new_tapers() {
+  let x = ndarray::Array1::from_shape_fn(73, |i| (i as f64 * 0.3).sin());
+  for (nfft, n, window) in [
+    (73, 73, WindowFunction::Hann),
+    (73, 32, WindowFunction::Hann),
+    (73, 32, WindowFunction::Blackman),
+    (73, 71, WindowFunction::Rectangular),
+    (128, 71, WindowFunction::Hamming),
+    (73, 32, WindowFunction::Hann),
+  ] {
+    let signal = x.slice(ndarray::s![..n;-1]);
+    let cfg = PeriodogramConfig {
+      nfft: Some(nfft),
+      window,
+      detrend: DetrendMethod::Linear,
+      ..Default::default()
+    };
+    let expected = super::SpectrumWorkspace::new(nfft)
+      .periodogram(&signal.to_vec(), cfg)
+      .unwrap();
+    let actual = periodogram_fft(signal, cfg).unwrap();
+    assert_eq!(actual.spectrum, expected.spectrum);
+    assert_eq!(actual.frequencies, expected.frequencies);
+  }
+}

@@ -11,6 +11,7 @@ use std::f64::consts::PI;
 
 use ndarray::Array1;
 use ndarray::ArrayView1;
+use ndarray::parallel::prelude::*;
 
 use crate::StatsError;
 use crate::input::as_slice_or_copy;
@@ -83,7 +84,19 @@ impl GaussianKde {
   /// assert_eq!(ys.len(), 50);
   /// ```
   pub fn evaluate_array(&self, x: ArrayView1<f64>) -> Array1<f64> {
-    x.mapv(|v| self.evaluate(v))
+    if x.len() < 2 || x.len().saturating_mul(self.data.len()) < 262_144 {
+      return x.mapv(|v| self.evaluate(v));
+    }
+    // Split only query points. Each density keeps the scalar summation order.
+    let mut out = x.to_owned();
+    let min_queries = (32_768 / self.data.len()).max(1);
+    out
+      .as_slice_memory_order_mut()
+      .unwrap()
+      .par_iter_mut()
+      .with_min_len(min_queries)
+      .for_each(|v| *v = self.evaluate(*v));
+    out
   }
 }
 
@@ -214,5 +227,26 @@ mod tests {
     let mass = ys.sum() * (24.0 / 24_000.0);
     assert!((mass - 1.0).abs() < 1e-6, "{mass}");
     assert_eq!(kde.bandwidth(), 0.5);
+  }
+
+  #[test]
+  fn parallel_queries_keep_scalar_densities_in_view_order() {
+    let x = Array1::linspace(-1.0, 1.0, 513);
+    let queries = Array1::linspace(-6.0, 6.0, 2049);
+    for bandwidth in [0.01, 0.25, 0.5] {
+      let kde = GaussianKde::new(x.slice(ndarray::s![..;-1]), bandwidth).unwrap();
+      for v in [
+        queries.view(),
+        queries.slice(ndarray::s![..;-1]),
+        queries.slice(ndarray::s![..;3]),
+      ] {
+        let density = kde.evaluate_array(v);
+        for (&q, &y) in v.iter().zip(&density) {
+          assert_eq!(y.to_bits(), kde.evaluate(q).to_bits());
+        }
+      }
+      let mass = kde.evaluate_array(queries.view()).sum() * (12.0 / 2048.0);
+      assert!((mass - 1.0).abs() < 1e-12);
+    }
   }
 }

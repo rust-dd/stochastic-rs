@@ -17,6 +17,7 @@ use stochastic_rs::stats::realized::lee_mykland_test;
 use stochastic_rs::stats::realized::medrv;
 use stochastic_rs::stats::realized::multi_scale_rv;
 use stochastic_rs::stats::realized::pre_averaged_variance;
+use stochastic_rs::stats::realized::pre_averaging::pre_averaged_variance_with_block;
 use stochastic_rs::stats::realized::realized_kernel;
 use stochastic_rs::stats::realized::realized_kurtosis;
 use stochastic_rs::stats::realized::realized_semivariance;
@@ -92,12 +93,15 @@ fn bench_kernel(c: &mut Criterion) {
 
 fn bench_noise_robust(c: &mut Criterion) {
   let y = noisy_price_path(50_000, 0.0005, 0.0001, 7);
+  let dy = Array1::from_iter((1..y.len()).map(|i| y[i] - y[i - 1]));
   c.bench_function("pre_averaged_variance_50k", |b| {
-    b.iter(|| {
-      let dy = Array1::from_iter((1..y.len()).map(|i| y[i] - y[i - 1]));
-      std::hint::black_box(pre_averaged_variance(dy.view(), 1.0 / 3.0))
-    });
+    b.iter(|| std::hint::black_box(pre_averaged_variance(dy.view(), 1.0 / 3.0)));
   });
+  for block in [31, 32, 111] {
+    c.bench_function(&format!("pre_average_block_50k_{block}"), |b| {
+      b.iter(|| pre_averaged_variance_with_block(std::hint::black_box(dy.view()), block))
+    });
+  }
   c.bench_function("two_scale_rv_50k", |b| {
     b.iter(|| std::hint::black_box(two_scale_rv(y.view(), 20)));
   });

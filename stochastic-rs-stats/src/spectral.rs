@@ -2,6 +2,7 @@
 //!
 //! A constant signal has a periodogram too: its power sits at 0 Hz, which detrending removes.
 
+use std::cell::RefCell;
 use std::f64::consts::PI;
 
 use ndarray::Array1;
@@ -198,6 +199,99 @@ fn apply_window_in_place(data: &mut [f64], window: WindowFunction) -> f64 {
   sum_w2
 }
 
+// Keep only the last transform per thread. Large one-off analyses release their buffers.
+const MAX_CACHED_FFT: usize = 1 << 16;
+
+thread_local! {
+  static PLAN: RefCell<Option<SpectrumWorkspace>> = const { RefCell::new(None) };
+}
+
+struct SpectrumWorkspace {
+  fft: FftHandler<f64>,
+  input: Array1<Complex64>,
+  output: Array1<Complex64>,
+  data: Vec<f64>,
+  window: WindowFunction,
+  weights: Vec<f64>,
+  energy: f64,
+}
+
+impl SpectrumWorkspace {
+  fn new(nfft: usize) -> Self {
+    Self {
+      fft: FftHandler::new(nfft),
+      input: Array1::zeros(nfft),
+      output: Array1::zeros(nfft),
+      data: Vec::new(),
+      window: WindowFunction::Rectangular,
+      weights: Vec::new(),
+      energy: 0.0,
+    }
+  }
+
+  fn periodogram(
+    &mut self,
+    signal: &[f64],
+    cfg: PeriodogramConfig,
+  ) -> Result<PeriodogramResult, StatsError> {
+    let n = signal.len();
+    let nfft = self.input.len();
+    if self.weights.len() != n || self.window != cfg.window {
+      self.window = cfg.window;
+      self.weights.clear();
+      self.weights.resize(n, 1.0);
+      self.energy = apply_window_in_place(&mut self.weights, cfg.window);
+    }
+    self.data.clear();
+    self.data.extend_from_slice(signal);
+    let (data, unit) = unit_scaled(std::mem::take(&mut self.data));
+    self.data = data;
+    detrend_in_place(&mut self.data, cfg.detrend);
+    let input = self.input.as_slice_mut().unwrap();
+    for ((value, &x), &weight) in input.iter_mut().zip(&self.data).zip(&self.weights) {
+      *value = Complex64::new(x * weight, 0.0);
+    }
+    input[n..].fill(Complex64::default());
+    ndfft(&self.input, &mut self.output, &self.fft, 0);
+    let fft_out = &self.output;
+    let sum_w2 = self.energy;
+
+    let resolution_hz = cfg.sampling_rate / nfft as f64;
+    let bins = if cfg.onesided { nfft / 2 + 1 } else { nfft };
+
+    let mut frequencies = Vec::with_capacity(bins);
+    let mut spectrum = Vec::with_capacity(bins);
+
+    let base_scale = n as f64 * sum_w2;
+    for k in 0..bins {
+      let mut p = fft_out[k].norm_sqr() / base_scale;
+
+      if cfg.onesided && k > 0 && !(nfft.is_multiple_of(2) && k == nfft / 2) {
+        p *= 2.0;
+      }
+
+      if matches!(cfg.scaling, SpectrumScaling::Density) {
+        p /= cfg.sampling_rate;
+      }
+
+      frequencies.push(k as f64 * resolution_hz);
+      spectrum.push(p);
+    }
+    // The largest power decides: a bin far below it may round to zero in the data's units.
+    let largest = f64::max_or_nan_fold(spectrum.iter().copied());
+    in_data_units(largest, unit, 2.0)?;
+    spectrum.iter_mut().for_each(|p| *p = per_unit(*p, unit, 2));
+
+    Ok(PeriodogramResult {
+      frequencies,
+      spectrum,
+      resolution_hz,
+      nfft,
+      nobs: n,
+    })
+  }
+}
+
 /// FFT periodogram at unit scale; `Err` below 4 points, on a non-finite one or a largest power
 /// past the doubles; panics unless `sampling_rate > 0` is finite and `nfft >= signal.len()`.
 pub fn periodogram_fft(
@@ -221,51 +315,17 @@ pub fn periodogram_fft(
 
   let nfft = cfg.nfft.unwrap_or_else(|| n.next_power_of_two());
 
-  let (mut x, unit) = unit_scaled(signal.to_vec());
-  detrend_in_place(&mut x, cfg.detrend);
-  let sum_w2 = apply_window_in_place(&mut x, cfg.window);
-
-  let mut input = Array1::<Complex64>::zeros(nfft);
-  for i in 0..n {
-    input[i] = Complex64::new(x[i], 0.0);
+  if nfft > MAX_CACHED_FFT {
+    return SpectrumWorkspace::new(nfft).periodogram(&signal, cfg);
   }
-
-  let mut fft_out = Array1::<Complex64>::zeros(nfft);
-  let fft = FftHandler::<f64>::new(nfft);
-  ndfft(&input, &mut fft_out, &fft, 0);
-
-  let resolution_hz = cfg.sampling_rate / nfft as f64;
-  let bins = if cfg.onesided { nfft / 2 + 1 } else { nfft };
-
-  let mut frequencies = Vec::with_capacity(bins);
-  let mut spectrum = Vec::with_capacity(bins);
-
-  let base_scale = n as f64 * sum_w2;
-  for k in 0..bins {
-    let mut p = fft_out[k].norm_sqr() / base_scale;
-
-    if cfg.onesided && k > 0 && !(nfft.is_multiple_of(2) && k == nfft / 2) {
-      p *= 2.0;
+  PLAN.with_borrow_mut(|slot| {
+    if slot
+      .as_ref()
+      .is_none_or(|workspace| workspace.input.len() != nfft)
+    {
+      *slot = Some(SpectrumWorkspace::new(nfft));
     }
-
-    if matches!(cfg.scaling, SpectrumScaling::Density) {
-      p /= cfg.sampling_rate;
-    }
-
-    frequencies.push(k as f64 * resolution_hz);
-    spectrum.push(p);
-  }
-  // The largest power decides: a bin far below it may round to zero in the data's units.
-  let largest = f64::max_or_nan_fold(spectrum.iter().copied());
-  in_data_units(largest, unit, 2.0)?;
-  spectrum.iter_mut().for_each(|p| *p = per_unit(*p, unit, 2));
-
-  Ok(PeriodogramResult {
-    frequencies,
-    spectrum,
-    resolution_hz,
-    nfft,
-    nobs: n,
+    slot.as_mut().unwrap().periodogram(&signal, cfg)
   })
 }
 

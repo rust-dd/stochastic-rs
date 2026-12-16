@@ -37,19 +37,57 @@ pub fn acf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, S
   validate_view(x, max_lag.saturating_add(1))?;
   let x = as_slice_or_copy(x);
   reject_constant(&x, "constant series")?;
-  let (x, _) = about_mean(x.into_owned());
-  let n = x.len();
-
-  let mean = x.iter().copied().sum::<T>() / T::from_usize_(n);
-  let centered = x.iter().map(|&v| v - mean).collect::<Vec<_>>();
+  let (mut centered, _) = about_mean(x.into_owned());
+  let mean = centered.iter().copied().sum::<T>() / T::from_usize_(centered.len());
+  centered.iter_mut().for_each(|v| *v -= mean);
   let c0 = centered.iter().map(|&d| d * d).sum::<T>();
 
   let mut rho = Array1::<T>::zeros(max_lag);
-  for k in 1..=max_lag {
-    let ck = (k..n).map(|t| centered[t] * centered[t - k]).sum::<T>();
-    rho[k - 1] = ck / c0;
-  }
+  lag_products(
+    &centered,
+    max_lag,
+    std::iter::empty::<T>().sum(),
+    |lag, sum| {
+      rho[lag - 1] = sum / c0;
+    },
+  );
   Ok(rho)
+}
+
+// Parallel lanes cover adjacent lags. Each lane still adds products in time order.
+pub(crate) fn lag_products<T: FloatExt>(
+  x: &[T],
+  max_lag: usize,
+  initial: T,
+  mut emit: impl FnMut(usize, T),
+) {
+  const WIDTH: usize = 8;
+  let n = x.len();
+  let mut first = 1;
+  while first + WIDTH - 1 <= max_lag {
+    let count = n - (first + WIDTH - 1);
+    let mut sums = [initial; WIDTH];
+    for (&left, right) in x.iter().zip(x[first..].windows(WIDTH)) {
+      for j in 0..WIDTH {
+        sums[j] += right[j] * left;
+      }
+    }
+    for (j, mut sum) in sums.into_iter().enumerate() {
+      let lag = first + j;
+      for i in count..n - lag {
+        sum += x[i + lag] * x[i];
+      }
+      emit(lag, sum);
+    }
+    first += WIDTH;
+  }
+  for lag in first..=max_lag {
+    let sum = x[lag..]
+      .iter()
+      .zip(x)
+      .fold(initial, |s, (&a, &b)| s + a * b);
+    emit(lag, sum);
+  }
 }
 
 /// PACF by the Durbin–Levinson recursion over [`acf`] (Box–Jenkins §3.2.6), index `k − 1` holding
@@ -192,6 +230,7 @@ mod tests {
   use super::LjungBoxConfig;
   use super::StatsError;
   use super::acf;
+  use super::lag_products;
   use super::ljung_box;
   use super::pacf;
 
@@ -353,5 +392,20 @@ mod tests {
         alpha: 0.05,
       },
     );
+  }
+
+  #[test]
+  fn adjacent_lags_and_the_tail_keep_time_order() {
+    for n in [8, 9, 15, 16, 17, 33, 127] {
+      let x = (0..n).map(|i| (i as f64 * 3.17).cos()).collect::<Vec<_>>();
+      let mut seen = 0;
+      lag_products(&x, n - 1, 0.0, |lag, sum| {
+        seen += 1;
+        assert_eq!(lag, seen);
+        let expected = (lag..n).map(|i| x[i] * x[i - lag]).sum::<f64>();
+        assert_eq!(sum.to_bits(), expected.to_bits());
+      });
+      assert_eq!(seen, n - 1);
+    }
   }
 }
