@@ -1,6 +1,10 @@
 //! Shared standard-error arithmetic for the bespoke Monte Carlo pricers.
 
 use rayon::prelude::*;
+use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 /// Paths per chunk, a constant rather than the thread count, so the bits ignore the pool.
@@ -8,7 +12,8 @@ const CHUNK: usize = 256;
 
 /// The estimate of `n` payoffs: chunks summed in parallel and folded in order, so one seed gives
 /// one value on any pool; `scale` (a discount, a notional) multiplies both moments.
-pub(crate) fn par_estimate(
+#[cfg(test)]
+fn par_estimate(
   n: usize,
   scale: f64,
   payoff: impl Fn(usize) -> f64 + Sync + Send,
@@ -45,21 +50,37 @@ fn moments<W>(
   partials.into_iter().fold(start, add)
 }
 
+#[inline]
+pub(crate) fn par_estimate_normals(
+  n: usize,
+  dim: usize,
+  scale: f64,
+  seed: &impl SeedExt,
+  payoff: impl Fn(&[f64]) -> f64 + Sync,
+) -> McEstimate<f64> {
+  let mut normal = SimdNormal::new(0.0, 1.0).seeded(&seed.clone());
+  // Target 2 MiB of normals, retaining at least one full chunk on wide paths.
+  let chunks = ((1 << 18) / dim.max(1) / CHUNK).max(1);
+  par_estimate_draws(n, dim, chunks, scale, |out| normal.fill_slice(out), payoff)
+}
+
 /// Draw in stream order and parallelise payoffs. Only the last batch may end inside a chunk.
+#[inline]
 pub(crate) fn par_estimate_draws(
   n: usize,
   dim: usize,
+  chunks: usize,
   scale: f64,
   mut fill: impl FnMut(&mut [f64]),
   payoff: impl Fn(&[f64]) -> f64 + Sync,
 ) -> McEstimate<f64> {
-  const BATCH: usize = CHUNK * 32;
-  let mut draws = ndarray::Array1::zeros(n.min(BATCH + CHUNK - 1) * dim);
+  let batch = CHUNK * chunks.max(1);
+  let mut draws = ndarray::Array1::zeros(n.min(batch + CHUNK - 1) * dim);
   let mut left = n;
   let mut sums = (-0.0, -0.0);
   while left > 0 {
     // A short final normal fill switches to scalar draws. Keep it with the preceding batch.
-    let count = if left < BATCH + CHUNK { left } else { BATCH };
+    let count = if left < batch + CHUNK { left } else { batch };
     let block = &mut draws.as_slice_mut().unwrap()[..count * dim];
     fill(block);
     sums = moments(
@@ -114,9 +135,6 @@ pub(crate) fn std_err_from_sums(sum: f64, sum_sq: f64, n: usize) -> f64 {
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
-  use stochastic_rs_distributions::DistributionSampler;
-  use stochastic_rs_distributions::SimdDistribution;
-  use stochastic_rs_distributions::normal::SimdNormal;
 
   use super::*;
 
@@ -124,14 +142,14 @@ mod tests {
   fn batched_normals_match_one_fill_including_the_next_draw() {
     let stream = || SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(4));
     let payoff = |row: &[f64]| row.iter().sum::<f64>().max(0.0);
-    for dim in [1, 3, 8] {
+    for dim in [1, 2, 3, 8, 63] {
       for n in [0, 1, 15, 257, 8191, 8192, 8193, 8447, 8448, 16387] {
         let (mut full, mut split) = (stream(), stream());
         let mut draws = ndarray::Array1::zeros(n * dim);
         full.fill_slice(draws.as_slice_mut().unwrap());
         let z = draws.as_slice().unwrap();
         let want = par_estimate(n, 0.98, |i| payoff(&z[i * dim..(i + 1) * dim]));
-        let got = par_estimate_draws(n, dim, 0.98, |out| split.fill_slice(out), payoff);
+        let got = par_estimate_draws(n, dim, 32, 0.98, |out| split.fill_slice(out), payoff);
         let bits = |e: McEstimate<f64>| (e.mean.to_bits(), e.std_err.to_bits(), e.n_samples);
         assert_eq!(bits(got), bits(want), "{n} paths × {dim} assets");
         assert_eq!(split.sample(), full.sample(), "{n} paths × {dim} assets");

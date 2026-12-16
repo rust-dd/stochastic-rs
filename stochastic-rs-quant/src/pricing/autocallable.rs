@@ -6,14 +6,11 @@
 //! Reference: Cibrario et al. (2025), arXiv:2507.19039
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 use crate::pricing::exotic::AutocallableNote;
 use crate::pricing::exotic::assert_sigma;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_normals;
 use crate::pricing::mc_stats::pathless;
 
 /// Barrier observation style for the knock-in.
@@ -91,93 +88,55 @@ impl<S: SeedExt> AutocallablePricer<S> {
     let style = note.knock_in_style;
     let memory = note.memory;
     let coupon = note.coupon;
-    let s0 = s;
     let notional = note.notional;
-    let n_paths = self.n_paths;
-    let steps_per_period = self.steps_per_period;
-
-    // Worst-case normals required per path: every observation period uses
-    // either one big step or `steps_per_period` substeps (continuous KI).
-    let max_normals_per_path = match style {
-      KnockInStyle::Continuous => n_obs * steps_per_period,
-      _ => n_obs,
+    let sub_steps = match style {
+      KnockInStyle::Continuous => self.steps_per_period,
+      _ => 1,
     };
-    let mut all_z = vec![0.0_f64; n_paths * max_normals_per_path];
-    let seed = self.seed.clone();
-    SimdNormal::<f64>::new(0.0, 1.0)
-      .seeded(&seed)
-      .fill_slice(&mut all_z);
+    let mut previous = 0.0;
+    let schedule = ndarray::Array1::from_iter(times.iter().map(|&t| {
+      let dt = (t - previous) / sub_steps as f64;
+      previous = t;
+      let drift = (r - q - 0.5 * self.sigma * self.sigma) * dt;
+      (drift, self.sigma * dt.sqrt(), (-r * t).exp())
+    }));
+    let maturity_discount = schedule[n_obs - 1].2;
 
-    let payoff_of = |p: usize| -> f64 {
-      {
-        let z_path = &all_z[p * max_normals_per_path..(p + 1) * max_normals_per_path];
-        let mut z_idx = 0_usize;
-        let mut s_prev = s0;
-        let mut t_prev = 0.0;
-        let mut pv: f64 = 0.0;
-        let mut missed_coupons: f64 = 0.0;
-        let mut autocalled = false;
-        let mut breached_ki = false;
-        let mut s_at_t: f64 = 0.0;
-
-        for i in 0..n_obs {
-          let t_i = times[i];
-          let dt = t_i - t_prev;
-          // sub-grid for continuous KI monitoring; otherwise one big step
-          let sub_steps = match style {
-            KnockInStyle::Continuous => steps_per_period,
-            _ => 1,
-          };
-          let dt_sub = dt / sub_steps as f64;
-          let drift = (r - q - 0.5 * self.sigma * self.sigma) * dt_sub;
-          let vol = self.sigma * dt_sub.sqrt();
-          let mut s_curr = s_prev;
-          for _ in 0..sub_steps {
-            let z = z_path[z_idx];
-            z_idx += 1;
-            s_curr *= (drift + vol * z).exp();
-            if matches!(style, KnockInStyle::Continuous) && s_curr <= ki_b {
-              breached_ki = true;
-            }
+    par_estimate_normals(self.n_paths, n_obs * sub_steps, 1.0, &self.seed, |path| {
+      let mut spot = s;
+      let mut pv = 0.0;
+      let mut missed = 0.0;
+      let mut breached = false;
+      for (&(drift, vol, discount), draws) in schedule.iter().zip(path.chunks_exact(sub_steps)) {
+        for &z in draws {
+          spot *= (drift + vol * z).exp();
+          if matches!(style, KnockInStyle::Continuous) && spot <= ki_b {
+            breached = true;
           }
-          if matches!(style, KnockInStyle::Discrete) && s_curr <= ki_b {
-            breached_ki = true;
-          }
-          s_at_t = s_curr;
-          // Autocall check
-          if s_curr >= auto_b {
-            let cf = notional * (1.0 + coupon + missed_coupons);
-            pv += cf * (-r * t_i).exp();
-            autocalled = true;
-            break;
-          }
-          // Coupon barrier
-          if s_curr >= coup_b {
-            let cf = notional * (coupon + if memory { missed_coupons } else { 0.0 });
-            pv += cf * (-r * t_i).exp();
-            missed_coupons = 0.0;
-          } else if memory {
-            missed_coupons += coupon;
-          }
-          s_prev = s_curr;
-          t_prev = t_i;
         }
-        if !autocalled {
-          if matches!(style, KnockInStyle::EuropeanAtMaturity) && s_at_t <= ki_b {
-            breached_ki = true;
-          }
-          let t_mat = times[n_obs - 1];
-          let principal = if breached_ki {
-            notional * (s_at_t / s0)
-          } else {
-            notional
-          };
-          pv += principal * (-r * t_mat).exp();
+        if matches!(style, KnockInStyle::Discrete) && spot <= ki_b {
+          breached = true;
         }
-        pv
+        if spot >= auto_b {
+          return pv + notional * (1.0 + coupon + missed) * discount;
+        }
+        if spot >= coup_b {
+          pv += notional * (coupon + missed) * discount;
+          missed = 0.0;
+        } else if memory {
+          missed += coupon;
+        }
       }
-    };
-    par_estimate(n_paths, 1.0, payoff_of)
+      if matches!(style, KnockInStyle::EuropeanAtMaturity) && spot <= ki_b {
+        breached = true;
+      }
+      let principal = if breached {
+        notional * (spot / s)
+      } else {
+        notional
+      };
+      pv + principal * maturity_discount
+    })
   }
 }
 

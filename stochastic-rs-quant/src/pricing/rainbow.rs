@@ -20,17 +20,14 @@ use ndarray::ArrayView1;
 use owens_t::biv_norm;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::linalg::spd_cholesky_lower;
-use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 use crate::QuantError;
 use crate::error::check_grid_shape;
 use crate::pricing::digital::expired;
 use crate::pricing::mc_stats::off_domain;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_normals;
 use crate::pricing::mc_stats::pathless;
 use crate::pricing::spread::assert_two_asset_model;
 use crate::traits::RealExt;
@@ -52,13 +49,17 @@ impl RainbowPayoff {
   /// The payoff on one terminal-price vector, NaN if a leg is (`f64::max` would price `CallOnMax`
   /// on `[120, NaN, 90]` at `20.0`); an empty slice gives `0.0`, which no Monte Carlo call reaches.
   pub fn evaluate(&self, prices: &[f64], k: f64) -> f64 {
-    let max_p = f64::max_or_nan_fold(prices.iter().copied());
-    let min_p = f64::min_or_nan_fold(prices.iter().copied());
+    self.evaluate_prices(prices.iter().copied(), k)
+  }
+
+  fn evaluate_prices(self, prices: impl Iterator<Item = f64>, k: f64) -> f64 {
+    let extreme = match self {
+      Self::CallOnMax | Self::PutOnMax => f64::max_or_nan_fold(prices),
+      Self::CallOnMin | Self::PutOnMin => f64::min_or_nan_fold(prices),
+    };
     match self {
-      RainbowPayoff::CallOnMax => (max_p - k).max_or_nan(0.0),
-      RainbowPayoff::CallOnMin => (min_p - k).max_or_nan(0.0),
-      RainbowPayoff::PutOnMax => (k - max_p).max_or_nan(0.0),
-      RainbowPayoff::PutOnMin => (k - min_p).max_or_nan(0.0),
+      Self::CallOnMax | Self::CallOnMin => (extreme - k).max_or_nan(0.0),
+      Self::PutOnMax | Self::PutOnMin => (k - extreme).max_or_nan(0.0),
     }
   }
 }
@@ -296,34 +297,21 @@ impl<S: SeedExt> McRainbowPricer<S> {
     let l: Array2<f64> = spd_cholesky_lower(self.rho.view()).expect(
       "correlation matrix must be positive definite — call try_price() to handle this gracefully",
     );
-    let drifts: Vec<f64> = (0..n_assets)
-      .map(|i| (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau)
-      .collect();
-    let vols: Vec<f64> = (0..n_assets).map(|i| self.sigma[i] * tau.sqrt()).collect();
-    let n_paths = self.n_paths;
+    let drifts = Array1::from_shape_fn(n_assets, |i| {
+      (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau
+    });
+    let vols = Array1::from_shape_fn(n_assets, |i| self.sigma[i] * tau.sqrt());
 
-    let mut all_z = vec![0.0_f64; n_paths * n_assets];
-    let seed = self.seed.clone();
-    SimdNormal::<f64>::new(0.0, 1.0)
-      .seeded(&seed)
-      .fill_slice(&mut all_z);
-
-    let payoff_of = |p: usize| -> f64 {
-      let z = &all_z[p * n_assets..(p + 1) * n_assets];
-      let mut zc = vec![0.0_f64; n_assets];
-      for i in 0..n_assets {
-        let mut acc = 0.0;
+    par_estimate_normals(self.n_paths, n_assets, (-r * tau).exp(), &self.seed, |z| {
+      let prices = (0..n_assets).map(|i| {
+        let mut correlated = 0.0;
         for j in 0..=i {
-          acc += l[[i, j]] * z[j];
+          correlated += l[[i, j]] * z[j];
         }
-        zc[i] = acc;
-      }
-      let s_t: Vec<f64> = (0..n_assets)
-        .map(|i| s[i] * (drifts[i] + vols[i] * zc[i]).exp())
-        .collect();
-      self.payoff.evaluate(&s_t, k)
-    };
-    par_estimate(n_paths, (-r * tau).exp(), payoff_of)
+        s[i] * (drifts[i] + vols[i] * correlated).exp()
+      });
+      self.payoff.evaluate_prices(prices, k)
+    })
   }
 }
 

@@ -11,9 +11,6 @@
 
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::special::norm_cdf;
 use stochastic_rs_stochastic::mc::McEstimate;
 
@@ -22,7 +19,7 @@ use crate::pricing::digital::expired;
 use crate::pricing::digital::not_positive;
 use crate::pricing::digital::vanilla_payoff;
 use crate::pricing::mc_stats::off_domain;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_normals;
 use crate::pricing::mc_stats::pathless;
 use crate::traits::RealExt;
 
@@ -225,21 +222,14 @@ impl<S: SeedExt> McSpreadPricer<S> {
     let rho = self.rho;
     let sqrt_one_minus_rho2 = (1.0 - rho * rho).max(0.0).sqrt();
 
-    let mut all_z = vec![0.0_f64; self.n_paths * 2];
-    let seed = self.seed.clone();
-    SimdNormal::<f64>::new(0.0, 1.0)
-      .seeded(&seed)
-      .fill_slice(&mut all_z);
-
-    let payoff_of = |i: usize| -> f64 {
-      let z1 = all_z[2 * i];
-      let z2_indep = all_z[2 * i + 1];
+    par_estimate_normals(self.n_paths, 2, (-r * tau).exp(), &self.seed, |z| {
+      let z1 = z[0];
+      let z2_indep = z[1];
       let z2 = rho * z1 + sqrt_one_minus_rho2 * z2_indep;
       let s1_t = s1 * (drift1 + vol1 * z1).exp();
       let s2_t = s2 * (drift2 + vol2 * z2).exp();
       (phi * (s1_t - s2_t - k)).max_or_nan(0.0)
-    };
-    par_estimate(self.n_paths, (-r * tau).exp(), payoff_of)
+    })
   }
 
   /// Price the spread call $\max(S_1-S_2-K,0)$ at one query point.

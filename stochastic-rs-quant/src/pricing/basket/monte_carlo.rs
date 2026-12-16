@@ -185,6 +185,7 @@ impl<S: SeedExt> McBasketPricer<S> {
     par_estimate_draws(
       n_paths,
       n_assets,
+      32,
       (-r * tau).exp(),
       |out| normal.fill_slice(out),
       payoff,
