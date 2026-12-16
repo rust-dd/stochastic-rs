@@ -311,32 +311,35 @@ fn invert_spd<T: SimdFloatExt>(a: &Array2<T>) -> Option<Array2<T>> {
   Some(inverse_from_factor(&cholesky_lower(a).ok()?))
 }
 
-/// `(L·Lᵀ)⁻¹` for a lower-triangular `L` with a positive diagonal, one column of the identity at a
-/// time.
+/// All right-hand sides of L Y = I and Lᵀ X = Y share the output. Updating a whole row at
+/// once preserves each column's subtraction order and makes the columns contiguous.
 fn inverse_from_factor<T: SimdFloatExt>(l: &Array2<T>) -> Array2<T> {
   let n = l.nrows();
-  let mut inv = Array2::<T>::zeros((n, n));
-  for col in 0..n {
-    let mut y = vec![T::zero(); n];
-    let mut x = vec![T::zero(); n];
-    // L · y = e_col
-    for i in 0..n {
-      let mut s = if i == col { T::one() } else { T::zero() };
-      for k in 0..i {
-        s -= l[[i, k]] * y[k];
+  let mut inv = Array2::<T>::eye(n);
+  let rows = inv.as_slice_mut().expect("row-major identity");
+  for i in 0..n {
+    let (above, rest) = rows.split_at_mut(i * n);
+    let dst = &mut rest[..n];
+    for (k, src) in above.chunks_exact(n).enumerate() {
+      let a = l[[i, k]];
+      for (v, &x) in dst.iter_mut().zip(src) {
+        *v -= a * x;
       }
-      y[i] = s / l[[i, i]];
     }
-    // Lᵀ · x = y  (back substitution).
-    for i in (0..n).rev() {
-      let mut s = y[i];
-      for k in (i + 1)..n {
-        s -= l[[k, i]] * x[k];
+    for v in dst {
+      *v = *v / l[[i, i]];
+    }
+  }
+  for i in (0..n).rev() {
+    let (dst, below) = rows[i * n..].split_at_mut(n);
+    for (k, src) in below.chunks_exact(n).enumerate() {
+      let a = l[[i + 1 + k, i]];
+      for (v, &x) in dst.iter_mut().zip(src) {
+        *v -= a * x;
       }
-      x[i] = s / l[[i, i]];
     }
-    for i in 0..n {
-      inv[[i, col]] = x[i];
+    for v in dst {
+      *v = *v / l[[i, i]];
     }
   }
   inv
@@ -351,6 +354,91 @@ mod tests {
   use super::*;
 
   const SEEDS: [u64; 3] = [2718, 999, 42];
+
+  fn check_dispatch<T: SimdFloatExt>(p: usize) {
+    let v = Array2::from_shape_fn((p, p), |(i, j)| {
+      T::from_f64_fast(if i == j { 2.0 } else { 0.125 })
+    });
+    let l = cholesky_lower(&v).unwrap();
+    let law = SimdWishart::new(T::from_usize_(2 * p), v);
+    let mut draws = law.seeded(&Deterministic::new(42));
+    let mut replay = draws.clone();
+    let (law, src) = replay.parts_mut();
+    let mut a = Array2::zeros((p, p));
+    for (j, diag) in law.diag.iter().enumerate() {
+      a[[j, j]] = src.chi2(diag, j).sqrt();
+      for i in j + 1..p {
+        a[[i, j]] = src.normal();
+      }
+    }
+    let m = Array2::from_shape_fn((p, p), |(i, j)| {
+      (j..=i).map(|k| l[[i, k]] * a[[k, j]]).sum::<T>()
+    });
+    let x = draws.sample();
+    for ((i, j), &actual) in x.indexed_iter() {
+      let expected = (0..=i.min(j)).map(|k| m[[i, k]] * m[[j, k]]).sum::<T>();
+      let scale = (x[[i, i]] * x[[j, j]]).sqrt();
+      let tol = T::from_usize_(4 * p) * T::machine_epsilon() * scale;
+      assert!((actual - expected).abs() <= tol, "p={p}, ({i}, {j})");
+    }
+    if p >= TILED_MIN_DIM {
+      let tiled = T::tiled_product(&law.chol, &a);
+      if !p.is_multiple_of(8) {
+        assert!(tiled.is_none());
+      }
+      if let Some(product) = tiled {
+        assert_eq!(x, product);
+      }
+    }
+  }
+
+  #[test]
+  fn wishart_dispatch_matches_scalar_products() {
+    for p in [63, 64, 65, 72, 80, 95, 96, 97] {
+      check_dispatch::<f32>(p);
+      check_dispatch::<f64>(p);
+    }
+  }
+
+  fn check_inverse<T: SimdFloatExt>(p: usize) {
+    let v = Array2::from_shape_fn((p, p), |(i, j)| {
+      T::from_f64_fast(if i == j { 1.0 } else { 0.0625 })
+    });
+    let mut stream = SimdWishart::new(T::from_usize_(3 * p), v).seeded(&Deterministic::new(42));
+    let x = stream.clone().sample();
+    let inv = stream.sample_inverse().unwrap();
+    let l = cholesky_lower(&x).unwrap();
+    let tol = T::from_usize_(8 * p) * T::machine_epsilon();
+    let residual = x.dot(&inv) - Array2::eye(p);
+    for j in 0..p {
+      // The independent column solve must round exactly as the row update for each RHS.
+      let mut col = ndarray::Array1::<T>::zeros(p);
+      col[j] = T::one();
+      for i in 0..p {
+        let v = (0..i).fold(col[i], |v, k| v - l[[i, k]] * col[k]);
+        col[i] = v / l[[i, i]];
+      }
+      for i in (0..p).rev() {
+        let v = (i + 1..p).fold(col[i], |v, k| v - l[[k, i]] * col[k]);
+        col[i] = v / l[[i, i]];
+        assert_eq!(
+          inv[[i, j]].to_f64().unwrap().to_bits(),
+          col[i].to_f64().unwrap().to_bits()
+        );
+        assert!(residual[[i, j]].abs() <= tol);
+        let scale = (inv[[i, i]] * inv[[j, j]]).sqrt();
+        assert!((inv[[i, j]] - inv[[j, i]]).abs() <= tol * scale);
+      }
+    }
+  }
+
+  #[test]
+  fn inverse_wishart_matches_column_solves_and_identity() {
+    for p in [1, 3, 16, 63, 64, 65, 97] {
+      check_inverse::<f32>(p);
+      check_inverse::<f64>(p);
+    }
+  }
 
   /// Wishart samples are symmetric positive semi-definite.
   #[test]
