@@ -73,78 +73,66 @@ impl<T: FloatExt> Mlmc<T> {
   where
     F: Fn(usize, usize) -> Array1<T>,
   {
-    let two = T::from_f64_fast(2.0);
-    let draw_initial = |level: usize| {
-      let mut acc = Welford::default();
-      acc.extend(level_sampler(level, self.n0));
-      acc
-    };
+    self.estimate_iter(level_sampler)
+  }
 
+  /// As [`estimate`](Self::estimate), consuming each level in draw order. A lazy iterator can
+  /// generate the coupled differences without allocating an array of all requested samples.
+  pub fn estimate_iter<I: IntoIterator<Item = T>>(
+    &self,
+    mut level_sampler: impl FnMut(usize, usize) -> I,
+  ) -> MlmcResult<T> {
+    let two = T::from_f64_fast(2.0);
+    let inv_eps_sq = T::one() / (self.epsilon * self.epsilon);
+    let initial = |level: usize, samples: I| {
+      let mut acc = Welford::default();
+      acc.extend(samples);
+      (acc, two.powi(level as i32))
+    };
     let mut l = self.l_min;
-    // Initial samples at each level
-    let mut levels = (0..=l).map(&draw_initial).collect::<Vec<_>>();
+    let mut levels = (0..=l)
+      .map(|level| initial(level, level_sampler(level, self.n0)))
+      .collect::<Vec<_>>();
 
     for _ in 0..20 {
-      // Variance estimates V_l
-      let var_l = level_variances::<T>(&levels);
-
-      // Cost model: C_l = 2^l (Euler-Maruyama steps per sample)
-      let cost_l: Vec<T> = (0..=l).map(|i| two.powi(i as i32)).collect();
-
-      // Optimal allocation: N_l = ⌈2ε⁻² · √(V_l/C_l) · Σ√(V_l·C_l)⌉
-      let sum_sqrt_vc: T = var_l
+      // The global factor must use the variance estimates before any level is topped up.
+      let sum_sqrt_vc = levels
         .iter()
-        .zip(&cost_l)
-        .map(|(&v, &c)| (v * c).sqrt())
-        .sum();
-      let inv_eps_sq = T::one() / (self.epsilon * self.epsilon);
-      let optimal: Vec<usize> = var_l
-        .iter()
-        .zip(&cost_l)
-        .map(|(&v, &c)| {
-          let n_opt = two * inv_eps_sq * (v / c).sqrt() * sum_sqrt_vc;
-          n_opt.to_f64().unwrap().ceil().max(1.0) as usize
-        })
-        .collect();
-
-      // Generate additional samples where needed
+        .map(|(acc, cost)| (T::from_f64_fast(acc.sample_variance()) * *cost).sqrt())
+        .sum::<T>();
       let mut converged = true;
-      for (level, acc) in levels.iter_mut().enumerate() {
-        if optimal[level] > acc.count() {
-          acc.extend(level_sampler(level, optimal[level] - acc.count()));
+      for (level, (acc, cost)) in levels.iter_mut().enumerate() {
+        let v = T::from_f64_fast(acc.sample_variance());
+        let target = two * inv_eps_sq * (v / *cost).sqrt() * sum_sqrt_vc;
+        let optimal = target.to_f64().unwrap().ceil().max(1.0) as usize;
+        if optimal > acc.count() {
+          acc.extend(level_sampler(level, optimal - acc.count()));
           converged = false;
         }
       }
 
       if converged {
-        // Bias check: remaining bias ≈ |E[Y_L]| should be < ε/√2
-        let mean_last = T::from_f64_fast(levels[l].mean().abs());
+        let mean_last = T::from_f64_fast(levels[l].0.mean().abs());
         if mean_last > self.epsilon / two.sqrt() && l < self.l_max {
           l += 1;
-          levels.push(draw_initial(l));
+          levels.push(initial(l, level_sampler(l, self.n0)));
         } else {
           break;
         }
       }
     }
 
-    // Final estimate: sum of level means
-    let mean = T::from_f64_fast(levels.iter().map(Welford::mean).sum::<f64>());
-
+    let mean = T::from_f64_fast(levels.iter().map(|(acc, _)| acc.mean()).sum::<f64>());
     MlmcResult {
       mean,
       n_levels: l + 1,
-      samples_per_level: levels.iter().map(Welford::count).collect(),
-      variance_per_level: level_variances(&levels),
+      samples_per_level: levels.iter().map(|(acc, _)| acc.count()).collect(),
+      variance_per_level: levels
+        .iter()
+        .map(|(acc, _)| T::from_f64_fast(acc.sample_variance()))
+        .collect(),
     }
   }
-}
-
-fn level_variances<T: FloatExt>(levels: &[Welford]) -> Vec<T> {
-  levels
-    .iter()
-    .map(|acc| T::from_f64_fast(acc.sample_variance()))
-    .collect()
 }
 
 #[cfg(test)]
@@ -179,6 +167,25 @@ mod tests {
       delta_sq * n / (n - 1.0)
     } else {
       delta_sq * (n + 1.0) / n
+    }
+  }
+
+  #[test]
+  fn lazy_differences_keep_the_allocation_and_draw_order() {
+    for epsilon in [0.05, 0.01] {
+      let mlmc = Mlmc::new(epsilon, 2, 4, 64);
+      let expected = mlmc.estimate(alternating_levels(10.0));
+      let mut drawn = [0; 5];
+      let actual = mlmc.estimate_iter(|level, n| {
+        let start = drawn[level];
+        drawn[level] += n;
+        let delta = (0.25 * 0.5f64.powi(level as i32)).sqrt();
+        let base = if level == 0 { 10.0 } else { 0.0 };
+        (start..start + n).map(move |k| base + if k % 2 == 0 { delta } else { -delta })
+      });
+      assert_eq!(actual.samples_per_level, expected.samples_per_level);
+      assert_eq!(actual.variance_per_level, expected.variance_per_level);
+      assert_eq!(actual.mean, expected.mean);
     }
   }
 

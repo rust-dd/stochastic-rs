@@ -12,13 +12,17 @@ mod chunks;
 pub(crate) mod history;
 mod markers;
 
+pub(crate) use chunks::TerminalSampler;
+pub(crate) use chunks::batched_terminals;
 pub(crate) use chunks::chunk_count;
 pub(crate) use chunks::chunk_lens;
-pub(crate) use chunks::gather_step;
+pub(crate) use chunks::gather_steps;
 pub(crate) use chunks::normal_terminals;
 pub(crate) use chunks::sample_map_chunked;
 pub(crate) use chunks::sample_par_chunked;
 pub(crate) use chunks::terminal_chunks;
+pub(crate) use chunks::terminal_estimate;
+pub(crate) use chunks::terminal_tail;
 pub(crate) use chunks::try_sample_par_chunked;
 pub use markers::ComplexPathOutput;
 pub use markers::CurveOutput;

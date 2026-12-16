@@ -20,6 +20,9 @@ use stochastic_rs::stochastic::volatility::heston2d::Heston2D;
 use stochastic_rs::traits::FloatExt;
 use stochastic_rs::traits::ProcessExt;
 
+#[path = "sampler_compare/cpu.rs"]
+mod cpu;
+
 fn gbm(n: usize) -> Gbm<f64, Unseeded> {
   Gbm::<f64, _>::new(0.05, 0.2, n, 1.0, Some(1.0), Unseeded)
 }
@@ -62,7 +65,7 @@ fn bench_terminal_tails(c: &mut Criterion) {
     .sample_size(20)
     .measurement_time(std::time::Duration::from_secs(2))
     .warm_up_time(std::time::Duration::from_millis(500));
-  for m in [511, 512, 513, 4096] {
+  for m in [448, 479, 480, 511, 512, 513, 4096] {
     let model = Gbm::<f64, _>::new(0.05, 0.2, 257, 100.0, None, Deterministic::new(42));
     let batched = model.clone();
     group.bench_function(BenchmarkId::new("sample_map", m), |b| {
@@ -158,6 +161,10 @@ criterion_group!(
   benches,
   bench_compare,
   bench_terminal_tails,
-  bench_collection
+  bench_collection,
+  cpu::terminals,
+  cpu::correlated,
+  cpu::solvers,
+  cpu::mlmc
 );
 criterion_main!(benches);

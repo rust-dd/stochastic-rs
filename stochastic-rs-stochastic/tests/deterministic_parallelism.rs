@@ -6,8 +6,11 @@ use rayon::ThreadPoolBuilder;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_stochastic::diffusion::cir::Cir;
 use stochastic_rs_stochastic::diffusion::gbm::Gbm;
+use stochastic_rs_stochastic::diffusion::gbm_log::GbmLog;
 use stochastic_rs_stochastic::diffusion::ou::Ou;
 use stochastic_rs_stochastic::jump::cgmy::Cgmy;
+use stochastic_rs_stochastic::mc::Welford;
+use stochastic_rs_stochastic::params::Drift;
 use stochastic_rs_stochastic::params::VarianceBoundary;
 use stochastic_rs_stochastic::traits::FloatExt;
 use stochastic_rs_stochastic::traits::ProcessExt;
@@ -358,7 +361,7 @@ fn terminal_replay<T: FloatExt>() {
     let last = |path: &Array1<T>| path[n - 1];
     let last_spot = |path: &[Array1<T>; 2]| last(&path[0]);
     let counts: &[usize] = if n == 34 {
-      &[0, 1, 511, 512, 513, 977, 1024]
+      &[0, 1, 448, 479, 480, 511, 512, 513, 977, 1024]
     } else {
       &[513]
     };
@@ -369,6 +372,30 @@ fn terminal_replay<T: FloatExt>() {
           assert_eq!(x, y, "path {i} of {m}, grid {n}");
         }
       };
+      let log = GbmLog::new(Drift::Mu(f(0.05)), f(0.2), n, f(100.0), None, seed());
+      let mapped = log.clone();
+      check(log.sample_terminal(m), mapped.sample_map(m, last));
+      assert_eq!(log.sample(), mapped.sample());
+      for sigma in [0.2, 1.0] {
+        let qe = Heston::new(
+          f(100.0),
+          f(0.04),
+          f(2.0),
+          f(0.04),
+          f(sigma),
+          f(-0.7),
+          f(0.03),
+          n,
+          None,
+          HestonPow::Sqrt,
+          VarianceBoundary::Absorption,
+          seed(),
+        )
+        .qe();
+        let mapped = qe.clone();
+        check(qe.sample_terminal_spot(m), mapped.sample_map(m, last_spot));
+        assert_eq!(qe.sample(), mapped.sample());
+      }
       check(g.clone().sample_terminal(m), g.clone().sample_map(m, last));
       check(
         ou.clone().sample_terminal(m),
@@ -459,4 +486,39 @@ fn terminal_rates_match_the_euler_moments() {
     );
     check(cir.sample_terminal(paths), true);
   }
+}
+
+#[test]
+fn ordered_payoff_matches_materialized_draws_and_the_next_seed() {
+  let payoff = |s: f64| (s - 1.0).max(0.0) * (-0.05_f64).exp();
+  let run = |threads| {
+    ThreadPoolBuilder::new()
+      .num_threads(threads)
+      .build()
+      .unwrap()
+      .install(|| {
+        let mut results = Vec::new();
+        for m in [0, 1, 63, 65, 479, 480, 511, 513, 977, 65_537] {
+          let (draws, direct) = (gbm(SEED), gbm(SEED));
+          let mut stats = Welford::default();
+          stats.extend(draws.sample_terminal(m).into_iter().map(payoff));
+          let got = direct.estimate_terminal(m, payoff);
+          assert_eq!(draws.sample(), direct.sample());
+          assert_eq!(got.n_samples, m);
+          if m > 0 {
+            assert!((got.mean - stats.mean()).abs() < 1e-12);
+          } else {
+            assert!(got.mean.is_nan());
+          }
+          if m > 1 {
+            assert!((got.std_err - stats.std_err()).abs() < 1e-12);
+          } else {
+            assert!(got.std_err.is_nan());
+          }
+          results.push((got.mean.to_bits(), got.std_err.to_bits()));
+        }
+        results
+      })
+  };
+  assert_eq!(run(1), run(8));
 }

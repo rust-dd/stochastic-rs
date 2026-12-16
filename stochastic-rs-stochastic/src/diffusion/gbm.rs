@@ -27,8 +27,11 @@ use crate::traits::DistributionExt;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::TerminalSampler;
+use crate::traits::process::batched_terminals;
 use crate::traits::process::normal_terminals;
-use crate::traits::process::terminal_chunks;
+use crate::traits::process::terminal_estimate;
+use crate::traits::process::terminal_tail;
 
 #[derive(Debug, Clone)]
 pub struct Gbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -260,6 +263,22 @@ impl<T: FloatExt> GbmSampler<T> {
   }
 }
 
+impl<T: FloatExt> TerminalSampler<T> for GbmSampler<T> {
+  fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
+    let drift = T::splat(self.drift_scale);
+    let sigma = T::splat(self.diff_scale);
+    normal_terminals(
+      &mut self.normal,
+      self.n - 1,
+      len / 8,
+      self.x0,
+      |x, z| x + drift * x + sigma * x * z,
+      &mut emit,
+    );
+    terminal_tail(self, len % 8, emit, |path| *path.last().unwrap());
+  }
+}
+
 impl<T: FloatExt> crate::traits::Sealed for GbmSampler<T> {}
 
 impl<T: FloatExt> PathSampler<T> for GbmSampler<T> {
@@ -279,22 +298,16 @@ impl<T: FloatExt> PathSampler<T> for GbmSampler<T> {
 impl<T: FloatExt, S: SeedExt> Gbm<T, S> {
   /// Terminal Euler prices of `m` paths in `sample_map` order, on the same grid and seed stream.
   pub fn sample_terminal(&self, m: usize) -> Array1<T> {
-    terminal_chunks(
-      self,
-      m,
-      |path| path[self.n - 1],
-      |sampler, groups| {
-        let drift = T::splat(sampler.drift_scale);
-        let sigma = T::splat(sampler.diff_scale);
-        normal_terminals(
-          &mut sampler.normal,
-          sampler.n - 1,
-          groups,
-          sampler.x0,
-          |x, z| x + drift * x + sigma * x * z,
-        );
-      },
-    )
+    batched_terminals(self, m, |path| path[self.n - 1])
+  }
+
+  /// Mean and standard error of `payoff` on [`sample_terminal`](Self::sample_terminal) draws.
+  pub fn estimate_terminal(
+    &self,
+    m: usize,
+    payoff: impl Fn(T) -> T + Sync,
+  ) -> crate::mc::McEstimate<T> {
+    terminal_estimate(self, m, payoff)
   }
 
   fn terminal_lognormal_params(&self) -> Option<(f64, f64)> {
