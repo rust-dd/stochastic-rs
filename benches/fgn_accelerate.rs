@@ -5,10 +5,13 @@ mod gated {
 
   use criterion::BenchmarkId;
   use criterion::Criterion;
+  use criterion::Throughput;
   use criterion::criterion_group;
+  use stochastic_rs::simd_rng::Deterministic;
   use stochastic_rs::simd_rng::Unseeded;
   use stochastic_rs::stochastic::device::Accelerate;
   use stochastic_rs::stochastic::noise::fgn::Fgn;
+  use stochastic_rs::traits::FloatExt;
   use stochastic_rs::traits::ProcessExt;
 
   fn bench_single(c: &mut Criterion) {
@@ -65,7 +68,31 @@ mod gated {
     g.finish();
   }
 
-  criterion_group!(benches, bench_single, bench_batch);
+  fn bench_rows<T: FloatExt>(c: &mut Criterion) {
+    let mut group = c.benchmark_group(format!("AccelerateRows/{}", std::any::type_name::<T>()));
+    for (n, m) in [(1024, 65), (4096, 128)] {
+      group.throughput(Throughput::Elements((m * n) as u64));
+      let make =
+        || Fgn::new(T::from_f64_fast(0.7), n, None, Deterministic::new(73)).on::<Accelerate>();
+      let copied = make();
+      let borrowed = make();
+      group.bench_function(BenchmarkId::new("copied", n), |b| {
+        b.iter(|| copied.sample_map(m, |row| row[n - 1]))
+      });
+      group.bench_function(BenchmarkId::new("borrowed", n), |b| {
+        b.iter(|| borrowed.sample_map_view(m, |row| row[n - 1]))
+      });
+    }
+    group.finish();
+  }
+
+  criterion_group!(
+    benches,
+    bench_rows::<f32>,
+    bench_rows::<f64>,
+    bench_single,
+    bench_batch
+  );
 }
 
 #[cfg(all(feature = "accelerate", target_os = "macos"))]
