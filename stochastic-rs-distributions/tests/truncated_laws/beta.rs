@@ -498,3 +498,13 @@ fn either_side_of_the_plain_bound() {
     }
   }
 }
+
+#[test]
+fn a_deep_density_minimum_keeps_the_direct_inverse() {
+  let law = tb(1e-13, 1e-13, 0.0, 1.0);
+  for steps in [1, 200, 980, 1024, 1800] {
+    let p = f64::from_bits(0.5_f64.to_bits() + steps);
+    let x = law.quantile(p).unwrap();
+    assert!((law.cdf(x).unwrap() - p).abs() <= 2.0 * f64::EPSILON);
+  }
+}

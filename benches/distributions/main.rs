@@ -479,6 +479,7 @@ criterion_group!(
   streams::bench_sampler_regimes,
   qmc::bench_points,
   heavy_tailed::bench_alpha_stable,
+  heavy_tailed::bench_stable_costs,
   heavy_tailed::bench_nig,
   heavy_tailed::bench_inverse_gauss,
   heavy_tailed::bench_gig,
