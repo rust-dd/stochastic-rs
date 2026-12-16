@@ -314,7 +314,9 @@ impl<T: FloatExt, S: SeedExt> SabrSampler<T, S> {
     if self.n == 0 {
       return;
     }
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut f_[1..], &mut v[1..]);
 
     f_[0] = self.f0;
     v[0] = self.alpha0;
@@ -322,10 +324,9 @@ impl<T: FloatExt, S: SeedExt> SabrSampler<T, S> {
     for i in 1..self.n {
       let f_prev = f_[i - 1].max(T::zero());
       let v_prev = v[i - 1].max(T::zero());
-      f_[i] = f_[i - 1] + v_prev * f_prev.powf(self.beta) * cgn1[i - 1];
+      f_[i] = f_[i - 1] + v_prev * f_prev.powf(self.beta) * f_[i];
       // Exact step for dα = ν α dW preserves non-negativity.
-      v[i] =
-        v_prev * (self.nu * cgn2[i - 1] - T::from_f64_fast(0.5) * self.nu.powi(2) * self.dt).exp();
+      v[i] = v_prev * (self.nu * v[i] - T::from_f64_fast(0.5) * self.nu.powi(2) * self.dt).exp();
     }
   }
 }

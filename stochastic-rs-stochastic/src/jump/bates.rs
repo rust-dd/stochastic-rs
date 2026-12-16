@@ -66,8 +66,7 @@ where
   pub t: Option<T>,
   /// How a negative square-root state is treated after a step; Feller's condition is not required.
   pub boundary: VarianceBoundary,
-  /// Correlated-Gaussian generator of the price/variance diffusion; the sampler drives it through
-  /// `cgns.sample_impl(&self.seed)`, so its own `Unseeded` seed is never read.
+  /// The sampler supplies the diffusion seed when filling both output tails.
   cgns: Cgns<T>,
   jumps: JumpDriver<D, S>,
   /// The diffusion's seed; the jumps draw from a child of it taken at construction.

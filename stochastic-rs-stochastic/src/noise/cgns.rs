@@ -223,6 +223,39 @@ mod tests {
   use super::*;
 
   #[test]
+  fn caller_owned_pairs_keep_within_factor_and_cross_factor_correlations() {
+    use stochastic_rs_core::simd_rng::Deterministic;
+
+    let n = 65_536;
+    let seed = Deterministic::new(73);
+    let mut draws = std::array::from_fn::<_, 4, _>(|_| Array1::<f64>::zeros(n));
+    for ([first, second], rho) in draws.as_chunks_mut::<2>().0.iter_mut().zip([-0.7, 0.3]) {
+      let model = Cgns::new(rho, n, Some(n as f64), Unseeded);
+      let expected = model.sample_impl(&seed.clone());
+      model.fill_increments(
+        &seed,
+        first.as_slice_mut().unwrap(),
+        second.as_slice_mut().unwrap(),
+      );
+      assert_eq!(first, &expected[0]);
+      assert_eq!(second, &expected[1]);
+    }
+    for (i, x) in draws.iter().enumerate() {
+      for (j, y) in draws.iter().enumerate().skip(i + 1) {
+        let target = match (i, j) {
+          (0, 1) => -0.7,
+          (2, 3) => 0.3,
+          _ => 0.0,
+        };
+        let x = x - x.mean().unwrap();
+        let y = y - y.mean().unwrap();
+        let corr = x.dot(&y) / (x.dot(&x) * y.dot(&y)).sqrt();
+        assert!((corr - target).abs() < 0.025, "pair {i}/{j}: {corr}");
+      }
+    }
+  }
+
+  #[test]
   #[should_panic(
     expected = "rho must satisfy `(-T::one()..=T::one()).contains(&rho)`, got rho = 1.5"
   )]
