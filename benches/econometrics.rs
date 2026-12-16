@@ -166,7 +166,7 @@ fn bench_series(c: &mut Criterion) {
     });
   }
   let kde = GaussianKde::new(x.view(), 0.13).unwrap();
-  for m in [16, 64, 512] {
+  for m in [16, 64, 256, 512] {
     let q = Array1::linspace(-4.0, 4.0, m);
     group.bench_function(format!("kde_4096_{m}"), |b| {
       b.iter(|| kde.evaluate_array(black_box(q.view())))

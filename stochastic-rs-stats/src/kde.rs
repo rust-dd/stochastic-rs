@@ -84,7 +84,12 @@ impl GaussianKde {
   /// assert_eq!(ys.len(), 50);
   /// ```
   pub fn evaluate_array(&self, x: ArrayView1<f64>) -> Array1<f64> {
-    if x.len() < 2 || x.len().saturating_mul(self.data.len()) < 262_144 {
+    // Small batches are sensitive to worker scheduling, especially on heterogeneous ARM cores.
+    #[cfg(target_arch = "aarch64")]
+    const MIN_TERMS: usize = 1 << 20;
+    #[cfg(not(target_arch = "aarch64"))]
+    const MIN_TERMS: usize = 1 << 18;
+    if x.len() < 2 || x.len().saturating_mul(self.data.len()) < MIN_TERMS {
       return x.mapv(|v| self.evaluate(v));
     }
     // Split only query points. Each density keeps the scalar summation order.
@@ -232,7 +237,7 @@ mod tests {
   #[test]
   fn parallel_queries_keep_scalar_densities_in_view_order() {
     let x = Array1::linspace(-1.0, 1.0, 513);
-    let queries = Array1::linspace(-6.0, 6.0, 2049);
+    let queries = Array1::linspace(-6.0, 6.0, 6145);
     for bandwidth in [0.01, 0.25, 0.5] {
       let kde = GaussianKde::new(x.slice(ndarray::s![..;-1]), bandwidth).unwrap();
       for v in [
@@ -245,7 +250,7 @@ mod tests {
           assert_eq!(y.to_bits(), kde.evaluate(q).to_bits());
         }
       }
-      let mass = kde.evaluate_array(queries.view()).sum() * (12.0 / 2048.0);
+      let mass = kde.evaluate_array(queries.view()).sum() * (12.0 / 6144.0);
       assert!((mass - 1.0).abs() < 1e-12);
     }
   }
