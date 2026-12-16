@@ -15,12 +15,14 @@ use stochastic_rs::quant::risk::CurveShift;
 use stochastic_rs::quant::risk::Scenario;
 use stochastic_rs::quant::risk::Shock;
 use stochastic_rs::quant::risk::StressTest;
+use stochastic_rs::quant::risk::VarMethod;
 use stochastic_rs::quant::risk::bucket_dv01;
 use stochastic_rs::quant::risk::gaussian_es;
 use stochastic_rs::quant::risk::gaussian_var;
 use stochastic_rs::quant::risk::historical_var;
 use stochastic_rs::quant::risk::max_drawdown;
 use stochastic_rs::quant::risk::var::PnlOrLoss;
+use stochastic_rs::quant::risk::var_es_levels;
 use stochastic_rs::quant::risk::xva::ExposureProfile;
 use stochastic_rs::quant::risk::xva::irs::HullWhiteSwapExposure;
 use stochastic_rs::simd_rng::Deterministic;
@@ -74,6 +76,20 @@ fn bench_es(c: &mut Criterion) {
   c.bench_function("risk_gaussian_es_100k", |b| {
     b.iter(|| std::hint::black_box(gaussian_es(pnl.view(), 0.975, PnlOrLoss::Pnl).unwrap()));
   });
+}
+
+fn bench_var_es_levels(c: &mut Criterion) {
+  let levels = array![0.975, 0.9, 0.99, 0.95, 0.999];
+  let mut group = c.benchmark_group("risk/var_es_levels");
+  for n in [1_001, 100_000] {
+    let pnl = pnl_samples(n, 0.0002, 0.01);
+    for method in [VarMethod::Historical, VarMethod::Gaussian] {
+      group.bench_function(BenchmarkId::new(method.to_string(), n), |b| {
+        b.iter(|| var_es_levels(pnl.view(), levels.view(), PnlOrLoss::Pnl, method).unwrap())
+      });
+    }
+  }
+  group.finish();
 }
 
 fn bench_drawdown(c: &mut Criterion) {
@@ -208,6 +224,7 @@ criterion_group!(
   bench_xva,
   bench_var,
   bench_es,
+  bench_var_es_levels,
   bench_drawdown,
   bench_bucket_dv01,
   bench_stress_test
