@@ -2,7 +2,6 @@
 //! Reference: Owen (2022), §1, DOI 10.1007/978-3-030-98319-2_4, arXiv:2008.08051.
 
 use ndarray::Array2;
-use ndarray::s;
 use stochastic_rs_distributions::qmc::SobolSeq;
 
 /// A power of two, so the net's coordinates are multiples of `1/QMC_POINTS` and the half-cell shift
@@ -13,9 +12,8 @@ pub(crate) const QMC_POINTS: usize = 4096;
 /// inputs alone, no coordinate is 0 or 1, and every column is the midpoint rule.
 pub(crate) fn sobol_points(dims: usize) -> Array2<f64> {
   let mut points = Array2::<f64>::zeros((QMC_POINTS, dims));
-  points
-    .slice_mut(s![1.., ..])
-    .assign(&SobolSeq::new(dims).sample::<f64>(QMC_POINTS - 1));
+  let flat = points.as_slice_mut().expect("contiguous output");
+  SobolSeq::new(dims).fill_from(0, &mut flat[dims..]);
   points.mapv_inplace(|w| w + 0.5 / QMC_POINTS as f64);
   points
 }

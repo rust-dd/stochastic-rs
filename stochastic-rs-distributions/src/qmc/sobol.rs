@@ -152,18 +152,6 @@ fn first_dimension() -> [u32; BITS] {
   v0
 }
 
-/// Unscrambled direction numbers of `n_dims` dimensions.
-fn direction_numbers(n_dims: usize) -> Vec<[u32; BITS]> {
-  assert!(
-    n_dims > 0 && n_dims <= MAX_DIMENSIONS,
-    "n_dims must satisfy `0 < n_dims <= {MAX_DIMENSIONS}`, got n_dims = {n_dims}"
-  );
-  let mut direction = Vec::with_capacity(n_dims);
-  direction.push(first_dimension());
-  direction.extend(rows(&TABLE, ROWS).take(n_dims - 1).map(|row| row.numbers));
-  direction
-}
-
 /// Matoušek's random linear scramble of one dimension: each direction number `v`, a column of the
 /// generating matrix, maps to `L v` over GF(2), `L` random unit lower-triangular.
 fn linear_scramble(direction: &mut [u32; BITS], rng: &mut SimdRng) {
@@ -189,7 +177,8 @@ fn linear_scramble(direction: &mut [u32; BITS], rng: &mut SimdRng) {
 #[derive(Debug, Clone)]
 pub struct SobolSeq {
   n_dims: usize,
-  direction: Vec<[u32; BITS]>,
+  // A Gray-code step reads one contiguous row across dimensions.
+  direction: Vec<u32>,
   shift: Vec<u32>,
 }
 
@@ -197,23 +186,33 @@ impl SobolSeq {
   /// Unscrambled Sobol generator for `n_dims` dimensions;
   /// panics unless `0 < n_dims <= MAX_DIMENSIONS`.
   pub fn new(n_dims: usize) -> Self {
-    let direction = direction_numbers(n_dims);
-    Self {
-      n_dims,
-      direction,
-      shift: vec![0; n_dims],
-    }
+    Self::build(n_dims, || None)
   }
 
   /// Owen-type scrambled Sobol generator (random linear scramble plus digital shift), reproducible
-  /// for a `Deterministic` seed; panics unless `0 < n_dims <= MAX_DIMENSIONS`.
+  /// for a `Deterministic` seed. Panics unless `0 < n_dims <= MAX_DIMENSIONS`.
   pub fn scrambled<S: SeedExt>(n_dims: usize, seed: &S) -> Self {
-    let mut direction = direction_numbers(n_dims);
-    let mut rng = SimdRng::from_seed(seed.next_seed());
-    let mut shift = Vec::with_capacity(n_dims);
-    for v in direction.iter_mut() {
-      linear_scramble(v, &mut rng);
-      shift.push(rng.next_u32());
+    Self::build(n_dims, || Some(SimdRng::from_seed(seed.next_seed())))
+  }
+
+  fn build(n_dims: usize, rng: impl FnOnce() -> Option<SimdRng>) -> Self {
+    assert!(
+      n_dims > 0 && n_dims <= MAX_DIMENSIONS,
+      "n_dims must satisfy `0 < n_dims <= {MAX_DIMENSIONS}`, got n_dims = {n_dims}"
+    );
+    let mut rng = rng();
+    let mut direction = vec![0; n_dims * BITS];
+    let mut shift = vec![0; n_dims];
+    let numbers = std::iter::once(first_dimension())
+      .chain(rows(&TABLE, ROWS).take(n_dims - 1).map(|row| row.numbers));
+    for (j, mut v) in numbers.enumerate() {
+      if let Some(rng) = &mut rng {
+        linear_scramble(&mut v, rng);
+        shift[j] = rng.next_u32();
+      }
+      for (row, value) in direction.chunks_exact_mut(n_dims).zip(v) {
+        row[j] = value;
+      }
     }
     Self {
       n_dims,
@@ -231,19 +230,48 @@ impl SobolSeq {
   ///
   /// Returns an `(n_points, n_dims)` array.
   pub fn sample<T: FloatExt>(&self, n_points: usize) -> Array2<T> {
-    let scale = T::from_f64_fast(1.0 / (1u64 << BITS) as f64);
     let mut out = Array2::<T>::zeros((n_points, self.n_dims));
-    let mut x = vec![0u32; self.n_dims];
+    self.fill_from(0, out.as_slice_mut().expect("contiguous output"));
+    out
+  }
 
-    for i in 0..n_points {
-      let c = ((i + 1) as u32).trailing_zeros() as usize;
-      for j in 0..self.n_dims {
-        x[j] ^= self.direction[j][c.min(BITS - 1)];
-        out[[i, j]] = T::from_f64_fast((x[j] ^ self.shift[j]) as f64) * scale;
+  /// Fill whole row-major points after skipping `offset` points of [`Self::sample`].
+  /// Panics on partial rows or index overflow. The 32-bit net repeats every 2³² points.
+  pub fn fill_from<T: FloatExt>(&self, offset: usize, out: &mut [T]) {
+    const BLOCK: usize = 64;
+    let d = self.n_dims;
+    super::check_block(offset, out.len(), d);
+    if out.is_empty() {
+      return;
+    }
+    let scale = T::from_f64_fast(1.0 / (1u64 << BITS) as f64);
+    for (tile, shift) in self.shift.chunks(BLOCK).enumerate() {
+      let start = tile * BLOCK;
+      let end = start + shift.len();
+      let mut state = [0u32; BLOCK];
+      let x = &mut state[..shift.len()];
+      x.copy_from_slice(shift);
+
+      // Recover the state just before this block directly from the Gray code of the skipped point.
+      let mut gray = offset as u32 ^ ((offset as u32) >> 1);
+      while gray != 0 {
+        let base = gray.trailing_zeros() as usize * d;
+        for (v, &dir) in x.iter_mut().zip(&self.direction[base + start..base + end]) {
+          *v ^= dir;
+        }
+        gray &= gray - 1;
+      }
+      for (i, row) in out.chunks_exact_mut(d).enumerate() {
+        let bit = ((offset + i + 1) as u32).trailing_zeros() as usize;
+        let base = bit.min(BITS - 1) * d;
+        let dirs = &self.direction[base + start..base + end];
+        let dest = &mut row[start..end];
+        for j in 0..x.len() {
+          x[j] ^= dirs[j];
+          dest[j] = T::from_f64_fast(x[j] as f64) * scale;
+        }
       }
     }
-
-    out
   }
 
   pub fn n_dims(&self) -> usize {
