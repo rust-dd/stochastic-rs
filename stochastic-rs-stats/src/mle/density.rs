@@ -14,11 +14,30 @@ pub(super) fn gaussian_pdf(x: f64, mean: f64, var: f64) -> f64 {
 /// The log of the normal density, finite in tails where the density underflows; NaN as
 /// [`gaussian_pdf`].
 pub(super) fn gaussian_ln_pdf(x: f64, mean: f64, var: f64) -> f64 {
-  if var.is_nan() || var <= 0.0 {
-    return f64::NAN;
+  GaussianLog::default().at(x, mean, var)
+}
+
+#[derive(Default)]
+struct GaussianLog {
+  variance: f64,
+  sigma: f64,
+  log_scale: f64,
+}
+
+impl GaussianLog {
+  #[inline]
+  fn at(&mut self, x: f64, mean: f64, var: f64) -> f64 {
+    if var.is_nan() || var <= 0.0 {
+      return f64::NAN;
+    }
+    if var != self.variance {
+      self.variance = var;
+      self.sigma = var.sqrt();
+      self.log_scale = 0.5 * (2.0 * PI * var).ln();
+    }
+    let z = (x - mean) / self.sigma;
+    -0.5 * z * z - self.log_scale
   }
-  let z = (x - mean) / var.sqrt();
-  -0.5 * z * z - 0.5 * (2.0 * PI * var).ln()
 }
 
 /// Transition-density approximation method.
@@ -73,18 +92,35 @@ impl DensityApprox {
   /// The log of [`density`](Self::density), formed in logs for a normal law and for Elerian's, so
   /// finite where the density underflows; `−∞` outside the support, NaN and panics as `density`.
   pub fn ln_density(&self, model: &dyn DiffusionModel, x0: f64, xt: f64, t0: f64, dt: f64) -> f64 {
-    if let Some((mean, var)) = self.normal_moments(model, x0, t0, dt) {
-      return gaussian_ln_pdf(xt, mean, var);
-    }
-    match self {
-      DensityApprox::Exact => model.exact_ln_density(x0, xt, t0, dt).expect(NO_EXACT),
-      DensityApprox::AitSahalia => Self::density_ait_sahalia(model, x0, xt, t0, dt).ln(),
-      DensityApprox::Elerian => Self::ln_density_milstein(model, x0, xt, t0, dt)
-        .unwrap_or_else(|| DensityApprox::Euler.ln_density(model, x0, xt, t0, dt)),
-      DensityApprox::Euler
-      | DensityApprox::Ozaki
-      | DensityApprox::ShojiOzaki
-      | DensityApprox::Kessler => unreachable!("a normal method returned above"),
+    self.log_steps(model, dt)(x0, xt, t0)
+  }
+
+  // Keep the normalizer for one path at one parameter vector. The variance may depend on x or t.
+  #[inline]
+  pub(super) fn log_steps(
+    self,
+    model: &dyn DiffusionModel,
+    dt: f64,
+  ) -> impl FnMut(f64, f64, f64) -> f64 + '_ {
+    let mut normal = GaussianLog::default();
+    move |x0, xt, t0| {
+      if matches!(self, DensityApprox::Euler) {
+        let (mean, var) = Self::moments_euler(model, x0, t0, dt);
+        return normal.at(xt, mean, var);
+      }
+      if let Some((mean, var)) = self.normal_moments(model, x0, t0, dt) {
+        return normal.at(xt, mean, var);
+      }
+      match self {
+        DensityApprox::Exact => model.exact_ln_density(x0, xt, t0, dt).expect(NO_EXACT),
+        DensityApprox::AitSahalia => Self::density_ait_sahalia(model, x0, xt, t0, dt).ln(),
+        DensityApprox::Elerian => Self::ln_density_milstein(model, x0, xt, t0, dt)
+          .unwrap_or_else(|| DensityApprox::Euler.ln_density(model, x0, xt, t0, dt)),
+        DensityApprox::Euler
+        | DensityApprox::Ozaki
+        | DensityApprox::ShojiOzaki
+        | DensityApprox::Kessler => unreachable!("a normal method returned above"),
+      }
     }
   }
 
@@ -106,6 +142,7 @@ impl DensityApprox {
   }
 
   /// Ref: Maruyama (1955)
+  #[inline]
   fn moments_euler(model: &dyn DiffusionModel, x0: f64, t0: f64, dt: f64) -> (f64, f64) {
     let mu = model.drift(x0, t0);
     let sig = model.diffusion(x0, t0);

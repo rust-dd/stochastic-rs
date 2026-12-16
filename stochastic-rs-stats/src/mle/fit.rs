@@ -250,10 +250,11 @@ pub fn fit_mle(
 
   model.set_params(&clamped);
 
+  let mut step = density.log_steps(model, dt);
   let mut log_lik = 0.0;
   for i in 1..sample.len() {
     let t0 = (i - 1) as f64 * dt;
-    log_lik += density.ln_density(model, sample[i - 1], sample[i], t0, dt);
+    log_lik += step(sample[i - 1], sample[i], t0);
   }
   // The search's penalty marks a point without a likelihood; an estimate there is no fit.
   if !log_lik.is_finite() {
