@@ -45,7 +45,7 @@ fn check_rejection_order<T: SimdFloatExt>() {
     let mut out = [T::nan(); 8];
     // SAFETY: zig_batch8 writes every lane and reads none.
     let dst = unsafe { stochastic_rs_core::simd_rng::as_uninit_mut(&mut out) };
-    zig_batch8::<T, _, false>(i32x8::new(hz), &fill, &mut actual, dst);
+    zig_batch8::<T, _, false>(i32x8::new(hz), &fill, &mut actual, dst.try_into().unwrap());
     for (i, h) in hz.into_iter().enumerate() {
       let layer = (h & 127) as usize;
       let z = if mask & (1 << i) != 0 {
