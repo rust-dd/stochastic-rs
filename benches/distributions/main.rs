@@ -36,6 +36,7 @@ use stochastic_rs::traits::RealExt;
 mod discrete;
 mod heavy_tailed;
 mod multivariate;
+mod qmc;
 mod streams;
 mod truncated;
 
@@ -476,6 +477,7 @@ criterion_group!(
   bench_uniform,
   streams::bench_uniform_streams,
   streams::bench_sampler_regimes,
+  qmc::bench_points,
   heavy_tailed::bench_alpha_stable,
   heavy_tailed::bench_nig,
   heavy_tailed::bench_inverse_gauss,
@@ -486,6 +488,7 @@ criterion_group!(
   discrete::bench_hypergeometric,
   discrete::bench_geometric,
   multivariate::bench_wishart,
+  multivariate::bench_cholesky_layouts,
   truncated::bench_truncated_exp,
   truncated::bench_truncated_gamma,
   truncated::bench_truncated_beta,
