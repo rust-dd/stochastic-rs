@@ -1,7 +1,7 @@
 //! Bates: Heston's square-root variance with compound-Poisson relative jumps in the spot.
 //!
 //! $$
-//! \begin{aligned}dS_t&=(r-r_f-\lambda k)S_tdt+\sqrt{v_t}S_t dW_t^S+(Y-1)S_{t^-}dN_t\\\\
+//! \begin{aligned}dS_t&=(r-r_f-\lambda k)S_tdt+\sqrt{v_t}S_t dW_t^S+(Y-1)S_{t^-}dN_t\\
 //! dv_t&=\kappa(\theta-v_t)dt+\sigma\sqrt{v_t}dW_t^v\end{aligned}
 //! $$
 //!
@@ -49,8 +49,7 @@ where
   v0: T,
   t: Option<T>,
   boundary: VarianceBoundary,
-  /// Correlated-Gaussian generator of the price/variance diffusion; the sampler drives it through
-  /// `cgns.sample_impl(&self.seed)`, so its own `Unseeded` seed is never read.
+  /// The sampler supplies the diffusion seed when filling both output tails.
   cgns: Cgns<T>,
   jumps: JumpDriver<D, S>,
   seed: S,
@@ -284,7 +283,7 @@ where
     self
   }
 
-  /// Controls negative Euler variance steps independently of the asset jumps.
+  /// Replace `boundary`.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

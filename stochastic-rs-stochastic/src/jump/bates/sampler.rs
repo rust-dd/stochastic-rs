@@ -134,7 +134,9 @@ where
       return;
     }
     let dt = self.dt;
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut s[1..], &mut v[1..]);
     s[0] = self.s0;
     v[0] = self.v0;
     let mut carried = v[0];
@@ -144,10 +146,9 @@ where
         for i in 1..self.n {
           let v_prev = self.boundary.observed(carried);
           let half_v = T::from_f64_fast(0.5) * v_prev;
-          let log_step =
-            (self.drift_c - half_v) * dt + v_prev.sqrt() * cgn1[i - 1] + jumps.next_sum();
+          let log_step = (self.drift_c - half_v) * dt + v_prev.sqrt() * s[i] + jumps.next_sum();
           s[i] = s[i - 1] * log_step.exp();
-          carried = self.variance_step(carried, v_prev, cgn2[i - 1]);
+          carried = self.variance_step(carried, v_prev, v[i]);
           v[i] = self.boundary.observed(carried);
         }
       }
@@ -163,9 +164,9 @@ where
           let v_prev = self.boundary.observed(carried);
           s[i] = s[i - 1]
             + self.drift_c * s[i - 1] * dt
-            + s[i - 1] * v_prev.sqrt() * cgn1[i - 1]
+            + s[i - 1] * v_prev.sqrt() * s[i]
             + s[i - 1] * jumps[i];
-          carried = self.variance_step(carried, v_prev, cgn2[i - 1]);
+          carried = self.variance_step(carried, v_prev, v[i]);
           v[i] = self.boundary.observed(carried);
         }
       }

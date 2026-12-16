@@ -210,3 +210,63 @@ fn steps_plus_one_points_end_exactly_at_t1() {
     }
   }
 }
+
+#[test]
+fn srk_strong_error_decreases_on_coupled_ou_paths() {
+  use ndarray::Array3;
+  use stochastic_rs_distributions::DistributionSampler;
+  use stochastic_rs_distributions::SimdDistribution;
+  use stochastic_rs_distributions::normal::SimdNormal;
+
+  let sde = Sde::new(
+    |x: &Array1<f64>, _| array![-x[0]],
+    |_, _| array![[1.0]],
+    NoiseModel::Gaussian,
+    None,
+  );
+  let x0 = array![1.0];
+  let paths = 256;
+  let error = |steps, rk4| {
+    let dt = 1.0 / steps as f64;
+    let seed = || Deterministic::new(73);
+    let law = SimdNormal::new(0.0, 1.0);
+    let mut normal = law.seeded(&seed());
+    let mut bridge = law.seeded(&Deterministic::new(123));
+    let mut incs = Array3::zeros((paths, steps, 1));
+    let method = if rk4 {
+      SdeMethod::SRK4
+    } else {
+      SdeMethod::SRK2
+    };
+    let gaussian = sde.solve(&x0, 0.0, 1.0, steps, paths, method, &seed());
+    // Conditional on ΔW, the OU innovation has coefficient (1−exp(−dt))/dt and
+    // independent residual variance (1−exp(−2dt))/2 − dt·coefficient².
+    let decay = (-dt).exp();
+    let weight = (1.0 - decay) / dt;
+    let residual = ((1.0 - decay * decay) * 0.5 - dt * weight * weight).sqrt();
+    let mut mse = 0.0;
+    for p in 0..paths {
+      let mut exact = x0[0];
+      for i in 0..steps {
+        let mut z = [0.0];
+        normal.fill_slice(&mut z);
+        let dw = z[0] * dt.sqrt();
+        incs[[p, i, 0]] = dw;
+        exact = decay * exact + weight * dw + residual * bridge.sample();
+      }
+      mse += (gaussian[[p, steps, 0]] - exact).powi(2);
+    }
+    let supplied = if rk4 {
+      sde.solve_srk4_fractional(&x0, 0.0, dt, &incs)
+    } else {
+      sde.solve_srk2_fractional(&x0, 0.0, dt, &incs)
+    };
+    assert_eq!(gaussian, supplied);
+    (mse / paths as f64).sqrt()
+  };
+  for rk4 in [false, true] {
+    let coarse = error(8, rk4);
+    let fine = error(32, rk4);
+    assert!(fine < coarse * 0.4, "coarse {coarse}, fine {fine}");
+  }
+}
