@@ -129,14 +129,27 @@ impl BrownianBridgeQmc {
   /// `n_paths` Brownian paths as an `(n_paths, steps)` array of levels
   /// $W_{t_1}, \ldots, W_{t_m}$.
   pub fn paths<T: FloatExt>(&self, n_paths: usize) -> Array2<T> {
-    let uniforms: Array2<f64> = self.sequence.sample(n_paths);
     let mut out = Array2::<T>::zeros((n_paths, self.steps));
+    if n_paths == 0 {
+      return out;
+    }
+
+    // Keep at most 32 KiB of uniforms, or one complete path for wider bridges.
+    let rows = n_paths.min((4096 / self.steps).max(1));
+    let mut uniforms = vec![0.0; rows * self.steps];
     let mut row = vec![0.0; self.steps];
-    for i in 0..n_paths {
-      let u = uniforms.row(i);
-      self.path_from_uniforms(u.as_slice().expect("contiguous row"), &mut row);
-      for j in 0..self.steps {
-        out[[i, j]] = T::from_f64_fast(row[j]);
+    let levels = out.as_slice_mut().expect("contiguous output");
+    for (i, chunk) in levels.chunks_mut(uniforms.len()).enumerate() {
+      let u = &mut uniforms[..chunk.len()];
+      self.sequence.fill_from(i * rows, u);
+      for (point, path) in u
+        .chunks_exact(self.steps)
+        .zip(chunk.chunks_exact_mut(self.steps))
+      {
+        self.path_from_uniforms(point, &mut row);
+        for (dst, &x) in path.iter_mut().zip(&row) {
+          *dst = T::from_f64_fast(x);
+        }
       }
     }
     out
@@ -160,6 +173,29 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  #[test]
+  fn chunked_bridges_match_whole_point_sets() {
+    for (steps, count) in [(7, 0), (1, 4097), (17, 487), (64, 129), (4097, 3)] {
+      for bridge in [
+        BrownianBridgeQmc::new(steps, 1.5),
+        BrownianBridgeQmc::scrambled(steps, 1.5, &Deterministic::new(31)),
+      ] {
+        let points = bridge.sequence.sample::<f64>(count);
+        let double = bridge.paths::<f64>(count);
+        let single = bridge.paths::<f32>(count);
+        assert_eq!(double.dim(), (count, steps));
+        let mut path = vec![0.0; steps];
+        for (i, point) in points.rows().into_iter().enumerate() {
+          bridge.path_from_uniforms(point.as_slice().unwrap(), &mut path);
+          for (j, &x) in path.iter().enumerate() {
+            assert_eq!(double[[i, j]].to_bits(), x.to_bits());
+            assert_eq!(single[[i, j]].to_bits(), (x as f32).to_bits());
+          }
+        }
+      }
+    }
+  }
 
   #[test]
   fn schedule_fills_the_endpoint_first_then_bisects() {

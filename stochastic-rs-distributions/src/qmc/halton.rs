@@ -49,12 +49,26 @@ impl HaltonSeq {
   /// origin skipped).
   pub fn sample<T: FloatExt>(&self, n_points: usize) -> Array2<T> {
     let mut out = Array2::<T>::zeros((n_points, self.n_dims));
-    for i in 0..n_points {
-      for j in 0..self.n_dims {
-        out[[i, j]] = T::from_f64_fast(van_der_corput(i + 1, PRIMES[j]));
+    self.fill_from(0, out.as_slice_mut().expect("contiguous output"));
+    out
+  }
+
+  /// Fill whole row-major points after skipping `offset` points of [`Self::sample`].
+  /// Panics on partial rows or index overflow. Offset zero starts at index one.
+  pub fn fill_from<T: FloatExt>(&self, offset: usize, out: &mut [T]) {
+    super::check_block(offset, out.len(), self.n_dims);
+    for (i, row) in out.chunks_exact_mut(self.n_dims).enumerate() {
+      let index = offset + i + 1;
+      // Bit reversal is exact through 53 digits. Beyond that, preserve digit-by-digit rounding.
+      row[0] = T::from_f64_fast(if (index as u64) <= 1u64 << 53 {
+        (index as u64).reverse_bits() as f64 * 2.0f64.powi(-64)
+      } else {
+        van_der_corput(index, 2)
+      });
+      for (value, &base) in row[1..].iter_mut().zip(&PRIMES[1..]) {
+        *value = T::from_f64_fast(van_der_corput(index, base));
       }
     }
-    out
   }
 
   /// Number of coordinates returned for each point of the sequence.
