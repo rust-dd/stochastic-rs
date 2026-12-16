@@ -95,7 +95,7 @@ fn level((&price, queue): (&Price, &VecDeque<Order>)) -> Level {
 pub struct OrderBook {
   bids: BTreeMap<Price, VecDeque<Order>>, // best bid = last key
   asks: BTreeMap<Price, VecDeque<Order>>, // best ask = first key
-  index: HashMap<u64, (Side, Price)>,     // id → (side, price) for O(1) cancel
+  index: HashMap<u64, (Side, Price)>,     // id → price level
   next_id: u64,
 }
 
@@ -107,89 +107,80 @@ impl OrderBook {
 
   /// A market order consuming liquidity until `size` fills or the contra side runs out; it never
   /// rests in the book.
-  pub fn execute_order(&mut self, side: Side, mut size: f64) -> Execution {
+  pub fn execute_order(&mut self, side: Side, size: f64) -> Execution {
+    self.match_order(side, size, None)
+  }
+
+  /// Cross at the resting prices, then queue any residual at the limit price.
+  pub fn add_order(&mut self, side: Side, price: f64, size: f64) -> Placement {
+    let key = Price::from(price);
+    let Execution {
+      order_id,
+      trades,
+      unfilled,
+    } = self.match_order(side, size, Some(key));
+    if unfilled > 0.0 {
+      let book = match side {
+        Side::Buy => &mut self.bids,
+        Side::Sell => &mut self.asks,
+      };
+      book.entry(key).or_default().push_back(Order {
+        id: order_id,
+        side,
+        price,
+        size: unfilled,
+        timestamp: SystemTime::now()
+          .duration_since(UNIX_EPOCH)
+          .unwrap_or(std::time::Duration::ZERO)
+          .as_micros(),
+      });
+      self.index.insert(order_id, (side, key));
+    }
+    Placement { order_id, trades }
+  }
+
+  fn match_order(&mut self, side: Side, mut size: f64, limit: Option<Price>) -> Execution {
     assert!(size > 0.0, "size must be positive");
     self.next_id += 1;
     let taker_id = self.next_id;
     let mut trades = Vec::new();
 
-    match side {
-      Side::Buy => {
-        let mut empty_prices = Vec::new();
-        let price_keys: Vec<Price> = self.asks.keys().copied().collect();
-        for ask_price in price_keys {
-          if size == 0.0 {
-            break;
-          }
-          if let Some(queue) = self.asks.get_mut(&ask_price) {
-            while size > 0.0 {
-              if let Some(maker) = queue.front_mut() {
-                let traded = size.min(maker.size);
-                size -= traded;
-                maker.size -= traded;
-                trades.push(Trade {
-                  taker_side: Side::Buy,
-                  price: maker.price,
-                  size: traded,
-                  taker_id,
-                  maker_id: maker.id,
-                });
-                if maker.size <= EPSILON {
-                  let maker_id = maker.id;
-                  queue.pop_front();
-                  self.index.remove(&maker_id);
-                }
-              } else {
-                break;
-              }
-            }
-            if queue.is_empty() {
-              empty_prices.push(ask_price);
-            }
-          }
-        }
-        for p in empty_prices {
-          self.asks.remove(&p);
+    while size > 0.0 {
+      let best = match side {
+        Side::Buy => self.asks.first_entry(),
+        Side::Sell => self.bids.last_entry(),
+      };
+      let Some(mut level) = best else {
+        break;
+      };
+      if limit.is_some_and(|price| match side {
+        Side::Buy => *level.key() > price,
+        Side::Sell => *level.key() < price,
+      }) {
+        break;
+      }
+      let queue = level.get_mut();
+      while size > 0.0 {
+        let Some(maker) = queue.front_mut() else {
+          break;
+        };
+        let traded = size.min(maker.size);
+        size -= traded;
+        maker.size -= traded;
+        trades.push(Trade {
+          taker_side: side,
+          price: maker.price,
+          size: traded,
+          taker_id,
+          maker_id: maker.id,
+        });
+        if maker.size <= EPSILON {
+          self.index.remove(&maker.id);
+          queue.pop_front();
         }
       }
-      Side::Sell => {
-        let mut empty_prices = Vec::new();
-        let price_keys: Vec<Price> = self.bids.keys().copied().collect();
-        for bid_price in price_keys.into_iter().rev() {
-          // high → low
-          if size == 0.0 {
-            break;
-          }
-          if let Some(queue) = self.bids.get_mut(&bid_price) {
-            while size > 0.0 {
-              if let Some(maker) = queue.front_mut() {
-                let traded = size.min(maker.size);
-                size -= traded;
-                maker.size -= traded;
-                trades.push(Trade {
-                  taker_side: Side::Sell,
-                  price: maker.price,
-                  size: traded,
-                  taker_id,
-                  maker_id: maker.id,
-                });
-                if maker.size <= EPSILON {
-                  let maker_id = maker.id;
-                  queue.pop_front();
-                  self.index.remove(&maker_id);
-                }
-              } else {
-                break;
-              }
-            }
-            if queue.is_empty() {
-              empty_prices.push(bid_price);
-            }
-          }
-        }
-        for p in empty_prices {
-          self.bids.remove(&p);
-        }
+      if queue.is_empty() {
+        level.remove();
       }
     }
 
@@ -197,141 +188,6 @@ impl OrderBook {
       order_id: taker_id,
       trades,
       unfilled: size,
-    }
-  }
-
-  /// Add limit order.
-  pub fn add_order(&mut self, side: Side, price: f64, mut size: f64) -> Placement {
-    assert!(size > 0.0, "size must be positive");
-    self.next_id += 1;
-    let taker_id = self.next_id;
-    let timestamp = SystemTime::now()
-      .duration_since(UNIX_EPOCH)
-      .unwrap_or(std::time::Duration::ZERO)
-      .as_micros();
-    let mut trades = Vec::<Trade>::new();
-
-    match side {
-      Side::Buy => {
-        let mut empty_prices = Vec::new();
-        let cross_prices: Vec<Price> = self
-          .asks
-          .range_mut(..=Price::from(price))
-          .map(|(&p, _)| p)
-          .collect();
-        for ask_price in cross_prices {
-          if size == 0.0 {
-            break;
-          }
-          if let Some(queue) = self.asks.get_mut(&ask_price) {
-            while size > 0.0 {
-              if let Some(maker) = queue.front_mut() {
-                let traded = size.min(maker.size);
-                size -= traded;
-                maker.size -= traded;
-                trades.push(Trade {
-                  taker_side: Side::Buy,
-                  price: maker.price,
-                  size: traded,
-                  taker_id,
-                  maker_id: maker.id,
-                });
-                if maker.size <= EPSILON {
-                  // remove maker order → also drop from index
-                  let maker_id = maker.id;
-                  queue.pop_front();
-                  self.index.remove(&maker_id);
-                }
-              } else {
-                break;
-              }
-            }
-            if queue.is_empty() {
-              empty_prices.push(ask_price);
-            }
-          }
-        }
-        for p in empty_prices {
-          self.asks.remove(&p);
-        }
-        if size > 0.0 {
-          let order = Order {
-            id: taker_id,
-            side,
-            price,
-            size,
-            timestamp,
-          };
-          self
-            .bids
-            .entry(Price::from(price))
-            .or_default()
-            .push_back(order);
-          self.index.insert(taker_id, (side, Price::from(price)));
-        }
-      }
-      Side::Sell => {
-        let mut empty_prices = Vec::new();
-        let cross_prices: Vec<Price> = self
-          .bids
-          .range_mut(Price::from(price)..)
-          .map(|(&p, _)| p)
-          .collect();
-        for bid_price in cross_prices.into_iter().rev() {
-          // high → low
-          if size == 0.0 {
-            break;
-          }
-          if let Some(queue) = self.bids.get_mut(&bid_price) {
-            while size > 0.0 {
-              if let Some(maker) = queue.front_mut() {
-                let traded = size.min(maker.size);
-                size -= traded;
-                maker.size -= traded;
-                trades.push(Trade {
-                  taker_side: Side::Sell,
-                  price: maker.price,
-                  size: traded,
-                  taker_id,
-                  maker_id: maker.id,
-                });
-                if maker.size <= EPSILON {
-                  let maker_id = maker.id;
-                  queue.pop_front();
-                  self.index.remove(&maker_id);
-                }
-              } else {
-                break;
-              }
-            }
-            if queue.is_empty() {
-              empty_prices.push(bid_price);
-            }
-          }
-        }
-        for p in empty_prices {
-          self.bids.remove(&p);
-        }
-        if size > 0.0 {
-          let order = Order {
-            id: taker_id,
-            side,
-            price,
-            size,
-            timestamp,
-          };
-          self
-            .asks
-            .entry(Price::from(price))
-            .or_default()
-            .push_back(order);
-          self.index.insert(taker_id, (side, Price::from(price)));
-        }
-      }
-    }
-    Placement {
-      order_id: taker_id,
-      trades,
     }
   }
 
@@ -345,7 +201,12 @@ impl OrderBook {
       Side::Sell => &mut self.asks,
     };
     if let Some(queue) = book.get_mut(&price) {
-      if let Some(pos) = queue.iter().position(|o| o.id == id) {
+      // Each FIFO receives strictly increasing order IDs, even across a wrap of its ring buffer.
+      if queue.front().is_some_and(|o| o.id == id) {
+        queue.pop_front();
+      } else if queue.back().is_some_and(|o| o.id == id) {
+        queue.pop_back();
+      } else if let Ok(pos) = queue.binary_search_by_key(&id, |o| o.id) {
         queue.remove(pos);
       }
       if queue.is_empty() {
@@ -384,6 +245,79 @@ impl OrderBook {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  fn check_index(book: &OrderBook) {
+    let mut count = 0;
+    for (side, levels) in [(Side::Buy, &book.bids), (Side::Sell, &book.asks)] {
+      for (&price, queue) in levels {
+        assert!(!queue.is_empty());
+        for maker in queue {
+          assert_eq!(book.index.get(&maker.id), Some(&(side, price)));
+          assert!(maker.size > 0.0);
+          count += 1;
+        }
+      }
+    }
+    assert_eq!(count, book.index.len());
+  }
+
+  #[test]
+  fn fills_follow_price_then_fifo_and_respect_the_limit_on_both_sides() {
+    for (maker, taker, step) in [(Side::Sell, Side::Buy, 1.0), (Side::Buy, Side::Sell, -1.0)] {
+      let mut book = OrderBook::new();
+      let far = book.add_order(maker, 100.0 + 2.0 * step, 6.0).order_id;
+      let first = book.add_order(maker, 100.0, 2.0).order_id;
+      let second = book.add_order(maker, 100.0, 3.0).order_id;
+      let next = book.add_order(maker, 100.0 + step, 4.0).order_id;
+      let fills = book.execute_order(taker, 2.5);
+      assert_eq!(fills.trades[0].maker_id, first);
+      assert_eq!(fills.trades[1].maker_id, second);
+      assert_eq!(fills.trades[1].size, 0.5);
+      assert!(!book.cancel_order(first));
+      check_index(&book);
+      let crossing = book.add_order(taker, 100.0 + step, 7.0);
+      assert_eq!(crossing.trades.len(), 2);
+      assert_eq!(crossing.trades[0].maker_id, second);
+      assert_eq!(crossing.trades[0].size, 2.5);
+      assert_eq!(crossing.trades[1].maker_id, next);
+      assert_eq!(crossing.trades[1].price, 100.0 + step);
+      check_index(&book);
+      assert!(book.cancel_order(crossing.order_id));
+      let sweep = book.execute_order(taker, 7.0);
+      assert_eq!(sweep.trades.len(), 1);
+      assert_eq!(sweep.trades[0].maker_id, far);
+      assert_eq!(sweep.unfilled, 1.0);
+      check_index(&book);
+      assert!(book.index.is_empty());
+    }
+  }
+
+  #[test]
+  fn cancellation_preserves_fifo_after_partial_fills_and_wrapped_queues() {
+    let mut book = OrderBook::new();
+    for _ in 0..64 {
+      book.add_order(Side::Buy, 3.0, 1.0);
+    }
+    book.execute_order(Side::Sell, 47.5);
+    for _ in 0..47 {
+      book.add_order(Side::Buy, 3.0, 1.0);
+    }
+    for id in [48, 112, 80, 63, 66, 94] {
+      assert!(book.cancel_order(id));
+      assert!(!book.cancel_order(id));
+      check_index(&book);
+    }
+    let ids = (49..112)
+      .filter(|i| ![63, 65, 66, 80, 94].contains(i))
+      .collect::<Vec<_>>();
+    let sweep = book.execute_order(Side::Sell, ids.len() as f64 - EPSILON * 0.5);
+    assert_eq!(
+      sweep.trades.iter().map(|t| t.maker_id).collect::<Vec<_>>(),
+      ids
+    );
+    assert!(book.index.is_empty());
+    check_index(&book);
+  }
 
   #[test]
   fn add_and_cancel() {
