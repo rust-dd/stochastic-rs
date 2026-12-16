@@ -1,5 +1,6 @@
 //! Benchmarks for the `quant::factors` module.
 
+use criterion::BenchmarkId;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
@@ -13,6 +14,9 @@ use stochastic_rs::quant::factors::ledoit_wolf_shrinkage;
 use stochastic_rs::quant::factors::pairs_signals;
 use stochastic_rs::quant::factors::pca_decompose;
 use stochastic_rs::quant::factors::sample_covariance;
+use stochastic_rs::quant::portfolio::data::correlation_matrix;
+use stochastic_rs::quant::portfolio::momentum::MomentumScore;
+use stochastic_rs::quant::portfolio::momentum::decile_analysis;
 use stochastic_rs::simd_rng::Deterministic;
 
 fn normal_matrix(seed: u64, t: usize, p: usize) -> Array2<f64> {
@@ -50,6 +54,42 @@ fn bench_fama_macbeth(c: &mut Criterion) {
   });
 }
 
+fn bench_portfolio(c: &mut Criterion) {
+  let mut group = c.benchmark_group("portfolio/correlation");
+  for (n, t) in [(2, 8), (12, 252), (32, 1_001), (65, 501)] {
+    let rows = normal_matrix(11, n, t);
+    let columns = rows.t().as_standard_layout().to_owned();
+    for (name, data) in [("rows", rows.view()), ("transposed", columns.t())] {
+      group.bench_function(BenchmarkId::new(name, format!("{n}x{t}")), |b| {
+        b.iter(|| correlation_matrix(data))
+      });
+    }
+  }
+  group.finish();
+
+  let mut group = c.benchmark_group("portfolio/deciles");
+  for n in [23, 1_003, 8_193] {
+    let inputs = normal_matrix(7, n, 2);
+    let scores = inputs
+      .outer_iter()
+      .enumerate()
+      .map(|(i, row)| MomentumScore {
+        ticker: format!("A{i}"),
+        predicted_return: row[0],
+        predicted_vol: row[1].abs(),
+        momentum_score: (row[0] * 30.0).round(),
+        model_label: "factor".into(),
+        calibration_window: 128,
+        model_error: 0.0,
+      })
+      .collect::<Vec<_>>();
+    group.bench_function(BenchmarkId::from_parameter(n), |b| {
+      b.iter(|| decile_analysis(&scores))
+    });
+  }
+  group.finish();
+}
+
 fn bench_pairs(c: &mut Criterion) {
   let mut dist = SimdNormal::<f64>::new(0.0, 0.01).seeded(&Deterministic::new(23));
   let mut shocks = vec![0.0_f64; 5_000];
@@ -70,6 +110,7 @@ criterion_group!(
   bench_shrinkage,
   bench_pca,
   bench_fama_macbeth,
+  bench_portfolio,
   bench_pairs
 );
 criterion_main!(benches);
