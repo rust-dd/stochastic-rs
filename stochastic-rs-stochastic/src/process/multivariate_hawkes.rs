@@ -102,7 +102,7 @@ backend_switch!([T: FloatExt, S: SeedExt] MultivariateHawkes<T, S> { mu, alpha, 
 
 /// The device's two rows — every event's time and its component — back into
 /// one event list per component, each opening at the origin as the host's do.
-fn rows_to_components<T: FloatExt>(rows: [Array1<T>; 2], d: usize) -> Vec<Array1<T>> {
+fn rows_to_components<T: FloatExt>(rows: &[Array1<T>; 2], d: usize) -> Vec<Array1<T>> {
   let [times, marks] = rows;
   let mut events: Vec<Vec<T>> = (0..d).map(|_| vec![T::zero()]).collect();
   for j in 1..times.len() {
@@ -153,25 +153,35 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultivariateHawkesLaunchSampler
   type Output = [Array1<T>; 2];
 
   fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
-    *out = self.sample();
+    let [times, marks] = out;
+    let mut t = std::mem::take(times).into_raw_vec_and_offset().0;
+    let mut k = std::mem::take(marks).into_raw_vec_and_offset().0;
+    t.clear();
+    k.clear();
+    if let Horizon::Events(n) = self.inner.horizon {
+      t.reserve(n + 1);
+      k.reserve(n + 1);
+    }
+    t.push(T::zero());
+    k.push(T::zero());
+    self.inner.simulate(|mark, time| {
+      t.push(time);
+      k.push(T::from_usize_(mark));
+      // Rounded ties are ordered by component, as in a stable merge of the component lists.
+      let mut i = t.len() - 1;
+      while i > 1 && t[i - 1] == time && k[i - 1] > k[i] {
+        k.swap(i - 1, i);
+        i -= 1;
+      }
+    });
+    *times = Array1::from_vec(t);
+    *marks = Array1::from_vec(k);
   }
 
-  /// The host's per-component lists merged into time order, with the mark.
   fn sample(&mut self) -> [Array1<T>; 2] {
-    let components = self.inner.sample_inner();
-    let mut events: Vec<(T, usize)> = components
-      .iter()
-      .enumerate()
-      .flat_map(|(k, times)| times.iter().skip(1).map(move |&t| (t, k)))
-      .collect();
-    events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut times = vec![T::zero()];
-    let mut marks = vec![T::zero()];
-    for (t, k) in events {
-      times.push(t);
-      marks.push(T::from_usize_(k));
-    }
-    [Array1::from_vec(times), Array1::from_vec(marks)]
+    let mut out = Default::default();
+    self.sample_into(&mut out);
+    out
   }
 }
 
@@ -259,6 +269,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       beta: &self.beta,
       horizon: self.horizon,
       seed: self.seed.derive(),
+      excess: Array2::zeros((0, 0)),
+      events: Vec::new(),
     }
   }
 
@@ -267,7 +279,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   fn sample(&self) -> Vec<Array1<T>> {
     if self.device_ready() {
       rows_to_components(
-        self.backend.system_sample(&MultivariateHawkesLaunch(self)),
+        &self.backend.system_sample(&MultivariateHawkesLaunch(self)),
         self.dim(),
       )
     } else {
@@ -283,7 +295,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       self
         .backend
         .system_paths_map(&MultivariateHawkesLaunch(self), m, |rows| {
-          f(&rows_to_components(rows.clone(), d))
+          f(&rows_to_components(rows, d))
         })
     } else {
       crate::traits::process::sample_map_chunked(self, m, f)
@@ -297,7 +309,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
         .backend
         .system_paths(&MultivariateHawkesLaunch(self), m)
         .into_iter()
-        .map(|rows| rows_to_components(rows, d))
+        .map(|rows| rows_to_components(&rows, d))
         .collect()
     } else {
       crate::traits::process::sample_par_chunked(self, m)
@@ -307,7 +319,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   fn try_sample(&self) -> Result<Vec<Array1<T>>, DeviceError> {
     if self.device_ready() {
       Ok(rows_to_components(
-        self
+        &self
           .backend
           .try_system_sample(&MultivariateHawkesLaunch(self))?,
         self.dim(),
@@ -325,7 +337,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
           .backend
           .try_system_paths(&MultivariateHawkesLaunch(self), m)?
           .into_iter()
-          .map(|rows| rows_to_components(rows, d))
+          .map(|rows| rows_to_components(&rows, d))
           .collect(),
       )
     } else {
@@ -347,8 +359,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   }
 }
 
-/// Reusable [`MultivariateHawkes`] sampling state: it borrows the baselines and the two matrices
-/// and owns the seed source; each call rebuilds the output `Vec` and the RNG from that seed.
+/// The per-pair excess intensities reset to zero at the start of each path.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct MultivariateHawkesSampler<'a, T: FloatExt, S: SeedExt> {
@@ -357,18 +368,20 @@ pub struct MultivariateHawkesSampler<'a, T: FloatExt, S: SeedExt> {
   beta: &'a Array2<T>,
   horizon: Horizon<T>,
   seed: S,
+  excess: Array2<T>,
+  events: Vec<Vec<T>>,
 }
 
 impl<T: FloatExt, S: SeedExt> MultivariateHawkesSampler<'_, T, S> {
-  /// Multivariate Ogata thinning, over the horizon or until the event count.
-  fn sample_inner(&mut self) -> Vec<Array1<T>> {
+  fn simulate(&mut self, mut record: impl FnMut(usize, T)) {
     let mut rng = self.seed.rng();
     let d = self.mu.len();
-
-    // S[i][j] = running self-exciting component from source j to target i
-    let mut s = vec![vec![T::zero(); d]; d];
+    if self.excess.dim() != (d, d) {
+      self.excess = Array2::zeros((d, d));
+    } else {
+      self.excess.fill(T::zero());
+    }
     let mut t = T::zero();
-    let mut events: Vec<Vec<T>> = (0..d).map(|_| vec![T::zero()]).collect();
     let mut produced = 0usize;
 
     loop {
@@ -377,62 +390,48 @@ impl<T: FloatExt, S: SeedExt> MultivariateHawkesSampler<'_, T, S> {
         Horizon::Until(t_max) if t >= t_max => break,
         _ => {}
       }
-      // Compute component intensities and total upper bound
-      let mut lambdas = vec![T::zero(); d];
-      for i in 0..d {
-        lambdas[i] = self.mu[i];
-        for j in 0..d {
-          lambdas[i] += s[i][j];
-        }
-      }
-      let lambda_bar: T = lambdas.iter().copied().sum();
+
+      // Keep the source order within each target, then sum the target intensities.
+      let lambda_bar = self
+        .mu
+        .iter()
+        .zip(self.excess.rows())
+        .map(|(&mu, row)| row.iter().fold(mu, |sum, &x| sum + x))
+        .sum::<T>();
       if lambda_bar <= T::zero() {
         break;
       }
-
-      // Propose next event time
       let u = T::one() - T::sample_uniform_simd(&mut rng);
       let dt = -u.ln() / lambda_bar;
       t += dt;
-
       if matches!(self.horizon, Horizon::Until(t_max) if t >= t_max) {
         break;
       }
 
-      // Decay all S components
-      for i in 0..d {
-        for j in 0..d {
-          s[i][j] = s[i][j] * (-self.beta[[i, j]] * dt).exp();
-        }
-      }
-
-      // Recompute intensities at proposed time
-      for i in 0..d {
-        lambdas[i] = self.mu[i];
-        for j in 0..d {
-          lambdas[i] += s[i][j];
-        }
-      }
-
-      // Accept/reject and assign to component
       let v = T::sample_uniform_simd(&mut rng) * lambda_bar;
       let mut cumsum = T::zero();
-      for i in 0..d {
-        cumsum += lambdas[i];
-        if v <= cumsum {
-          // Event accepted on component i
-          events[i].push(t);
-          produced += 1;
-          // Excite all components from source i
-          for k in 0..d {
-            s[k][i] += self.alpha[[k, i]];
+      let mut mark = None;
+      for (i, mut row) in self.excess.outer_iter_mut().enumerate() {
+        let mut intensity = self.mu[i];
+        for (x, &beta) in row.iter_mut().zip(self.beta.row(i)) {
+          if *x != T::zero() || beta < T::zero() || !dt.is_finite() {
+            *x = *x * (-beta * dt).exp();
           }
-          break;
+          intensity += *x;
+        }
+        cumsum += intensity;
+        if mark.is_none() && v <= cumsum {
+          mark = Some(i);
+        }
+      }
+      if let Some(i) = mark {
+        record(i, t);
+        produced += 1;
+        for k in 0..d {
+          self.excess[[k, i]] += self.alpha[[k, i]];
         }
       }
     }
-
-    events.into_iter().map(Array1::from_vec).collect()
   }
 }
 
@@ -442,11 +441,26 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultivariateHawkesSampler<'_, T
   type Output = Vec<Array1<T>>;
 
   fn sample_into(&mut self, out: &mut Vec<Array1<T>>) {
-    *out = self.sample_inner();
+    let d = self.mu.len();
+    out.resize_with(d, Default::default);
+    let mut events = std::mem::take(&mut self.events);
+    events.resize_with(d, Vec::new);
+    for (buf, row) in events.iter_mut().zip(out.iter_mut()) {
+      *buf = std::mem::take(row).into_raw_vec_and_offset().0;
+      buf.clear();
+      buf.push(T::zero());
+    }
+    self.simulate(|i, t| events[i].push(t));
+    for (row, buf) in out.iter_mut().zip(&mut events) {
+      *row = Array1::from_vec(std::mem::take(buf));
+    }
+    self.events = events;
   }
 
   fn sample(&mut self) -> Vec<Array1<T>> {
-    self.sample_inner()
+    let mut out = Vec::new();
+    self.sample_into(&mut out);
+    out
   }
 }
 
@@ -456,6 +470,44 @@ mod tests {
   use ndarray::array;
 
   use super::*;
+
+  #[test]
+  fn repeated_event_times_and_marks_match_the_component_lists() {
+    use stochastic_rs_core::simd_rng::Deterministic;
+
+    for cross in [0.0, 0.3] {
+      for horizon in [
+        Horizon::Events(0),
+        Horizon::Events(257),
+        Horizon::Until(1.25),
+      ] {
+        let model = MultivariateHawkes::new(
+          array![1.0_f64, 1.5],
+          array![[0.2, cross], [cross, 0.4]],
+          array![[1.5, 1.5], [2.0, 2.0]],
+          horizon,
+          Deterministic::new(29),
+        );
+        let other = model.clone();
+        let launch = MultivariateHawkesLaunch(&other);
+        let mut sampler = model.sampler();
+        let mut merged = launch.sampler();
+        let mut rows = Default::default();
+        let mut paths = Vec::new();
+        for _ in 0..8 {
+          sampler.sample_into(&mut paths);
+          merged.sample_into(&mut rows);
+          assert_eq!(paths, rows_to_components(&rows, 2));
+          assert!(rows[0].windows(2).into_iter().all(|w| w[0] <= w[1]));
+          assert!(rows[1].iter().all(|&k| k == 0.0 || k == 1.0));
+          match horizon {
+            Horizon::Events(n) => assert_eq!(rows[0].len(), n + 1),
+            Horizon::Until(end) => assert!(rows[0].iter().all(|&x| x < end)),
+          }
+        }
+      }
+    }
+  }
 
   #[test]
   fn bivariate_hawkes_runs() {

@@ -281,7 +281,8 @@ impl<T: FloatExt> PoissonSampler<T> {
   }
 
   /// Horizon-mode: accumulate arrival times in `(0, t_max)`.
-  fn sample_horizon(&mut self, t_max: T, lambda: T) -> Array1<T> {
+  fn sample_horizon(&mut self, t_max: T, out: Array1<T>) -> Array1<T> {
+    let lambda = self.lambda;
     let expected = if t_max > T::zero() {
       (lambda * t_max).to_f64().unwrap_or(0.0)
     } else {
@@ -292,7 +293,9 @@ impl<T: FloatExt> PoissonSampler<T> {
     } else {
       1
     };
-    let mut poisson = Vec::with_capacity(cap);
+    let mut poisson = out.into_raw_vec_and_offset().0;
+    poisson.clear();
+    poisson.reserve(cap);
     poisson.push(T::zero());
     if t_max <= T::zero() || lambda <= T::zero() {
       return Array1::from(poisson);
@@ -323,7 +326,7 @@ impl<T: FloatExt> PathSampler<T> for PoissonSampler<T> {
         self.fill_count(slice);
       }
       Horizon::Until(t_max) => {
-        *out = self.sample_horizon(t_max, self.lambda);
+        *out = self.sample_horizon(t_max, std::mem::take(out));
       }
     }
   }
@@ -331,7 +334,7 @@ impl<T: FloatExt> PathSampler<T> for PoissonSampler<T> {
   fn sample(&mut self) -> Array1<T> {
     match self.horizon {
       Horizon::Events(n) => array1_from_fill(n + 1, |out| self.fill_count(out)),
-      Horizon::Until(t_max) => self.sample_horizon(t_max, self.lambda),
+      Horizon::Until(t_max) => self.sample_horizon(t_max, Array1::zeros(0)),
     }
   }
 }

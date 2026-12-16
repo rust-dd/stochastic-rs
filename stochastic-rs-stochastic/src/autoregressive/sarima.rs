@@ -8,11 +8,13 @@
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
+use super::arima::impulse_response;
+use super::arima::innovations;
+use super::arima::integrate;
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
 use crate::precondition::assert_entries;
@@ -114,6 +116,24 @@ impl<T: FloatExt, S: SeedExt> Sarima<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Sarima<T, S, B> {
+  fn filter(&self) -> SeasonalFilter<T> {
+    SeasonalFilter {
+      ar_lags: multiply_ar_polynomials(
+        &self.non_seasonal_ar_coefs,
+        &self.seasonal_ar_coefs,
+        self.s,
+      ),
+      ma_lags: multiply_ma_polynomials(
+        &self.non_seasonal_ma_coefs,
+        &self.seasonal_ma_coefs,
+        self.s,
+      ),
+      d: self.d,
+      seasonal_d: self.seasonal_d,
+      s: self.s,
+    }
+  }
+
   /// `sigma` as host and device read it; a write past `new` that breaks its rule fails here.
   fn checked_sigma(&self) -> T {
     let sigma = self.sigma;
@@ -159,17 +179,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   /// The impulse response of this SARIMA's own recursion, so the device's convolution of the
   /// innovations is that recursion exactly, seasonal terms and differencing included.
   fn curves(&self) -> Option<Vec<Vec<T>>> {
-    Some(vec![super::arima::impulse_response(self.n, |unit| {
-      sarima_filter(
-        unit,
-        &self.non_seasonal_ar_coefs,
-        &self.non_seasonal_ma_coefs,
-        &self.seasonal_ar_coefs,
-        &self.seasonal_ma_coefs,
-        self.d,
-        self.seasonal_d,
-        self.s,
-      )
+    let filter = self.filter();
+    Some(vec![impulse_response(self.n, |unit, out| {
+      filter.apply(unit, out)
     })])
   }
 
@@ -202,13 +214,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     let sigma = self.checked_sigma();
     SarimaSampler {
       n: self.n,
-      non_seasonal_ar_coefs: self.non_seasonal_ar_coefs.clone(),
-      non_seasonal_ma_coefs: self.non_seasonal_ma_coefs.clone(),
-      seasonal_ar_coefs: self.seasonal_ar_coefs.clone(),
-      seasonal_ma_coefs: self.seasonal_ma_coefs.clone(),
-      d: self.d,
-      big_d: self.seasonal_d,
-      s: self.s,
+      filter: self.filter(),
+      noise: Array1::zeros(0),
       normal: (sigma != T::zero())
         .then(|| SimdNormal::<T>::new(T::zero(), sigma).seeded(&self.seed)),
     }
@@ -284,89 +291,48 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 #[derive(Debug)]
 pub struct SarimaSampler<T: FloatExt> {
   n: usize,
-  non_seasonal_ar_coefs: Array1<T>,
-  non_seasonal_ma_coefs: Array1<T>,
-  seasonal_ar_coefs: Array1<T>,
-  seasonal_ma_coefs: Array1<T>,
-  d: usize,
-  big_d: usize,
-  s: usize,
+  filter: SeasonalFilter<T>,
+  noise: Array1<T>,
   /// `None` at `sigma = 0`, where every innovation is zero.
   normal: Option<Seeded<SimdNormal<T>>>,
 }
 
 impl<T: FloatExt> SarimaSampler<T> {
   fn fill_path(&mut self, out: &mut [T]) {
-    let n = out.len();
-    let mut noise = Array1::<T>::zeros(n);
-    if let Some(normal) = self.normal.as_mut().filter(|_| n > 0) {
-      normal.fill_slice(noise.as_slice_mut().expect("contiguous"));
-    }
-    let integrated = sarima_filter(
-      &noise,
-      &self.non_seasonal_ar_coefs,
-      &self.non_seasonal_ma_coefs,
-      &self.seasonal_ar_coefs,
-      &self.seasonal_ma_coefs,
-      self.d,
-      self.big_d,
-      self.s,
-    );
-    out.copy_from_slice(integrated.as_slice().expect("contiguous"));
+    innovations(&mut self.normal, &mut self.noise, out.len());
+    self.filter.apply(&self.noise, out);
   }
 }
 
-/// The SARIMA recursion as a linear filter: one SARMA pass on the combined polynomials, then the
-/// inverse differences. Run on a unit impulse it gives the response a device convolves with.
-pub(crate) fn sarima_filter<T: FloatExt>(
-  noise: &Array1<T>,
-  non_seasonal_ar_coefs: &Array1<T>,
-  non_seasonal_ma_coefs: &Array1<T>,
-  seasonal_ar_coefs: &Array1<T>,
-  seasonal_ma_coefs: &Array1<T>,
+#[derive(Debug)]
+struct SeasonalFilter<T: FloatExt> {
+  ar_lags: Vec<(usize, T)>,
+  ma_lags: Vec<(usize, T)>,
   d: usize,
-  big_d: usize,
+  seasonal_d: usize,
   s: usize,
-) -> Array1<T> {
-  let n = noise.len();
+}
 
-  // φ(B)Φ(Bˢ) with φ(B) = 1 − Σ φᵢ Bⁱ and Φ(Bˢ) = 1 − Σ Φⱼ Bʲˢ: a term at every lag i + j·s.
-  let ar_lags = multiply_ar_polynomials(non_seasonal_ar_coefs, seasonal_ar_coefs, s);
-
-  // θ(B)Θ(Bˢ) with θ(B) = 1 + Σ θᵢ Bⁱ and Θ(Bˢ) = 1 + Σ Θⱼ Bʲˢ.
-  let ma_lags = multiply_ma_polynomials(non_seasonal_ma_coefs, seasonal_ma_coefs, s);
-
-  // Single-pass SARMA recursion:
-  // W_t = sum(ar_coef_k * W_{t-k}) + eps_t + sum(ma_coef_k * eps_{t-k})
-  let mut sarma_series = Array1::<T>::zeros(n);
-
-  for t in 0..n {
-    let mut val = noise[t];
-
-    for &(lag, coef) in &ar_lags {
-      if t >= lag {
-        val += coef * sarma_series[t - lag];
+impl<T: FloatExt> SeasonalFilter<T> {
+  fn apply(&self, noise: &Array1<T>, out: &mut [T]) {
+    let noise = noise.as_slice().unwrap();
+    for t in 0..out.len() {
+      let mut val = noise[t];
+      for &(lag, coef) in &self.ar_lags {
+        if t >= lag {
+          val += coef * out[t - lag];
+        }
       }
-    }
-
-    for &(lag, coef) in &ma_lags {
-      if t >= lag {
-        val += coef * noise[t - lag];
+      for &(lag, coef) in &self.ma_lags {
+        if t >= lag {
+          val += coef * noise[t - lag];
+        }
       }
+      out[t] = val;
     }
-
-    sarma_series[t] = val;
+    integrate(out, self.s, self.seasonal_d);
+    integrate(out, 1, self.d);
   }
-
-  // Invert seasonal differencing D times, then non-seasonal differencing d times
-  let mut integrated = sarma_series;
-  for _ in 0..big_d {
-    integrated = inverse_seasonal_difference(&integrated, s);
-  }
-  for _ in 0..d {
-    integrated = inverse_difference(&integrated);
-  }
-  integrated
 }
 
 impl<T: FloatExt> crate::traits::Sealed for SarimaSampler<T> {}
@@ -467,36 +433,59 @@ fn multiply_ma_polynomials<T: FloatExt>(
     .collect()
 }
 
-fn inverse_difference<T: FloatExt>(y: &Array1<T>) -> Array1<T> {
-  let n = y.len();
-  if n == 0 {
-    return y.clone();
-  }
-  let mut x = Array1::<T>::zeros(n);
-  x[0] = y[0];
-  for t in 1..n {
-    x[t] = x[t - 1] + y[t];
-  }
-  x
-}
-
-fn inverse_seasonal_difference<T: FloatExt>(y: &Array1<T>, s: usize) -> Array1<T> {
-  let n = y.len();
-  if n == 0 || s == 0 {
-    return y.clone();
-  }
-  let mut x = Array1::<T>::zeros(n);
-  for t in 0..s.min(n) {
-    x[t] = y[t];
-  }
-  for t in s..n {
-    x[t] = x[t - s] + y[t];
-  }
-  x
-}
-
 py_process_1d!(PySarima, Sarima,
   sig: (non_seasonal_ar_coefs, non_seasonal_ma_coefs, seasonal_ar_coefs, seasonal_ma_coefs, d, d_seasonal, s, sigma, n, seed=None, dtype=None),
   params: (non_seasonal_ar_coefs: Vec<f64>, non_seasonal_ma_coefs: Vec<f64>, seasonal_ar_coefs: Vec<f64>, seasonal_ma_coefs: Vec<f64>, d: usize, d_seasonal: usize, s: usize, sigma: f64, n: usize),
   device
 );
+
+#[cfg(test)]
+mod tests {
+  use ndarray::array;
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+  use crate::autoregressive::arima::Arima;
+
+  #[test]
+  fn repeated_paths_start_from_zero_history_and_integrate_seasonal_lags_first() {
+    for n in [1, 2, 3, 4, 17] {
+      let seed = || Deterministic::new(73);
+      let expanded = Arima::new(
+        array![0.5_f64, 0.0, 0.125, -0.0625],
+        array![0.25, 0.0, -0.125, -0.03125],
+        0,
+        1.0,
+        n,
+        seed(),
+      );
+      let model = Sarima::new(
+        array![0.5],
+        array![0.25],
+        array![0.125],
+        array![-0.125],
+        2,
+        1,
+        3,
+        1.0,
+        n,
+        seed(),
+      );
+      let mut reference = expanded.sampler();
+      let mut sampler = model.sampler();
+      let mut out = Array1::zeros(n);
+      for _ in 0..4 {
+        let mut expected = reference.sample();
+        for lag in [3, 1, 1] {
+          let input = expected.clone();
+          for i in lag..n {
+            expected[i] = expected[i - lag] + input[i];
+          }
+        }
+        out.fill(f64::NAN);
+        sampler.sample_into(&mut out);
+        assert_eq!(out, expected);
+      }
+    }
+  }
+}

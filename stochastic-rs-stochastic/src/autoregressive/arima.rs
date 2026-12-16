@@ -125,8 +125,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   /// The impulse response of this ARIMA's own recursion, so the device's
   /// convolution of the innovations is that recursion exactly, at any order.
   fn curves(&self) -> Option<Vec<Vec<T>>> {
-    Some(vec![impulse_response(self.n, |unit| {
-      arima_filter(unit, &self.ar_coefs, &self.ma_coefs, self.d)
+    Some(vec![impulse_response(self.n, |unit, out| {
+      arima_filter(unit, &self.ar_coefs, &self.ma_coefs, self.d, out)
     })])
   }
 
@@ -162,6 +162,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       ar_coefs: self.ar_coefs.clone(),
       ma_coefs: self.ma_coefs.clone(),
       d: self.d,
+      noise: Array1::zeros(0),
       normal: (sigma != T::zero())
         .then(|| SimdNormal::<T>::new(T::zero(), sigma).seeded(&self.seed)),
     }
@@ -240,74 +241,86 @@ pub struct ArimaSampler<T: FloatExt> {
   ar_coefs: Array1<T>,
   ma_coefs: Array1<T>,
   d: usize,
+  noise: Array1<T>,
   /// `None` at `sigma = 0`, where every innovation is zero.
   normal: Option<Seeded<SimdNormal<T>>>,
 }
 
 impl<T: FloatExt> ArimaSampler<T> {
   fn fill_path(&mut self, out: &mut [T]) {
-    let n = out.len();
-    let mut noise = Array1::<T>::zeros(n);
-    if let Some(normal) = self.normal.as_mut().filter(|_| n > 0) {
-      normal.fill_slice(noise.as_slice_mut().expect("contiguous"));
-    }
-    let result = arima_filter(&noise, &self.ar_coefs, &self.ma_coefs, self.d);
-    out.copy_from_slice(result.as_slice().expect("contiguous"));
+    innovations(&mut self.normal, &mut self.noise, out.len());
+    arima_filter(&self.noise, &self.ar_coefs, &self.ma_coefs, self.d, out);
+  }
+}
+
+pub(super) fn innovations<T: FloatExt>(
+  normal: &mut Option<Seeded<SimdNormal<T>>>,
+  noise: &mut Array1<T>,
+  n: usize,
+) {
+  if noise.len() != n {
+    *noise = Array1::zeros(n);
+  }
+  if let Some(normal) = normal.as_mut().filter(|_| n > 0) {
+    normal.fill_slice(noise.as_slice_mut().unwrap());
   }
 }
 
 /// The ARIMA recursion as a linear filter: one ARMA(p, q) pass on shared noise, then `d` inverse
 /// differences. Run on a unit impulse it gives the response a device convolves innovations with.
-pub(crate) fn arima_filter<T: FloatExt>(
+fn arima_filter<T: FloatExt>(
   noise: &Array1<T>,
   ar_coefs: &Array1<T>,
   ma_coefs: &Array1<T>,
   d: usize,
-) -> Array1<T> {
-  let n = noise.len();
-  let p = ar_coefs.len();
-  let q = ma_coefs.len();
-  let mut arma_series = Array1::<T>::zeros(n);
-
-  // Single-pass ARMA(p,q) recursion with shared noise:
-  // X_t = sum_k(phi_k * X_{t-k}) + eps_t + sum_k(theta_k * eps_{t-k})
-  for t in 0..n {
+  out: &mut [T],
+) {
+  let noise = noise.as_slice().unwrap();
+  for t in 0..out.len() {
     let mut val = noise[t];
-
-    for k in 1..=p {
-      if t >= k {
-        val += ar_coefs[k - 1] * arma_series[t - k];
-      }
+    for (&coef, &past) in ar_coefs.iter().zip(out[..t].iter().rev()) {
+      val += coef * past;
     }
-
-    for k in 1..=q {
-      if t >= k {
-        val += ma_coefs[k - 1] * noise[t - k];
-      }
+    for (&coef, &past) in ma_coefs.iter().zip(noise[..t].iter().rev()) {
+      val += coef * past;
     }
-
-    arma_series[t] = val;
+    out[t] = val;
   }
-
-  // Inverse difference d times -> Arima(p,d,q)
-  let mut result = arma_series;
-  for _ in 0..d {
-    result = inverse_difference(&result);
-  }
-  result
+  integrate(out, 1, d);
 }
 
-/// The impulse response of a linear filter over `n` points: the filter run on
-/// a unit innovation at the origin and silence after it.
-pub(crate) fn impulse_response<T: FloatExt>(
+/// Invert (1 − B^lag)^order with zero history. Each pass reads its own integrated prefix.
+pub(super) fn integrate<T: FloatExt>(out: &mut [T], lag: usize, order: usize) {
+  if lag == 0 || lag >= out.len() {
+    return;
+  }
+  for _ in 0..order {
+    if lag == 1 {
+      let mut sum = out[0];
+      for x in &mut out[1..] {
+        sum += *x;
+        *x = sum;
+      }
+    } else {
+      for t in lag..out.len() {
+        out[t] = out[t - lag] + out[t];
+      }
+    }
+  }
+}
+
+/// Response to a unit innovation at the origin and silence after it.
+pub(super) fn impulse_response<T: FloatExt>(
   n: usize,
-  filter: impl Fn(&Array1<T>) -> Array1<T>,
+  filter: impl FnOnce(&Array1<T>, &mut [T]),
 ) -> Vec<T> {
-  let mut unit = Array1::<T>::zeros(n);
+  let mut unit = Array1::zeros(n);
   if n > 0 {
     unit[0] = T::one();
   }
-  filter(&unit).to_vec()
+  array1_from_fill(n, |out| filter(&unit, out))
+    .into_raw_vec_and_offset()
+    .0
 }
 
 impl<T: FloatExt> crate::traits::Sealed for ArimaSampler<T> {}
@@ -324,21 +337,6 @@ impl<T: FloatExt> PathSampler<T> for ArimaSampler<T> {
     let n = self.n;
     array1_from_fill(n, |out| self.fill_path(out))
   }
-}
-
-/// Inverse differencing once, converting Y into X:
-/// `X[0] = Y[0]`, `X[t] = X[t-1] + Y[t]`, for `t = 1..(n-1)`.
-fn inverse_difference<T: FloatExt>(y: &Array1<T>) -> Array1<T> {
-  let n = y.len();
-  if n == 0 {
-    return y.clone();
-  }
-  let mut x = Array1::<T>::zeros(n);
-  x[0] = y[0];
-  for t in 1..n {
-    x[t] = x[t - 1] + y[t];
-  }
-  x
 }
 
 py_process_1d!(PyArima, Arima,

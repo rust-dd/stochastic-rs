@@ -17,6 +17,7 @@ use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
+use stochastic_rs_distributions::poisson::SimdPoisson;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
@@ -329,10 +330,10 @@ where
       n: self.n,
       sigma: self.sigma,
       x0: self.x0.unwrap_or(T::zero()),
-      dt,
       drift_dt,
       jump_distribution: &self.jumps.law,
-      lambda: self.lambda,
+      counts: crate::process::cpoisson::grid_counts(self.lambda, dt),
+      jumps: Array1::zeros(0),
       jump_seed: self.jumps.seed.derive(),
       normal: SimdNormal::<T>::new(T::zero(), dt.sqrt()).seeded(&self.seed),
     }
@@ -420,10 +421,10 @@ where
   n: usize,
   sigma: T,
   x0: T,
-  dt: T,
   drift_dt: T,
   jump_distribution: &'a D,
-  lambda: T,
+  counts: Option<SimdPoisson<u32>>,
+  jumps: Array1<T>,
   jump_seed: S,
   normal: Seeded<SimdNormal<T>>,
 }
@@ -438,22 +439,23 @@ where
       return;
     }
 
-    let jump_increments = crate::process::cpoisson::grid_increments(
-      self.jump_distribution,
-      self.lambda,
-      &self.jump_seed,
-      out.len(),
-      self.dt,
-    );
-    let mut gn = Array1::<T>::zeros(out.len() - 1);
-    if let Some(gn_slice) = gn.as_slice_mut() {
-      self.normal.fill_slice(gn_slice);
-    }
-
     out[0] = self.x0;
-
-    for i in 1..out.len() {
-      out[i] = out[i - 1] + self.drift_dt + self.sigma * gn[i - 1] + jump_increments[i];
+    let tail = &mut out[1..];
+    if self.jumps.len() != tail.len() {
+      self.jumps = Array1::zeros(tail.len());
+    }
+    let jumps = self.jumps.as_slice_mut().unwrap();
+    crate::process::cpoisson::fill_grid_increments(
+      self.jump_distribution,
+      self.counts.as_ref(),
+      &self.jump_seed,
+      jumps,
+    );
+    self.normal.fill_slice(tail);
+    let mut prev = self.x0;
+    for (x, &jump) in tail.iter_mut().zip(jumps.iter()) {
+      *x = prev + self.drift_dt + self.sigma * *x + jump;
+      prev = *x;
     }
   }
 }

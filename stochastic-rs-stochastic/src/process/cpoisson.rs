@@ -8,12 +8,13 @@
 use std::any::Any;
 
 use ndarray::Array1;
-use ndarray::Axis;
 use rand::Rng;
 use rand::distr::Distribution;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::SimdKernel;
 use stochastic_rs_distributions::exp::SimdExp;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::poisson::SimdPoisson;
@@ -126,6 +127,17 @@ where
     return increments;
   }
 
+  let counts = grid_counts(lambda, dt);
+  fill_grid_increments(
+    distribution,
+    counts.as_ref(),
+    seed,
+    &mut increments.as_slice_mut().unwrap()[1..],
+  );
+  increments
+}
+
+pub(crate) fn grid_counts<T: FloatExt>(lambda: T, dt: T) -> Option<SimdPoisson<u32>> {
   let lambda_dt = (lambda * dt).to_f64().unwrap();
   assert!(
     lambda_dt.is_finite(),
@@ -133,22 +145,34 @@ where
     lambda.to_f64().unwrap_or(f64::NAN),
     dt.to_f64().unwrap_or(f64::NAN),
   );
-  if lambda_dt <= 0.0 {
-    return increments;
-  }
+  (lambda_dt > 0.0).then(|| SimdPoisson::new(lambda_dt))
+}
 
-  let mut poisson = SimdPoisson::<u32>::new(lambda_dt).seeded(seed);
+/// Increments after the origin. Reuse the count table but start both streams afresh for each path.
+pub(crate) fn fill_grid_increments<T, D, S>(
+  distribution: &D,
+  counts: Option<&SimdPoisson<u32>>,
+  seed: &S,
+  out: &mut [T],
+) where
+  T: FloatExt,
+  D: Distribution<T> + Send + Sync,
+  S: SeedExt,
+{
+  let Some(counts) = counts.filter(|_| !out.is_empty()) else {
+    out.fill(T::zero());
+    return;
+  };
+  let (mut state, _) = counts.init::<SimdRng, _>(seed);
   let mut rng = seed.rng();
-  for i in 1..n {
-    let jump_count = poisson.sample();
-    let mut jump_sum = T::zero();
-    for _ in 0..jump_count {
-      jump_sum += distribution.sample(&mut rng);
+  for increment in out {
+    let count = counts.next(&mut state);
+    let mut sum = T::zero();
+    for _ in 0..count {
+      sum += distribution.sample(&mut rng);
     }
-    increments[i] = jump_sum;
+    *increment = sum;
   }
-
-  increments
 }
 
 impl<T, D, S: SeedExt, B> CompoundPoisson<T, D, S, B>
@@ -371,8 +395,7 @@ where
   }
 }
 
-/// Reusable [`CompoundPoisson`] sampling state: it borrows the jump law and the Poisson driver
-/// and owns the seed source. The three buffers are reallocated per call, as the count varies.
+/// Reusable [`CompoundPoisson`] sampling state. The arrival and mark streams restart per draw.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct CompoundPoissonSampler<'a, T, D, S: SeedExt>
@@ -390,23 +413,29 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
-  fn sample_inner(&mut self) -> CompoundPaths<T> {
-    let poisson = self.poisson.sample_impl(&self.seed);
-    let mut jumps = Array1::<T>::zeros(poisson.len());
-    self.seed.derive(); // skip one so `rng` differs from `poisson`'s stream
+  fn fill_jumps(&mut self, out: &mut CompoundPaths<T>) {
+    let len = out.arrivals.len();
+    resize_row(&mut out.jumps, len);
+    resize_row(&mut out.cumulative, len);
+    self.seed.derive(); // Keep the marks one seed past the arrival stream.
     let mut rng = self.seed.rng();
-    for i in 1..poisson.len() {
-      jumps[i] = self.distribution.sample(&mut rng);
+    out.jumps[0] = T::zero();
+    out.cumulative[0] = T::zero();
+    let mut sum = T::zero();
+    for i in 1..len {
+      let jump = self.distribution.sample(&mut rng);
+      out.jumps[i] = jump;
+      sum = jump + sum;
+      out.cumulative[i] = sum;
     }
+  }
+}
 
-    let mut cum_jupms = jumps.clone();
-    cum_jupms.accumulate_axis_inplace(Axis(0), |&prev, curr| *curr += prev);
-
-    CompoundPaths {
-      arrivals: poisson,
-      cumulative: cum_jupms,
-      jumps,
-    }
+fn resize_row<T: FloatExt>(row: &mut Array1<T>, len: usize) {
+  if row.len() != len || !row.is_standard_layout() {
+    let mut data = std::mem::take(row).into_raw_vec_and_offset().0;
+    data.resize(len, T::zero());
+    *row = Array1::from_vec(data);
   }
 }
 
@@ -425,11 +454,24 @@ where
   type Output = CompoundPaths<T>;
 
   fn sample_into(&mut self, out: &mut CompoundPaths<T>) {
-    *out = self.sample_inner();
+    if let Horizon::Events(n) = self.poisson.horizon {
+      resize_row(&mut out.arrivals, n + 1);
+    }
+    self
+      .poisson
+      .sampler_impl(&self.seed)
+      .sample_into(&mut out.arrivals);
+    self.fill_jumps(out);
   }
 
   fn sample(&mut self) -> CompoundPaths<T> {
-    self.sample_inner()
+    let mut out = CompoundPaths {
+      arrivals: self.poisson.sample_impl(&self.seed),
+      cumulative: Array1::zeros(0),
+      jumps: Array1::zeros(0),
+    };
+    self.fill_jumps(&mut out);
+    out
   }
 }
 
