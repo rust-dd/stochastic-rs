@@ -39,6 +39,15 @@ fn bench_hurst_estimators(c: &mut Criterion) {
   let dfa = Dfa::default();
   group.bench_function("dfa_1", |b| b.iter(|| dfa.estimate(fbm.view())));
 
+  let quadratic = Dfa {
+    order: 2,
+    overlap_pct: 0.5,
+    ..Default::default()
+  };
+  group.bench_function("dfa_2_half_overlap", |b| {
+    b.iter(|| quadratic.estimate(fbm.view()).unwrap())
+  });
+
   let gph = Gph::default();
   group.bench_function("gph", |b| b.iter(|| gph.estimate(fbm.view())));
 

@@ -1,5 +1,8 @@
 //! Benchmarks for the `stats::econometrics` module.
 
+use std::hint::black_box;
+
+use criterion::BenchmarkId;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
@@ -17,6 +20,11 @@ use stochastic_rs::stats::econometrics::fit_vecm;
 use stochastic_rs::stats::econometrics::granger_causality_test;
 use stochastic_rs::stats::econometrics::johansen_test;
 use stochastic_rs::stats::econometrics::pelt;
+use stochastic_rs::stats::stationarity::LagSelection;
+use stochastic_rs::stats::stationarity::adf::AdfConfig;
+use stochastic_rs::stats::stationarity::adf::adf_test;
+use stochastic_rs::stats::stationarity::cusum::CusumConfig;
+use stochastic_rs::stats::stationarity::cusum::cusum_test;
 
 fn random_walk(seed: u64, n: usize, sigma: f64) -> Array1<f64> {
   let mut dist = SimdNormal::<f64>::new(0.0, sigma).seeded(&Deterministic::new(seed));
@@ -39,11 +47,34 @@ fn iid_normal(seed: u64, n: usize) -> Array1<f64> {
 fn bench_changepoint(c: &mut Criterion) {
   let s = iid_normal(7, 5_000);
   c.bench_function("cusum_5k", |b| {
-    b.iter(|| std::hint::black_box(cusum(s.view(), 0.5, 5.0).unwrap()));
+    b.iter(|| black_box(cusum(s.view(), 0.5, 5.0).unwrap()));
   });
   c.bench_function("pelt_5k", |b| {
-    b.iter(|| std::hint::black_box(pelt(s.view(), 5.0, 10).unwrap()));
+    b.iter(|| black_box(pelt(s.view(), 5.0, 10).unwrap()));
   });
+}
+
+fn bench_stationarity(c: &mut Criterion) {
+  let n = 4097;
+  let y = random_walk(91, n, 1.0);
+  let mut design = Array2::ones((n, 3));
+  design.column_mut(1).assign(&iid_normal(93, n));
+  design.column_mut(2).assign(&iid_normal(95, n));
+  c.bench_function("recursive_cusum_4097x3", |b| {
+    b.iter(|| black_box(cusum_test(y.view(), design.view(), CusumConfig::default()).unwrap()));
+  });
+  let mut group = c.benchmark_group("adf_4097");
+  for max_lags in [4, 12, 24] {
+    let cfg = AdfConfig {
+      lag_selection: LagSelection::Aic,
+      max_lags: Some(max_lags),
+      ..Default::default()
+    };
+    group.bench_function(BenchmarkId::new("aic", max_lags), |b| {
+      b.iter(|| black_box(adf_test(y.view(), cfg).unwrap()));
+    });
+  }
+  group.finish();
 }
 
 fn bench_cointegration(c: &mut Criterion) {
@@ -57,22 +88,31 @@ fn bench_cointegration(c: &mut Criterion) {
     .into();
   c.bench_function("engle_granger_1k", |b| {
     b.iter(|| {
-      std::hint::black_box(
-        engle_granger_test(y.view(), x.view(), EngleGrangerConfig::default()).unwrap(),
-      )
+      black_box(engle_granger_test(y.view(), x.view(), EngleGrangerConfig::default()).unwrap())
     });
   });
+  let z = random_walk(17, 500, 1.0);
   let mut s = Array2::<f64>::zeros((500, 3));
   for i in 0..500 {
     s[[i, 0]] = x[i];
     s[[i, 1]] = y[i];
-    s[[i, 2]] = random_walk(17, 500, 1.0)[i];
+    s[[i, 2]] = z[i];
   }
   c.bench_function("johansen_500x3", |b| {
-    b.iter(|| std::hint::black_box(johansen_test(s.view(), 2).unwrap()));
+    b.iter(|| black_box(johansen_test(s.view(), 2).unwrap()));
   });
   c.bench_function("vecm_500x3_rank1", |b| {
-    b.iter(|| std::hint::black_box(fit_vecm(s.view(), 2, 1).unwrap()));
+    b.iter(|| black_box(fit_vecm(s.view(), 2, 1).unwrap()));
+  });
+  let mut panel = Array2::zeros((1500, 10));
+  for (j, mut column) in panel.columns_mut().into_iter().enumerate() {
+    column.assign(&random_walk(j as u64 + 51, 1500, 1.0));
+  }
+  c.bench_function("johansen_1500x10_lag5", |b| {
+    b.iter(|| black_box(johansen_test(panel.view(), 5).unwrap()));
+  });
+  c.bench_function("vecm_1500x10_lag5_rank5", |b| {
+    b.iter(|| black_box(fit_vecm(panel.view(), 5, 5).unwrap()));
   });
 }
 
@@ -80,7 +120,7 @@ fn bench_granger(c: &mut Criterion) {
   let x = iid_normal(21, 2_000);
   let y = iid_normal(23, 2_000);
   c.bench_function("granger_2k_lag4", |b| {
-    b.iter(|| std::hint::black_box(granger_causality_test(y.view(), x.view(), 4, 0.05).unwrap()));
+    b.iter(|| black_box(granger_causality_test(y.view(), x.view(), 4, 0.05).unwrap()));
   });
 }
 
@@ -97,7 +137,7 @@ fn bench_hmm(c: &mut Criterion) {
         Array1::from(vec![-1.0, 1.0]),
         Array1::from(vec![1.0, 1.0]),
       );
-      std::hint::black_box(hmm.baum_welch(obs.view(), 20, 1e-6).unwrap())
+      black_box(hmm.baum_welch(obs.view(), 20, 1e-6).unwrap())
     });
   });
 }
@@ -105,6 +145,7 @@ fn bench_hmm(c: &mut Criterion) {
 criterion_group!(
   benches,
   bench_changepoint,
+  bench_stationarity,
   bench_cointegration,
   bench_granger,
   bench_hmm
