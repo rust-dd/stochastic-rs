@@ -65,6 +65,11 @@ fn assert_ascending_axes(strikes: &[f64], maturities: &[f64]) {
   );
 }
 
+// Search for the first qualifying grid point. A quote can lie within tolerance of two points.
+fn quote_index(axis: &[f64], value: f64) -> usize {
+  axis.partition_point(|&x| value - x >= 1e-12)
+}
+
 impl ImpliedVolSurface {
   /// A surface from an **undiscounted** price grid of shape `(N_T, N_K)`, one forward per maturity:
   /// NaN where a price has no Black vol; panics unless both axes ascend strictly and shapes agree.
@@ -235,14 +240,8 @@ impl ImpliedVolSurface {
       .collect::<Result<_, _>>()?;
 
     for q in quotes {
-      let j = tau_set
-        .iter()
-        .position(|t| (t - q.tau).abs() < 1e-12)
-        .unwrap();
-      let i = strike_set
-        .iter()
-        .position(|k| (k - q.strike).abs() < 1e-12)
-        .unwrap();
+      let j = quote_index(&tau_set, q.tau);
+      let i = quote_index(&strike_set, q.strike);
       prices[[j, i]] = q.price * (r * q.tau).exp();
       option_types[j * nk + i] = q.option_type;
     }

@@ -12,8 +12,9 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
 use ndarray::parallel::prelude::*;
+use ndarray::s;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_distributions::linalg::lstsq;
+use stochastic_rs_distributions::linalg::LeastSquares;
 use stochastic_rs_stochastic::diffusion::gbm_log::GbmLog;
 use stochastic_rs_stochastic::mc::McEstimate;
 use stochastic_rs_stochastic::params::Drift;
@@ -82,9 +83,11 @@ impl BermudanLsmPricer {
       cf[i] = payoff(paths[[i, last_idx]]);
     }
 
-    // Backward induction over exercise dates only
+    let mut itm = Vec::new();
+    let mut response = Array1::zeros(0);
+    let mut basis = Array2::zeros((0, 0));
     for &step in exercise_steps.iter().rev().skip(1) {
-      let mut itm: Vec<usize> = Vec::new();
+      itm.clear();
       for i in 0..n_paths {
         if payoff(paths[[i, step]]) > 0.0 {
           itm.push(i);
@@ -95,23 +98,28 @@ impl BermudanLsmPricer {
       }
 
       let n_itm = itm.len();
-      let n_b = self.n_basis.min(n_itm);
-      let mut y_vals = Vec::with_capacity(n_itm);
-      for &idx in &itm {
+      if n_itm > response.len() {
+        let capacity = n_itm.max(2 * response.len()).min(n_paths);
+        response = Array1::zeros(capacity);
+        basis = Array2::zeros((capacity, self.n_basis));
+      }
+      for (row, &idx) in itm.iter().enumerate() {
         let steps_to_cf = cf_time[idx] - step;
         let disc_factor = disc_step.powi(steps_to_cf as i32);
-        y_vals.push(cf[idx] * disc_factor);
+        response[row] = cf[idx] * disc_factor;
+        let spot = paths[[idx, step]];
+        for j in 0..self.n_basis {
+          basis[[row, j]] = spot.powi(j as i32);
+        }
       }
-      let a_mat = Array2::from_shape_fn((n_itm, n_b), |(row, col)| {
-        paths[[itm[row], step]].powi(col as i32)
-      });
-      let b_vec = Array1::from_vec(y_vals);
 
-      let beta = lstsq(a_mat.view(), b_vec.view());
-      for &idx in &itm {
-        let s = paths[[idx, step]];
-        let continuation: f64 = (0..n_b).map(|j| beta[j] * s.powi(j as i32)).sum();
-        let exercise_val = payoff(s);
+      let mut qr = LeastSquares::new(basis.slice(s![..n_itm, ..]));
+      let beta = qr.solve(response.slice(s![..n_itm]));
+      for (row, &idx) in itm.iter().enumerate() {
+        let continuation = (0..self.n_basis)
+          .map(|j| beta[j] * basis[[row, j]])
+          .sum::<f64>();
+        let exercise_val = payoff(paths[[idx, step]]);
         if exercise_val > continuation {
           cf[idx] = exercise_val;
           cf_time[idx] = step;
@@ -184,6 +192,22 @@ mod tests {
   use stochastic_rs_core::simd_rng::Unseeded;
 
   use super::*;
+
+  #[test]
+  fn regression_uses_only_active_rows_on_sparse_and_rank_deficient_dates() {
+    let paths = Array2::from_shape_fn((12, 5), |(i, step)| match step {
+      1 if i < 2 => 10.0,
+      2 if i < 5 => 80.0,
+      3 => 90.0,
+      4 => 95.0,
+      _ => 100.0,
+    });
+    let pricer = BermudanLsmPricer::new(0.0, 1.0, 2);
+    let price = pricer.price(paths.view(), &[1, 2, 3, 4], |s| (100.0 - s).max(0.0));
+    // Two rows cannot fit the basis. The next two dates have constant spots.
+    assert_eq!(price.mean, (5.0 * 20.0 + 7.0 * 10.0) / 12.0);
+    assert!(price.std_err.is_finite());
+  }
 
   #[test]
   fn direct_rows_preserve_the_seeded_path_order() {
