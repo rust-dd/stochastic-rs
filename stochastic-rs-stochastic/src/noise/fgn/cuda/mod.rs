@@ -13,3 +13,6 @@ pub(crate) use state::release;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cache_tests;

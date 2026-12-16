@@ -39,7 +39,11 @@ const STAGING_MIN_BYTES: usize = 32 << 20;
 /// `rows` cut until a launch of `streams` paths a row keeps every index in the kernels' `int`: a
 /// path is `2n` complex work values and the kernel writes `data[2 * tid + 1]`, so it costs `4n`.
 pub(crate) fn index_rows(rows: usize, streams: usize, n: usize) -> usize {
-  crate::device::rows_within_index_limit(rows, streams * 4 * n, i32::MAX as usize)
+  crate::device::rows_within_index_limit(
+    rows,
+    streams.saturating_mul(4).saturating_mul(n),
+    i32::MAX as usize,
+  )
 }
 
 /// One launch's integer kernel and plan arguments, each checked against the
@@ -63,18 +67,18 @@ impl LaunchArgs {
   /// The arguments of a launch of `m` rows of an `n`-point embedding, each
   /// `out_size` values long once read out.
   fn new(n: usize, m: usize, out_size: usize) -> Result<Self> {
-    let traj_size = 2 * n;
+    let traj_size = n.saturating_mul(2);
     // The generate kernel writes `data[2 * tid + 1]` for every `tid` below
     // `total`, so the work buffer's whole length must fit the `int` too.
-    launch_len::<i32>(2 * m * traj_size, "data")?;
+    launch_len::<i32>(m.saturating_mul(2).saturating_mul(traj_size), "data")?;
     Ok(Self {
       traj: launch_len(traj_size, "traj_size")?,
       batch: launch_len(m, "batch")?,
       total: launch_len(m * traj_size, "total")?,
       grid: launch_len(m * traj_size, "gen_scale grid")?,
       out_size: launch_len(out_size, "out_size")?,
-      total_out: launch_len(m * out_size, "total")?,
-      grid_out: launch_len(m * out_size, "extract grid")?,
+      total_out: launch_len(m.saturating_mul(out_size), "total")?,
+      grid_out: launch_len(m.saturating_mul(out_size), "extract grid")?,
     })
   }
 }
@@ -156,30 +160,29 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
       n,
     );
     let mut out = Array2::<T>::zeros((m, out_size));
-    let mut first = 0;
-    while first < m {
-      let len = rows.min(m - first);
-      let chunk = if TypeId::of::<T>() == TypeId::of::<f32>() {
-        let eigs: Vec<f32> = self
+    if m == 0 {
+      return Ok(out);
+    }
+    macro_rules! sample {
+      ($convert:ident, $sample:ident) => {{
+        let eigs = self
           .sqrt_eigenvalues()
           .iter()
-          .map(|x| x.to_f32().unwrap())
-          .collect();
-        sample_f32::<T>(&eigs, n, len, offset, hurst, t, seed, first, device.ordinal)?
-      } else {
-        // `f64` is what the type says, so a failing double-precision launch is
-        // reported, never quietly replaced by the `f32` kernel.
-        let eigs: Vec<f64> = self
-          .sqrt_eigenvalues()
-          .iter()
-          .map(|x| x.to_f64().unwrap())
-          .collect();
-        sample_f64::<T>(&eigs, n, len, offset, hurst, t, seed, first, device.ordinal)?
-      };
-      out
-        .slice_mut(ndarray::s![first..first + len, ..])
-        .assign(&chunk);
-      first += len;
+          .map(|x| x.$convert().unwrap())
+          .collect::<Vec<_>>();
+        crate::device::over_chunks(m, rows, |first, len| {
+          let chunk = $sample::<T>(&eigs, n, len, offset, hurst, t, seed, first, device.ordinal)?;
+          out
+            .slice_mut(ndarray::s![first..first + len, ..])
+            .assign(&chunk);
+          Ok(())
+        })?;
+      }};
+    }
+    if TypeId::of::<T>() == TypeId::of::<f32>() {
+      sample!(to_f32, sample_f32);
+    } else {
+      sample!(to_f64, sample_f64);
     }
     Ok(out)
   }

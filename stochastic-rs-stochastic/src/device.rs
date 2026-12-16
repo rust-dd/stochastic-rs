@@ -3,6 +3,10 @@
 //! A marker exists only where it builds: `Metal` on Apple Silicon macOS, `Accelerate` on macOS.
 
 mod chunks;
+#[cfg(feature = "cuda")]
+pub(crate) mod cuda;
+#[cfg(all(test, feature = "cuda"))]
+pub(crate) use chunks::CACHE_HITS;
 mod env;
 mod error;
 mod fgn_backend;

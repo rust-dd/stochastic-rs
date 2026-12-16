@@ -14,6 +14,8 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use super::Fbs;
 use super::SheetLaunch;
 use crate::device::DeviceError;
+use crate::device::cuda::driver_error;
+use crate::device::cuda::make_plan;
 use crate::device::launch_len;
 use crate::traits::FloatExt;
 
@@ -196,25 +198,6 @@ fn ensure_kernels(ordinal: usize) -> Result<Kernels> {
   Ok(kernels)
 }
 
-/// A batched one-dimensional plan on the stream, destroyed with its cache
-/// entry.
-fn make_plan(
-  stream: &Arc<CudaStream>,
-  len: usize,
-  batch: usize,
-  ty: cufft::sys::cufftType,
-) -> Result<cufft::sys::cufftHandle> {
-  let plan = cufft::result::plan_1d(launch_len(len, "nx")?, ty, launch_len(batch, "batch")?)
-    .map_err(|e| DeviceError::Launch(format!("cuFFT plan: {e}")))?;
-  unsafe {
-    if let Err(e) = cufft::result::set_stream(plan, stream.cu_stream() as _) {
-      let _ = cufft::result::destroy(plan);
-      return Err(DeviceError::Launch(format!("cuFFT set_stream: {e}")));
-    }
-  }
-  Ok(plan)
-}
-
 macro_rules! sheet_precision {
   ($sized:ident, $cache:ident, $chunk:ident, $t:ty, $cufft_ty:ident, $exec:ident, $gen:ident, $transpose:ident, $extract:ident) => {
     /// Per-size state: the two batched plans and the device buffers.
@@ -292,14 +275,14 @@ macro_rules! sheet_precision {
         || {
           let plan_rows = make_plan(
             &stream,
-            big_n,
-            sheets * big_m,
+            cols_i,
+            launch_len(sheets * big_m, "batch")?,
             cufft::sys::cufftType::$cufft_ty,
           )?;
           let plan_cols = match make_plan(
             &stream,
-            big_m,
-            sheets * big_n,
+            rows_i,
+            launch_len(sheets * big_n, "batch")?,
             cufft::sys::cufftType::$cufft_ty,
           ) {
             Ok(plan) => plan,
@@ -313,7 +296,7 @@ macro_rules! sheet_precision {
           let alloc = |len: usize, what: &str| {
             stream
               .alloc_zeros::<$t>(len)
-              .map_err(|e| DeviceError::Launch(format!("alloc {what}: {e}")))
+              .map_err(|e| driver_error(what, e))
           };
           let built = (|| {
             Ok($sized {
@@ -321,7 +304,7 @@ macro_rules! sheet_precision {
               plan_cols,
               d_lam: stream
                 .clone_htod(sheet.lam)
-                .map_err(|e| DeviceError::Launch(format!("htod lam: {e}")))?,
+                .map_err(|e| driver_error("htod lam", e))?,
               d_data: alloc(2 * total, "data")?,
               d_tmp: alloc(2 * total, "tmp")?,
               d_out: alloc(out_len, "out")?,
@@ -472,42 +455,26 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       return Ok(Vec::new());
     }
     let mut out = Vec::with_capacity(sheets);
+    macro_rules! sample {
+      ($convert:ident, $sample:ident) => {{
+        let lam = self
+          .embedding
+          .roots
+          .iter()
+          .map(|x| x.$convert().unwrap())
+          .collect::<Vec<_>>();
+        let launch = self.launch(&lam);
+        crate::device::over_chunks(sheets, rows, |first, len| {
+          let flat = $sample(&launch, len, first, seed, device.ordinal)?;
+          out.extend(self.sheets_from_flat(&flat));
+          Ok(())
+        })?;
+      }};
+    }
     if TypeId::of::<T>() == TypeId::of::<f32>() {
-      let lam: Vec<f32> = self
-        .embedding
-        .roots
-        .iter()
-        .map(|x| x.to_f32().unwrap())
-        .collect();
-      let launch = self.launch(&lam);
-      for first in (0..sheets).step_by(rows) {
-        let flat = sample_chunk_f32(
-          &launch,
-          rows.min(sheets - first),
-          first,
-          seed,
-          device.ordinal,
-        )?;
-        out.extend(self.sheets_from_flat(&flat));
-      }
+      sample!(to_f32, sample_chunk_f32);
     } else {
-      let lam: Vec<f64> = self
-        .embedding
-        .roots
-        .iter()
-        .map(|x| x.to_f64().unwrap())
-        .collect();
-      let launch = self.launch(&lam);
-      for first in (0..sheets).step_by(rows) {
-        let flat = sample_chunk_f64(
-          &launch,
-          rows.min(sheets - first),
-          first,
-          seed,
-          device.ordinal,
-        )?;
-        out.extend(self.sheets_from_flat(&flat));
-      }
+      sample!(to_f64, sample_chunk_f64);
     }
     Ok(out)
   }
