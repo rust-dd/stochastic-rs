@@ -52,7 +52,7 @@ fn result(config: GofConfig, statistic: f64, exceed: usize) -> GofResult {
 #[derive(Default)]
 struct Ranks {
   sample: Array2<f64>,
-  order: Vec<usize>,
+  order: Vec<(u64, usize)>,
 }
 
 impl Ranks {

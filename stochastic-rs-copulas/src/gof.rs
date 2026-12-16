@@ -14,7 +14,6 @@ use ndarray::Array2;
 use ndarray::ArrayView2;
 use ndarray::Axis;
 use ndarray::stack;
-use stochastic_rs_distributions::RealExt;
 
 use crate::empirical::EmpiricalCopula2D;
 use crate::error::CopulaError;
@@ -113,7 +112,20 @@ pub fn pseudo_observations(data: ArrayView2<f64>) -> Array2<f64> {
   out
 }
 
-fn rank_columns(data: ArrayView2<f64>, out: &mut Array2<f64>, order: &mut Vec<usize>) {
+// NaNs invalidate the entire column. For the other values, reversing negative bit patterns
+// and setting the high bit on positive ones gives numeric order with one key for both zeros.
+fn rank_key(x: f64) -> u64 {
+  const SIGN: u64 = 1 << 63;
+  if x == 0.0 {
+    SIGN
+  } else if x.is_sign_negative() {
+    !x.to_bits()
+  } else {
+    x.to_bits() | SIGN
+  }
+}
+
+fn rank_columns(data: ArrayView2<f64>, out: &mut Array2<f64>, order: &mut Vec<(u64, usize)>) {
   let n = data.nrows();
   for (j, column) in data.columns().into_iter().enumerate() {
     if column.iter().any(|x| x.is_nan()) {
@@ -121,16 +133,16 @@ fn rank_columns(data: ArrayView2<f64>, out: &mut Array2<f64>, order: &mut Vec<us
       continue;
     }
     order.clear();
-    order.extend(0..n);
-    order.sort_unstable_by(|&a, &b| column[a].nan_last(&column[b]));
+    order.extend(column.iter().enumerate().map(|(i, &x)| (rank_key(x), i)));
+    order.sort_unstable_by_key(|&(key, _)| key);
     let mut start = 0;
     while start < n {
       let mut end = start + 1;
-      while end < n && column[order[end]] == column[order[start]] {
+      while end < n && order[end].0 == order[start].0 {
         end += 1;
       }
       let rank = (start + end + 1) as f64 / 2.0 / (n + 1) as f64;
-      for &i in &order[start..end] {
+      for &(_, i) in &order[start..end] {
         out[(i, j)] = rank;
       }
       start = end;
@@ -510,6 +522,37 @@ mod tests {
     let u = pseudo_observations(data.view());
     assert_eq!(u.column(0).to_vec(), vec![0.7, 0.4, 0.7, 0.2]);
     assert_eq!(u.column(1).to_vec(), vec![0.3, 0.3, 0.6, 0.8]);
+  }
+
+  #[test]
+  fn strided_ranks_match_pairwise_counts_across_the_number_line() {
+    let tiny = f64::from_bits(1);
+    let values = [
+      f64::NEG_INFINITY,
+      -f64::MAX,
+      -1.0,
+      -tiny,
+      -0.0,
+      0.0,
+      tiny,
+      1.0,
+      f64::MAX,
+      f64::INFINITY,
+    ];
+    let mut data = Array2::from_shape_fn((103, 5), |(i, j)| values[(i * 7 + j) % values.len()]);
+    data[(16, 2)] = f64::NAN;
+    let view = data.slice(ndarray::s![..;-1, ..;2]);
+    let ranks = pseudo_observations(view);
+    assert!(ranks.column(1).iter().all(|v| v.is_nan()));
+    for j in [0, 2] {
+      let column = view.column(j);
+      for (i, &x) in column.iter().enumerate() {
+        let less = column.iter().filter(|&&y| y < x).count();
+        let ties = column.iter().filter(|&&y| y == x).count();
+        let rank = (2 * less + ties + 1) as f64 / 2.0 / (column.len() + 1) as f64;
+        assert_eq!(ranks[(i, j)].to_bits(), rank.to_bits());
+      }
+    }
   }
 
   /// A column holding a NaN comes out all NaN, as scipy's `rankdata(nan_policy="propagate")` (an
