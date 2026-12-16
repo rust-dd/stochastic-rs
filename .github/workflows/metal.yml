@@ -1,6 +1,5 @@
 name: Metal
 
-# Only maintainers can apply the label that selects the billed Apple GPU runner.
 on:
   pull_request:
     types: [labeled]
@@ -11,7 +10,8 @@ permissions:
 jobs:
   fft:
     if: github.event.label.name == 'metal'
-    runs-on: macos-15-xlarge
+    # The checked-in AIR targets macOS 27, even though its manifest requests 15.
+    runs-on: xcode-27
     timeout-minutes: 20
     env:
       METAL_OXIDE_ARTIFACTS: locked
@@ -22,7 +22,8 @@ jobs:
       - name: Identify the Apple GPU
         run: |
           test "$(uname -m)" = arm64
-          system_profiler SPDisplaysDataType
+          sw_vers
+          swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "no Metal device")'
       - name: Compare paired Metal FFTs with the CPU reference
         run: |
           set -o pipefail
