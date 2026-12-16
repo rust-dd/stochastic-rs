@@ -67,25 +67,29 @@ impl EmpiricalCopula2D {
       });
     }
     check_unit(x)?;
-    let n = self.pseudo.nrows();
     let data = self
       .pseudo
       .as_slice()
       .expect("contiguous pseudo-observations")
       .as_chunks::<2>()
       .0;
+    Ok(Self::cdf_pairs(data, x))
+  }
+
+  pub(crate) fn cdf_pairs(data: &[[f64; 2]], x: ArrayView2<f64>) -> Array1<f64> {
+    let n = data.len();
     // Small batches are cheaper to scan than to sort and index.
     if n < 128 || x.nrows() < 256 {
-      return Ok(Array1::from_iter(x.rows().into_iter().map(|q| {
+      return Array1::from_iter(x.rows().into_iter().map(|q| {
         let (u, v) = (q[0], q[1]);
         let count = data
           .iter()
           .map(|p| usize::from((p[0] <= u) & (p[1] <= v)))
           .sum::<usize>();
         count as f64 / n as f64
-      })));
+      }));
     }
-    Ok(Self::sweep_cdf(data, x))
+    Self::sweep_cdf(data, x)
   }
 
   // Sweep in ascending u. The Fenwick tree counts v ranks among points already to the left.

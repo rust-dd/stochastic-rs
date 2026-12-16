@@ -14,12 +14,16 @@ use ndarray::Array2;
 use ndarray::ArrayView2;
 use ndarray::Axis;
 use ndarray::stack;
-use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::RealExt;
 
-use crate::bivariate::conditional::check_open;
-use crate::bivariate::conditional::check_pairs;
+use crate::empirical::EmpiricalCopula2D;
 use crate::error::CopulaError;
 use crate::traits::BivariateExt;
+
+mod bootstrap;
+
+pub use bootstrap::gof_cramer_von_mises;
+pub use bootstrap::gof_cramer_von_mises_parallel;
 
 /// Rosenblatt transform `(v, ∂_v C(u, v))` of the rows of `x` (Rosenblatt 1952).
 /// Uniform only for a continuous conditional, which `MarshallOlkin`'s singular part is not.
@@ -35,18 +39,16 @@ pub fn rosenblatt<C: BivariateExt + ?Sized>(
 /// `r` and the product copula, `Σ_i (D_n(E_i) − E_{i1} E_{i2})²`.
 pub fn cramer_von_mises_independence(r: ArrayView2<f64>) -> f64 {
   let n = r.nrows();
-  let mut statistic = 0.0;
-  for i in 0..n {
-    let (a, b) = (r[(i, 0)], r[(i, 1)]);
-    let empirical = r
-      .rows()
-      .into_iter()
-      .filter(|row| row[0] <= a && row[1] <= b)
-      .count() as f64
-      / n as f64;
-    statistic += (empirical - a * b).powi(2);
+  if n == 0 {
+    return 0.0;
   }
-  statistic
+  let pairs = r.slice(ndarray::s![.., ..2]);
+  let data = pairs.as_standard_layout();
+  let points = data.as_slice().unwrap().as_chunks::<2>().0;
+  let cdf = EmpiricalCopula2D::cdf_pairs(points, pairs);
+  points.iter().zip(cdf).fold(0.0, |sum, (p, empirical)| {
+    sum + (empirical - p[0] * p[1]).powi(2)
+  })
 }
 
 fn finite(statistic: f64, what: &str) -> Result<f64, CopulaError> {
@@ -103,81 +105,37 @@ impl stochastic_rs_distributions::traits::HypothesisTest for GofResult {
   }
 }
 
-/// Bootstrap Cramér–von Mises test of `copula` on pseudo-observations `x`: `MarginalOnBoundary` at
-/// a 0 or 1, `Numerical` on a non-finite statistic; asserts `0 < alpha < 1`, `replications > 0`.
-pub fn gof_cramer_von_mises<C: BivariateExt + Clone, S: SeedExt>(
-  copula: &C,
-  x: ArrayView2<f64>,
-  config: GofConfig,
-  seed: &S,
-  refit: impl Fn(&mut C, ArrayView2<f64>) -> Result<(), CopulaError>,
-) -> Result<GofResult, CopulaError> {
-  assert!(
-    config.replications > 0,
-    "replications must satisfy `replications > 0`, got replications = {:?}",
-    config.replications
-  );
-  assert!(
-    config.alpha > 0.0 && config.alpha < 1.0,
-    "alpha must satisfy `0.0 < alpha < 1.0`, got alpha = {:?}",
-    config.alpha
-  );
-  check_pairs(x)?;
-  check_open(x)?;
-  let statistic = finite(
-    cramer_von_mises_independence(rosenblatt(copula, x)?.view()),
-    "data",
-  )?;
-  let n = x.nrows();
-  let mut exceed = 0usize;
-  for _ in 0..config.replications {
-    let sample = pseudo_observations(copula.sample(n, seed)?.view());
-    let mut refitted = copula.clone();
-    refit(&mut refitted, sample.view())?;
-    let drawn = finite(
-      cramer_von_mises_independence(rosenblatt(&refitted, sample.view())?.view()),
-      "bootstrap",
-    )?;
-    if drawn >= statistic {
-      exceed += 1;
-    }
-  }
-  let p_value = (exceed + 1) as f64 / (config.replications + 1) as f64;
-  Ok(GofResult {
-    statistic,
-    p_value,
-    replications: config.replications,
-    alpha: config.alpha,
-    rejects_null: p_value < config.alpha,
-  })
-}
-
 /// Pseudo-observations `rank / (n + 1)` of raw data, a tie group taking the mean of its ranks; a
 /// column holding a NaN is all NaN.
 pub fn pseudo_observations(data: ArrayView2<f64>) -> Array2<f64> {
-  let n = data.nrows();
   let mut out = Array2::<f64>::zeros(data.raw_dim());
+  rank_columns(data, &mut out, &mut Vec::new());
+  out
+}
+
+fn rank_columns(data: ArrayView2<f64>, out: &mut Array2<f64>, order: &mut Vec<usize>) {
+  let n = data.nrows();
   for (j, column) in data.columns().into_iter().enumerate() {
     if column.iter().any(|x| x.is_nan()) {
       out.column_mut(j).fill(f64::NAN);
       continue;
     }
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by(|&a, &b| column[a].total_cmp(&column[b]));
+    order.clear();
+    order.extend(0..n);
+    order.sort_unstable_by(|&a, &b| column[a].nan_last(&column[b]));
     let mut start = 0;
     while start < n {
       let mut end = start + 1;
       while end < n && column[order[end]] == column[order[start]] {
         end += 1;
       }
-      let mean_rank = (start + end + 1) as f64 / 2.0;
+      let rank = (start + end + 1) as f64 / 2.0 / (n + 1) as f64;
       for &i in &order[start..end] {
-        out[(i, j)] = mean_rank / (n + 1) as f64;
+        out[(i, j)] = rank;
       }
       start = end;
     }
   }
-  out
 }
 
 #[cfg(test)]
@@ -190,6 +148,7 @@ mod tests {
   use super::*;
   use crate::bivariate::BivariateFamily;
   use crate::bivariate::clayton::Clayton;
+  use crate::bivariate::conditional::check_pairs;
   use crate::bivariate::gaussian::GaussianCopula;
   use crate::correlation::kendall_tau_b;
   use crate::traits::TailDependence;

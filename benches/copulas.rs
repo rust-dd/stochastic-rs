@@ -26,6 +26,7 @@ use stochastic_rs::copulas::correlation::kendall_tau;
 use stochastic_rs::copulas::empirical::EmpiricalCopula2D;
 use stochastic_rs::copulas::gof::GofConfig;
 use stochastic_rs::copulas::gof::gof_cramer_von_mises;
+use stochastic_rs::copulas::gof::gof_cramer_von_mises_parallel;
 use stochastic_rs::copulas::gof::pseudo_observations;
 use stochastic_rs::copulas::multivariate::cvine::CVine;
 use stochastic_rs::copulas::multivariate::dvine::DVine;
@@ -435,6 +436,49 @@ fn gof(c: &mut Criterion) {
   group.finish();
 }
 
+fn bench_ranks_and_refits(c: &mut Criterion) {
+  let mut group = c.benchmark_group("copulas/ranks_and_refits");
+  let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(42));
+  for (n, d) in [(257, 2), (2048, 32)] {
+    let raw = normal.sample_matrix(n, d);
+    group.bench_function(format!("ranks_{n}x{d}"), |b| {
+      b.iter(|| pseudo_observations(black_box(raw.view())))
+    });
+  }
+  let clayton = Clayton::new(1.7);
+  let sample = pseudo_observations(clayton.sample(600, &Deterministic::new(17)).unwrap().view());
+  let cfg = GofConfig {
+    replications: 17,
+    alpha: 0.05,
+  };
+  group.bench_function("serial_600x17", |b| {
+    b.iter(|| {
+      gof_cramer_von_mises(
+        &clayton,
+        black_box(sample.view()),
+        cfg,
+        &Deterministic::new(23),
+        |m, x| m.fit(x),
+      )
+      .unwrap()
+    })
+  });
+  group.bench_function("parallel_600x17", |b| {
+    b.iter(|| {
+      gof_cramer_von_mises_parallel(&clayton, black_box(sample.view()), cfg, 23, |m, x| m.fit(x))
+        .unwrap()
+    })
+  });
+  group.bench_function("bb1_fit_600", |b| {
+    b.iter(|| {
+      let mut fitted = Bb1::default();
+      fitted.fit(black_box(sample.view())).unwrap();
+      fitted
+    })
+  });
+  group.finish();
+}
+
 fn empirical_cdf(c: &mut Criterion) {
   let mut group = c.benchmark_group("copulas/empirical_cdf");
   group.warm_up_time(Duration::from_millis(500));
@@ -455,6 +499,7 @@ fn empirical_cdf(c: &mut Criterion) {
 criterion_group!(
   benches,
   empirical_cdf,
+  bench_ranks_and_refits,
   bivariate_sample,
   multivariate_sample,
   student_sampling,
