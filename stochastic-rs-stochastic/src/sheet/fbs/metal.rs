@@ -4,12 +4,13 @@
 mod context;
 
 pub(crate) use context::release;
-
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::SeedExt;
 
-use super::{Fbs, SheetLaunch};
-use crate::device::{DeviceError, launch_len};
+use super::Fbs;
+use super::SheetLaunch;
+use crate::device::DeviceError;
+use crate::device::launch_len;
 use crate::traits::FloatExt;
 
 type Result<T> = std::result::Result<T, DeviceError>;
@@ -21,7 +22,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     sheets: usize,
     device: &crate::device::Metal,
   ) -> Result<Vec<Array2<T>>> {
-    let key = crate::euler::philox::key(self.seed.next_seed());
+    let key = crate::device::noise::philox::key(self.seed.next_seed());
     if sheets == 0 {
       return Ok(Vec::new());
     }

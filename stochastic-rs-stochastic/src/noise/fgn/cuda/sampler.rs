@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use cudarc::cufft;
 use cudarc::driver::*;
 use ndarray::Array2;
 use parking_lot::Mutex;
@@ -9,16 +8,15 @@ use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 
 use super::super::Fgn;
-use super::state::CUFFT_FORWARD;
 use super::state::GpuKernels;
-use super::state::PinnedHost;
 use super::state::SizedCtx;
 use super::state::get_or_init_gpu;
-use super::state::staging;
 use crate::device::DeviceError;
+use crate::device::cuda::FftPlan;
+use crate::device::cuda::PinnedHost;
 use crate::device::cuda::driver_error;
 use crate::device::launch_len;
-use crate::euler::FgnSpec;
+use crate::device::noise::FgnSpec;
 use crate::traits::FloatExt;
 
 type Result<T> = std::result::Result<T, DeviceError>;
@@ -97,28 +95,12 @@ fn alloc_prefaulted<T: ValidAsZeroBits + Copy>(len: usize) -> Vec<T> {
 
 /// DMAs a device buffer through the cached page-locked staging buffer, then copies into `host`
 /// in parallel; `host` must be pre-faulted (see [`alloc_prefaulted`]) so the copy takes no faults.
-fn drain_into<T>(
-  stream: &Arc<CudaStream>,
+fn drain_into<T: Copy + Send + Sync + DeviceRepr>(
   d_out: &CudaSlice<T>,
-  staging: &mut PinnedHost<T>,
+  staging: &mut Option<PinnedHost<T>>,
   host: &mut [T],
-) -> Result<()>
-where
-  T: Copy + Send + Sync + DeviceRepr,
-{
-  let len = host.len();
-  debug_assert_eq!(staging.len, len, "staging buffer sized to the output");
-  // SAFETY: the cached buffer belongs to this shape and is exclusively borrowed.
-  let dst = unsafe { staging.as_mut_slice(len) };
-  stream
-    .memcpy_dtoh(d_out, dst)
-    .map_err(|e| DeviceError::Launch(format!("dtoh: {e}")))?;
-  stream
-    .synchronize()
-    .map_err(|e| DeviceError::Launch(format!("sync dtoh: {e}")))?;
-
-  // SAFETY: synchronization completed the copy of all len elements.
-  let src = unsafe { staging.as_slice(len) };
+) -> Result<()> {
+  let src = PinnedHost::read(staging, d_out)?;
   const CHUNK: usize = 1 << 18;
   host
     .par_chunks_mut(CHUNK)
@@ -128,17 +110,13 @@ where
 }
 
 pub(crate) trait Precision: FloatExt + DeviceRepr + ValidAsZeroBits {
-  const PLAN: cufft::sys::cufftType;
   fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>>;
   fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction);
-  fn forward(state: &mut SizedCtx<Self>, stream: &Arc<CudaStream>) -> Result<()>;
 }
 
 macro_rules! precision {
-  ($t:ty, $cache:ident, $gen:ident, $extract:ident, $plan:ident, $exec:ident) => {
+  ($t:ty, $cache:ident, $gen:ident, $extract:ident) => {
     impl Precision for $t {
-      const PLAN: cufft::sys::cufftType = cufft::sys::cufftType::$plan;
-
       fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>> {
         &gpu.$cache
       }
@@ -146,35 +124,12 @@ macro_rules! precision {
       fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction) {
         (&gpu.$gen, &gpu.$extract)
       }
-
-      fn forward(state: &mut SizedCtx<Self>, stream: &Arc<CudaStream>) -> Result<()> {
-        let (ptr, _guard) = state.d_data.device_ptr_mut(stream);
-        // SAFETY: the plan covers the paired real and imaginary values in this cached buffer.
-        unsafe {
-          cufft::result::$exec(state.fft_plan, ptr as *mut _, ptr as *mut _, CUFFT_FORWARD)
-            .map_err(|e| DeviceError::Launch(format!("cuFFT: {e}")))
-        }
-      }
     }
   };
 }
 
-precision!(
-  f32,
-  sized_f32,
-  gen_scale_f32,
-  extract_f32,
-  CUFFT_C2C,
-  exec_c2c
-);
-precision!(
-  f64,
-  sized_f64,
-  gen_scale_f64,
-  extract_f64,
-  CUFFT_Z2Z,
-  exec_z2z
-);
+precision!(f32, sized_f32, gen_scale_f32, extract_f32);
+precision!(f64, sized_f64, gen_scale_f64, extract_f64);
 
 /// Keep the cache locked until the consumer has copied the output off the reusable buffer.
 fn with_output<T: Precision, R>(
@@ -226,7 +181,7 @@ fn with_output<T: Precision, R>(
         d_out: stream
           .alloc_zeros::<T>(m * out_size)
           .map_err(|e| driver_error("alloc out", e))?,
-        fft_plan: crate::device::cuda::make_plan(stream, args.traj, args.batch, T::PLAN)?,
+        fft_plan: FftPlan::new(stream, args.traj, args.batch)?,
         host_pinned: None,
         n,
         m,
@@ -238,7 +193,7 @@ fn with_output<T: Precision, R>(
   )?;
   let started = log::log_enabled!(log::Level::Trace).then(Instant::now);
   // One Philox key per batch. A retry or split changes only the starting cell.
-  let [seed_lo, seed_hi] = crate::euler::philox::key(seed);
+  let [seed_lo, seed_hi] = crate::device::noise::philox::key(seed);
   let first_cell = (first * traj_size) as u64;
   // SAFETY: LaunchArgs checks the grid and buffer extents. Both kernels use T's precision.
   unsafe {
@@ -254,7 +209,7 @@ fn with_output<T: Precision, R>(
       .launch(LaunchConfig::for_num_elems(args.grid))
       .map_err(|e| DeviceError::Launch(format!("gen_scale: {e}")))?;
   }
-  T::forward(s, stream)?;
+  s.fft_plan.forward(&mut s.d_data)?;
   // SAFETY: the extraction grid writes exactly m rows of out_size elements.
   unsafe {
     stream
@@ -309,12 +264,7 @@ fn copy_to_host<T: Precision>(
   };
   let host = match prefaulted {
     Some(mut host) => {
-      drain_into(
-        stream,
-        &s.d_out,
-        staging(&mut s.host_pinned, len)?,
-        &mut host,
-      )?;
+      drain_into(&s.d_out, &mut s.host_pinned, &mut host)?;
       host
     }
     None => stream

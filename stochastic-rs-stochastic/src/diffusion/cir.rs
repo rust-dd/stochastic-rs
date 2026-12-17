@@ -340,10 +340,10 @@ impl<T: FloatExt> TerminalSampler<T> for CirSampler<T> {
     let dt = T::splat(self.dt);
     let sigma = T::splat(self.diff_scale);
     let boundary = self.boundary;
-    normal_terminals(
+    let tail = normal_terminals(
       &mut self.normal,
       self.n - 1,
-      len / 8,
+      len,
       boundary.carried(self.x0),
       |prev, z| {
         let x = boundary.observed_simd::<T>(prev);
@@ -352,7 +352,7 @@ impl<T: FloatExt> TerminalSampler<T> for CirSampler<T> {
       },
       |x| emit(boundary.observed(x)),
     );
-    terminal_tail(self, len % 8, emit, |path| *path.last().unwrap());
+    terminal_tail(self, tail, emit, |path| *path.last().unwrap());
   }
 }
 

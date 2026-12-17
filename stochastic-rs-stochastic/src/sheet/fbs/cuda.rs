@@ -4,7 +4,6 @@
 use std::any::TypeId;
 use std::sync::Arc;
 
-use cudarc::cufft;
 use cudarc::driver::*;
 use cudarc::nvrtc;
 use ndarray::Array2;
@@ -15,14 +14,12 @@ use super::Fbs;
 use super::SheetLaunch;
 use crate::device::DeviceError;
 use crate::device::cuda::DeviceCache;
+use crate::device::cuda::FftPlan;
 use crate::device::cuda::driver_error;
-use crate::device::cuda::make_plan;
 use crate::device::launch_len;
 use crate::traits::FloatExt;
 
 type Result<T> = std::result::Result<T, DeviceError>;
-
-const CUFFT_FORWARD: i32 = -1;
 
 /// The three kernels with `REAL` standing for the scalar; each normal is a Philox draw on the
 /// batch-global cell (the draw) or sheet (the correction), so a chunk continues one launch.
@@ -94,15 +91,15 @@ extern "C" __global__ void sheet_extract_REAL(
 pub(crate) fn kernel_source(real: &'static str) -> String {
   format!(
     "{}{}",
-    crate::euler::kernel::philox_prelude(&crate::euler::kernel::cuda_language(real)),
+    crate::device::noise::philox_prelude(&crate::device::noise::cuda_language(real)),
     KERNELS.replace("REAL", real)
   )
 }
 
 /// Persistent GPU state: the stream and the six compiled kernels.
 struct Kernels {
-  sized_f32: Mutex<Vec<SizedF32>>,
-  sized_f64: Mutex<Vec<SizedF64>>,
+  sized_f32: Mutex<Vec<SheetBuffers<f32>>>,
+  sized_f64: Mutex<Vec<SheetBuffers<f64>>>,
   stream: Arc<CudaStream>,
   gen_f32: CudaFunction,
   transpose_f32: CudaFunction,
@@ -167,220 +164,169 @@ fn open(ordinal: usize) -> Result<Kernels> {
   })
 }
 
-macro_rules! sheet_precision {
-  ($sized:ident, $cache:ident, $chunk:ident, $t:ty, $cufft_ty:ident, $exec:ident, $gen:ident, $transpose:ident, $extract:ident) => {
-    /// Per-size state: the two batched plans and the device buffers.
-    struct $sized {
-      plan_rows: cufft::sys::cufftHandle,
-      plan_cols: cufft::sys::cufftHandle,
-      d_lam: CudaSlice<$t>,
-      d_data: CudaSlice<$t>,
-      d_tmp: CudaSlice<$t>,
-      d_out: CudaSlice<$t>,
-      m: usize,
-      n: usize,
-      sheets: usize,
-      key: (u64, u64),
-    }
-
-    impl Drop for $sized {
-      fn drop(&mut self) {
-        let _ = self.d_out.stream().context().bind_to_thread();
-        unsafe {
-          let _ = cufft::result::destroy(self.plan_rows);
-          let _ = cufft::result::destroy(self.plan_cols);
-        }
-      }
-    }
-
-    fn $chunk(
-      sheet: &SheetLaunch<'_, $t>,
-      sheets: usize,
-      first: usize,
-      seed: u64,
-      ordinal: usize,
-    ) -> Result<Vec<$t>> {
-      let (m, n) = (sheet.m, sheet.n);
-      let big_m = 2 * (m - 1);
-      let big_n = 2 * (n - 1);
-      let cells = big_m * big_n;
-      let total = sheets * cells;
-      let out_len = sheets * m * n;
-      // The draw and the transpose index `data[2 * tid + 1]` for each `tid` below `total` in `int`,
-      // so the work buffers' whole length must fit it; the read-out stays inside that buffer.
-      launch_len::<i32>(2 * total, "data")?;
-      let cells_i = launch_len::<i32>(cells, "cells")?;
-      let total_i = launch_len::<i32>(total, "total")?;
-      let rows_i = launch_len::<i32>(big_m, "rows")?;
-      let cols_i = launch_len::<i32>(big_n, "cols")?;
-      let m_i = launch_len::<i32>(m, "m")?;
-      let n_i = launch_len::<i32>(n, "n")?;
-      let out_i = launch_len::<i32>(out_len, "total")?;
-      let grid = launch_len::<u32>(total, "sheet grid")?;
-      let grid_out = launch_len::<u32>(out_len, "sheet_extract grid")?;
-
-      let gpu = GPU.get(ordinal, open)?;
-      let stream = &gpu.stream;
-      let mut sized = gpu.$cache.lock();
-      let s = crate::device::lru_slot(
-        &mut sized,
-        |s| s.m == m && s.n == n && s.sheets == sheets && s.key == sheet.key,
-        || {
-          let plan_rows = make_plan(
-            stream,
-            cols_i,
-            launch_len(sheets * big_m, "batch")?,
-            cufft::sys::cufftType::$cufft_ty,
-          )?;
-          let plan_cols = match make_plan(
-            stream,
-            rows_i,
-            launch_len(sheets * big_n, "batch")?,
-            cufft::sys::cufftType::$cufft_ty,
-          ) {
-            Ok(plan) => plan,
-            Err(e) => {
-              unsafe {
-                let _ = cufft::result::destroy(plan_rows);
-              }
-              return Err(e);
-            }
-          };
-          let alloc = |len: usize, what: &str| {
-            stream
-              .alloc_zeros::<$t>(len)
-              .map_err(|e| driver_error(what, e))
-          };
-          let built = (|| {
-            Ok($sized {
-              plan_rows,
-              plan_cols,
-              d_lam: stream
-                .clone_htod(sheet.lam)
-                .map_err(|e| driver_error("htod lam", e))?,
-              d_data: alloc(2 * total, "data")?,
-              d_tmp: alloc(2 * total, "tmp")?,
-              d_out: alloc(out_len, "out")?,
-              m,
-              n,
-              sheets,
-              key: sheet.key,
-            })
-          })();
-          if built.is_err() {
-            unsafe {
-              let _ = cufft::result::destroy(plan_rows);
-              let _ = cufft::result::destroy(plan_cols);
-            }
-          }
-          built
-        },
-      )?;
-
-      let [seed_lo, seed_hi] = crate::euler::philox::key(seed);
-      let (first_cell, first_sheet) = ((first * cells) as u64, first as u64);
-
-      // 1. Draw and scale, in natural order.
-      unsafe {
-        stream
-          .launch_builder(&gpu.$gen)
-          .arg(&mut s.d_data)
-          .arg(&s.d_lam)
-          .arg(&cells_i)
-          .arg(&total_i)
-          .arg(&seed_lo)
-          .arg(&seed_hi)
-          .arg(&first_cell)
-          .launch(LaunchConfig::for_num_elems(grid))
-          .map_err(|e| DeviceError::Launch(format!("sheet_gen: {e}")))?;
-      }
-
-      // 2. The row transforms.
-      {
-        let (ptr, _g) = s.d_data.device_ptr_mut(stream);
-        unsafe {
-          cufft::result::$exec(s.plan_rows, ptr as *mut _, ptr as *mut _, CUFFT_FORWARD)
-            .map_err(|e| DeviceError::Launch(format!("cuFFT rows: {e}")))?;
-        }
-      }
-
-      // 3. Transpose.
-      unsafe {
-        stream
-          .launch_builder(&gpu.$transpose)
-          .arg(&s.d_data)
-          .arg(&mut s.d_tmp)
-          .arg(&cells_i)
-          .arg(&rows_i)
-          .arg(&cols_i)
-          .arg(&total_i)
-          .launch(LaunchConfig::for_num_elems(grid))
-          .map_err(|e| DeviceError::Launch(format!("sheet_transpose: {e}")))?;
-      }
-
-      // 4. The column transforms.
-      {
-        let (ptr, _g) = s.d_tmp.device_ptr_mut(stream);
-        unsafe {
-          cufft::result::$exec(s.plan_cols, ptr as *mut _, ptr as *mut _, CUFFT_FORWARD)
-            .map_err(|e| DeviceError::Launch(format!("cuFFT columns: {e}")))?;
-        }
-      }
-
-      // 5. Read out the leading block, shifted and corrected.
-      unsafe {
-        stream
-          .launch_builder(&gpu.$extract)
-          .arg(&s.d_tmp)
-          .arg(&mut s.d_out)
-          .arg(&cells_i)
-          .arg(&rows_i)
-          .arg(&m_i)
-          .arg(&n_i)
-          .arg(&sheet.r)
-          .arg(&sheet.corr)
-          .arg(&seed_lo)
-          .arg(&seed_hi)
-          .arg(&first_sheet)
-          .arg(&out_i)
-          .launch(LaunchConfig::for_num_elems(grid_out))
-          .map_err(|e| DeviceError::Launch(format!("sheet_extract: {e}")))?;
-      }
-
-      stream
-        .synchronize()
-        .map_err(|e| DeviceError::Launch(format!("sync: {e}")))?;
-      let out = stream
-        .clone_dtoh(&s.d_out)
-        .map_err(|e| DeviceError::Launch(format!("dtoh: {e}")))?;
-      drop(sized);
-      Ok(out)
-    }
-  };
+/// Per-size state: the two batched plans and the device buffers.
+struct SheetBuffers<T> {
+  plan_rows: FftPlan<T>,
+  plan_cols: FftPlan<T>,
+  d_lam: CudaSlice<T>,
+  d_data: CudaSlice<T>,
+  d_tmp: CudaSlice<T>,
+  d_out: CudaSlice<T>,
+  m: usize,
+  n: usize,
+  sheets: usize,
+  key: (u64, u64),
 }
 
-sheet_precision!(
-  SizedF32,
-  sized_f32,
-  sample_chunk_f32,
-  f32,
-  CUFFT_C2C,
-  exec_c2c,
-  gen_f32,
-  transpose_f32,
-  extract_f32
-);
-sheet_precision!(
-  SizedF64,
-  sized_f64,
-  sample_chunk_f64,
-  f64,
-  CUFFT_Z2Z,
-  exec_z2z,
-  gen_f64,
-  transpose_f64,
-  extract_f64
-);
+trait Precision: FloatExt + DeviceRepr + ValidAsZeroBits {
+  fn cache(gpu: &Kernels) -> &Mutex<Vec<SheetBuffers<Self>>>;
+
+  fn kernels(gpu: &Kernels) -> (&CudaFunction, &CudaFunction, &CudaFunction);
+}
+
+impl Precision for f32 {
+  fn cache(gpu: &Kernels) -> &Mutex<Vec<SheetBuffers<Self>>> {
+    &gpu.sized_f32
+  }
+
+  fn kernels(gpu: &Kernels) -> (&CudaFunction, &CudaFunction, &CudaFunction) {
+    (&gpu.gen_f32, &gpu.transpose_f32, &gpu.extract_f32)
+  }
+}
+
+impl Precision for f64 {
+  fn cache(gpu: &Kernels) -> &Mutex<Vec<SheetBuffers<Self>>> {
+    &gpu.sized_f64
+  }
+
+  fn kernels(gpu: &Kernels) -> (&CudaFunction, &CudaFunction, &CudaFunction) {
+    (&gpu.gen_f64, &gpu.transpose_f64, &gpu.extract_f64)
+  }
+}
+
+fn sample_chunk<T: Precision>(
+  sheet: &SheetLaunch<'_, T>,
+  sheets: usize,
+  first: usize,
+  seed: u64,
+  ordinal: usize,
+) -> Result<Vec<T>> {
+  let (m, n) = (sheet.m, sheet.n);
+  let big_m = 2 * (m - 1);
+  let big_n = 2 * (n - 1);
+  let cells = big_m * big_n;
+  let total = sheets * cells;
+  let out_len = sheets * m * n;
+  // The draw and the transpose index `data[2 * tid + 1]` for each `tid` below `total` in `int`,
+  // so the work buffers' whole length must fit it; the read-out stays inside that buffer.
+  launch_len::<i32>(2 * total, "data")?;
+  let cells_i = launch_len::<i32>(cells, "cells")?;
+  let total_i = launch_len::<i32>(total, "total")?;
+  let rows_i = launch_len::<i32>(big_m, "rows")?;
+  let cols_i = launch_len::<i32>(big_n, "cols")?;
+  let m_i = launch_len::<i32>(m, "m")?;
+  let n_i = launch_len::<i32>(n, "n")?;
+  let out_i = launch_len::<i32>(out_len, "total")?;
+  let grid = launch_len::<u32>(total, "sheet grid")?;
+  let grid_out = launch_len::<u32>(out_len, "sheet_extract grid")?;
+
+  let gpu = GPU.get(ordinal, open)?;
+  let stream = &gpu.stream;
+  let (generate, transpose, extract) = T::kernels(&gpu);
+  let mut sized = T::cache(&gpu).lock();
+  let s = crate::device::lru_slot(
+    &mut sized,
+    |s| s.m == m && s.n == n && s.sheets == sheets && s.key == sheet.key,
+    || {
+      let plan_rows = FftPlan::new(stream, cols_i, launch_len(sheets * big_m, "batch")?)?;
+      let plan_cols = FftPlan::new(stream, rows_i, launch_len(sheets * big_n, "batch")?)?;
+      let alloc = |len: usize, what: &str| {
+        stream
+          .alloc_zeros::<T>(len)
+          .map_err(|e| driver_error(what, e))
+      };
+      Ok(SheetBuffers {
+        plan_rows,
+        plan_cols,
+        d_lam: stream
+          .clone_htod(sheet.lam)
+          .map_err(|e| driver_error("htod lam", e))?,
+        d_data: alloc(2 * total, "data")?,
+        d_tmp: alloc(2 * total, "tmp")?,
+        d_out: alloc(out_len, "out")?,
+        m,
+        n,
+        sheets,
+        key: sheet.key,
+      })
+    },
+  )?;
+
+  let [seed_lo, seed_hi] = crate::device::noise::philox::key(seed);
+  let (first_cell, first_sheet) = ((first * cells) as u64, first as u64);
+
+  // Draw and scale, in natural order.
+  unsafe {
+    stream
+      .launch_builder(generate)
+      .arg(&mut s.d_data)
+      .arg(&s.d_lam)
+      .arg(&cells_i)
+      .arg(&total_i)
+      .arg(&seed_lo)
+      .arg(&seed_hi)
+      .arg(&first_cell)
+      .launch(LaunchConfig::for_num_elems(grid))
+      .map_err(|e| DeviceError::Launch(format!("sheet_gen: {e}")))?;
+  }
+
+  s.plan_rows.forward(&mut s.d_data)?;
+
+  // Transpose.
+  unsafe {
+    stream
+      .launch_builder(transpose)
+      .arg(&s.d_data)
+      .arg(&mut s.d_tmp)
+      .arg(&cells_i)
+      .arg(&rows_i)
+      .arg(&cols_i)
+      .arg(&total_i)
+      .launch(LaunchConfig::for_num_elems(grid))
+      .map_err(|e| DeviceError::Launch(format!("sheet_transpose: {e}")))?;
+  }
+
+  s.plan_cols.forward(&mut s.d_tmp)?;
+
+  // Read out the leading block, shifted and corrected.
+  unsafe {
+    stream
+      .launch_builder(extract)
+      .arg(&s.d_tmp)
+      .arg(&mut s.d_out)
+      .arg(&cells_i)
+      .arg(&rows_i)
+      .arg(&m_i)
+      .arg(&n_i)
+      .arg(&sheet.r)
+      .arg(&sheet.corr)
+      .arg(&seed_lo)
+      .arg(&seed_hi)
+      .arg(&first_sheet)
+      .arg(&out_i)
+      .launch(LaunchConfig::for_num_elems(grid_out))
+      .map_err(|e| DeviceError::Launch(format!("sheet_extract: {e}")))?;
+  }
+
+  stream
+    .synchronize()
+    .map_err(|e| DeviceError::Launch(format!("sync: {e}")))?;
+  let out = stream
+    .clone_dtoh(&s.d_out)
+    .map_err(|e| DeviceError::Launch(format!("dtoh: {e}")))?;
+  drop(sized);
+  Ok(out)
+}
 
 impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   /// `sheets` sheets in chunks that fit the batch budget, one seed for the batch, so the result is
@@ -410,7 +356,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       return Ok(out);
     }
     macro_rules! sample {
-      ($convert:ident, $sample:ident) => {{
+      ($convert:ident) => {{
         let lam = self
           .lam
           .iter()
@@ -425,16 +371,16 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
           key,
         };
         crate::device::over_chunks(sheets, rows, |first, len| {
-          let flat = $sample(&launch, len, first, seed, device.ordinal)?;
+          let flat = sample_chunk(&launch, len, first, seed, device.ordinal)?;
           out.extend(self.sheets_from_flat(&flat));
           Ok(())
         })?;
       }};
     }
     if TypeId::of::<T>() == TypeId::of::<f32>() {
-      sample!(to_f32, sample_chunk_f32);
+      sample!(to_f32);
     } else {
-      sample!(to_f64, sample_chunk_f64);
+      sample!(to_f64);
     }
     Ok(out)
   }
