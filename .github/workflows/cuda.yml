@@ -44,6 +44,11 @@ jobs:
           # Debuginfo only bloats the archive the GPU job has to download and unpack.
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo nextest archive -p stochastic-rs-stochastic --features cuda --lib --test device_law --archive-file cuda-tests.tar.zst --locked
+      - name: Check cache isolation and host LMM paths before allocating the GPU
+        run: >-
+          cargo nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci
+          --no-tests=fail -E 'binary_id(=stochastic-rs-stochastic) &
+          (test(/^device::cuda::tests::/) | test(/^device::tests::/) | test(/^interest::lmm::/))'
       # The GPU image ships the driver but not NVRTC or cuFFT; NVIDIA's wheels carry the CUDA 12.8
       # runtime libraries.
       - name: Fetch the NVRTC and cuFFT runtime libraries
