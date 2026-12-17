@@ -1,12 +1,21 @@
 """List public structs with at least one field and no private fields.
 
-From the repository root, with the default Cargo target directory, run
-  for crate in core distributions stochastic copulas stats quant ai
-  do
-    cargo +nightly rustdoc --locked -p "stochastic-rs-$crate" --lib -- -Z unstable-options --output-format json || exit 1
-  done
-  cargo +nightly rustdoc --locked -p stochastic-rs --lib --features ai,viz -- -Z unstable-options --output-format json
-  python3 .github/scripts/public_structs.py target/doc > public-structs.csv
+Run from the root with a fresh target directory to avoid mixing revisions.
+The following shell commands include optional public device and surrogate types.
+
+  export CARGO_TARGET_DIR="$(mktemp -d)"
+  report_crate() {
+    cargo +nightly rustdoc --locked --lib "$@" -- -Z unstable-options --output-format json
+  }
+  report_crate -p stochastic-rs-core --features unstable-dual-stream-rng &&
+  report_crate -p stochastic-rs-distributions --features unstable-dual-stream-rng &&
+  report_crate -p stochastic-rs-stochastic --features cuda,metal,accelerate &&
+  report_crate -p stochastic-rs-copulas &&
+  report_crate -p stochastic-rs-stats &&
+  report_crate -p stochastic-rs-quant --features viz &&
+  report_crate -p stochastic-rs-ai --features quant,viz &&
+  report_crate -p stochastic-rs --features ai,viz &&
+  python3 .github/scripts/public_structs.py "$CARGO_TARGET_DIR/doc" > public-structs.csv
 
 Definition paths identify source modules, which may be private behind re-exports.
 The CSV reports public new and Default implementations, including conditional

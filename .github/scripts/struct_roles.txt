@@ -1,6 +1,7 @@
 # a = model or process, b = configuration, c = result, d = other public data
 ai b StochVolModelSpec TrainConfig
-ai c EpochMetrics TrainReport
+ai c EpochMetrics HestonSurrogateResult RBergomiSurrogateResult SurrogateCalibrationResult
+ai c TrainReport
 copulas a NacNode
 copulas b GofConfig
 copulas c GofResult TailDependence VineFit
@@ -96,3 +97,4 @@ stochastic c CompoundPaths DeviceInfo DoubleHestonPaths Heston2DPaths HestonHull
 stochastic c HestonStochCorrPaths HjmPaths ItoResult Malliavin McEstimate MlmcResult
 stochastic c MultifactorHestonPaths
 stochastic d DiffusionProcessFn Function2D
+stochastic d Cuda Metal
