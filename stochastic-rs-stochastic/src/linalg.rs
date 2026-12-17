@@ -43,44 +43,7 @@ pub(crate) fn cholesky_lower<T: FloatExt>(rho: &Array2<T>) -> Array2<T> {
   l
 }
 
-/// Determinant by Gaussian elimination with partial pivoting.
-pub(crate) fn determinant<T: FloatExt>(a: &Array2<T>) -> T {
-  let n = a.nrows();
-  assert_eq!(a.ncols(), n, "matrix must be square");
-  let mut m = a.clone();
-  let mut det = T::one();
-  for col in 0..n {
-    let mut pivot = col;
-    for row in (col + 1)..n {
-      if m[(row, col)].abs() > m[(pivot, col)].abs() {
-        pivot = row;
-      }
-    }
-    if m[(pivot, col)] == T::zero() {
-      return T::zero();
-    }
-    if pivot != col {
-      for j in 0..n {
-        let tmp = m[(col, j)];
-        m[(col, j)] = m[(pivot, j)];
-        m[(pivot, j)] = tmp;
-      }
-      det = -det;
-    }
-    let p = m[(col, col)];
-    det = det * p;
-    for row in (col + 1)..n {
-      let f = m[(row, col)] / p;
-      for j in col..n {
-        let sub = f * m[(col, j)];
-        m[(row, j)] -= sub;
-      }
-    }
-  }
-  det
-}
-
-/// Panics unless `rho` is square, symmetric and unit-diagonal with entries in $[-1, 1]$;
+/// Panics unless `rho` is square, symmetric and unit-diagonal with entries in $\[-1, 1\]$;
 /// positive-definiteness is left to the Cholesky factorisation that follows.
 pub(crate) fn validate_correlation<T: FloatExt>(rho: &Array2<T>) {
   let m = rho.nrows();
@@ -131,15 +94,6 @@ mod tests {
         }
       }
     }
-  }
-
-  #[test]
-  fn determinant_matches_the_closed_forms() {
-    assert!((determinant(&array![[4.0_f64, 2.0], [1.0, 3.0]]) - 10.0).abs() < 1e-12);
-    let a = array![[2.0_f64, 0.0, 1.0], [1.0, 3.0, 0.0], [0.0, 1.0, 4.0]];
-    // 2·(12 − 0) − 0 + 1·(1 − 0) = 25
-    assert!((determinant(&a) - 25.0).abs() < 1e-12);
-    assert_eq!(determinant(&array![[1.0_f64, 2.0], [2.0, 4.0]]), 0.0);
   }
 
   #[test]

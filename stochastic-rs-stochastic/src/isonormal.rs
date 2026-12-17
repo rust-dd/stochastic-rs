@@ -202,12 +202,13 @@ where
   quad.integrate(0.0, 1.0, integrand)
 }
 
-// Fractional Lévy Ornstein–Uhlenbeck inner product (unstable).
-// Reference: Fink & Klüppelberg (2011), Bernoulli 17(1), 484–506, DOI 10.3150/10-BEJ281
+/// Fractional Lévy Ornstein–Uhlenbeck inner product. Panics unless `0 < d < 1` and the
+/// normalization is nonzero.
+/// Reference: Fink & Klüppelberg (2011), Bernoulli 17(1), 484–506, DOI 10.3150/10-BEJ281
 pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
   assert!(
     d > 0.0 && d < 1.0,
-    "isonormal::cov_ld: parameter 'd' must be in the open interval (0, 1) (got {d})"
+    "d must satisfy `d > 0.0 && d < 1.0`, got d = {d:?}"
   );
 
   let gamma_term = gamma(2.0 * d + 2.0);
@@ -215,7 +216,7 @@ pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
   let denominator = 2.0 * gamma_term * sin_term;
   assert!(
     denominator != 0.0,
-    "isonormal::cov_ld: degenerate denominator (likely d at the boundary of its domain; got d={d})"
+    "denominator must satisfy `denominator != 0.0`, got denominator = {denominator:?}, d = {d:?}"
   );
 
   let t_term = t.abs().powf(2.0 * d + 1.0);
@@ -227,6 +228,12 @@ pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  #[should_panic(expected = "d must satisfy `d > 0.0 && d < 1.0`, got d = 1.0")]
+  fn rejects_the_upper_memory_boundary() {
+    let _ = super::cov_ld(1.0, 0.5, 1.0, 1.0);
+  }
+
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;

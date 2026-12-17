@@ -21,6 +21,20 @@ const RIDGE: f64 = 1e-12;
 /// residual cannot produce an infinite weight.
 const RESIDUAL_FLOOR: f64 = 1e-300;
 
+fn checked_interval<T: FloatExt>(t_min: T, t_max: T) -> (f64, f64) {
+  let lo = t_min.to_f64().unwrap_or(f64::NAN);
+  let hi = t_max.to_f64().unwrap_or(f64::NAN);
+  assert!(
+    lo > 0.0,
+    "t_min must satisfy `t_min > 0.0`, got t_min = {lo:?}"
+  );
+  assert!(
+    hi > lo,
+    "t_max must satisfy `t_max > t_min`, got t_max = {hi:?}, t_min = {lo:?}"
+  );
+  (lo, hi)
+}
+
 /// Refit `kernel`'s weights in $L^1$ on `grid` log-spaced points of `[t_min, t_max]`, unchanged
 /// if the normal equations fail; panics unless `0 < t_min < t_max` and `grid >= degree`.
 #[must_use]
@@ -30,14 +44,11 @@ pub fn fit_l1<T: FloatExt, K: VolterraKernel<T>>(
   t_max: T,
   grid: usize,
 ) -> SumOfExponentials<T> {
-  let lo = t_min.to_f64().unwrap_or(f64::NAN);
-  let hi = t_max.to_f64().unwrap_or(f64::NAN);
-  assert!(lo > 0.0, "t_min must be strictly positive (got {lo})");
-  assert!(hi > lo, "t_max must exceed t_min (got {lo}..{hi})");
+  let (lo, hi) = checked_interval(t_min, t_max);
   let n_prime = kernel.degree();
   assert!(
     grid >= n_prime,
-    "grid ({grid}) must be at least the kernel degree ({n_prime}) or the fit is underdetermined"
+    "grid must satisfy `grid >= degree`, got grid = {grid:?}, degree = {n_prime:?}"
   );
 
   let nodes = kernel
@@ -103,10 +114,7 @@ pub fn l1_error<T: FloatExt, K: VolterraKernel<T>, A: VolterraKernel<T>>(
   t_max: T,
   grid: usize,
 ) -> T {
-  let lo = t_min.to_f64().unwrap_or(f64::NAN);
-  let hi = t_max.to_f64().unwrap_or(f64::NAN);
-  assert!(lo > 0.0, "t_min must be strictly positive (got {lo})");
-  assert!(hi > lo, "t_max must exceed t_min (got {lo}..{hi})");
+  let (lo, hi) = checked_interval(t_min, t_max);
 
   let (t, quad) = log_grid(lo, hi, grid);
   let nodes = approx.nodes();
