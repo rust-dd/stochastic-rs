@@ -235,13 +235,13 @@ impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B> Heston<T, Sch, S, B> {
     self
   }
 
-  /// Replace `pow`.
+  /// Selects the variance diffusion exponent. Andersen QE requires `HestonPow::Sqrt`.
   pub fn with_pow(mut self, pow: HestonPow) -> Self {
     self.pow = pow;
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls negative variance steps under Euler. The QE scheme samples nonnegative variance.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

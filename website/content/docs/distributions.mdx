@@ -167,8 +167,8 @@ let mut s = law.seeded(&shared);
 ### Sampling
 
 ```rust
-use rand::distr::Distribution;
 use stochastic_rs::distributions::DistributionSampler;
+use stochastic_rs::rand::distr::Distribution;
 use stochastic_rs::simd_rng::SeedExt;
 
 // One scalar draw from the rng you pass: the law itself holds no stream.

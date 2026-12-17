@@ -159,7 +159,7 @@ impl<T: FloatExt, S: SeedExt, B> CirPlusPlus<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Applies to the CIR factor before the deterministic short-rate shift.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

@@ -145,7 +145,7 @@ impl<T: FloatExt, S: SeedExt, B> Cir<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls how a negative Euler step enters the next step and the reported state.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

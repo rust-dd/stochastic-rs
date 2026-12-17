@@ -184,7 +184,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonLog<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// The rule for negative Euler steps applies to variance. Log-prices can have either sign.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

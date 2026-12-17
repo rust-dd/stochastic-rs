@@ -108,7 +108,7 @@ impl<T: FloatExt, S: SeedExt, B> BlackKarasinski<T, S, B> {
     require!(r0.is_none_or(|v| v.is_finite()), r0);
   }
 
-  /// Replace `theta`.
+  /// The log-rate drift is `theta(t) - a * ln(r)`, with `theta` frozen over each step.
   pub fn with_theta(mut self, theta: impl Into<Fn1D<T>>) -> Self {
     self.theta = theta.into();
     self

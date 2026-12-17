@@ -123,13 +123,13 @@ where
       .collect()
   }
 
-  /// Replace `drift`.
+  /// The deterministic convolution integrates `drift(time, state)` against the kernel.
   pub fn with_drift(mut self, drift: impl Into<Fn2D<T>>) -> Self {
     self.drift = drift.into();
     self
   }
 
-  /// Replace `diffusion`.
+  /// The stochastic convolution weights each Brownian increment by the kernel and this coefficient.
   pub fn with_diffusion(mut self, diffusion: impl Into<Fn2D<T>>) -> Self {
     self.diffusion = diffusion.into();
     self

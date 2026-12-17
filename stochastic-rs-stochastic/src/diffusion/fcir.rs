@@ -170,7 +170,7 @@ impl<T: FloatExt, S: SeedExt, B> Fcir<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls how a negative fractional Euler step enters the next step and the reported state.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

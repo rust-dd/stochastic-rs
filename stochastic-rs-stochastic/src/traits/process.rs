@@ -33,9 +33,6 @@ pub use markers::VariableDimensional;
 ///
 /// let a = Ou::<f64, _>::new(0.5, 0.02, 0.1, 32, Some(0.03), Some(1.0), Deterministic::new(42));
 /// let b = a.clone();
-/// // `b` snapshots `a`'s seed exactly as it stood at `.clone()`, so sampled
-/// // immediately afterward — before either side draws anything else — the
-/// // two agree bit-for-bit.
 /// assert_eq!(a.sample(), b.sample());
 /// ```
 pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {

@@ -1,4 +1,4 @@
-//! Bijection from unconstrained coordinates onto each kind's region, which no step can leave.
+//! EGARCH uses the cited region at order (1,1) and this crate's bounds at higher orders.
 //!
 //! $$
 //! \begin{aligned}
@@ -11,9 +11,8 @@
 //! \end{aligned}
 //! $$
 //!
-//! `w` and `v` are sticks: each logit is the share a weight takes of what the earlier ones leave,
-//! the first weight keeping the rest. `μ` and EGARCH's `ω` are free.
-//! EGARCH(1,1)'s region is Straumann & Mikosch's (2006, Example 3.8); above it the crate's own.
+//! Stick breaking gives `w` and `v` the remainder at index one. `μ` and EGARCH's `ω` are free.
+//! Reference: Straumann & Mikosch (2006), Ex. 3.8 for EGARCH(1,1), DOI 10.1214/009053606000000803
 
 use super::GarchKind;
 use super::GarchSpec;

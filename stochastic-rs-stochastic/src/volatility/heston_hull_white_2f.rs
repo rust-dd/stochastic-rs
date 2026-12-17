@@ -303,7 +303,7 @@ impl<T: FloatExt, Sch: HybridScheme, S: SeedExt, B> HestonHullWhite2F<T, Sch, S,
     self
   }
 
-  /// Replace `theta_r`.
+  /// Time-dependent term in the short-rate drift `theta_r(t) + u - a * r`.
   pub fn with_theta_r(mut self, theta_r: impl Into<Fn1D<T>>) -> Self {
     self.theta_r = theta_r.into();
     self

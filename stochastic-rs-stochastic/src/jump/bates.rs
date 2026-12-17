@@ -248,7 +248,7 @@ where
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls negative Euler variance steps independently of the asset jumps.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
