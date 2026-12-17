@@ -67,12 +67,12 @@ A handle keeps what it compiled and allocated between calls — kernels, FFT pla
 
 | Backend | Precision | Same seed, same device | Bit-identical to `Cpu` |
 |---|---|---|---|
-| `Cpu` | `f32` / `f64` | yes, thread-count independent | — |
+| `Cpu` | `f32` / `f64` | yes, for a fixed build and target across thread counts | — |
 | `Accelerate` | `f32` / `f64` | reproducible-effort only (vDSP reduction order can differ across core types) | no |
-| `Metal` | `f32` (an `f64` process is a compile error) | yes | no |
-| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | yes | no |
+| `Metal` | `f32` (an `f64` process is a compile error) | deterministic draws, no bitwise guarantee | no |
+| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | deterministic draws, no bitwise guarantee | no |
 
-The device seed is drawn from the process's own seed source, so the device follows the host's rule: two processes built from the same `Deterministic` seed value give the same paths, consecutive calls on one process advance the stream, and an `Unseeded` process draws fresh entropy every call. Host and device paths agree in distribution, not bit for bit, because the device draws its own stream.
+The device draws its launch seed from the process. Two fresh processes with the same `Deterministic` seed start at the same stream position. Consecutive calls advance that stream. Floating-point results can vary with the hardware and driver. See [reproducibility per backend](/docs/concepts/backends#reproducibility-per-backend).
 
 Probing a device, handling its failures and choosing an ordinal are on [Sampling backends](/docs/concepts/backends).
 
