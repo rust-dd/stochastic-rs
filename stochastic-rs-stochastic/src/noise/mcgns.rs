@@ -1,7 +1,7 @@
 //! `k` Brownian increment streams correlated by `ρ`'s lower Cholesky factor.
 //!
 //! $$
-//! \Delta W_t = L\\,\varepsilon_t\sqrt{\Delta t},\quad
+//! \Delta W_t = L\,\varepsilon_t\sqrt{\Delta t},\quad
 //! \varepsilon_t\sim\mathcal N(0,I_k),\ LL^\top=\rho
 //! $$
 //!
@@ -28,7 +28,6 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
-/// Gaussian increment vectors coupled by a Cholesky factor.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Mcgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -301,7 +300,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   /// the Cholesky factor; more streams stay on this process's own sampler whatever the backend.
   fn sample(&self) -> Array2<T> {
     if self.device_ready() {
-      slots_to_matrix(self.backend.system_sample(&McgnsLaunch(self)), self.dims())
+      crate::euler::slots_to_matrix(&self.backend.system_sample(&McgnsLaunch(self)), self.dims())
     } else {
       let out = self.sampler().sample();
       self.advance_chunk_seed();
@@ -315,7 +314,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       self
         .backend
         .system_paths_map(&McgnsLaunch(self), m, |slots| {
-          f(&slots_to_matrix(slots.clone(), k))
+          f(&crate::euler::slots_to_matrix(slots, k))
         })
     } else {
       crate::traits::process::sample_map_chunked(self, m, f)
@@ -334,7 +333,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
         .backend
         .system_paths(&McgnsLaunch(self), m)
         .into_iter()
-        .map(|slots| slots_to_matrix(slots, k))
+        .map(|slots| crate::euler::slots_to_matrix(&slots, k))
         .collect()
     } else {
       crate::traits::process::sample_par_chunked(self, m)
@@ -344,7 +343,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
     if self.device_ready() {
       let slots = self.backend.try_system_sample(&McgnsLaunch(self))?;
-      Ok(slots_to_matrix(slots, self.dims()))
+      Ok(crate::euler::slots_to_matrix(&slots, self.dims()))
     } else {
       Ok(<Self as ProcessExt<T>>::sample(self))
     }
@@ -358,24 +357,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
           .backend
           .try_system_paths(&McgnsLaunch(self), m)?
           .into_iter()
-          .map(|slots| slots_to_matrix(slots, k))
+          .map(|slots| crate::euler::slots_to_matrix(&slots, k))
           .collect(),
       )
     } else {
       Ok(<Self as ProcessExt<T>>::sample_par(self, m))
     }
   }
-}
-
-/// The first `k` of the engine's four slots as the `k × n` matrix the process
-/// reports; the padded slots are dropped.
-fn slots_to_matrix<T: FloatExt>(slots: [Array1<T>; 4], k: usize) -> Array2<T> {
-  let n = slots[0].len();
-  let mut out = Array2::<T>::zeros((k, n));
-  for (i, row) in slots.iter().take(k).enumerate() {
-    out.row_mut(i).assign(row);
-  }
-  out
 }
 
 /// Reusable [`Mcgns`] sampling state with a derived seed, so parallel

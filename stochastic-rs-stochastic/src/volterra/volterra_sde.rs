@@ -248,9 +248,7 @@ where
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -291,7 +289,7 @@ where
     }
   }
 
-  volterra_sampling!();
+  routed_sampling!(scalar);
 
   /// What a device runs: a drift and a diffusion written as [`Expr`](crate::traits::Expr)s and a
   /// kernel fit of at most [`LIFT_SLOTS`](crate::euler::LIFT_SLOTS) nodes; closures stay on host.

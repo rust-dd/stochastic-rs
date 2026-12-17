@@ -2,12 +2,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use cudarc::cufft;
-use cudarc::driver::CudaStream;
 use cudarc::driver::DriverError;
 use parking_lot::Mutex;
 
 use super::DeviceError;
+
+mod buffer;
+mod fft;
+
+pub(crate) use buffer::PinnedHost;
+pub(crate) use fft::FftPlan;
 
 type Slot<T> = OnceLock<Result<Arc<T>, DeviceError>>;
 
@@ -54,33 +58,6 @@ pub(crate) fn driver_error(what: &str, e: DriverError) -> DeviceError {
   } else {
     DeviceError::Launch(format!("{what}: {e}"))
   }
-}
-
-pub(crate) fn make_plan(
-  stream: &Arc<CudaStream>,
-  len: i32,
-  batch: i32,
-  ty: cufft::sys::cufftType,
-) -> Result<cufft::sys::cufftHandle, DeviceError> {
-  // cuFFT acts on the calling thread's current context, even when reusing an existing stream.
-  stream
-    .context()
-    .bind_to_thread()
-    .map_err(|e| driver_error("cuFFT context", e))?;
-  let plan = cufft::result::plan_1d(len, ty, batch).map_err(|e| {
-    if e.0 == cufft::sys::cufftResult::CUFFT_ALLOC_FAILED {
-      DeviceError::OutOfMemory(format!("cuFFT plan: {e}"))
-    } else {
-      DeviceError::Launch(format!("cuFFT plan: {e}"))
-    }
-  })?;
-  unsafe {
-    if let Err(e) = cufft::result::set_stream(plan, stream.cu_stream() as _) {
-      let _ = cufft::result::destroy(plan);
-      return Err(DeviceError::Launch(format!("cuFFT set_stream: {e}")));
-    }
-  }
-  Ok(plan)
 }
 
 #[cfg(test)]
