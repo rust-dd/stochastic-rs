@@ -12,7 +12,7 @@ pub struct Currency {
   pub numeric: u16,
   /// Full English name.
   pub name: &'static str,
-  /// Common symbol (e.g. "$").
+  /// Several currencies share a symbol such as `$`. Use the ISO code for identity.
   pub symbol: &'static str,
   /// Number of minor-unit decimal places (e.g. 2 for cents).
   pub minor_unit: u8,

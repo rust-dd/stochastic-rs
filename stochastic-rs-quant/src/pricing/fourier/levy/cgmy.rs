@@ -19,6 +19,7 @@ const POLE_BAND: f64 = 0.1;
 /// \psi(\xi)=C\Gamma(-Y)\bigl\[(M-i\xi)^Y-M^Y+(G+i\xi)^Y-G^Y\bigr\],\quad
 /// \psi\big|_{Y=0}=-C\ln\bigl\[(1-\tfrac{i\xi}{M})(1+\tfrac{i\xi}{G})\bigr\],
 /// $$
+///
 /// $$
 /// \psi\big|_{Y=1}=C\bigl\[(M-i\xi)\ln(M-i\xi)-M\ln M+(G+i\xi)\ln(G+i\xi)-G\ln G\bigr\]
 /// $$
