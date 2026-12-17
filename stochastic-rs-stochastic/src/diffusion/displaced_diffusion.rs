@@ -1,11 +1,11 @@
 //! Shifted lognormal for negative rates: the price plus the shift `beta` is a GBM.
 //!
 //! $$
-//! dS_t=\mu(S_t+\beta)\,dt+\sigma(S_t+\beta)\,dW_t
+//! dS_t=\mu(S_t+\beta)\\,dt+\sigma(S_t+\beta)\\,dW_t
 //! $$
 //!
 //! $$
-//! S_t+\beta=(S_0+\beta)\exp\!\left(\left(\mu-\tfrac{\sigma^2}{2}\right)t+\sigma W_t\right)
+//! S_t+\beta=(S_0+\beta)\exp\\!\left(\left(\mu-\tfrac{\sigma^2}{2}\right)t+\sigma W_t\right)
 //! $$
 //!
 //! It steps `diffusion::gbm::Gbm`'s recursion on `S + beta`, so `beta = 0` is `Gbm` bit for bit.

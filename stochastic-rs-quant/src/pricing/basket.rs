@@ -72,7 +72,7 @@ fn assert_basket_query(
 ///
 /// $$
 /// G_T = \prod_{i=1}^n S_{i,T}^{w_i},\qquad
-/// \ln G_T \sim \mathcal N\!\big(\mu_G T, \sigma_G^2 T\big)
+/// \ln G_T \sim \mathcal N\\!\big(\mu_G T, \sigma_G^2 T\big)
 /// $$
 ///
 /// ```
@@ -202,8 +202,8 @@ impl GeometricBasketPricer {
 /// risk-neutral moments, both of which carry the query's rate, yields and spots.
 ///
 /// $$
-/// E\left[B\right] = \sum_i w_i S_{i,0} e^{(r-q_i)T},\qquad
-/// E\left[B^2\right] = \sum_{i,j} w_i w_j S_i S_j e^{((r-q_i) + (r-q_j) + \rho_{ij}\sigma_i\sigma_j)T}
+/// E\left\[B\right\] = \sum_i w_i S_{i,0} e^{(r-q_i)T},\qquad
+/// E\left\[B^2\right\] = \sum_{i,j} w_i w_j S_i S_j e^{((r-q_i) + (r-q_j) + \rho_{ij}\sigma_i\sigma_j)T}
 /// $$
 ///
 /// ```

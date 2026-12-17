@@ -3,11 +3,11 @@
 //! $$
 //! V_{\mathbf a}=\sum_{i=0}^{N-K}\Bigl(\sum_{k=0}^{K}a_kX_{i+k}\Bigr)^2,\qquad
 //! \hat H=\tfrac12\log_2\frac{V_{\mathbf a^2}}{V_{\mathbf a}},\qquad
-//! \hat\sigma^2=\frac{-2\,V_{\mathbf a}}{N\Delta^{2\hat H}\sum_{k,\ell}a_ka_\ell|k-\ell|^{2\hat H}}
+//! \hat\sigma^2=\frac{-2\\,V_{\mathbf a}}{N\Delta^{2\hat H}\sum_{k,\ell}a_ka_\ell|k-\ell|^{2\hat H}}
 //! $$
 //!
 //! $$
-//! \hat\theta=\Bigl(\frac{2\hat\mu_2}{\hat\sigma^2\,\Gamma(2\hat H+1)}\Bigr)^{-1/(2\hat H)},\qquad
+//! \hat\theta=\Bigl(\frac{2\hat\mu_2}{\hat\sigma^2\\,\Gamma(2\hat H+1)}\Bigr)^{-1/(2\hat H)},\qquad
 //! \hat\mu_2=\frac1N\sum_{n=1}^{N}(X_n-\hat\mu)^2
 //! $$
 //!
@@ -173,9 +173,9 @@ pub fn fit_fou_central_differences(
 /// $$
 ///
 /// $$
-/// |\hat\sigma|^p=\frac{\Delta^{1-p\hat H}\,V_{k,p}(1)}{c_{k,p}\,T},\quad T=n\Delta,\qquad
+/// |\hat\sigma|^p=\frac{\Delta^{1-p\hat H}\\,V_{k,p}(1)}{c_{k,p}\\,T},\quad T=n\Delta,\qquad
 /// \hat\theta=\Bigl(\frac{\sum_{i=1}^{n}(X_i-\hat\mu)^2}
-/// {n\,\hat\sigma^2\hat H\,\Gamma(2\hat H)}\Bigr)^{-1/(2\hat H)}
+/// {n\\,\hat\sigma^2\hat H\\,\Gamma(2\hat H)}\Bigr)^{-1/(2\hat H)}
 /// $$
 ///
 /// Reference: Achard & Coeurjolly (2010), Statistics Surveys 4, 117–147, DOI 10.1214/09-SS059, §2.2

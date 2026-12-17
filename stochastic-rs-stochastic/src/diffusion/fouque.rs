@@ -1,8 +1,8 @@
 //! Fouque–Papanicolaou–Sircar slow–fast OU: `X` on the ordinary time scale, `Y` on the fast `1/ε`.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\,dW_t,\quad
-//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\,dZ_t
+//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\\,dW_t,\quad
+//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\\,dZ_t
 //! $$
 //!
 //! As `ε → 0`, `Y` homogenizes to its long-run statistics.

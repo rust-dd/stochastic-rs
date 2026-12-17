@@ -1,7 +1,7 @@
 //! Fractional Black–Scholes in closed form, applied pointwise to an [`RlFbm`] path: no Euler step.
 //!
 //! $$
-//! S_t = S_0\,\exp\!\left(rt - \tfrac{1}{2}\sigma^2 t^{2H} + \sigma W^H_t\right)
+//! S_t = S_0\\,\exp\\!\left(rt - \tfrac{1}{2}\sigma^2 t^{2H} + \sigma W^H_t\right)
 //! $$
 //!
 //! Solves `dS = rS dt + σS dW^H` under Wick–Itô–Skorokhod integration (Hu & Øksendal 2003).
@@ -336,7 +336,7 @@ mod tests {
   }
 
   /// The expected value of the terminal price under fBS is
-  /// $\mathbb{E}[S_T] = S_0 e^{rT}$ (Hu–Øksendal 2003 Cor. 4.4). Monte Carlo.
+  /// $\mathbb{E}\[S_T\] = S_0 e^{rT}$ (Hu–Øksendal 2003 Cor. 4.4). Monte Carlo.
   #[test]
   fn terminal_expectation_matches_risk_neutral_forward() {
     let s0 = 100.0_f64;

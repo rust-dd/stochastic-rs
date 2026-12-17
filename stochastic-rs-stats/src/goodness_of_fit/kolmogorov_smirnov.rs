@@ -1,7 +1,7 @@
 //! One-sample Kolmogorov–Smirnov test against a fully specified CDF, with the asymptotic p-value.
 //!
 //! $$
-//! D_n = \sup_x \left| F_n(x) - F(x) \right| = \max_i \max\!\left(
+//! D_n = \sup_x \left| F_n(x) - F(x) \right| = \max_i \max\\!\left(
 //! \left|\tfrac{i+1}{n} - F(x_{(i)})\right|,\ \left|F(x_{(i)}) - \tfrac{i}{n}\right| \right)
 //! $$
 //!

@@ -1,7 +1,7 @@
 //! Black–Karasinski: a Gaussian log-rate, so `r_t = exp(Y_t)` is positive with no boundary policy.
 //!
 //! $$
-//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\,dW_t
+//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\\,dW_t
 //! $$
 //!
 //! Its OU transition freezes `theta` over a step: exact for a constant `theta` at any step size.

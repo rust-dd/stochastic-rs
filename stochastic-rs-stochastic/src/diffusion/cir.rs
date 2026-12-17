@@ -1,7 +1,7 @@
 //! Cox–Ingersoll–Ross square-root diffusion; its `VarianceBoundary` treats a step below zero.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)\,dt+\sigma\sqrt{X_t}\,dW_t
+//! dX_t=\kappa(\theta-X_t)\\,dt+\sigma\sqrt{X_t}\\,dW_t
 //! $$
 //!
 //! Reference: Cox, Ingersoll & Ross (1985), Econometrica 53(2), 385–407, DOI 10.2307/1911242

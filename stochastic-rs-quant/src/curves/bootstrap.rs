@@ -2,8 +2,8 @@
 //! at the long end.
 //!
 //! $$
-//! D(t) = \frac{1}{1 + r\,\delta},\qquad D(t_2) = \frac{D(t_1)}{1 + R\,\delta},\qquad
-//! D(t_n) = \frac{D(t_0) - S\sum_{i=1}^{n-1}\delta_i\,D(t_i)}{1 + S\,\delta_n}
+//! D(t) = \frac{1}{1 + r\\,\delta},\qquad D(t_2) = \frac{D(t_1)}{1 + R\\,\delta},\qquad
+//! D(t_n) = \frac{D(t_0) - S\sum_{i=1}^{n-1}\delta_i\\,D(t_i)}{1 + S\\,\delta_n}
 //! $$
 //!
 //! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81

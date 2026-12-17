@@ -1,7 +1,7 @@
 //! Heston stochastic volatility, by the `Euler` or `AndersenQe` scheme chosen at compile time.
 //!
 //! $$
-//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\
+//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\\\
 //! dv_t&=\kappa(\theta-v_t)dt+\xi\sqrt{v_t}dW_t^v,\ d\langle W^S,W^v\rangle_t=\rho dt\end{aligned}
 //! $$
 //!

@@ -2,8 +2,8 @@
 //! independence at `θ = 1`.
 //!
 //! $$
-//! C_\theta(u,v) = 1 - \left[(1-u)^\theta + (1-v)^\theta - (1-u)^\theta (1-v)^\theta\right]^{1/\theta},
-//! \qquad \theta \in [1, \infty).
+//! C_\theta(u,v) = 1 - \left\[(1-u)^\theta + (1-v)^\theta - (1-u)^\theta (1-v)^\theta\right\]^{1/\theta},
+//! \qquad \theta \in \[1, \infty).
 //! $$
 //!
 //! Reference: Joe, H. (1997), Chapman & Hall, §5.1, DOI 10.1201/b13150.

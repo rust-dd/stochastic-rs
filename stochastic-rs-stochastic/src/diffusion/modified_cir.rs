@@ -1,7 +1,7 @@
 //! CIR with `√X_t` replaced by the globally Lipschitz `√(1+X_t²)`, so `X_t` may go negative.
 //!
 //! $$
-//! dX_t=-\kappa X_t\,dt+\sigma\sqrt{1+X_t^2}\,dW_t
+//! dX_t=-\kappa X_t\\,dt+\sigma\sqrt{1+X_t^2}\\,dW_t
 //! $$
 //!
 //! No Feller condition applies; no published model of this exact form was identified.

@@ -2,8 +2,8 @@
 //! call pivots of the market triplet (ATM, risk reversal, butterfly).
 //!
 //! $$
-//! \sigma_{25C} = \sigma_{ATM} + \sigma_{BF} + \tfrac12\,\sigma_{RR},\qquad
-//! \sigma_{25P} = \sigma_{ATM} + \sigma_{BF} - \tfrac12\,\sigma_{RR}
+//! \sigma_{25C} = \sigma_{ATM} + \sigma_{BF} + \tfrac12\\,\sigma_{RR},\qquad
+//! \sigma_{25P} = \sigma_{ATM} + \sigma_{BF} - \tfrac12\\,\sigma_{RR}
 //! $$
 //!
 //! Reference: Castagna (2010), "FX Options and Smile Risk", Wiley, §3

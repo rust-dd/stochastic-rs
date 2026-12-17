@@ -1,9 +1,8 @@
 //! Merton jump diffusion stepped in the log-spot, which keeps `S_t > 0`.
 //!
 //! $$
-//! \ln\!\bigl(\tfrac{S_{t+dt}}{S_t}\bigr) = (\mu - \lambda\kappa_J - \tfrac12\sigma^2)\,dt
-//!   + \sigma\sqrt{dt}\,Z_1 + \sum_{j=1}^{K} Z_j
-//!
+//! \ln\\!\bigl(\tfrac{S\_{t+dt}}{S\_t}\bigr) = (\mu - \lambda\kappa\_J - \tfrac12\sigma^2)\\,dt
+//! {} + \sigma\sqrt{dt}\\,Z\_1 + \sum\_{j=1}^{K} Z\_j
 //! $$
 //!
 //! `K ~ Poisson(λ dt)`, `Z_j ~ N(ν, ω²)` and `κ_J = exp(ν + ω²/2) − 1`.

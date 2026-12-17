@@ -1,12 +1,12 @@
 //! Closed-form caplet and floorlet prices under Black-76 and Bachelier.
 //!
 //! $$
-//! \mathrm{Caplet} = N\,\alpha\,P(t,t_p)\,\bigl[F\,\Phi(d_1) - K\,\Phi(d_2)\bigr],\quad
+//! \mathrm{Caplet} = N\\,\alpha\\,P(t,t_p)\\,\bigl\[F\\,\Phi(d_1) - K\\,\Phi(d_2)\bigr\],\quad
 //! d_{1,2}=\frac{\ln(F/K)\pm\tfrac12\sigma^2\tau}{\sigma\sqrt{\tau}}
 //! $$
 //! $$
-//! \mathrm{Caplet}_{\mathrm{Bach}} = N\,\alpha\,P(t,t_p)\,
-//!   \bigl[(F-K)\,\Phi(d) + \sigma\sqrt{\tau}\,\varphi(d)\bigr],\quad
+//! \mathrm{Caplet}_{\mathrm{Bach}} = N\\,\alpha\\,P(t,t_p)\\,
+//!   \bigl\[(F-K)\\,\Phi(d) + \sigma\sqrt{\tau}\\,\varphi(d)\bigr\],\quad
 //!   d=\frac{F-K}{\sigma\sqrt{\tau}}
 //! $$
 //!

@@ -1,8 +1,8 @@
 //! Valuation adjustments (CVA, DVA, FVA) on a simulated or analytic exposure profile:
 //!
 //! $$
-//! \mathrm{CVA} = \mathrm{LGD}\sum_i D(t_i)\,\mathrm{EPE}(t_i)\,\bigl[S(t_{i-1}) - S(t_i)\bigr],\qquad
-//! \mathrm{FVA} = \sum_i D(t_i)\,\bigl[\mathrm{EPE}(t_i) - \mathrm{ENE}(t_i)\bigr]\,s_f\,\Delta t_i
+//! \mathrm{CVA} = \mathrm{LGD}\sum_i D(t_i)\\,\mathrm{EPE}(t_i)\\,\bigl\[S(t_{i-1}) - S(t_i)\bigr\],\qquad
+//! \mathrm{FVA} = \sum_i D(t_i)\\,\bigl\[\mathrm{EPE}(t_i) - \mathrm{ENE}(t_i)\bigr\]\\,s_f\\,\Delta t_i
 //! $$
 //!
 //! EPE, ENE and PFE of an [`ExposureProfile`] against the curves by the end-point rectangle rule.

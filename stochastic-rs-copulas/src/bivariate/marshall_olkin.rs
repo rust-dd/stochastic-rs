@@ -3,10 +3,10 @@
 //! $$
 //! C_{\alpha,\beta}(u,v) =
 //! \begin{cases}
-//!   u^{1-\alpha}\, v & \text{if } u^\alpha \ge v^\beta,\\
-//!   u\, v^{1-\beta} & \text{if } u^\alpha < v^\beta,
+//!   u^{1-\alpha}\\, v & \text{if } u^\alpha \ge v^\beta,\\\\
+//!   u\\, v^{1-\beta} & \text{if } u^\alpha < v^\beta,
 //! \end{cases}
-//! \qquad \alpha, \beta \in (0, 1].
+//! \qquad \alpha, \beta \in (0, 1\].
 //! $$
 //!
 //! `u^α = v^β` carries a singular mass `αβ/(α + β − αβ)`, also Kendall's τ; `theta` sets `α = β`.

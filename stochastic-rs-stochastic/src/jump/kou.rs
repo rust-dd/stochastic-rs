@@ -1,7 +1,7 @@
 //! Kou's double-exponential jump diffusion, stepped in the log-price with log-jumps of law `D`.
 //!
 //! $$
-//! \log Y\sim p\,\mathrm{Exp}(\eta_1)-(1-p)\,\mathrm{Exp}(\eta_2),\quad
+//! \log Y\sim p\\,\mathrm{Exp}(\eta_1)-(1-p)\\,\mathrm{Exp}(\eta_2),\quad
 //! dS/S=\cdots+d\left(\sum(J-1)\right)
 //! $$
 //!

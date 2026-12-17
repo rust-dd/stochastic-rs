@@ -88,8 +88,8 @@ impl<T: FloatExt> MultiHestonPaths<T> {
   /// Exact conditional Skorohod Delta weights for `spots[p]`:
   ///
   /// $$
-  /// H_i = \frac{S_{T,p}}{S_{0,p}\,S_{T,i}}\bigl((A^{-1}I)_i + 1 - \delta_{ip}\bigr),\qquad
-  /// A_{ij} = R_{ij}\int\sqrt{V_iV_j}\,dt,\qquad I_j = \int\sqrt{V_j}\,dW_j^S
+  /// H\_i = \frac{S\_{T,p}}{S\_{0,p}\\,S\_{T,i}}\bigl((A^{-1}I)\_i + 1 - \delta\_{ip}\bigr),\qquad
+  /// A\_{ij} = R\_{ij}\int\sqrt{V\_iV\_j}\\,dt,\qquad I\_j = \int\sqrt{V\_j}\\,dW\_j^S
   /// $$
   ///
   /// `1 − δ_ip` is the divergence's product-rule term an Itô reading of the integrand would omit.

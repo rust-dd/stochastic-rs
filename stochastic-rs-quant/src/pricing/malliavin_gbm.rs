@@ -1,7 +1,7 @@
 //! European prices on Gbm paths from the Malliavin conditional expectation, plain or localised.
 //!
 //! $$
-//! \Delta=\mathbb E\!\left[e^{-rT}\Phi(S_T)\,\frac{W_T}{S_0\sigma T}\right]
+//! \Delta=\mathbb E\\!\left\[e^{-rT}\Phi(S_T)\\,\frac{W_T}{S_0\sigma T}\right\]
 //! $$
 
 use ndarray::Array1;
@@ -282,8 +282,8 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
   /// Each path's `S_t` and Malliavin conditional call (`H` the Heaviside step, `w` the weight); NaN
   /// where the denominator collapses, as no path lands above `S_t^{(i)}` (raise `n_paths`):
   /// $$
-  /// C^M(t,x)\approx e^{-r(T-t)}\,
-  /// \frac{\sum_j \varphi(S_T^{(j)})\,H(S_t^{(j)}-x)\,w^{(j)}}{\sum_j H(S_t^{(j)}-x)\,w^{(j)}}
+  /// C^M(t,x)\approx e^{-r(T-t)}\\,
+  /// \frac{\sum_j \varphi(S_T^{(j)})\\,H(S_t^{(j)}-x)\\,w^{(j)}}{\sum_j H(S_t^{(j)}-x)\\,w^{(j)}}
   /// $$
   pub fn conditional_call_malliavin(
     &self,

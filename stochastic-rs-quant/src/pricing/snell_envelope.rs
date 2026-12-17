@@ -2,12 +2,12 @@
 //!
 //! $$
 //! Y_N = g(S_N),\qquad
-//! Y_i = \max\left(g(S_i), e^{-r\Delta t}\mathbb{E}^{\mathbb{Q}}[Y_{i+1}\mid\mathcal{F}_i]\right).
+//! Y_i = \max\left(g(S_i), e^{-r\Delta t}\mathbb{E}^{\mathbb{Q}}\[Y_{i+1}\mid\mathcal{F}_i\]\right).
 //! $$
 //!
 //! $$
-//! \mathbb{E}^{\mathbb{Q}}[Y_{i+1}\mid\mathcal{F}_i]
-//! = pY_{i+1}^{u} + (1-p)Y_{i+1}^{d},
+//! \mathbb{E}^{\mathbb{Q}}\[Y\_{i+1}\mid\mathcal{F}\_i\]
+//! = pY\_{i+1}^{u} + (1-p)Y\_{i+1}^{d},
 //! $$
 //! where, in the CRR tree,
 //! $$

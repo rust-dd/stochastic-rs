@@ -32,8 +32,8 @@ fn control_variance(model: &impl FourierModelExt, t: f64) -> f64 {
 /// Reference: Lewis (2001), SSRN 282110, DOI 10.2139/ssrn.282110
 ///
 /// $$
-/// C=e^{-r\tau}\Bigl[\mathrm{Black}(F,K,w)-\frac{\sqrt{FK}}{\pi}\int_0^\infty
-/// \operatorname{Re}\frac{e^{-iu\kappa}\bigl(\phi(u-\tfrac i2)-e^{-w(u^2+1/4)/2}\bigr)}{u^2+\tfrac14}du\Bigr],
+/// C=e^{-r\tau}\Bigl\[\mathrm{Black}(F,K,w)-\frac{\sqrt{FK}}{\pi}\int_0^\infty
+/// \operatorname{Re}\frac{e^{-iu\kappa}\bigl(\phi(u-\tfrac i2)-e^{-w(u^2+1/4)/2}\bigr)}{u^2+\tfrac14}du\Bigr\],
 /// \quad\kappa=\ln\frac KF
 /// $$
 pub struct LewisPricer;

@@ -2,7 +2,7 @@
 //!
 //! $$
 //! dX_t=\frac{\sigma^2}{2}
-//! \left(\beta-\frac{\gamma(X_t-\mu)}{\sqrt{\delta^2+(X_t-\mu)^2}}\right)dt+\sigma\,dW_t
+//! \left(\beta-\frac{\gamma(X_t-\mu)}{\sqrt{\delta^2+(X_t-\mu)^2}}\right)dt+\sigma\\,dW_t
 //! $$
 //!
 //! For `γ > |β|` and `δ > 0` its invariant law is hyperbolic, `∝ exp(−γ√(δ² + (x−μ)²) + β(x−μ))`.

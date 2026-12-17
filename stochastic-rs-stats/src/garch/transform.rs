@@ -3,11 +3,11 @@
 //! $$
 //! \begin{aligned}
 //! \text{GARCH}:&\quad \omega = e^{\theta_\omega},\quad s = \sigma(\theta_s) \in (0, 1),\quad
-//! \alpha_i = s w_i,\quad \beta_j = s w_{p+j},\\
+//! \alpha_i = s w_i,\quad \beta_j = s w_{p+j},\\\\
 //! \text{GJR}:&\quad \alpha_i = 2 s w_i,\quad \alpha_i + \gamma_i = 2 s w_{p+i},\quad
-//! \beta_j = s w_{2p+j},\quad \sum\alpha_i + \tfrac12\sum\gamma_i + \sum\beta_j = s,\\
+//! \beta_j = s w_{2p+j},\quad \sum\alpha_i + \tfrac12\sum\gamma_i + \sum\beta_j = s,\\\\
 //! \text{EGARCH}:&\quad \alpha_i \pm \gamma_i = e^{\theta_a} v_{2i - 1},\ e^{\theta_a} v_{2i},\quad
-//! \sum\beta_j = \sigma(\theta_s),\quad \beta_{j+1} = \beta_j\,\sigma(\theta_j),
+//! \sum\beta_j = \sigma(\theta_s),\quad \beta_{j+1} = \beta_j\\,\sigma(\theta_j),
 //! \end{aligned}
 //! $$
 //!

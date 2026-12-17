@@ -2,8 +2,8 @@
 //! Andersen–Sidenius–Basu recursion, Gauss–Hermite over `Y`, and Vasicek's large-pool limit.
 //!
 //! $$
-//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl[\min(\max(L_t - A, 0), D - A)\bigr],\qquad
-//! p_i(t \mid Y) = \Phi\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\,Y}{\sqrt{1-\rho}}\right)
+//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl\[\min(\max(L_t - A, 0), D - A)\bigr\],\qquad
+//! p_i(t \mid Y) = \Phi\\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\\,Y}{\sqrt{1-\rho}}\right)
 //! $$
 //!
 //! Reference: Andersen, Sidenius & Basu (2003), "All your hedges in one basket", Risk 16(11), 67–72

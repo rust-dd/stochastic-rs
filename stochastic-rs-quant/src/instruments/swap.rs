@@ -1,9 +1,9 @@
 //! Vanilla and basis interest-rate swap valuation.
 //!
 //! $$
-//! \mathrm{PV}_{\mathrm{swap}}=
-//! \mathrm{PV}_{\mathrm{receive}}-\mathrm{PV}_{\mathrm{pay}},\qquad
-//! S^\star=\frac{\sum_i D(t_i)\,\alpha_i\,L_i\,N_i}{\sum_j D(T_j)\,\delta_j\,N_j}
+//! \mathrm{PV}\_{\mathrm{swap}}=
+//! \mathrm{PV}\_{\mathrm{receive}}-\mathrm{PV}\_{\mathrm{pay}},\qquad
+//! S^\star=\frac{\sum\_i D(t\_i)\\,\alpha\_i\\,L\_i\\,N\_i}{\sum\_j D(T\_j)\\,\delta\_j\\,N\_j}
 //! $$
 //!
 //! Reference: Pallavicini & Tarenghi (2010), arXiv:1006.4767

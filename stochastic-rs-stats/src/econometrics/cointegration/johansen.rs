@@ -1,17 +1,17 @@
 //! Johansen cointegration: the trace and maximum-eigenvalue rank tests, and the ML VECM at a rank.
 //!
 //! $$
-//! \Delta y_t = \mu + \Pi y_{t-1} + \sum_{i=1}^{p-1}\Gamma_i\,\Delta y_{t-i} + \varepsilon_t,
-//! \qquad \Pi = \alpha\beta',
+//! \Delta y_t = \mu + \Pi y_{t-1} + \sum_{i=1}^{p-1}\Gamma_i\\,\Delta y_{t-i} + \varepsilon_t,
+//! \qquad \Pi = \alpha\beta\',
 //! $$
 //!
 //! $$
-//! R_{0t} = \Delta y_t - \hat E[\Delta y_t \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}],\qquad
-//! R_{1t} = y_{t-1} - \hat E[y_{t-1} \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}],
+//! R_{0t} = \Delta y_t - \hat E\[\Delta y_t \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}\],\qquad
+//! R_{1t} = y_{t-1} - \hat E\[y_{t-1} \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}\],
 //! $$
 //!
 //! $$
-//! S_{ij} = T^{-1}\sum_t R_{it}R_{jt}',\qquad
+//! S_{ij} = T^{-1}\sum_t R_{it}R_{jt}\',\qquad
 //! |\lambda S_{11} - S_{10}S_{00}^{-1}S_{01}| = 0,\qquad
 //! \hat\lambda_1 \ge \dots \ge \hat\lambda_K,
 //! $$
@@ -22,7 +22,7 @@
 //! $$
 //!
 //! $$
-//! \hat\beta = (\hat v_1, \ldots, \hat v_r),\qquad \hat V' S_{11}\hat V = I,\qquad
+//! \hat\beta = (\hat v_1, \ldots, \hat v_r),\qquad \hat V\' S_{11}\hat V = I,\qquad
 //! \hat\alpha = S_{01}\hat\beta .
 //! $$
 //!
@@ -69,7 +69,7 @@ pub struct JohansenTest {
   /// Eigenvalues $\hat\lambda_1 \ge \dots \ge \hat\lambda_K$.
   pub eigenvalues: Array1<f64>,
   /// Eigenvectors as columns, column `i` belonging to `eigenvalues[i]`,
-  /// normalised $\hat V' S_{11}\hat V = I$.
+  /// normalised $\hat V\' S_{11}\hat V = I$.
   pub eigenvectors: Array2<f64>,
   /// Trace statistics for the hypothesised ranks $r = 0, \ldots, K-1$.
   pub trace_statistics: Array1<f64>,
@@ -97,11 +97,11 @@ pub struct VecmFit {
   /// VAR lag order $p$; the model carries $p - 1$ lagged differences.
   pub lags: usize,
   /// Cointegrating vectors as columns ($K \times r$), Johansen's
-  /// normalisation $\hat\beta' S_{11}\hat\beta = I_r$.
+  /// normalisation $\hat\beta\' S_{11}\hat\beta = I_r$.
   pub beta: Array2<f64>,
   /// Adjustment coefficients ($K \times r$), $\hat\alpha = S_{01}\hat\beta$.
   pub alpha: Array2<f64>,
-  /// $\hat\Pi = \hat\alpha\hat\beta'$ ($K \times K$), invariant to how
+  /// $\hat\Pi = \hat\alpha\hat\beta\'$ ($K \times K$), invariant to how
   /// $\hat\beta$ is normalised.
   pub pi: Array2<f64>,
   /// Short-run matrices $\hat\Gamma_1, \ldots, \hat\Gamma_{p-1}$, each
@@ -111,7 +111,7 @@ pub struct VecmFit {
   pub intercept: Array1<f64>,
   /// Residuals $\hat\varepsilon_t$ ($T \times K$).
   pub residuals: Array2<f64>,
-  /// ML residual covariance $\hat\Omega = T^{-1}\sum_t\hat\varepsilon_t\hat\varepsilon_t'$.
+  /// ML residual covariance $\hat\Omega = T^{-1}\sum_t\hat\varepsilon_t\hat\varepsilon_t\'$.
   pub sigma: Array2<f64>,
   /// Eigenvalues of the rank problem, descending.
   pub eigenvalues: Array1<f64>,
@@ -214,7 +214,7 @@ fn in_series_units(
 }
 
 /// Eigenpairs of $|\lambda S_{11} - M| = 0$ through $L^{-1} M L^{-\top} w = \lambda w$ with
-/// $S_{11} = LL'$: eigenvalues descending in $[0, 1)$, $V = L^{-\top} W$ so that $V' S_{11} V = I$.
+/// $S_{11} = LL\'$: eigenvalues descending in $\[0, 1)$, $V = L^{-\top} W$ so that $V\' S_{11} V = I$.
 fn ordered_eigen(
   m: &Array2<f64>,
   s11: &Array2<f64>,

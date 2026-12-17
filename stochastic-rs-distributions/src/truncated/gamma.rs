@@ -35,7 +35,7 @@ pub(super) use kernel::GammaKernel;
 
 mod kernel;
 
-/// Truncated $\mathrm{Gamma}(\alpha, \theta)$ on $[\text{lower}, \text{upper}]$: parameters and the
+/// Truncated $\mathrm{Gamma}(\alpha, \theta)$ on $\[\text{lower}, \text{upper}\]$: parameters and the
 /// base mass on the interval; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone)]
 pub struct SimdTruncatedGamma<T> {

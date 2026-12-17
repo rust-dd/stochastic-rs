@@ -2,8 +2,8 @@
 //! swaptions valued off the curves; `EuropeanOption` and `DigitalOption` feed the engine harness.
 //!
 //! $$
-//! V=\sum_{i=1}^{n} D(t_i)\,C_i,\qquad
-//! S^\star=\frac{\mathrm{PV}_{\mathrm{float}}}{\sum_{i=1}^{n} D(t_i)\,\alpha_i\,N_i}
+//! V=\sum\_{i=1}^{n} D(t\_i)\\,C\_i,\qquad
+//! S^\star=\frac{\mathrm{PV}\_{\mathrm{float}}}{\sum\_{i=1}^{n} D(t\_i)\\,\alpha\_i\\,N\_i}
 //! $$
 //!
 //! Reference: Pallavicini & Tarenghi (2010), arXiv:1006.4767

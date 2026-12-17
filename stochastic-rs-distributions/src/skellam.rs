@@ -2,7 +2,7 @@
 //! `I`, [`crate::special::ln_bessel_ie`].
 //!
 //! $$
-//! X \sim \mathrm{Skellam}(\mu_1, \mu_2) \;:=\; N_1 - N_2,
+//! X \sim \mathrm{Skellam}(\mu_1, \mu_2) \\;:=\\; N_1 - N_2,
 //! \qquad N_i \sim \mathrm{Poisson}(\mu_i)\ \text{independent},
 //! $$
 //! $$

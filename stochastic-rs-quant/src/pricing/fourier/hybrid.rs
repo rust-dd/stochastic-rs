@@ -116,10 +116,10 @@ impl HkdeParams {
 /// rates `η₁`, `η₂` and up probability `p`.
 ///
 /// $$
-/// dS_t = (r-q)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + J_t\,S_t\,dN_t
+/// dS_t = (r-q)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + J_t\\,S_t\\,dN_t
 /// $$
 /// $$
-/// dv_t = \kappa(\theta-v_t)\,dt + \sigma\sqrt{v_t}\,dW_t^v
+/// dv_t = \kappa(\theta-v_t)\\,dt + \sigma\sqrt{v_t}\\,dW_t^v
 /// $$
 ///
 /// Reference: Kirkby, PROJ, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
@@ -274,8 +274,8 @@ impl SvjParams {
 /// Heston + Merton log-normal jumps:
 ///
 /// $$
-/// dS = (r-q)S\,dt + \sqrt{v}\,S\,dW^S + (e^J - 1)S\,dN_t,
-/// \quad dv = \kappa(\theta - v)\,dt + \sigma\sqrt{v}\,dW^v
+/// dS = (r-q)S\\,dt + \sqrt{v}\\,S\\,dW^S + (e^J - 1)S\\,dN_t,
+/// \quad dv = \kappa(\theta - v)\\,dt + \sigma\sqrt{v}\\,dW^v
 /// $$
 ///
 /// Reference: Bates (1996), Rev. Financ. Stud. 9(1), 69–107, DOI 10.1093/rfs/9.1.69

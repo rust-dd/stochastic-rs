@@ -2,10 +2,10 @@
 //!
 //! $$
 //! \begin{aligned}
-//! d\log S_t&=\bigl(r_t-\tfrac12 v_t\bigr)dt+\sqrt{v_t}\,dW^x_t\\
-//! dv_t&=\kappa(\theta-v_t)\,dt+\sigma\sqrt{v_t}\,dW^v_t\\
-//! dr_t&=\bigl[\theta_r(t)+u_t-a\,r_t\bigr]dt+\sigma_1\,dW^r_t\\
-//! du_t&=-b\,u_t\,dt+\sigma_2\,dW^u_t,\qquad d\langle W^i,W^j\rangle_t=\rho_{ij}\,dt
+//! d\log S_t&=\bigl(r_t-\tfrac12 v_t\bigr)dt+\sqrt{v_t}\\,dW^x_t\\\\
+//! dv_t&=\kappa(\theta-v_t)\\,dt+\sigma\sqrt{v_t}\\,dW^v_t\\\\
+//! dr_t&=\bigl\[\theta_r(t)+u_t-a\\,r_t\bigr\]dt+\sigma_1\\,dW^r_t\\\\
+//! du_t&=-b\\,u_t\\,dt+\sigma_2\\,dW^u_t,\qquad d\langle W^i,W^j\rangle_t=\rho_{ij}\\,dt
 //! \end{aligned}
 //! $$
 //!

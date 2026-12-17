@@ -2,9 +2,9 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + \sqrt{V_t}\,S_t\,dW^s_t,\qquad d\langle W^s, W^v\rangle_t = \rho\,dt \\
-//! V_t &= V_0 + \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \kappa(\theta - V_s)\,ds +
-//! \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \nu\sqrt{V_s}\,dW^v_s
+//! dS_t &= \mu S_t\\,dt + \sqrt{V_t}\\,S_t\\,dW^s_t,\qquad d\langle W^s, W^v\rangle_t = \rho\\,dt \\\\
+//! V_t &= V_0 + \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \kappa(\theta - V_s)\\,ds +
+//! \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \nu\sqrt{V_s}\\,dW^v_s
 //! \end{aligned}
 //! $$
 //!

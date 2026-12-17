@@ -1,7 +1,7 @@
 //! CGMYSV model characteristic function and Fourier integration support.
 //!
 //! $$
-//! \phi_{L_t}(u) = \Phi_t\!\bigl(\psi_{\mathrm{stdCGMY}}(u),\;\rho\,u,\;v_0\bigr)
+//! \phi_{L_t}(u) = \Phi_t\\!\bigl(\psi_{\mathrm{stdCGMY}}(u),\\;\rho\\,u,\\;v_0\bigr)
 //! $$
 //!
 //! Reference: Kim, Y. S. (2021), arXiv:2101.11001, Sections 2–3.
@@ -61,9 +61,9 @@ impl CgmysvParams {
   /// `Y = 1`) its terms over `α − 1` go through `x ln x·expm1(z)/z`, `z = (α − 1) ln x`.
   ///
   /// $$
-  /// \psi(u) = \frac{\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1}}{(\alpha-1)\,D}\,iu +
+  /// \psi(u) = \frac{\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1}}{(\alpha-1)\\,D}\\,iu +
   ///   \frac{(\lambda_+-iu)^\alpha - \lambda_+^\alpha + (\lambda_-+iu)^\alpha - \lambda_-^\alpha}
-  ///   {\alpha(\alpha-1)\,D}
+  ///   {\alpha(\alpha-1)\\,D}
   /// $$
   pub fn psi_std_cgmy(&self, u: Complex64) -> Complex64 {
     let (a, lp, lm) = (self.alpha, self.lambda_plus, self.lambda_minus);
@@ -87,7 +87,7 @@ impl CgmysvParams {
     drift * i * u + jumps
   }
 
-  /// CIR joint chf $E[e^{ia\mathcal V_t + ib v_t} \mid v_0 = x]$ (Eq. 2) as one exponential over
+  /// CIR joint chf $E\[e^{ia\mathcal V_t + ib v_t} \mid v_0 = x\]$ (Eq. 2) as one exponential over
   /// `e^{−γt}`, which neither overflows at a small `ζ` nor leaves the principal log branch.
   /// Reference: Albrecher et al. (2007), Wilmott Mag., 83–92
   pub fn cir_joint_chf(&self, t: f64, a: Complex64, b: Complex64, x: f64) -> Complex64 {
@@ -112,7 +112,7 @@ impl CgmysvParams {
 
   /// Characteristic function of $L_t$ (Eq. 5).
   ///
-  /// $\phi_{L_t}(u) = \Phi_t(-i\psi(u),\,\rho u,\,v_0)$
+  /// $\phi_{L_t}(u) = \Phi_t(-i\psi(u),\\,\rho u,\\,v_0)$
   pub fn chf_l(&self, t: f64, u: Complex64) -> Complex64 {
     self.transform(t, u, self.psi_std_cgmy(u))
   }
@@ -124,7 +124,7 @@ impl CgmysvParams {
     self.cir_joint_chf(t, a, b, self.v0)
   }
 
-  /// Convexity correction $\omega(t) = \ln E[e^{L_t}]$; NaN at `λ₊ ≤ 1`, and from the CIR factor's
+  /// Convexity correction $\omega(t) = \ln E\[e^{L_t}\]$; NaN at `λ₊ ≤ 1`, and from the CIR factor's
   /// explosion time on, where that moment is infinite.
   pub fn omega(&self, t: f64) -> f64 {
     let u = -Complex64::i();

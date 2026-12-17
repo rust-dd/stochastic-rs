@@ -3,14 +3,14 @@ use ndarray::ArrayView1;
 
 use crate::traits::RealExt;
 
-/// SSVI global parameters: $\{\rho, \eta, \gamma\}$.
+/// SSVI global parameters: $\\{\rho, \eta, \gamma\\}$.
 #[derive(Clone, Copy, Debug)]
 pub struct SsviParams<T: RealExt> {
   /// Correlation ($|\rho| < 1$)
   pub rho: T,
   /// Power-law scale ($\eta > 0$)
   pub eta: T,
-  /// Power-law exponent ($\gamma \in [0, 1]$)
+  /// Power-law exponent ($\gamma \in \[0, 1\]$)
   pub gamma: T,
 }
 
@@ -88,8 +88,8 @@ impl<T: RealExt> SsviParams<T> {
   /// Partial derivative $\partial_\theta w(k, \theta)$.
   ///
   /// $$
-  /// \partial_\theta w = \frac{w}{\theta} + \frac{\theta\,\varphi'(\theta)\,k}{2}
-  ///     \Bigl(\rho + \frac{\varphi(\theta)\,k + \rho}{\sqrt{(\varphi(\theta)\,k+\rho)^2+(1-\rho^2)}}\Bigr)
+  /// \partial_\theta w = \frac{w}{\theta} + \frac{\theta\\,\varphi\'(\theta)\\,k}{2}
+  ///     \Bigl(\rho + \frac{\varphi(\theta)\\,k + \rho}{\sqrt{(\varphi(\theta)\\,k+\rho)^2+(1-\rho^2)}}\Bigr)
   /// $$
   #[inline]
   pub fn w_prime_theta(&self, k: T, theta: T) -> T {
@@ -131,7 +131,7 @@ impl<T: RealExt> SsviParams<T> {
   /// [`Self::project`] plus the power-law calendar condition up to `theta_max` (2014, eq. 4.4):
   ///
   /// $$
-  /// \frac{1}{4} \, \eta\, \theta_{max}^{-\gamma} \, (1 + |\rho|) \leq 1
+  /// \frac{1}{4} \\, \eta\\, \theta_{max}^{-\gamma} \\, (1 + |\rho|) \leq 1
   /// $$
   ///
   /// so `∂_θ w ≥ 0` for every `k`; `theta_max` is the surface's largest θ, or a bound on it.

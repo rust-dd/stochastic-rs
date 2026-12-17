@@ -2,13 +2,13 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= (r-q-\lambda\bar k)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + J_t\,S_t\,dN_t \\
-//! dv_t &= \kappa(\theta-v_t)\,dt + \sigma_v\sqrt{v_t}\,dW_t^v
+//! dS_t &= (r-q-\lambda\bar k)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + J_t\\,S_t\\,dN_t \\\\
+//! dv_t &= \kappa(\theta-v_t)\\,dt + \sigma_v\sqrt{v_t}\\,dW_t^v
 //! \end{aligned}
 //! $$
 //!
 //! $J_t$ is Kou's double-exponential jump and $N_t$ a Poisson process of intensity $\lambda$:
-//! $$ \ln(1+J) \sim p\,\mathrm{Exp}(\eta_1) + (1-p)\,(-\mathrm{Exp}(\eta_2)) $$
+//! $$ \ln(1+J) \sim p\\,\mathrm{Exp}(\eta_1) + (1-p)\\,(-\mathrm{Exp}(\eta_2)) $$
 //!
 //! Reference: Kirkby, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
 //! Reference: Kou (2002), DOI 10.1287/mnsc.48.8.1086.166

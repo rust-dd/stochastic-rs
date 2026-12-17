@@ -88,7 +88,7 @@ impl Kernel for ExpKernel {
   }
 }
 
-/// Truncated exponential law $\mathrm{Exp}(\lambda)$ on $[\text{lower}, \text{upper}]$,
+/// Truncated exponential law $\mathrm{Exp}(\lambda)$ on $\[\text{lower}, \text{upper}\]$,
 /// $\text{lower} \ge 0$: parameters only; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimdTruncatedExp<T> {

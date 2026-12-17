@@ -15,7 +15,7 @@ pub(super) const RHO_BOUND: f64 = 0.9999;
 pub(super) const KAPPA_MIN: f64 = 1e-3;
 pub(super) const THETA_MIN: f64 = 1e-8;
 pub(super) const SIGMA_V_MIN: f64 = 1e-8;
-/// Kou admissibility: $\eta_1>1$ is required for $\mathbb E[e^J]$ to be finite.
+/// Kou admissibility: $\eta_1>1$ is required for $\mathbb E\[e^J\]$ to be finite.
 pub(super) const ETA1_MIN: f64 = 1.0 + 1e-3;
 pub(super) const ETA2_MIN: f64 = 1e-3;
 

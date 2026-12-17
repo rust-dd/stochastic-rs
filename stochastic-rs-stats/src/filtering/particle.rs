@@ -1,7 +1,7 @@
 //! Bootstrap (sequential importance resampling) particle filter.
 //!
 //! $$
-//! p(x_t \mid y_{1:t}) \approx \{x_t^{(i)}, w_t^{(i)}\}_{i=1}^N,\qquad
+//! p(x_t \mid y_{1:t}) \approx \\{x_t^{(i)}, w_t^{(i)}\\}_{i=1}^N,\qquad
 //! w_t^{(i)} \propto p(y_t \mid x_t^{(i)})
 //! $$
 //!
@@ -162,7 +162,7 @@ where
   /// One step on `y_t`: its incremental log-likelihood, whose sum is the particle marginal one
   /// (Kitagawa 1996), [`crate::particle_mle`]'s objective; panics if `transition` resizes a state.
   /// $$
-  /// \log p(y_t \mid y_{1:t-1}) \approx \log \sum_i w_{t-1,i}\,p(y_t \mid x_{t,i})
+  /// \log p(y_t \mid y_{1:t-1}) \approx \log \sum_i w_{t-1,i}\\,p(y_t \mid x_{t,i})
   /// $$
   pub fn step(&mut self, y_t: ArrayView1<f64>) -> f64 {
     let (n, d) = self.particles.dim();

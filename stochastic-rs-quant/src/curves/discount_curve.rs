@@ -167,7 +167,7 @@ impl<T: RealExt> DiscountCurve<T> {
   /// Par swap rate for `maturity` at `frequency`; NaN unless `maturity` is finite and positive.
   ///
   /// $$
-  /// S(T) = \frac{1 - D(T)}{\sum_{i=1}^{n} \delta_i\, D(t_i)}
+  /// S(T) = \frac{1 - D(T)}{\sum_{i=1}^{n} \delta_i\\, D(t_i)}
   /// $$
   pub fn par_rate(&self, maturity: T, frequency: Frequency) -> T {
     let per_year = T::from_f64_fast(frequency.periods_per_year() as f64);

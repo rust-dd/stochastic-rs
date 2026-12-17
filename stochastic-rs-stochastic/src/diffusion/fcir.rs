@@ -1,7 +1,7 @@
 //! Euler scheme of the non-zero-mean fCIR under a `VarianceBoundary`, as `diffusion::cir::Cir`.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t}\,dB_t^H
+//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t}\\,dB_t^H
 //! $$
 //!
 //! Reference: Mishura & Yurchenko-Tytarenko (2018), MSTA 5(1), 99–111, DOI 10.15559/18-vmsta97

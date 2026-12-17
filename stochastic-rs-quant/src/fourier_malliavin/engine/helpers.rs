@@ -48,7 +48,7 @@ impl<T: RealExt> FmVol<T> {
   /// `c_N = Nρ(n)`, `η(a) = r(a)(1 − r(a))/(2a²)`, `r(a) = a − ⌊a⌋`, rescaled to a period `T`:
   ///
   /// $$
-  /// K := \tfrac{1}{3}\cdot \tfrac{c_M^2}{2\pi}\,\bigl(1 + 2\eta(c_N/\pi)\bigr),\qquad
+  /// K := \tfrac{1}{3}\cdot \tfrac{c_M^2}{2\pi}\\,\bigl(1 + 2\eta(c_N/\pi)\bigr),\qquad
   /// K = \frac{M^2\rho(n)}{3T}\left(1 + 2\eta\left(\frac{2N\rho(n)}{T}\right)\right)
   /// $$
   ///

@@ -56,7 +56,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
 
   /// Generate risk-neutral price paths $S_{n,m}$ and variance paths $v_{n,m}$.
   ///
-  /// $S_{n,m} = S_0\exp\!\bigl((r-q)\,t_m + L_{n,m} - \omega(t_m)\bigr)$
+  /// $S_{n,m} = S_0\exp\\!\bigl((r-q)\\,t_m + L_{n,m} - \omega(t_m)\bigr)$
   fn generate_price_paths(&self, tau: f64) -> (Array2<f64>, Array2<f64>) {
     let p = &self.params;
     let n = self.n_steps + 1;
@@ -137,7 +137,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
   }
 
   /// An American option by Longstaff–Schwartz (§4.2) on Rachev et al.'s (2011, Ch. 15) basis
-  /// $\{1,\,S_t,\,S_t^2,\,\sigma_t,\,\sigma_t^2,\,\sigma_t S_t\}$.
+  /// $\\{1,\\,S_t,\\,S_t^2,\\,\sigma_t,\\,\sigma_t^2,\\,\sigma_t S_t\\}$.
   pub fn price_american(&self, k: f64, tau: f64, option_type: OptionType) -> McEstimate<f64> {
     if let Some(expired) = self.off_paths(k, tau, || vanilla_payoff(option_type, self.s, k)) {
       return expired;

@@ -129,7 +129,7 @@ impl<T: RealExt> GeneratorMatrix<T> {
   }
 
   /// Jarrow–Lando–Turnbull embedding $Q=\log P=\sum_{k\ge 1}(-1)^{k+1}(P-I)^k/k$, convergent for
-  /// $\|P-I\|<1$; the result may break generator positivity (see [`Self::project_to_generator`]).
+  /// $\\|P-I\\|<1$; the result may break generator positivity (see [`Self::project_to_generator`]).
   pub fn from_yearly_transition(p: &TransitionMatrix<T>) -> Self {
     let n = p.states();
     let identity = identity_matrix(n);

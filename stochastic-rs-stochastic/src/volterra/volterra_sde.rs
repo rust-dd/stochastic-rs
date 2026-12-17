@@ -1,13 +1,13 @@
 //! [`VolterraLift`] as a [`ProcessExt`]: any [`VolterraKernel`], time-and-state coefficients.
 //!
 //! $$
-//! X_t = X_0 + \int_0^t K(t-s)\,b(s,X_s)\,ds + \int_0^t K(t-s)\,\sigma(s,X_s)\,dW_s
+//! X_t = X_0 + \int_0^t K(t-s)\\,b(s,X_s)\\,ds + \int_0^t K(t-s)\\,\sigma(s,X_s)\\,dW_s
 //! $$
 //!
 //! The cited rates are the literature's for this scheme class, not measured here.
 //!
 //! Reference: Abi Jaber & El Euch (2018), arXiv:1801.10359
-//! Reference: Li, Huang & Hu (2020), arXiv:2004.04916, rate $\min\{1-\alpha,\,\tfrac12-\beta\}$
+//! Reference: Li, Huang & Hu (2020), arXiv:2004.04916, rate $\min\\{1-\alpha,\\,\tfrac12-\beta\\}$
 //! Reference: Liu, Hu & Gao (2024), arXiv:2412.11126, $n^{-2H}$ is optimal for Milstein
 
 use ndarray::Array1;
@@ -27,14 +27,14 @@ use crate::traits::ProcessExt;
 use crate::volterra::kernel::VolterraKernel;
 use crate::volterra::lift::VolterraLift;
 
-/// General stochastic Volterra equation by Markovian lift at $O(nN')$, over any
+/// General stochastic Volterra equation by Markovian lift at $O(nN\')$, over any
 /// [`VolterraKernel`]. No `Default`: a kernel has no canonical value.
 #[derive(Clone, Debug)]
 pub struct VolterraSde<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// Kernel $K$: exact where one exists (an `ExponentialKernel`), otherwise its $N'$-term
+  /// Kernel $K$: exact where one exists (an `ExponentialKernel`), otherwise its $N\'$-term
   /// exponential-sum fit.
   pub kernel: K,
   /// Drift coefficient $b(s, X_s)$.
@@ -251,7 +251,7 @@ where
   where
     Self: 's;
 
-  /// Builds a [`VolterraLift`] from `self.kernel`, an $O(N')$ precompute, and a [`Gn`] whose seed
+  /// Builds a [`VolterraLift`] from `self.kernel`, an $O(N\')$ precompute, and a [`Gn`] whose seed
   /// is derived, not cloned, from `self.seed`, as [`ProcessExt`] requires of implementors.
   fn sampler(&self) -> VolterraSdeSampler<T, K, S> {
     let dt = self.t.unwrap_or(T::one()) / T::from_usize_(self.n - 1);

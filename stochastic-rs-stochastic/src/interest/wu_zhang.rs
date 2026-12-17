@@ -1,8 +1,8 @@
 //! `xn` independent forward–volatility pairs: a square-root variance scales its forward's noise.
 //!
 //! $$
-//! dv_{i,t}=\beta_i(\alpha_i-v_{i,t})dt+\nu_i\sqrt{v_{i,t}}\,dW_{i,t}^v,\quad
-//! dF_{i,t}=\lambda_i F_{i,t}\sqrt{v_{i,t}}\,dW_{i,t}^F,\quad dW_{i,t}^v\,dW_{i,t}^F = 0
+//! dv_{i,t}=\beta_i(\alpha_i-v_{i,t})dt+\nu_i\sqrt{v_{i,t}}\\,dW_{i,t}^v,\quad
+//! dF_{i,t}=\lambda_i F_{i,t}\sqrt{v_{i,t}}\\,dW_{i,t}^F,\quad dW_{i,t}^v\\,dW_{i,t}^F = 0
 //! $$
 //!
 //! Each `v_i` is a CIR that always steps by full truncation.

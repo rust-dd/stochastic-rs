@@ -2,8 +2,8 @@
 //!
 //! $$
 //! c_{\text{float}}=Se^{-qT}N(a_1)-S_{\min}e^{-rT}N(a_1-\sigma\sqrt T)
-//! +\frac{S\sigma^2}{2b}e^{-rT}\!\left[\left(\frac{S}{S_{\min}}\right)^{-2b/\sigma^2}
-//! N\!\left(-a_1+\frac{2b\sqrt T}{\sigma}\right)-e^{bT}N(-a_1)\right]
+//! +\frac{S\sigma^2}{2b}e^{-rT}\\!\left\[\left(\frac{S}{S_{\min}}\right)^{-2b/\sigma^2}
+//! N\\!\left(-a_1+\frac{2b\sqrt T}{\sigma}\right)-e^{bT}N(-a_1)\right\]
 //! $$
 //!
 //! where `b = r − q` is the cost of carry.

@@ -4,17 +4,17 @@
 //! $$
 //! F(x;\mu,\sigma,\xi) =
 //! \begin{cases}
-//!   \exp\!\Big(-\bigl(1 + \xi\,\tfrac{x - \mu}{\sigma}\bigr)^{-1/\xi}\Big),
+//!   \exp\\!\Big(-\bigl(1 + \xi\\,\tfrac{x - \mu}{\sigma}\bigr)^{-1/\xi}\Big),
 //!     & \xi \neq 0,\ 1 + \xi(x-\mu)/\sigma > 0 \\\\\[4pt\]
-//!   \exp\!\Big(-\exp\!\bigl(-(x-\mu)/\sigma\bigr)\Big),
+//!   \exp\\!\Big(-\exp\\!\bigl(-(x-\mu)/\sigma\bigr)\Big),
 //!     & \xi = 0
 //! \end{cases}
 //! $$
 //!
 //! $$
 //! X = \begin{cases}
-//!   \mu + \dfrac{\sigma}{\xi}\,\mathrm{expm1}\bigl(-\xi\ln(-\ln U)\bigr), & \xi \neq 0 \\\\\[4pt\]
-//!   \mu - \sigma\,\ln(-\ln U), & \xi = 0
+//!   \mu + \dfrac{\sigma}{\xi}\\,\mathrm{expm1}\bigl(-\xi\ln(-\ln U)\bigr), & \xi \neq 0 \\\\\[4pt\]
+//!   \mu - \sigma\\,\ln(-\ln U), & \xi = 0
 //! \end{cases},
 //! \qquad U \sim \mathrm{Uniform}(0, 1).
 //! $$
@@ -280,7 +280,7 @@ impl<T: SimdFloatExt> DistributionExt for SimdGev<T> {
     }
   }
 
-  /// `+∞` on $\xi \in [1/3, 1/2)$, where the third central moment diverges beside a finite
+  /// `+∞` on $\xi \in \[1/3, 1/2)$, where the third central moment diverges beside a finite
   /// variance; `NaN` from $\xi = 1/2$, where no finite variance divides it.
   fn skewness(&self) -> Option<f64> {
     let (_, _, xi) = self.params();
@@ -293,7 +293,7 @@ impl<T: SimdFloatExt> DistributionExt for SimdGev<T> {
     }
   }
 
-  /// Excess kurtosis; `+∞` on $\xi \in [1/4, 1/2)$, where the fourth central moment diverges
+  /// Excess kurtosis; `+∞` on $\xi \in \[1/4, 1/2)$, where the fourth central moment diverges
   /// beside a finite variance, `NaN` from $\xi = 1/2$.
   fn kurtosis(&self) -> Option<f64> {
     let (_, _, xi) = self.params();

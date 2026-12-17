@@ -2,8 +2,8 @@
 //! and the fractional FFT.
 //!
 //! $$
-//! C(K)=\frac{e^{-\alpha k}}{\pi}\int_0^\infty e^{-ivk}\,\psi_T(v)\,dv,\quad
-//! \psi_T(v)=\frac{e^{-rT}\,\phi_T(v-(1+\alpha)i)}{\alpha^2+\alpha-v^2+i(2\alpha+1)v}
+//! C(K)=\frac{e^{-\alpha k}}{\pi}\int_0^\infty e^{-ivk}\\,\psi_T(v)\\,dv,\quad
+//! \psi_T(v)=\frac{e^{-rT}\\,\phi_T(v-(1+\alpha)i)}{\alpha^2+\alpha-v^2+i(2\alpha+1)v}
 //! $$
 //!
 //! Reference: Carr & Madan (1999), J. Comput. Finance 2(4), 61–73
@@ -52,8 +52,8 @@ pub use rough_heston::RoughHestonParams;
 /// Trait for models that expose a characteristic function of the log-price,
 /// enabling pricing via Fourier inversion.
 pub trait FourierModelExt {
-  /// $E^{\mathbb{Q}}[e^{i\xi X_T}]$ of $X_T = \ln(S_T/F_T)$, $F_T = S_0 e^{(r-q)T}$: drift-free, so
-  /// $E[e^{X_T}] = 1$, and a pricer applies the carry $e^{i\xi(r-q)T}$ from its query.
+  /// $E^{\mathbb{Q}}\[e^{i\xi X_T}\]$ of $X_T = \ln(S_T/F_T)$, $F_T = S_0 e^{(r-q)T}$: drift-free, so
+  /// $E\[e^{X_T}\] = 1$, and a pricer applies the carry $e^{i\xi(r-q)T}$ from its query.
   fn chf(&self, t: f64, xi: Complex64) -> Complex64;
 
   /// Cumulants of $X_T = \ln(S_T/F_T)$ at maturity `t`.

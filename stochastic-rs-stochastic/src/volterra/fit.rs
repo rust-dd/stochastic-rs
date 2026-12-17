@@ -93,7 +93,7 @@ pub fn fit_l1<T: FloatExt, K: VolterraKernel<T>>(
   SumOfExponentials::new(kernel.nodes().clone(), refit)
 }
 
-/// Total $L^1$ error $\int_{t_{\min}}^{t_{\max}} |K(t) - \sum_l w_l e^{-x_l t}|\,dt$ of `approx`
+/// Total $L^1$ error $\int_{t_{\min}}^{t_{\max}} |K(t) - \sum_l w_l e^{-x_l t}|\\,dt$ of `approx`
 /// against `truth`'s exact kernel on [`fit_l1`]'s grid; panics unless `0 < t_min < t_max`.
 #[must_use]
 pub fn l1_error<T: FloatExt, K: VolterraKernel<T>, A: VolterraKernel<T>>(

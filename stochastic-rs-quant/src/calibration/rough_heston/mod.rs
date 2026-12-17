@@ -2,7 +2,7 @@
 //!
 //! $$
 //! \hat\Theta = \arg\min_{\Theta\in\mathcal B}\sum_j w_j\bigl(C_j(\Theta) - C_j^{mkt}\bigr)^2,\qquad
-//! \Theta = (V_0,\kappa,\theta,\nu,\rho,H),\qquad w_j = \bigl(S\,\psi(d_1)\sqrt{T_j}\bigr)^{-1}
+//! \Theta = (V_0,\kappa,\theta,\nu,\rho,H),\qquad w_j = \bigl(S\\,\psi(d_1)\sqrt{T_j}\bigr)^{-1}
 //! $$
 //!
 //! `ψ` is the normal pdf at the quote's own Black volatility, so a residual reads as a vol error.

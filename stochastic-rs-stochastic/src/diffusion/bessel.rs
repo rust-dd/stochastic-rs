@@ -1,11 +1,11 @@
 //! Squared Bessel BESQ(δ), then Bessel BES(δ), its square root in law, and CIR as a scaled BESQ.
 //!
 //! $$
-//! dX_t=\delta\,dt+2\sqrt{|X_t|}\,dW_t
+//! dX_t=\delta\\,dt+2\sqrt{|X_t|}\\,dW_t
 //! $$
 //!
 //! $$
-//! dX_t=\frac{\delta-1}{2X_t}\,dt+dW_t
+//! dX_t=\frac{\delta-1}{2X_t}\\,dt+dW_t
 //! $$
 //!
 //! [`Cir`](crate::diffusion::cir::Cir) (`theta` = κ, `mu` = θ, `sigma` = σ) as a scaled BESQ `Z`.

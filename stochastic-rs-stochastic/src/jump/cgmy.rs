@@ -7,13 +7,13 @@
 //! No drift at any `Y`: the mean is `C Γ(1 − Y)(M^{Y−1} − G^{Y−1}) t`, `C ln(G/M) t` at `Y = 1`.
 //!
 //! $$
-//! \ln\mathbb E\,e^{iuX(t)}=tC\,\Gamma(-Y)\left((M-iu)^Y-M^Y+(G+iu)^Y-G^Y\right)
+//! \ln\mathbb E\\,e^{iuX(t)}=tC\\,\Gamma(-Y)\left((M-iu)^Y-M^Y+(G+iu)^Y-G^Y\right)
 //! $$
 //!
 //! $$
 //! X(t)=\sum_{j=1}^{J}\Big(\Big(\frac{Y\Gamma_j}{2CT}\Big)^{-1/Y}\wedge
-//! E_j\,U_j^{1/Y}\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\{\tau_j\le t\}}+R_J(t),\quad
-//! V_j\in\{+M,-G\},\ P(V_j=+M)=P(V_j=-G)=\tfrac12
+//! E_j\\,U_j^{1/Y}\\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\\{\tau_j\le t\\}}+R_J(t),\quad
+//! V_j\in\\{+M,-G\\},\ P(V_j=+M)=P(V_j=-G)=\tfrac12
 //! $$
 //!
 //! Reference: Carr, Geman, Madan & Yor (2002), J. Business 75(2), 305–332, DOI 10.1086/338705

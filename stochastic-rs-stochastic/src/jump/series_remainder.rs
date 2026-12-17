@@ -3,21 +3,21 @@
 //!
 //! $$
 //! \nu_s^\varepsilon((x,\varepsilon))=C_s\left(x^{-\alpha}-\varepsilon^{-\alpha}\right)
-//! x^{\alpha}\int_x^\infty q_s(r)\,r^{-\alpha-1}dr,\quad 0<x<\varepsilon,\quad
+//! x^{\alpha}\int_x^\infty q_s(r)\\,r^{-\alpha-1}dr,\quad 0<x<\varepsilon,\quad
 //! q_s(r)=P(Z>\lambda_s r)
 //! $$
 //!
 //! $$
-//! V(\varepsilon)=\sum_s C_s\left[\int_0^\varepsilon q_s r^{1-\alpha}dr
-//! -\frac{2}{(\alpha+2)\varepsilon^{\alpha}}\int_0^\varepsilon q_s r\,dr
-//! +\frac{\alpha\varepsilon^{2}}{\alpha+2}\int_\varepsilon^\infty q_s r^{-\alpha-1}dr\right]
+//! V(\varepsilon)=\sum_s C_s\left\[\int_0^\varepsilon q_s r^{1-\alpha}dr
+//! -\frac{2}{(\alpha+2)\varepsilon^{\alpha}}\int_0^\varepsilon q_s r\\,dr
+//! +\frac{\alpha\varepsilon^{2}}{\alpha+2}\int_\varepsilon^\infty q_s r^{-\alpha-1}dr\right\]
 //! $$
 //!
 //! $$
-//! \mu(\varepsilon)=-\sum_s s\,C_s\left[\int_0^\varepsilon(1-q_s)r^{-\alpha}dr
+//! \mu(\varepsilon)=-\sum_s s\\,C_s\left\[\int_0^\varepsilon(1-q_s)r^{-\alpha}dr
 //! -\frac{1}{(\alpha+1)\varepsilon^{\alpha}}\int_0^\varepsilon(1-q_s)dr
-//! +\frac{\alpha\varepsilon}{\alpha+1}\int_\varepsilon^\infty(1-q_s)r^{-\alpha-1}dr\right]
-//! -\frac{(C_+-C_-)\,\varepsilon^{1-\alpha}}{\alpha-1}
+//! +\frac{\alpha\varepsilon}{\alpha+1}\int_\varepsilon^\infty(1-q_s)r^{-\alpha-1}dr\right\]
+//! -\frac{(C_+-C_-)\\,\varepsilon^{1-\alpha}}{\alpha-1}
 //! $$
 //!
 //! Reference: Asmussen & Rosiński (2001), J. Appl. Prob. 38(2), 482–493, DOI 10.1239/jap/996986757

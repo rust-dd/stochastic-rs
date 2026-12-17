@@ -132,9 +132,9 @@ impl LeastSquaresProblem for SsviLmProblem {
   ///
   /// $$
   /// \begin{aligned}
-  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\
-  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\
-  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\
+  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\\\
+  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\\\
+  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\\\
   /// \partial_{\gamma} w &= -\partial_{\phi} w \cdot \phi \ln\frac{\theta}{1+\theta}.
   /// \end{aligned}
   /// $$

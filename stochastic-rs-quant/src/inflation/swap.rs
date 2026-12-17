@@ -2,10 +2,10 @@
 //! `K* = (I(0, T)/I(0))^{1/T} − 1`, and the year-on-year swap pays annually.
 //!
 //! $$
-//! \text{ZCIIS:}\quad N\left[\frac{I(T)}{I(0)} - 1\right]
-//! \ \text{against}\ N\left[(1 + K)^T - 1\right],
+//! \text{ZCIIS:}\quad N\left\[\frac{I(T)}{I(0)} - 1\right\]
+//! \ \text{against}\ N\left\[(1 + K)^T - 1\right\],
 //! \qquad
-//! \text{YYIIS:}\quad N\left[\frac{I(T_i)}{I(T_{i-1})} - 1\right]\tau_i
+//! \text{YYIIS:}\quad N\left\[\frac{I(T_i)}{I(T_{i-1})} - 1\right\]\tau_i
 //! \ \text{against}\ N \cdot K \cdot \tau_i
 //! $$
 //!
@@ -114,7 +114,7 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
     }
   }
 
-  /// Inflation-leg PV with $E^{T_i}[I(t_i)/I(t_{i-1})] = I^{ZC}(t_i)/I^{ZC}(t_{i-1})$: exact for
+  /// Inflation-leg PV with $E^{T_i}\[I(t_i)/I(t_{i-1})\] = I^{ZC}(t_i)/I^{ZC}(t_{i-1})$: exact for
   /// deterministic curves, without the convexity adjustment of stochastic inflation.
   pub fn inflation_leg_pv(&self, curve: &(impl InflationCurve<T> + ?Sized)) -> T {
     let mut pv = T::zero();

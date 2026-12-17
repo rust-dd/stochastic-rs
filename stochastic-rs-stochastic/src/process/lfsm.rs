@@ -2,7 +2,7 @@
 //!
 //! $$
 //! X_t=\int_{\mathbb{R}}\left(\max(t-u,0)^{H-1/\alpha}-\max(-u,0)^{H-1/\alpha}\right)
-//! \,dL_u^{\alpha}
+//! \\,dL_u^{\alpha}
 //! $$
 //!
 //! Reference: Stoev & Taqqu (2004), Fractals 12, 95–121, DOI 10.1142/S0218348X04002379

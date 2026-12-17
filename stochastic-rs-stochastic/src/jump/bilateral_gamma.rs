@@ -23,8 +23,8 @@ use crate::traits::ProcessExt;
 
 /// The difference of two independent gamma processes, with characteristic exponent
 /// $$
-/// \psi(\xi)=\alpha_p\ln\!\frac{\lambda_p}{\lambda_p-i\xi}
-/// +\alpha_m\ln\!\frac{\lambda_m}{\lambda_m+i\xi}
+/// \psi(\xi)=\alpha_p\ln\\!\frac{\lambda_p}{\lambda_p-i\xi}
+/// +\alpha_m\ln\\!\frac{\lambda_m}{\lambda_m+i\xi}
 /// $$
 #[derive(Debug, Clone)]
 pub struct BilateralGamma<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {

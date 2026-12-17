@@ -1,7 +1,7 @@
 //! Single-factor log-normal Bergomi; `rough_bergomi::RoughBergomi` is the rough model.
 //!
 //! $$
-//! dS_t=S_t\sqrt{v_t}\,dW_t^1,\quad v_t = v_0^2\,\exp\!\bigl(\nu\,W_t^2 - \tfrac12\nu^2 t\bigr)
+//! dS_t=S_t\sqrt{v_t}\\,dW_t^1,\quad v_t = v_0^2\\,\exp\\!\bigl(\nu\\,W_t^2 - \tfrac12\nu^2 t\bigr)
 //! $$
 //!
 //! Not Bergomi's (2009) one-factor model: `H = ½`, no mean reversion (`κ = 0`), flat `ξ_0 ≡ v_0²`.

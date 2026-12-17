@@ -2,8 +2,8 @@
 //! Matoušek's scramble and shift in [`SobolSeq::scrambled`] give randomised-QMC error bars.
 //!
 //! $$
-//! x_n = \bigoplus_{k:\,b_k(n)=1} v_k,\quad
-//! n = \sum_k b_k(n)\,2^k
+//! x_n = \bigoplus_{k:\\,b_k(n)=1} v_k,\quad
+//! n = \sum_k b_k(n)\\,2^k
 //! $$
 //!
 //! Reference: Joe, Kuo (2008), SIAM J. Sci. Comput. 30(5), 2635-2654, DOI 10.1137/070709359.

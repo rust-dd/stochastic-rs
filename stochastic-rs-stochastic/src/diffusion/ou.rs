@@ -1,7 +1,7 @@
 //! Ornstein–Uhlenbeck: `theta` is the reversion speed, `mu` the level and `sigma` the noise scale.
 //!
 //! $$
-//! dX_t=\theta(\mu-X_t)\,dt+\sigma\,dW_t
+//! dX_t=\theta(\mu-X_t)\\,dt+\sigma\\,dW_t
 //! $$
 //!
 //! `interest::vasicek::Vasicek` holds an `Ou` (`a` = `theta`, `b` = `mu`): one recursion for both.

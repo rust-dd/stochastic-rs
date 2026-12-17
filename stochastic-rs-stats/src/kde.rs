@@ -1,8 +1,8 @@
 //! Gaussian kernel density estimate with Silverman's rule-of-thumb bandwidth.
 //!
 //! $$
-//! \hat f_h(x)=\frac{1}{nh}\sum_{i=1}^n\phi\!\left(\frac{x-x_i}{h}\right),\qquad
-//! h=0.9\,\min\!\left(\hat\sigma,\frac{\mathrm{IQR}}{1.34}\right)n^{-1/5}
+//! \hat f_h(x)=\frac{1}{nh}\sum_{i=1}^n\phi\\!\left(\frac{x-x_i}{h}\right),\qquad
+//! h=0.9\\,\min\\!\left(\hat\sigma,\frac{\mathrm{IQR}}{1.34}\right)n^{-1/5}
 //! $$
 //!
 //! Reference: Silverman (1986), Density Estimation, §3.4.2, DOI: 10.1201/9781315140919

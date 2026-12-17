@@ -4,7 +4,7 @@ use stochastic_rs_distributions::RealExt;
 /// holds a value that is not finite.
 ///
 /// $$
-/// W_1=\int_0^1\bigl|F_x^{-1}(u)-F_y^{-1}(u)\bigr|\,du,\qquad
+/// W_1=\int_0^1\bigl|F_x^{-1}(u)-F_y^{-1}(u)\bigr|\\,du,\qquad
 /// W_1=\frac1m\sum_{i=1}^m\bigl|x_{(i)}-y_{(i)}\bigr|\ \text{ for equal sizes } m
 /// $$
 pub fn empirical_wasserstein_1(x: &[f64], y: &[f64]) -> f64 {

@@ -1,14 +1,14 @@
 //! Heston stochastic-local volatility: Heston with a leverage `L(S, t)` on the spot's diffusion.
 //!
 //! $$
-//! \frac{dS_t}{S_t} = (r-q)\,dt + L(S_t,t)\,\sqrt{V_t}\,dW_t^S,\qquad
-//! dV_t = \kappa(\theta-V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW_t^V
+//! \frac{dS_t}{S_t} = (r-q)\\,dt + L(S_t,t)\\,\sqrt{V_t}\\,dW_t^S,\qquad
+//! dV_t = \kappa(\theta-V_t)\\,dt + \eta\sigma\sqrt{V_t}\\,dW_t^V
 //! $$
 //!
 //! `L` is calibrated by Guyon–Henry-Labordère's particle method so the model reproduces Dupire's:
 //!
 //! $$
-//! L^2(K,t) = \frac{\sigma_{\text{LV}}^2(K,t)}{\mathbb{E}[V_t \mid S_t = K]}
+//! L^2(K,t) = \frac{\sigma_{\text{LV}}^2(K,t)}{\mathbb{E}\[V_t \mid S_t = K\]}
 //! $$
 //!
 //! Reference: Guyon & Henry-Labordère (2012), Risk 25(1), 88–93
@@ -41,13 +41,13 @@ use crate::pricing::heston::HestonParams;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HestonSlvParams {
   pub heston: HestonParams,
-  /// Mixing factor in $\left[0,1\right]$. $\eta=0$: pure local vol,
+  /// Mixing factor in $\left\[0,1\right\]$. $\eta=0$: pure local vol,
   /// $\eta=1$: full stochastic vol.
   pub eta: f64,
 }
 
 impl HestonSlvParams {
-  /// Effective vol-of-vol after mixing: $\sigma_{\text{mix}} = \eta\,\sigma$.
+  /// Effective vol-of-vol after mixing: $\sigma_{\text{mix}} = \eta\\,\sigma$.
   pub fn sigma_mixed(&self) -> f64 {
     self.eta * self.heston.sigma
   }

@@ -2,9 +2,9 @@
 //! convexity correction, with the bond-math `G` linearised at the forward swap rate.
 //!
 //! $$
-//! G(S)=\frac{S}{(1+S/q)^{\Delta}}\,\frac{1}{1-(1+S/q)^{-n}},\qquad
+//! G(S)=\frac{S}{(1+S/q)^{\Delta}}\\,\frac{1}{1-(1+S/q)^{-n}},\qquad
 //! \frac{V_{\mathrm{cap}}}{D(t_p)}=\frac{C(K)}{L_0}
-//!   +\frac{G'(S_0)}{G(S_0)}\,\mathbb{E}\bigl[(S-S_0)(S-K)^+\bigr]
+//!   +\frac{G\'(S_0)}{G(S_0)}\\,\mathbb{E}\bigl\[(S-S_0)(S-K)^+\bigr\]
 //! $$
 //!
 //! Reference: Hagan (2003), Wilmott 2003(2), 38–45, DOI: 10.1002/wilm.42820030211
@@ -20,7 +20,7 @@ use super::volatility::VolatilityModel;
 use crate::calendar::Frequency;
 use crate::traits::RealExt;
 
-/// $G'(S)/G(S)$ of Hagan's (2.13a), `n` periods of `delta` years paid `lag` periods on; by its
+/// $G\'(S)/G(S)$ of Hagan's (2.13a), `n` periods of `delta` years paid `lag` periods on; by its
 /// series below $|nS\delta| = 10^{-3}$, where the closed form cancels; NaN unless $n, 1+S\delta>0$.
 fn log_slope<T: RealExt>(s: T, n: T, delta: T, lag: T) -> T {
   let c = T::from_f64_fast;
@@ -51,7 +51,7 @@ fn periods<T: RealExt>(swap_years: T, fixed_freq: Frequency, payment_delay: T) -
   )
 }
 
-/// Hagan's convexity factor $S_0G'(S_0)/G(S_0)$ of (2.13a), `payment_delay` years from the fixing,
+/// Hagan's convexity factor $S_0G\'(S_0)/G(S_0)$ of (2.13a), `payment_delay` years from the fixing,
 /// the swap's start here, to the payment; NaN unless `swap_years` and $1+S_0/q$ are positive.
 pub fn hagan_linear_tsr_convexity_factor<T: RealExt>(
   s0: T,
@@ -187,7 +187,7 @@ impl<T: RealExt, V: VolatilityModel<T>> CmsFloorlet<T, V> {
   }
 }
 
-/// Hagan's first-order formulas over $D(t_p)$ at one forward, fixing time and $G'(S_0)/G(S_0)$.
+/// Hagan's first-order formulas over $D(t_p)$ at one forward, fixing time and $G\'(S_0)/G(S_0)$.
 struct FirstOrder {
   kind: VolatilityQuoteKind,
   s: f64,
@@ -214,8 +214,8 @@ impl FirstOrder {
     }
   }
 
-  /// $E[(S-S_0)(S-K)^+]$ for `sign = 1` and $E[(S_0-S)(K-S)^+]$ for `sign = -1`: the brackets of
-  /// (3.5c) and (3.5d), or $a^2\tau\,N(\pm(S_0-K)/a\sqrt\tau)$ of (3.6c) and (3.6d).
+  /// $E\[(S-S_0)(S-K)^+\]$ for `sign = 1` and $E\[(S_0-S)(K-S)^+\]$ for `sign = -1`: the brackets of
+  /// (3.5c) and (3.5d), or $a^2\tau\\,N(\pm(S_0-K)/a\sqrt\tau)$ of (3.6c) and (3.6d).
   fn quadratic_payoff(&self, k: f64, sigma: f64, sign: f64) -> f64 {
     let (s, v) = (self.s, self.variance(sigma));
     if v == 0.0 {

@@ -22,7 +22,7 @@ use ndarray::ArrayView2;
 
 use crate::traits::RealExt;
 
-/// Portfolio variance $\mathbf{w}^{\top}\Sigma\,\mathbf{w}$.
+/// Portfolio variance $\mathbf{w}^{\top}\Sigma\\,\mathbf{w}$.
 pub fn portfolio_variance<T: RealExt>(weights: &[T], cov: ArrayView2<T>) -> T {
   let p = weights.len();
   assert_eq!(cov.shape(), &[p, p], "cov shape must match weights length");

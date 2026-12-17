@@ -78,7 +78,7 @@ pub struct HestonSlvCalibrator<S: SeedExt = Unseeded> {
   pub maturities: Vec<f64>,
   /// Present call prices, shape `(maturities.len(), strikes.len())`.
   pub calls: Array2<f64>,
-  /// Mixing fraction $\eta \in [0, 1]$.
+  /// Mixing fraction $\eta \in \[0, 1\]$.
   pub eta: f64,
   /// Pinned Heston parameters; `None` fits them to the calls.
   pub heston_params: Option<HestonParams>,

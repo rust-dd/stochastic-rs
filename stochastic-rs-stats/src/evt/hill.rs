@@ -6,7 +6,7 @@
 //! $$
 //!
 //! $$
-//! P(X > x) \sim x^{-\alpha},\qquad \sqrt k\,(\hat\xi_k - \xi) \to \mathcal N(0, \xi^2)
+//! P(X > x) \sim x^{-\alpha},\qquad \sqrt k\\,(\hat\xi_k - \xi) \to \mathcal N(0, \xi^2)
 //! $$
 //!
 //! The standard error is `ξ̂_k / √k`, the limit's, which needs second-order regular variation.

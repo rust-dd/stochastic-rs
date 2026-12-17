@@ -146,7 +146,7 @@ impl<T: RealExt> SsviSurface<T> {
     surface
   }
 
-  /// Derivative $\theta'(T)$ from linear interpolation of the term structure.
+  /// Derivative $\theta\'(T)$ from linear interpolation of the term structure.
   fn interpolate_theta_prime(&self, t: T) -> T {
     let n = self.maturities.len();
     if n < 2 {

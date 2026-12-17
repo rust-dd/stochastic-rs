@@ -441,7 +441,7 @@ fn arithmetic_basket_levy_does_not_launder_a_nan_into_the_zero_vol_intrinsic() {
 }
 
 /// Arithmetic basket put-call parity: $C - P = e^{-rT}(F - K)$ where
-/// $F = E[B]$.
+/// $F = E\[B\]$.
 #[test]
 fn arithmetic_basket_parity() {
   let (s, w, sig, q, rho) = iid_basket(3, 0.25, 0.3);

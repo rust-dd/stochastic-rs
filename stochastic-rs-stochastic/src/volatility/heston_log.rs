@@ -2,12 +2,12 @@
 //!
 //! $$
 //! \begin{aligned}
-//! d\ln S_t &= (\mu - \tfrac12 v_t)\,dt + \sqrt{v_t}\,dW_t^S \\
-//! dv_t &= \kappa(\theta - v_t)\,dt + \xi\sqrt{v_t}\,dW_t^v
+//! d\ln S_t &= (\mu - \tfrac12 v_t)\\,dt + \sqrt{v_t}\\,dW_t^S \\\\
+//! dv_t &= \kappa(\theta - v_t)\\,dt + \xi\sqrt{v_t}\\,dW_t^v
 //! \end{aligned}
 //! $$
 //!
-//! where $\langle dW^S, dW^v\rangle = \rho\,dt$; the log-spot scheme guarantees $S_t > 0$.
+//! where $\langle dW^S, dW^v\rangle = \rho\\,dt$; the log-spot scheme guarantees $S_t > 0$.
 //!
 //! Reference: Heston (1993), Rev. Financ. Stud. 6(2), 327–343, DOI 10.1093/rfs/6.2.327
 //!

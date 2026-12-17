@@ -2,7 +2,7 @@
 //! factor from the OIS curve.
 //!
 //! $$
-//! \text{NPV} = N\,\alpha\,\big(L(T_1, T_2) - K\big)\,D(0, T_p),\qquad
+//! \text{NPV} = N\\,\alpha\\,\big(L(T_1, T_2) - K\big)\\,D(0, T_p),\qquad
 //! L(T_1, T_2) = \frac{1}{\alpha}\left(\frac{D_f(0,T_1)}{D_f(0,T_2)} - 1\right)
 //! $$
 //!

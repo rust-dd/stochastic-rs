@@ -14,7 +14,7 @@ pub(crate) fn cap(kappa: f64, theta: f64, ceiling: f64) -> f64 {
   feller_sigma_cap(kappa, theta).min_or_nan(ceiling)
 }
 
-/// $\sigma = \sigma_{lo} + w\,(\mathrm{cap}(\kappa,\theta) - \sigma_{lo})$ in σ's box
+/// $\sigma = \sigma_{lo} + w\\,(\mathrm{cap}(\kappa,\theta) - \sigma_{lo})$ in σ's box
 /// `(σ_lo, ceiling)`.
 pub(crate) fn sigma(share: f64, kappa: f64, theta: f64, (floor, ceiling): (f64, f64)) -> f64 {
   let cap = cap(kappa, theta, ceiling);

@@ -1,14 +1,14 @@
 //! One-factor quasi-Gaussian HJM with separable volatility (Andersen & Piterbarg 2010, Ch. 13).
 //!
 //! $$
-//! dx_t = (y_t - \kappa x_t)\,dt + \sigma(t, x_t)\,dW_t,\qquad
+//! dx_t = (y_t - \kappa x_t)\\,dt + \sigma(t, x_t)\\,dW_t,\qquad
 //! dy_t = \left(\sigma^2(t, x_t) - 2\kappa y_t\right)dt,\qquad r_t = f_0(t) + x_t
 //! $$
 //!
 //! $$
-//! f_t(T) = f_0(T) + e^{-\kappa(T-t)}\bigl(x_t + G(t,T)\,y_t\bigr),\quad
+//! f_t(T) = f_0(T) + e^{-\kappa(T-t)}\bigl(x_t + G(t,T)\\,y_t\bigr),\quad
 //! G(t,T) = \frac{1-e^{-\kappa(T-t)}}{\kappa},\quad
-//! P_t(T) = \frac{P_0(T)}{P_0(t)}\exp\bigl(-G(t,T)\,x_t - \tfrac12 G(t,T)^2 y_t\bigr)
+//! P_t(T) = \frac{P_0(T)}{P_0(t)}\exp\bigl(-G(t,T)\\,x_t - \tfrac12 G(t,T)^2 y_t\bigr)
 //! $$
 //!
 //! Constant `σ` is Hull–White; Euler-stepped from `x_0 = y_0 = 0`, `σ` at the left grid point.

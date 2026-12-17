@@ -2,8 +2,8 @@
 //! it: `γ = ηλ/2π` frees the strike step from `λη = 2π/N`, so the grid centres on `ln F_T + c₁`.
 //!
 //! $$
-//! G_k = \sum_{j=0}^{N-1} x_j\,e^{-2\pi i \gamma j k}
-//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\,e^{-i\pi\gamma j^2}\bigr)\,e^{i\pi\gamma (k-j)^2},
+//! G_k = \sum_{j=0}^{N-1} x_j\\,e^{-2\pi i \gamma j k}
+//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\\,e^{-i\pi\gamma j^2}\bigr)\\,e^{i\pi\gamma (k-j)^2},
 //! \qquad k = 0,\dots,N-1
 //! $$
 //!

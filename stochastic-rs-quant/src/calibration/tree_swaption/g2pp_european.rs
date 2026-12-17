@@ -3,8 +3,8 @@
 //! $$
 //! \mathrm{ES}=\omega P(0,T)\int_{-\infty}^{\infty}
 //! \frac{e^{-\frac12\left(\frac{x-\mu_x}{\sigma_x}\right)^2}}{\sigma_x\sqrt{2\pi}}
-//! \Bigl[\Phi(-\omega h_1(x))-\sum_{i=1}^{n}\lambda_i(x)\,e^{\kappa_i(x)}\,\Phi(-\omega h_2(x))\Bigr]dx,
-//! \qquad\sum_{i=1}^{n}c_i\,A(T,t_i)\,e^{-B(a,T,t_i)\,x-B(b,T,t_i)\,\bar y(x)}=1
+//! \Bigl\[\Phi(-\omega h_1(x))-\sum_{i=1}^{n}\lambda_i(x)\\,e^{\kappa_i(x)}\\,\Phi(-\omega h_2(x))\Bigr\]dx,
+//! \qquad\sum_{i=1}^{n}c_i\\,A(T,t_i)\\,e^{-B(a,T,t_i)\\,x-B(b,T,t_i)\\,\bar y(x)}=1
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), 2nd ed., §4.2.4, p. 158, DOI 10.1007/978-3-540-34604-3

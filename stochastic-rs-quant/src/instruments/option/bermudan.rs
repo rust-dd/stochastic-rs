@@ -1,8 +1,8 @@
 //! Bermudan swaption on a short-rate trinomial lattice, the swap reduced to zero-coupon bonds:
 //!
 //! $$
-//! V_{\mathrm{float}}(t)=N\,\bigl[1-P(t,T_N)\bigr],\qquad
-//! V_{\mathrm{fixed}}(t)=N\,K\,\sum_{T_i>t}\delta_i\,P(t,T_i)
+//! V_{\mathrm{float}}(t)=N\\,\bigl\[1-P(t,T_N)\bigr\],\qquad
+//! V_{\mathrm{fixed}}(t)=N\\,K\\,\sum_{T_i>t}\delta_i\\,P(t,T_i)
 //! $$
 //! so `V_swap = V_float ± V_fixed` at every node by backward induction, exercise at chosen levels.
 //! Reference: Hull & White (1994), J. Deriv. 2(1), 7–16, DOI 10.3905/jod.1994.407902

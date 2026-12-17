@@ -1,8 +1,8 @@
 //! Coupons, legs and present value for fixed-income cash flows.
 //!
 //! $$
-//! \mathrm{PV}=\sum_{i=1}^{n} D(t_i)\,C_i,\qquad
-//! C_i=N_i\,\alpha_i\,L_i
+//! \mathrm{PV}=\sum_{i=1}^{n} D(t_i)\\,C_i,\qquad
+//! C_i=N_i\\,\alpha_i\\,L_i
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), 2nd ed., DOI 10.1007/978-3-540-34604-3
