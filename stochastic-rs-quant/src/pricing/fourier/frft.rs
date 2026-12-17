@@ -98,7 +98,8 @@ impl Default for FrftCarrMadanPricer {
 }
 
 impl FrftCarrMadanPricer {
-  /// Construct with explicit integration / strike steps.
+  /// Panics unless the grid size is a power of two and both the integration step and the strike
+  /// step are positive.
   pub fn new(n: usize, alpha: f64, eta: f64, lambda: f64) -> Self {
     assert!(
       n.is_power_of_two(),

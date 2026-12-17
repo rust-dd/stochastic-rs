@@ -34,7 +34,7 @@ pub struct InflationLinkedBond<T: RealExt> {
 }
 
 impl<T: RealExt> InflationLinkedBond<T> {
-  /// Build an inflation-linked bond from projected index ratios for each payment date.
+  /// Panics unless the schedule has at least one period and one projected index ratio per period.
   pub fn new(
     schedule: &Schedule,
     real_face_value: T,

@@ -43,6 +43,7 @@ impl SvjParams {
     self.project_feller();
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self

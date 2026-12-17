@@ -40,7 +40,7 @@ pub struct FixedRateBond<T: RealExt> {
 }
 
 impl<T: RealExt> FixedRateBond<T> {
-  /// Build a bullet fixed-rate bond from a payment schedule.
+  /// Panics unless the schedule has at least one accrual period.
   pub fn new(
     schedule: &Schedule,
     face_value: T,

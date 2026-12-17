@@ -33,9 +33,13 @@ use crate::input::validate;
 /// An fOU estimate; `From<(f64, f64, f64, f64)>` reads the tuple as `(hurst, sigma, mu, theta)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FouFit {
+  /// Exponent governing the scaling of increments with time.
   pub hurst: f64,
+  /// Volatility in process units divided by time raised to the Hurst exponent.
   pub sigma: f64,
+  /// Long-run level of the fitted process.
   pub mu: f64,
+  /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,
 }
 
@@ -60,6 +64,7 @@ impl From<FouFit> for (f64, f64, f64, f64) {
 #[derive(PartialEq, Clone, Copy, Debug)]
 #[non_exhaustive]
 pub enum FilterType {
+  /// Compactly supported Daubechies wavelet family.
   Daubechies,
 }
 

@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Normal inverse Gaussian increments from an inverse Gaussian clock.
 #[derive(Debug, Clone)]
 pub struct Nig<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift θ per unit of the clock `I_t`, which skews the law; NIG has no mean reversion.

@@ -21,10 +21,15 @@ mod weights;
 /// Parameters for a single asset in a multi-asset Heston model.
 #[derive(Clone, Debug)]
 pub struct AssetParams<T: FloatExt> {
+  /// Initial spot price of the underlying.
   pub s: T,
+  /// Initial variance of the asset.
   pub v0: T,
+  /// Speed at which variance reverts to its long-run level.
   pub kappa: T,
+  /// Long-run level toward which the process reverts.
   pub theta: T,
+  /// Volatility of the variance innovations.
   pub xi: T,
   /// Within-asset price–variance correlation ρ.
   pub rho: T,
@@ -40,24 +45,34 @@ pub struct AssetParams<T: FloatExt> {
 /// Cross-asset correlation: `Cor(Wᵢˢ, Wⱼˢ) = cross_corr[[i,j]]`.
 #[derive(Clone, Debug)]
 pub struct MultiHestonParams<T: FloatExt> {
+  /// Marginal model inputs in the order used by the correlation matrix.
   pub assets: Vec<AssetParams<T>>,
+  /// Correlations coupling the Brownian drivers across assets.
   pub cross_corr: Array2<T>,
+  /// Risk-free rate used for discounting.
   pub r: T,
+  /// Time to maturity expressed as a year fraction.
   pub tau: T,
+  /// Length of the discretized time grid.
   pub n_steps: usize,
 }
 
 /// Simulated paths from a multi-asset Heston model.
 #[derive(Debug, Clone)]
 pub struct MultiHestonPaths<T: FloatExt> {
+  /// Asset price paths with one row per asset and one column per time point.
   pub prices: Array2<T>,
+  /// Variance paths with one row per asset and one column per time point.
   pub vols: Array2<T>,
+  /// Number of assets represented in each simulation.
   pub n_assets: usize,
+  /// Length of the discretized time grid.
   pub n_steps: usize,
   conditional_weights_exact: bool,
 }
 
 impl<T: FloatExt> MultiHestonParams<T> {
+  /// Number of assets represented by each path.
   pub fn n_assets(&self) -> usize {
     self.assets.len()
   }
@@ -252,6 +267,7 @@ impl<T: FloatExt> MultiHestonParams<T> {
     self.sample_with_fill(|z| normal.fill_slice(z))
   }
 
+  /// Simulates the joint asset paths or reports an invalid model specification.
   pub fn try_sample(&self, seed: &impl SeedExt) -> Result<MultiHestonPaths<T>, QuantError> {
     self.validate()?;
     Ok(self.sample(seed))
@@ -279,6 +295,7 @@ impl<T: FloatExt> MultiHestonParams<T> {
 impl<T: FloatExt> MultiHestonPaths<T> {
   /// From independent single-asset `Heston`s, so uncorrelated (else [`MultiHestonParams::sample`]);
   /// their arithmetic Euler update keeps the paths out of [`Self::try_malliavin_weights`].
+  /// Panics if the slice is empty or the paths have different step counts.
   pub fn from_hestons<S: SeedExt>(hestons: &[Heston<T, Euler, S>]) -> Self {
     let d = hestons.len();
     assert!(d > 0, "hestons must satisfy `d > 0`, got d = {d}");
@@ -315,6 +332,7 @@ impl<T: FloatExt> MultiHestonPaths<T> {
     self.conditional_weights_exact
   }
 
+  /// Prices at the final grid point in asset order.
   pub fn terminal_prices(&self) -> Vec<T> {
     self.terminal_prices_array().to_vec()
   }

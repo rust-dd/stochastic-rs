@@ -62,7 +62,7 @@ pub struct SkewTState<T: SimdFloatExt, R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdSkewT<T> {
-  /// Construct Hansen's skew-t$(\eta, \lambda)$.
+  /// Hansen’s standardized skew-t. Panics unless η and λ are finite with η > 2 and |λ| < 1.
   pub fn new(eta: T, lambda: T) -> Self {
     assert!(
       eta.is_finite(),

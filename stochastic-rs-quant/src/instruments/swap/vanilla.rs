@@ -33,6 +33,7 @@ pub struct VanillaInterestRateSwap<T: RealExt> {
 impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Build a vanilla fixed-versus-floating swap.
   // One argument per term of the swap.
+  /// Panics unless the fixed and floating legs each have at least one accrual period.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     direction: SwaptionDirection,

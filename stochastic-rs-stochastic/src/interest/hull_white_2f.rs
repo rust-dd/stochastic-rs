@@ -22,6 +22,7 @@ use crate::traits::Fn1D;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Two Gaussian factors driving a common short rate.
 #[derive(Debug, Clone)]
 pub struct HullWhite2F<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent drift target $\theta(t)$, fitted to the initial term structure, as

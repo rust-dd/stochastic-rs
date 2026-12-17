@@ -93,8 +93,8 @@ impl<T: SimdFloatExt, G: Rng + ?Sized> BartlettSource<T> for AnyRng<'_, G> {
 }
 
 impl<T: SimdFloatExt> SimdWishart<T> {
-  /// Wishart$(\nu, V)$ for a $p \times p$ positive-definite `scale`, $p \ge 1$, Cholesky-factorised
-  /// once here. Panics on an empty, non-square or non-SPD `scale`, or on $\nu \le p - 1$.
+  /// Panics unless the finite scale is square and nonempty with positive Cholesky pivots, ν is
+  /// finite and each `(ν − j) / 2` stays positive for zero-based diagonal index `j`.
   pub fn new(nu: T, scale: Array2<T>) -> Self {
     assert!(
       nu.is_finite(),
@@ -152,6 +152,7 @@ impl<T: SimdFloatExt> SimdWishart<T> {
     &self.scale
   }
 
+  /// Dimension of one multivariate draw.
   pub fn dim(&self) -> usize {
     self.p
   }

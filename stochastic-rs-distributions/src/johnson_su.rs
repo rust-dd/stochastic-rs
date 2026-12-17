@@ -51,7 +51,7 @@ pub struct SimdJohnsonSu<T> {
 }
 
 impl<T: SimdFloatExt> SimdJohnsonSu<T> {
-  /// Construct a Johnson SU$(\gamma, \delta, \xi, \lambda)$.
+  /// Panics unless all four parameters are finite with positive shape δ and scale λ.
   pub fn new(gamma: T, delta: T, xi: T, lambda: T) -> Self {
     assert!(
       gamma.is_finite(),

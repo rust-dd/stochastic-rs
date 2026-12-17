@@ -70,11 +70,16 @@ impl<T: RealExt> AccrualPeriod<T> {
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum RateTenor {
+  /// Rate for a single overnight accrual.
   Overnight,
+  /// One-month reset interval.
   OneMonth,
+  /// Quarterly reset interval.
   #[default]
   ThreeMonths,
+  /// Half-year reset interval.
   SixMonths,
+  /// Annual reset interval.
   TwelveMonths,
 }
 
@@ -282,7 +287,9 @@ impl<T: RealExt> RateIndex<T> for OvernightIndex<T> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum FloatingIndex<T: RealExt> {
+  /// Term rate fixed for the accrual period.
   Ibor(IborIndex<T>),
+  /// Overnight reference index used to accrue interest.
   Overnight(OvernightIndex<T>),
 }
 

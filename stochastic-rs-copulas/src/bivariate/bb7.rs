@@ -107,6 +107,7 @@ fn ln_phi(z: f64, ln_z: f64) -> f64 {
 /// below `2⁷` their rounding stays under `2⁻⁴²` relative.
 const EXPANDED_LIMIT: f64 = 128.0;
 
+/// Joe–Clayton family with separate control of the two tails.
 #[derive(Debug, Clone)]
 pub struct Bb7 {
   theta: Option<f64>,
@@ -137,6 +138,7 @@ impl Bb7 {
     Self::try_new(unfitted.theta_from_tau(tau)?, delta)
   }
 
+  /// Second generator parameter controlling tail dependence.
   pub fn delta(&self) -> f64 {
     self.delta
   }

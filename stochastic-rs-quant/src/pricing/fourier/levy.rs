@@ -14,8 +14,11 @@ pub use cgmy::CgmyFourier;
 /// Variance Gamma model for Fourier pricing.
 #[derive(Debug, Clone)]
 pub struct VarianceGammaFourier {
+  /// Volatility in units per square root of time.
   pub sigma: f64,
+  /// Brownian drift per unit of gamma time.
   pub theta: f64,
+  /// Variance rate of the gamma clock.
   pub nu: f64,
 }
 
@@ -54,9 +57,13 @@ impl FourierModelExt for VarianceGammaFourier {
 /// Merton jump-diffusion model for Fourier pricing.
 #[derive(Debug, Clone)]
 pub struct MertonJdFourier {
+  /// Volatility in units per square root of time.
   pub sigma: f64,
+  /// Intensity of jumps per unit time.
   pub lambda: f64,
+  /// Mean of a log jump conditional on an arrival.
   pub mu_j: f64,
+  /// Standard deviation of a log jump conditional on an arrival.
   pub sigma_j: f64,
 }
 
@@ -102,10 +109,15 @@ impl FourierModelExt for MertonJdFourier {
 /// Kou double-exponential jump-diffusion model for Fourier pricing.
 #[derive(Debug, Clone)]
 pub struct KouFourier {
+  /// Volatility in units per square root of time.
   pub sigma: f64,
+  /// Intensity of jumps per unit time.
   pub lambda: f64,
+  /// Conditional probability of an upward jump.
   pub p_up: f64,
+  /// Exponential decay rate for upward jumps.
   pub eta1: f64,
+  /// Exponential decay rate for downward jumps.
   pub eta2: f64,
 }
 

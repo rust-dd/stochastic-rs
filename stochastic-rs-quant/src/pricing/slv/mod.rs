@@ -40,6 +40,7 @@ use crate::pricing::heston::HestonParams;
 /// Heston model parameters augmented with the SLV mixing factor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HestonSlvParams {
+  /// Parameters of the stochastic variance component.
   pub heston: HestonParams,
   /// Mixing factor in $\left[0,1\right]$. $\eta=0$: pure local vol,
   /// $\eta=1$: full stochastic vol.

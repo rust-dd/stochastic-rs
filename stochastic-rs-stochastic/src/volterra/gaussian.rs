@@ -33,11 +33,20 @@ use crate::volterra::volterra_sde::VolterraSdeSampler;
 #[non_exhaustive]
 pub enum VolterraKernelSpec<T> {
   /// Fractional Brownian motion: $K(t,s) = (t-s)^{H-1/2}/\Gamma(H+1/2)$
-  FractionalBM { h: T },
+  FractionalBM {
+    /// Hurst exponent controlling increment dependence.
+    h: T,
+  },
   /// Power-law: $K(t,s) = (t-s)^\gamma$ for $\gamma > -1/2$
-  PowerLaw { gamma: T },
+  PowerLaw {
+    /// Power governing the kernel decay.
+    gamma: T,
+  },
   /// Exponential: $K(t,s) = e^{-\beta(t-s)}$
-  Exponential { beta: T },
+  Exponential {
+    /// Decay rate controlling the kernel's memory.
+    beta: T,
+  },
 }
 
 impl<T: FloatExt> VolterraKernelSpec<T> {

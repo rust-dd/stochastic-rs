@@ -25,6 +25,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Forward rates coupled to square-root stochastic volatility factors.
 #[derive(Debug, Clone)]
 pub struct WuZhang<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean reversion level for each dimension's volatility.

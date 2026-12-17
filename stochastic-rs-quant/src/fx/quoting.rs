@@ -10,11 +10,14 @@ use crate::traits::RealExt;
 /// (EUR/USD = 1.10 means 1 EUR costs 1.10 USD).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CurrencyPair {
+  /// Currency represented by one unit of the quoted pair.
   pub base: Currency,
+  /// Currency in which one unit of the base currency is priced.
   pub quote: Currency,
 }
 
 impl CurrencyPair {
+  /// Quotes one unit of the first currency in units of the second.
   pub fn new(base: Currency, quote: Currency) -> Self {
     Self { base, quote }
   }

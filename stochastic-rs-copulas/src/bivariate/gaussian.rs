@@ -35,6 +35,7 @@ use cdf::quantile_gap;
 
 mod cdf;
 
+/// Gaussian dependence on the normal scores of the two margins.
 #[derive(Debug, Clone, Default)]
 pub struct GaussianCopula {
   theta: Option<f64>,

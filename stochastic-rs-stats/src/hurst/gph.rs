@@ -49,6 +49,7 @@ impl Default for Gph {
 }
 
 impl Gph {
+  /// Estimates memory by a regression on low-frequency periodogram ordinates.
   #[must_use]
   pub fn new() -> Self {
     Self::default()

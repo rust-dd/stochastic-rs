@@ -168,9 +168,13 @@ pub struct SimpleCashflow<T: RealExt> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Cashflow<T: RealExt> {
+  /// Coupon determined by a fixed rate.
   Fixed(FixedRateCoupon<T>),
+  /// Coupon linked to the reset rate.
   Floating(FloatingRateCoupon<T>),
+  /// Coupon linked to a constant-maturity swap rate.
   Cms(CmsCoupon<T>),
+  /// Single payment with no floating-rate reset.
   Simple(SimpleCashflow<T>),
 }
 

@@ -375,7 +375,9 @@ pub struct HestonSurrogateCalibrator<'m> {
 /// [`HestonSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HestonSurrogateResult {
+  /// Heston parameters recovered from the fitted network inputs.
   pub params: HestonParams,
+  /// Fitted input vector, aggregate errors and solver diagnostics.
   pub fit: SurrogateCalibrationResult,
 }
 
@@ -387,22 +389,26 @@ impl<'m> HestonSurrogateCalibrator<'m> {
     })
   }
 
+  /// Matches the market surface to the network grid using spot. Mismatched grids return an error.
   pub fn from_surface(model: &'m HestonNn, surface: &ImpliedVolSurface, spot: f64) -> Result<Self> {
     Ok(Self {
       inner: SurrogateCalibrator::from_surface(model, surface, spot)?,
     })
   }
 
+  /// Supply weights by maturity and then by descending strike, including after `from_surface`.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Result<Self> {
     self.inner = self.inner.with_weights(weights)?;
     Ok(self)
   }
 
+  /// Sets the objective, step and gradient tolerances together.
   pub fn with_tolerance(mut self, tolerance: f64) -> Self {
     self.inner = self.inner.with_tolerance(tolerance);
     self
   }
 
+  /// Sets the residual evaluation budget for the fit.
   pub fn with_patience(mut self, patience: usize) -> Self {
     self.inner = self.inner.with_patience(patience);
     self
@@ -476,17 +482,21 @@ pub struct RBergomiSurrogateCalibrator<'m> {
 /// [`RBergomiSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug)]
 pub struct RBergomiSurrogateResult {
+  /// Rough Bergomi parameters recovered from the fitted network inputs.
   pub params: RBergomiParams,
+  /// Fitted input vector, aggregate errors and solver diagnostics.
   pub fit: SurrogateCalibrationResult,
 }
 
 impl<'m> RBergomiSurrogateCalibrator<'m> {
+  /// Accepts a flattened market grid in the network’s strike and maturity order.
   pub fn new(model: &'m RBergomiNn, market: Vec<f64>) -> Result<Self> {
     Ok(Self {
       inner: SurrogateCalibrator::new(model, market)?,
     })
   }
 
+  /// Matches the market surface to the network grid using spot. Mismatched grids return an error.
   pub fn from_surface(
     model: &'m RBergomiNn,
     surface: &ImpliedVolSurface,
@@ -497,16 +507,19 @@ impl<'m> RBergomiSurrogateCalibrator<'m> {
     })
   }
 
+  /// Weights each residual in maturity-major network order, including after `from_surface`.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Result<Self> {
     self.inner = self.inner.with_weights(weights)?;
     Ok(self)
   }
 
+  /// Sets the objective, step and gradient tolerances together.
   pub fn with_tolerance(mut self, tolerance: f64) -> Self {
     self.inner = self.inner.with_tolerance(tolerance);
     self
   }
 
+  /// Sets the residual evaluation budget for the fit.
   pub fn with_patience(mut self, patience: usize) -> Self {
     self.inner = self.inner.with_patience(patience);
     self

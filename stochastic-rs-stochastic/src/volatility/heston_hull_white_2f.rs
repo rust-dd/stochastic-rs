@@ -43,10 +43,15 @@ pub use scheme::HybridScheme;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HestonHullWhite2FPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: Array1<T>,
+  /// Short rate sampled along the path.
   pub r: Array1<T>,
+  /// Second Gaussian rate factor along the path.
   pub u: Array1<T>,
+  /// Running time integral of the short rate along the path.
   pub integrated_rate: Array1<T>,
 }
 
@@ -71,6 +76,7 @@ impl<T: FloatExt> HestonHullWhite2FPaths<T> {
   }
 }
 
+/// Heston price and variance coupled to a two-factor Gaussian short rate.
 #[derive(Debug, Clone)]
 pub struct HestonHullWhite2F<T: FloatExt, Sch: HybridScheme = Euler, S: SeedExt = Unseeded, B = Cpu>
 {

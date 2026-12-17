@@ -46,6 +46,7 @@ fn daubechies4_scaling() -> Vec<f64> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum WaveletKind {
+  /// Four-coefficient Daubechies wavelet.
   Daubechies4,
 }
 
@@ -53,6 +54,7 @@ pub enum WaveletKind {
 /// `true`) differences a walk first, and the slope maps as `H = (slope + 1) / 2` either way.
 #[derive(Clone, Debug)]
 pub struct Wavelet {
+  /// Filter family used to decompose the observed path.
   pub wavelet: WaveletKind,
   /// First-difference the input before estimation (set `false` when
   /// the input is already a stationary FGN-like series).
@@ -75,6 +77,7 @@ impl Default for Wavelet {
 }
 
 impl Wavelet {
+  /// Uses the default wavelet filter for the scale regression.
   #[must_use]
   pub fn new() -> Self {
     Self::default()

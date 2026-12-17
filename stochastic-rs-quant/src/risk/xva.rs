@@ -122,6 +122,7 @@ impl ExposureProfile {
 
   /// Profile from precomputed (analytic, say) expected exposures; `quantile` is `NaN` and `pfe`
   /// copies `epe`, as an expectation has no PFE level.
+  /// Panics unless both exposure vectors have one entry per date.
   pub fn from_expected(times: Vec<f64>, epe: Vec<f64>, ene: Vec<f64>) -> Self {
     assert!(
       times.len() == epe.len(),

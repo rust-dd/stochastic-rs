@@ -99,31 +99,54 @@ impl Display for InterpolationMethod {
 #[non_exhaustive]
 pub enum BootstrapInstrument<T: RealExt> {
   /// Cash deposit from the curve's origin: `(maturity_in_years, rate)`.
-  Deposit { maturity: T, rate: T },
+  Deposit {
+    /// Time from valuation to expiry in years.
+    maturity: T,
+    /// Annualized rate for the quoted accrual period.
+    rate: T,
+  },
   /// A simple `rate` over `[start, end]`: an FRA, or a deposit from its start date.
-  Fra { start: T, end: T, rate: T },
+  Fra {
+    /// Start of the accrual interval in years.
+    start: T,
+    /// End of the accrual interval in years.
+    end: T,
+    /// Annualized rate for the quoted accrual period.
+    rate: T,
+  },
   /// Interest rate future: `(start, end, price)`.
   /// Implied rate = 100 - price; convexity adjustment applied during bootstrapping.
   Future {
+    /// Start of the accrual interval in years.
     start: T,
+    /// End of the accrual interval in years.
     end: T,
+    /// Futures quote on a 100-point scale. A price of 95 implies 5% before convexity adjustment.
     price: T,
     /// Rate volatility for convexity adjustment.
     sigma: T,
   },
   /// Par swap: `(maturity, par_rate, payment_frequency)`.
   Swap {
+    /// Time from valuation to expiry in years.
     maturity: T,
+    /// Annualized rate for the quoted accrual period.
     rate: T,
+    /// Interval between consecutive scheduled payments.
     frequency: Frequency,
   },
   /// Par swap whose legs start at `start`, paying `rate · fixed_accruals[i]` at `fixed_times[i]`;
   /// `float_times` matter only against an exogenous discount curve, where floating won't telescope.
   SwapWithSchedule {
+    /// Annualized rate for the quoted accrual period.
     rate: T,
+    /// Start of the accrual interval in years.
     start: T,
+    /// Payment times of the fixed leg in years.
     fixed_times: Vec<T>,
+    /// Accrual fractions paired with the fixed coupon dates.
     fixed_accruals: Vec<T>,
+    /// Payment times of the floating leg in years.
     float_times: Vec<T>,
   },
 }
@@ -164,7 +187,9 @@ impl<T: RealExt> BootstrapInstrument<T> {
 /// A single calibrated point on the curve: `(time, discount_factor)`.
 #[derive(Debug, Clone, Copy)]
 pub struct CurvePoint<T: RealExt> {
+  /// Year fraction from the valuation date.
   pub time: T,
+  /// Present value of one unit paid at this time.
   pub discount_factor: T,
 }
 

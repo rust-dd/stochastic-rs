@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Hyperbolic diffusion with an adjustable center and skew.
 #[derive(Debug, Clone, Copy)]
 pub struct Hyperbolic2<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Skew β, the constant term inside the bracket `β − γ(X_t−μ)/√(δ²+(X_t−μ)²)`.

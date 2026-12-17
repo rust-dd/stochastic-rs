@@ -63,6 +63,7 @@ impl<T: SimdFloatExt> SimdDirichlet<T> {
     &self.alpha
   }
 
+  /// Dimension of one multivariate draw.
   pub fn dim(&self) -> usize {
     self.alpha.len()
   }

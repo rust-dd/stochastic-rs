@@ -80,6 +80,7 @@ pub struct AndrewsPlobergerTest {
   /// Upper bound on the p-value, the smallest of `0.01`, `0.05`, `0.10` whose critical value the
   /// statistic reaches, else `1.0`: a rejection at a tabulated `alpha` reads `p_value == alpha`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the parameter-constancy null is rejected at `alpha`; `None` off the table.
   pub rejects_null: Option<bool>,

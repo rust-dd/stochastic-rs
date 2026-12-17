@@ -44,6 +44,7 @@ pub struct RBergomiPricer<S: SeedExt = Unseeded> {
 }
 
 impl RBergomiPricer {
+  /// Uses the supplied forward variance curve and the default simulation settings.
   pub fn new(params: RBergomiParams) -> Self {
     Self {
       params,
@@ -57,21 +58,25 @@ impl RBergomiPricer {
 }
 
 impl<S: SeedExt> RBergomiPricer<S> {
+  /// Sets the number of simulated paths per price estimate.
   pub fn with_paths(mut self, n_paths: usize) -> Self {
     self.n_paths = n_paths;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps: usize) -> Self {
     self.steps_per_year = steps;
     self
   }
 
+  /// Sets the number of exponentials used to approximate the rough kernel.
   pub fn with_msoe_terms(mut self, terms: usize) -> Self {
     self.msoe_terms = terms;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> RBergomiPricer<S2> {
     RBergomiPricer {
       params: self.params,
@@ -83,6 +88,7 @@ impl<S: SeedExt> RBergomiPricer<S> {
     }
   }
 
+  /// Enables or disables pairing each innovation with its negative.
   pub fn with_antithetic(mut self, antithetic: bool) -> Self {
     self.antithetic = antithetic;
     self

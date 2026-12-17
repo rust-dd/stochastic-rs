@@ -73,7 +73,9 @@ pub struct CusumTest {
   /// Maximum absolute excess of the cumulative path over its boundary —
   /// positive when the path exits the band, non-positive otherwise.
   pub statistic: f64,
+  /// Tail probability under the null hypothesis.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null of parameter constancy is rejected at `alpha`.
   pub rejects_null: bool,

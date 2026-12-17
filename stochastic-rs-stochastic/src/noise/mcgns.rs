@@ -25,6 +25,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian increment vectors coupled by a Cholesky factor.
 #[derive(Debug, Clone)]
 pub struct Mcgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation matrix ρ of the `k` streams (`k × k`).

@@ -19,7 +19,9 @@ use crate::traits::RealExt;
 /// Leg values, net value and fair fixed rate of an inflation swap.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InflationSwapValuation<T: RealExt> {
+  /// Payments indexed to realized or projected inflation.
   pub inflation_leg: T,
+  /// Contractual payments exchanged for the inflation-linked leg.
   pub fixed_leg: T,
   /// Inflation leg minus fixed leg.
   pub npv: T,
@@ -96,6 +98,7 @@ pub struct YearOnYearInflationSwap<T: RealExt> {
 }
 
 impl<T: RealExt> YearOnYearInflationSwap<T> {
+  /// Panics unless payment times, accrual factors and nominal discount factors have equal lengths.
   pub fn new(
     notional: T,
     fixed_rate: T,

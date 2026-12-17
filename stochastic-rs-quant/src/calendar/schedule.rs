@@ -17,10 +17,14 @@ use crate::traits::RealExt;
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Frequency {
+  /// One scheduled payment per year.
   Annual,
+  /// Two scheduled payments per year.
   #[default]
   SemiAnnual,
+  /// Four scheduled payments per year.
   Quarterly,
+  /// Twelve scheduled payments per year.
   Monthly,
 }
 
@@ -148,6 +152,7 @@ pub struct ScheduleBuilder {
 }
 
 impl ScheduleBuilder {
+  /// Starts an unadjusted schedule between the two supplied dates.
   pub fn new(effective: NaiveDate, termination: NaiveDate) -> Self {
     Self {
       effective,
@@ -174,21 +179,25 @@ impl ScheduleBuilder {
     self
   }
 
+  /// Sets the spacing of consecutive unadjusted coupon dates.
   pub fn frequency(mut self, frequency: Frequency) -> Self {
     self.frequency = frequency;
     self
   }
 
+  /// Selects the holiday calendar for business-day adjustment.
   pub fn calendar(mut self, calendar: SharedCalendar) -> Self {
     self.calendar = Some(calendar);
     self
   }
 
+  /// Defines how a non-business date moves to a business day.
   pub fn convention(mut self, convention: BusinessDayConvention) -> Self {
     self.convention = convention;
     self
   }
 
+  /// Controls whether schedules retain month-end alignment.
   pub fn end_of_month(mut self, flag: bool) -> Self {
     self.end_of_month = flag;
     self

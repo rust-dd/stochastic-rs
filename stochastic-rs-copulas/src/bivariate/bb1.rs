@@ -56,6 +56,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// magnitude their rounding stays under `2⁻⁴²` relative.
 const EXPANDED_LIMIT: f64 = 128.0;
 
+/// Two-parameter Archimedean family with the Clayton limit at δ = 1.
 #[derive(Debug, Clone)]
 pub struct Bb1 {
   theta: Option<f64>,
@@ -86,6 +87,7 @@ impl Bb1 {
     Self::try_new(unfitted.theta_from_tau(tau)?, delta)
   }
 
+  /// Second generator parameter controlling tail dependence.
   pub fn delta(&self) -> f64 {
     self.delta
   }

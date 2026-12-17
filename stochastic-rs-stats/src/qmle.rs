@@ -52,9 +52,13 @@ pub enum DiffusionKind {
 /// level.
 #[derive(Debug, Clone)]
 pub struct QmleFit {
+  /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,
+  /// Long-run level of the fitted process.
   pub mu: f64,
+  /// Volatility in units per square root of time.
   pub sigma: f64,
+  /// Diffusion law assumed for the observed series.
   pub kind: DiffusionKind,
   /// The Gaussian quasi-log-likelihood at the fit, for OU the exact one.
   pub log_likelihood: f64,

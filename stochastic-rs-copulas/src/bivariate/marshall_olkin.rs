@@ -30,6 +30,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Common-shock dependence with mass on a curve in the unit square.
 #[derive(Debug, Clone, Default)]
 pub struct MarshallOlkin {
   alpha: Option<f64>,
@@ -58,10 +59,12 @@ impl MarshallOlkin {
     Self::try_new(theta, theta)
   }
 
+  /// First margin's exposure to the common shock, when fitted.
   pub fn alpha(&self) -> Option<f64> {
     self.alpha
   }
 
+  /// Second margin's exposure to the common shock, when fitted.
   pub fn beta(&self) -> Option<f64> {
     self.beta
   }

@@ -53,6 +53,7 @@ impl<T: SimdFloatExt> SimdUniform<T> {
     }
   }
 
+  /// Uniform law on the unit interval.
   pub fn unit() -> Self {
     Self::new(T::zero(), T::one())
   }

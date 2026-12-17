@@ -231,6 +231,7 @@ impl McRainbowPricer {
 }
 
 impl<S: SeedExt> McRainbowPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McRainbowPricer<S2> {
     McRainbowPricer {
       payoff: self.payoff,

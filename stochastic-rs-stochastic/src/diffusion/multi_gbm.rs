@@ -26,6 +26,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Geometric Brownian motions driven by correlated Gaussian increments.
 #[derive(Debug, Clone)]
 pub struct MultiGbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drifts $\mu_i$, one per asset.

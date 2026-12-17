@@ -38,8 +38,10 @@ use crate::traits::BivariateExt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SelectionCriterion {
+  /// Akaike information criterion with a linear penalty per parameter.
   #[default]
   Aic,
+  /// Bayesian information criterion with a sample-size-dependent penalty.
   Bic,
 }
 
@@ -47,12 +49,13 @@ pub enum SelectionCriterion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum VineStructure {
+  /// Drawable vine with dependence organized along a chain.
   #[default]
   DVine,
+  /// Canonical vine with a central conditioning variable at each level.
   CVine,
 }
 
-/// The selection's score sheet.
 #[derive(Clone, Debug)]
 pub(crate) struct FitSummary {
   pub(crate) families: Vec<Vec<BivariateFamily>>,
@@ -82,12 +85,17 @@ impl FitSummary {
 /// A fitted vine with its score sheet; the variable order lives on the vine (`vine.order()`).
 #[derive(Clone, Debug)]
 pub struct VineFit {
+  /// Fitted sequence of conditional pair copulas.
   pub vine: RVine,
   /// Families chosen per tree and edge.
   pub families: Vec<Vec<BivariateFamily>>,
+  /// Sum of fitted log densities over the observations.
   pub log_likelihood: f64,
+  /// Number of fitted degrees of freedom entering the information criteria.
   pub parameter_count: usize,
+  /// Akaike criterion including the penalty for fitted parameters.
   pub aic: f64,
+  /// Bayesian criterion penalizing complexity by the sample size.
   pub bic: f64,
 }
 
@@ -278,8 +286,7 @@ fn unrepresented(a: usize, b: usize, given: &[usize], families: &[BivariateFamil
   ))
 }
 
-/// The first D-vine tree, the Hamiltonian path of largest Σ|τ̂| (Dißmann et al. 2013, §3.1): exact
-/// by Held–Karp up to `d = 8`, the greedy extension from the strongest pair above.
+/// Maximum-weight D-vine path by Held–Karp up to eight variables, then by greedy extension.
 fn dvine_order(tau: ArrayView2<f64>) -> Vec<usize> {
   if tau.nrows() <= 8 {
     heaviest_path(tau)
@@ -329,8 +336,7 @@ fn heaviest_path(tau: ArrayView2<f64>) -> Vec<usize> {
   path
 }
 
-/// Start from the strongest pair and extend the path at whichever end has the strongest remaining
-/// neighbour.
+/// Extend the stronger end of the current path, starting from the strongest pair.
 fn greedy_path(tau: ArrayView2<f64>) -> Vec<usize> {
   let d = tau.nrows();
   let mut best = (0, 1, 0.0_f64);

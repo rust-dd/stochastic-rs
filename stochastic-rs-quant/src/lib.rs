@@ -3,6 +3,7 @@
 
 // A broken intra-doc link fails the build instead of warning.
 #![deny(rustdoc::broken_intra_doc_links)]
+#![warn(missing_docs)]
 
 #[cfg(doctest)]
 mod doctest_fields;

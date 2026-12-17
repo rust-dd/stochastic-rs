@@ -38,13 +38,19 @@ pub enum VariationKind {
   CentralDiff,
   /// The `k`-th difference's `p`-power variations at lags 1 and 2 at every position, each over its
   /// count (Achard & Coeurjolly 2010), as [`crate::fou::fit_fou_power_variation`] reads `H`.
-  PowerVariation { k: usize, p: f64 },
+  PowerVariation {
+    /// Order of the finite difference used for the variation.
+    k: usize,
+    /// Exponent applied to the absolute increments.
+    p: f64,
+  },
 }
 
 /// Variations-ratio Hurst estimator, in the three flavours of [`VariationKind`]; it allocates
 /// nothing beyond the filter buffer.
 #[derive(Clone, Copy, Debug)]
 pub struct Variations {
+  /// Variation statistic used to estimate roughness.
   pub kind: VariationKind,
 }
 
@@ -57,6 +63,7 @@ impl Default for Variations {
 }
 
 impl Variations {
+  /// Selects the variation statistic used to infer the Hurst exponent.
   #[must_use]
   pub fn new(kind: VariationKind) -> Self {
     Self { kind }

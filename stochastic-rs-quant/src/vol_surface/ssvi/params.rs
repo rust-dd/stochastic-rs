@@ -15,6 +15,7 @@ pub struct SsviParams<T: RealExt> {
 }
 
 impl<T: RealExt> SsviParams<T> {
+  /// Uses the power-law SSVI parameterization for the smile.
   pub fn new(rho: T, eta: T, gamma: T) -> Self {
     Self { rho, eta, gamma }
   }

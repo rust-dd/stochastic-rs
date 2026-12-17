@@ -35,6 +35,7 @@ impl Default for Variogram {
 }
 
 impl Variogram {
+  /// Uses absolute increments raised to the supplied power.
   #[must_use]
   pub fn new(p: f64) -> Self {
     Self { p }

@@ -15,6 +15,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Pair of Brownian paths built from correlated Gaussian increments.
 #[derive(Debug, Clone)]
 pub struct Cbms<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation between the two Brownian components.

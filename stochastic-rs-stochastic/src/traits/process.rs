@@ -39,6 +39,7 @@ pub use markers::VariableDimensional;
 /// assert_eq!(a.sample(), b.sample());
 /// ```
 pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
+  /// Shape and scalar type of a single simulated path.
   type Output: Send;
 
   /// Reusable sampling state. Implementation detail of the `sample*` methods,
@@ -103,6 +104,7 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
     sample_map_chunked(self, m, f)
   }
 
+  /// Generates m paths in parallel using the process's sampling backend.
   fn sample_par(&self, m: usize) -> Vec<Self::Output> {
     sample_par_chunked(self, m)
   }

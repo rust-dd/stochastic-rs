@@ -27,6 +27,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Jump diffusion with jump sizes drawn from the supplied distribution.
 #[derive(Debug, Clone)]
 pub struct Merton<T, D, S: SeedExt = Unseeded, B = Cpu>
 where

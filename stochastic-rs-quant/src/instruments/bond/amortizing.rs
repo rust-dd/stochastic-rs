@@ -36,7 +36,8 @@ pub struct AmortizingFixedRateBond<T: RealExt> {
 }
 
 impl<T: RealExt> AmortizingFixedRateBond<T> {
-  /// Build an amortizing fixed-rate bond from an outstanding-notional schedule.
+  /// Panics unless there is at least one period with one outstanding notional per period,
+  /// nonincreasing down to the zero balance at maturity.
   pub fn new(
     schedule: &Schedule,
     notionals: NotionalSchedule<T>,

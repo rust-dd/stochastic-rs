@@ -25,6 +25,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Farlie–Gumbel–Morgenstern perturbation of independence.
 #[derive(Debug, Clone, Default)]
 pub struct Fgm {
   theta: Option<f64>,

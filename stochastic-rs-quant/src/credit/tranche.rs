@@ -35,7 +35,9 @@ pub struct PoolName {
 /// notional, with a running spread on the premium dates.
 #[derive(Clone, Debug)]
 pub struct CdoTranche {
+  /// Pool loss fraction at which the tranche starts absorbing losses.
   pub attachment: f64,
+  /// Pool loss fraction at which the tranche is exhausted.
   pub detachment: f64,
   /// Running spread (decimal).
   pub spread: f64,
@@ -71,6 +73,8 @@ pub struct TrancheValuation {
 }
 
 impl CdoTranche {
+  /// Panics unless `0 ≤ attachment < detachment ≤ 1`, correlation is in `[0, 1)` and payment times
+  /// are nonempty, positive and strictly increasing.
   pub fn new(
     attachment: f64,
     detachment: f64,
@@ -120,7 +124,7 @@ impl CdoTranche {
     }
   }
 
-  /// Overrides the quadrature and loss-grid resolutions.
+  /// Panics unless there are at least two quadrature nodes and at least two loss buckets.
   pub fn with_resolution(mut self, quadrature_nodes: usize, loss_buckets: usize) -> Self {
     assert!(
       quadrature_nodes >= 2 && loss_buckets >= 2,

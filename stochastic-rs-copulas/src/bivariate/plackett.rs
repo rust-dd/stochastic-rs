@@ -33,6 +33,7 @@ use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::invert_tau;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Bivariate family with a constant cross-product ratio.
 #[derive(Debug, Clone, Default)]
 pub struct Plackett {
   theta: Option<f64>,

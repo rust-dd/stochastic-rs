@@ -27,6 +27,7 @@ impl std::fmt::Display for Currency {
 macro_rules! define_currencies {
   ($( $name:ident { $code:literal, $num:literal, $cname:literal, $sym:literal, $mu:literal } ),* $(,)?) => {
     $(
+      /// Currency identified by its ISO code.
       pub const $name: Currency = Currency {
         code: $code, numeric: $num, name: $cname, symbol: $sym, minor_unit: $mu,
       };

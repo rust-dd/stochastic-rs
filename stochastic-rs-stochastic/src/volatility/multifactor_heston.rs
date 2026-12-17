@@ -63,7 +63,9 @@ pub struct MultifactorHeston<T: FloatExt, const K: usize, S: SeedExt = Unseeded,
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MultifactorHestonPaths<T, const K: usize> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: [Array1<T>; K],
 }
 

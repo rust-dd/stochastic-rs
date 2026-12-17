@@ -16,6 +16,7 @@ pub struct DoubleHestonCalibrator {
   pub(super) s: f64,
   pub(super) r: f64,
   pub(super) q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from a fast factor (0.02, 3, 0.02, 0.3, −0.6) and a slow one
   /// (0.02, 0.5, 0.02, 0.15, −0.3), projected.
@@ -39,20 +40,23 @@ impl DoubleHestonCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
 
-  /// Panics, naming the factor, unless both pass [`HestonParams::new`]; the fit starts from the
-  /// start's projection onto the calibration box.
+  /// Panics unless both factors satisfy [`HestonParams::new`]. The fit starts from the projection
+  /// onto the calibration box.
   pub fn with_start(mut self, start: DoubleHestonParams) -> Self {
     if let Some(reason) = start_violation(&start) {
       panic!("{reason}");
@@ -61,6 +65,7 @@ impl DoubleHestonCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

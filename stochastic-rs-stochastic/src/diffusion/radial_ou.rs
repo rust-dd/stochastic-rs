@@ -21,6 +21,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Radial Ornstein–Uhlenbeck dynamics on the nonnegative half-line.
 #[derive(Debug, Clone)]
 pub struct RadialOu<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Coefficient κ of the drift `κ/X_t − X_t`: it repels `X` from 0 while the `−X_t` term pulls

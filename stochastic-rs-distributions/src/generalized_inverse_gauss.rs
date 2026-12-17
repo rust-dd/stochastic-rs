@@ -228,7 +228,7 @@ pub struct SimdGig<T> {
 }
 
 impl<T: SimdFloatExt> SimdGig<T> {
-  /// Construct a GIG$(\lambda, \chi, \psi)$.
+  /// Panics unless λ, χ and ψ are finite and χ and ψ are strictly positive.
   pub fn new(lambda: T, chi: T, psi: T) -> Self {
     assert!(
       lambda.is_finite(),

@@ -26,9 +26,13 @@ const POLE_BAND: f64 = 0.1;
 /// Reference: Carr et al. (2002), J. Bus. 75(2), Thm. 1 and eqs. (7)–(10), DOI 10.1086/338705
 #[derive(Debug, Clone)]
 pub struct CgmyFourier {
+  /// Overall intensity scale of the Lévy density.
   pub c: f64,
+  /// Tempering rate of the negative-jump tail.
   pub g: f64,
+  /// Tempering rate of the positive-jump tail.
   pub m: f64,
+  /// Activity exponent controlling small jumps.
   pub y: f64,
 }
 

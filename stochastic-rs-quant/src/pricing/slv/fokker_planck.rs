@@ -96,47 +96,56 @@ impl Default for FokkerPlanckMethod {
 }
 
 impl FokkerPlanckMethod {
+  /// Sets the spatial grid sizes for the forward equation.
   pub fn with_nodes(mut self, log_spot_nodes: usize, variance_nodes: usize) -> Self {
     self.log_spot_nodes = log_spot_nodes;
     self.variance_nodes = variance_nodes;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps_per_year: usize) -> Self {
     self.steps_per_year = steps_per_year;
     self
   }
 
+  /// Sets the number of leverage updates within each time step.
   pub fn with_inner_iterations(mut self, inner_iterations: usize) -> Self {
     self.inner_iterations = inner_iterations;
     self
   }
 
+  /// Sets the weight of the implicit part of the time step.
   pub fn with_theta(mut self, theta: f64) -> Self {
     self.theta = theta;
     self
   }
 
+  /// Sets the damping used to stabilize the forward solve.
   pub fn with_damping(mut self, damping: bool) -> Self {
     self.damping = damping;
     self
   }
 
+  /// Sets the half-width of the log-price grid.
   pub fn with_x_half_width(mut self, half_width: f64) -> Self {
     self.x_half_width = Some(half_width);
     self
   }
 
+  /// Sets the upper variance boundary of the grid.
   pub fn with_v_max(mut self, v_max: f64) -> Self {
     self.v_max = Some(v_max);
     self
   }
 
+  /// Controls grid concentration along the log-price axis.
   pub fn with_x_stretch(mut self, stretch: f64) -> Self {
     self.x_stretch = stretch;
     self
   }
 
+  /// Controls grid concentration along the variance axis.
   pub fn with_v_stretch(mut self, stretch: f64) -> Self {
     self.v_stretch = stretch;
     self
@@ -250,7 +259,9 @@ impl FokkerPlanckDensity {
 /// log-spot mesh, and the density diagnostics at the snapshot maturities.
 #[derive(Clone, Debug)]
 pub struct FokkerPlanckCalibration {
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
+  /// Marginal log-spot densities, quadrature weights, total mass and mean variance at snapshots.
   pub density: FokkerPlanckDensity,
 }
 

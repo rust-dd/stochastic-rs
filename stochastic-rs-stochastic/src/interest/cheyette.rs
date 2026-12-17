@@ -39,6 +39,7 @@ use crate::traits::ProcessExt;
 /// [`Cheyette::initial_discount`].
 const FORWARD_INTEGRATION_PANELS: usize = 256;
 
+/// Markovian interest-rate dynamics with an auxiliary variance state.
 #[derive(Debug, Clone)]
 pub struct Cheyette<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial instantaneous forward curve `f₀(t)`.

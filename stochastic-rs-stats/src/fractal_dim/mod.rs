@@ -39,14 +39,24 @@ pub struct FdFit<T: FloatExt = f64> {
 pub enum FdDiagnostic<T: FloatExt> {
   /// Higuchi log-log regression diagnostics.
   LogLogRegression {
+    /// Fitted change in the log statistic per unit change in log scale.
     slope: T,
+    /// Fitted offset of the log-scale regression.
     intercept: T,
+    /// Fraction of variation explained by the fitted log-scale relationship.
     r_squared: T,
+    /// Logarithms of the scales used as regression inputs.
     log_scales: Vec<T>,
+    /// Logarithms of the measured statistics at those scales.
     log_stats: Vec<T>,
   },
   /// Variogram-ratio diagnostics.
-  VariogramRatio { v_short: T, v_long: T },
+  VariogramRatio {
+    /// Variation measured at the shorter lag.
+    v_short: T,
+    /// Variation measured at the longer lag.
+    v_long: T,
+  },
   /// No diagnostic available.
   None,
 }

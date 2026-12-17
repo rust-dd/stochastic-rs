@@ -57,6 +57,7 @@ impl HaltonSeq {
     out
   }
 
+  /// Number of coordinates returned for each point of the sequence.
   pub fn n_dims(&self) -> usize {
     self.n_dims
   }

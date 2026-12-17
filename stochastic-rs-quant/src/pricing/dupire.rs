@@ -10,6 +10,7 @@ use ndarray::Axis;
 use crate::QuantError;
 use crate::error::check_grid_shape;
 
+/// Local volatility from a grid of discounted call prices and their derivatives.
 #[derive(Clone, Debug)]
 pub struct Dupire {
   /// Strikes (ascending), length N_K
@@ -39,6 +40,7 @@ type Derivatives<'a> = (&'a Array2<f64>, &'a Array2<f64>, &'a Array2<f64>);
 
 impl Dupire {
   // The call grid, its carry and step, and the optional derivative grids.
+  /// Associates each call-price row with one maturity and each column with one strike.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     ks: Vec<f64>,
@@ -80,6 +82,7 @@ impl Dupire {
   }
 }
 
+/// Inputs for a Dupire surface with optional analytic call derivatives.
 #[derive(Debug, Clone)]
 pub struct DupireBuilder {
   ks: Vec<f64>,
@@ -94,36 +97,43 @@ pub struct DupireBuilder {
 }
 
 impl DupireBuilder {
+  /// Sets the discount rate used to recover the local variance.
   pub fn r(mut self, r: f64) -> Self {
     self.r = r;
     self
   }
 
+  /// Sets the continuous dividend yield in the forward equation.
   pub fn q(mut self, q: f64) -> Self {
     self.q = q;
     self
   }
 
+  /// Sets the numerical floor used when dividing by a small call-price curvature.
   pub fn eps(mut self, eps: f64) -> Self {
     self.eps = eps;
     self
   }
 
+  /// Supplies the first strike derivative on the call surface grid.
   pub fn dc_dk(mut self, dc_dk: Array2<f64>) -> Self {
     self.dc_dk = Some(dc_dk);
     self
   }
 
+  /// Supplies the second strike derivative on the call surface grid.
   pub fn d2c_dk2(mut self, d2c_dk2: Array2<f64>) -> Self {
     self.d2c_dk2 = Some(d2c_dk2);
     self
   }
 
+  /// Supplies the maturity derivative on the call surface grid.
   pub fn dc_dt(mut self, dc_dt: Array2<f64>) -> Self {
     self.dc_dt = Some(dc_dt);
     self
   }
 
+  /// Keeps the supplied derivatives for the custom evaluator, which requires all three.
   pub fn build(self) -> Dupire {
     Dupire {
       ks: self.ks,

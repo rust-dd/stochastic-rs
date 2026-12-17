@@ -101,6 +101,7 @@ pub struct BnsJumpTest {
   pub statistic: f64,
   /// Two-sided p-value `2 Φ(−|statistic|)` under `N(0, 1)`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the no-jump null is rejected at the given $\alpha$.
   pub rejects_null: bool,

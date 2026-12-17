@@ -9,15 +9,18 @@ use crate::calendar::DayCountConvention;
 /// One vanilla option quote: strike, maturity, market price and whether it is a call or a put.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OptionQuote {
+  /// Exercise price in units of the underlying.
   pub strike: f64,
   /// Years to maturity.
   pub tau: f64,
   /// Present market price (discounted).
   pub price: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
 }
 
 impl OptionQuote {
+  /// Stores a market price with its strike, year fraction and payoff direction.
   pub const fn new(strike: f64, tau: f64, price: f64, option_type: OptionType) -> Self {
     Self {
       strike,

@@ -69,6 +69,7 @@ pub struct ResetTest {
   pub statistic: f64,
   /// Asymptotic p-value from the $F(q, T-k-q)$ distribution.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the correct-specification null is rejected at `alpha`.
   pub rejects_null: bool,

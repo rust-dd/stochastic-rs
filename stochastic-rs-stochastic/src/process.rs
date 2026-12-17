@@ -20,8 +20,11 @@ use ndarray::Array1;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct CompoundPaths<T> {
+  /// Ordered jump times on the simulated clock.
   pub arrivals: Array1<T>,
+  /// Running sum of the realized jump sizes.
   pub cumulative: Array1<T>,
+  /// Individual jump sizes in arrival order.
   pub jumps: Array1<T>,
 }
 

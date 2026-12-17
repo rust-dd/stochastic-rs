@@ -26,6 +26,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Jump sums at Poisson arrival times, with the jump-size law supplied separately.
 #[derive(Debug, Clone)]
 pub struct CompoundPoisson<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
@@ -49,6 +50,7 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
+  /// Pairs the jump-size law with the arrival rule of the supplied Poisson process.
   pub fn new(distribution: D, poisson: Poisson<T>, seed: S) -> Self {
     Self {
       backend: Cpu,

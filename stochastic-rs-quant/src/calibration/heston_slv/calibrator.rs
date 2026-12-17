@@ -28,10 +28,13 @@ use crate::traits::ToModel;
 /// The calibrated model: the parameters and the leverage that makes them reprice the surface.
 #[derive(Clone, Debug)]
 pub struct HestonSlvFit {
+  /// Model parameters associated with this evaluation.
   pub params: HestonSlvParams,
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
   /// The rates the leverage is anchored to.
   pub r: f64,
+  /// Continuous dividend yield used to construct the forward.
   pub q: f64,
 }
 
@@ -49,7 +52,9 @@ impl ToModel for Calibrated<HestonSlvFit, Option<Calibrated<HestonParams>>> {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum LeverageMethod<S: SeedExt = Unseeded> {
+  /// Estimates the conditional variance from simulated particles.
   Particle(ParticleMethod<S>),
+  /// Recovers the conditional variance from the joint density.
   FokkerPlanck(FokkerPlanckMethod),
 }
 
@@ -123,14 +128,17 @@ impl HestonSlvCalibrator {
 }
 
 impl<S: SeedExt> HestonSlvCalibrator<S> {
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -197,6 +205,7 @@ impl<S: SeedExt> HestonSlvCalibrator<S> {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

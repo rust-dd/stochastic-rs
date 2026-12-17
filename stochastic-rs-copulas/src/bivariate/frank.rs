@@ -61,6 +61,7 @@ const TAU_SERIES: [f64; 18] = [
 /// generator `−ln t − (θ/2)(1 − t)` round to their `θ = 0` forms, where `θu` underflows.
 const INDEPENDENT_BELOW: f64 = f64::EPSILON;
 
+/// Radially symmetric Archimedean family with no asymptotic tail dependence.
 #[derive(Debug, Clone, Default)]
 pub struct Frank {
   theta: Option<f64>,

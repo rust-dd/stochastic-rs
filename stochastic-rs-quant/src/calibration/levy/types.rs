@@ -47,10 +47,15 @@ pub struct LevyParams {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum LevyModel {
+  /// Brownian motion evaluated at a gamma clock.
   VarianceGamma(crate::pricing::fourier::VarianceGammaFourier),
+  /// Normal inverse Gaussian mixture.
   Nig(crate::pricing::fourier::NigFourier),
+  /// Tempered stable jumps with two exponential tail rates.
   Cgmy(crate::pricing::fourier::CgmyFourier),
+  /// Gaussian log jumps at Poisson arrival times.
   MertonJd(crate::pricing::fourier::MertonJdFourier),
+  /// Double-exponential log jumps at Poisson arrival times.
   Kou(crate::pricing::fourier::KouFourier),
 }
 

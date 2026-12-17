@@ -52,14 +52,23 @@ const NAMES: [&str; 9] = [
 /// Calibrated parameter set for the Heston-stochastic-correlation model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HscmParams {
+  /// Reversion speed of the variance factor.
   pub kappa_v: f64,
+  /// Long-run variance level.
   pub theta_v: f64,
+  /// Volatility of the variance process.
   pub sigma_v: f64,
+  /// Initial variance of the asset.
   pub v0: f64,
+  /// Reversion speed of the stochastic correlation.
   pub kappa_r: f64,
+  /// Long-run level of the correlation process.
   pub mu_r: f64,
+  /// Volatility of the correlation process.
   pub sigma_r: f64,
+  /// Correlation at the start of the simulation.
   pub rho0: f64,
+  /// Additional correlation coupling the stochastic factors.
   pub rho2: f64,
 }
 
@@ -173,6 +182,7 @@ pub struct HscmCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from (2, 0.04, 0.3, 0.04, 5, −0.5, 0.2, −0.7, 0.3); a start is clamped to
   /// `BOUNDS`.
@@ -196,14 +206,17 @@ impl HscmCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -215,6 +228,7 @@ impl HscmCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
