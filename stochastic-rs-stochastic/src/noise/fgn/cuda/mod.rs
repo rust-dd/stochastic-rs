@@ -2,7 +2,6 @@
 //!
 //! Fgn on cuFFT and NVRTC: a fused Philox draw and eigenvalue scale, no cuRAND, one copy fewer.
 //!
-mod convert;
 mod kernels;
 pub(crate) mod sampler;
 mod state;

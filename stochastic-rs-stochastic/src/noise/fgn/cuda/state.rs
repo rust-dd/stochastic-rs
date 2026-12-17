@@ -16,7 +16,7 @@ pub(super) const CUFFT_FORWARD: i32 = -1;
 
 /// Persistent GPU state: compiled kernels and stream (survives param changes).
 #[derive(Clone)]
-pub(super) struct GpuKernels {
+pub(crate) struct GpuKernels {
   pub(super) ordinal: usize,
   pub(super) stream: Arc<CudaStream>,
   pub(super) gen_scale_f32: CudaFunction,
@@ -24,9 +24,6 @@ pub(super) struct GpuKernels {
   pub(super) gen_scale_f64: CudaFunction,
   pub(super) extract_f64: CudaFunction,
 }
-
-/// SAFETY: all GPU ops serialized through the stream.
-unsafe impl Send for GpuKernels {}
 
 pub(super) static GPU: Mutex<Option<GpuKernels>> = Mutex::new(None);
 
@@ -84,11 +81,14 @@ impl<T> Drop for PinnedHost<T> {
 unsafe impl<T: Send> Send for PinnedHost<T> {}
 
 /// A sized context's page-locked staging buffer, allocated by the first transfer that needs it.
-pub(super) fn staging<T>(slot: &mut Option<PinnedHost<T>>, len: usize) -> Result<&PinnedHost<T>> {
+pub(super) fn staging<T>(
+  slot: &mut Option<PinnedHost<T>>,
+  len: usize,
+) -> Result<&mut PinnedHost<T>> {
   if slot.is_none() {
     *slot = Some(PinnedHost::alloc(len)?);
   }
-  Ok(slot.as_ref().expect("allocated above"))
+  Ok(slot.as_mut().expect("allocated above"))
 }
 
 /// Drops the fGN kernels, cuFFT plans and buffers cached for `ordinal`.
@@ -167,12 +167,12 @@ pub(super) fn get_or_init_gpu(ordinal: usize) -> Result<GpuKernels> {
 }
 
 /// Per-precision GPU state: FFT plan and device buffers, re-created on param change.
-pub(super) struct SizedCtxF32 {
+pub(crate) struct SizedCtx<T> {
   pub(super) fft_plan: cufft::sys::cufftHandle,
-  pub(super) d_eigs: CudaSlice<f32>,
-  pub(super) d_data: CudaSlice<f32>,
-  pub(super) d_out: CudaSlice<f32>,
-  pub(super) host_pinned: Option<PinnedHost<f32>>,
+  pub(super) d_eigs: CudaSlice<T>,
+  pub(super) d_data: CudaSlice<T>,
+  pub(super) d_out: CudaSlice<T>,
+  pub(super) host_pinned: Option<PinnedHost<T>>,
   pub(super) n: usize,
   pub(super) m: usize,
   pub(super) offset: usize,
@@ -180,39 +180,15 @@ pub(super) struct SizedCtxF32 {
   pub(super) t_bits: u64,
 }
 
-impl Drop for SizedCtxF32 {
+impl<T> Drop for SizedCtx<T> {
   fn drop(&mut self) {
     unsafe {
       let _ = cufft::result::destroy(self.fft_plan);
     }
   }
 }
-
-pub(super) struct SizedCtxF64 {
-  pub(super) fft_plan: cufft::sys::cufftHandle,
-  pub(super) d_eigs: CudaSlice<f64>,
-  pub(super) d_data: CudaSlice<f64>,
-  pub(super) d_out: CudaSlice<f64>,
-  pub(super) host_pinned: Option<PinnedHost<f64>>,
-  pub(super) n: usize,
-  pub(super) m: usize,
-  pub(super) offset: usize,
-  pub(super) hurst_bits: u64,
-  pub(super) t_bits: u64,
-}
-
-impl Drop for SizedCtxF64 {
-  fn drop(&mut self) {
-    unsafe {
-      let _ = cufft::result::destroy(self.fft_plan);
-    }
-  }
-}
-
-unsafe impl Send for SizedCtxF32 {}
-unsafe impl Send for SizedCtxF64 {}
 
 /// The last [`crate::device::CACHE_SLOTS`] per-size states, least recent first; a launch reuses one
 /// only on the stream that built it, which its plan runs on.
-pub(super) static SIZED_F32: Mutex<Vec<SizedCtxF32>> = Mutex::new(Vec::new());
-pub(super) static SIZED_F64: Mutex<Vec<SizedCtxF64>> = Mutex::new(Vec::new());
+pub(super) static SIZED_F32: Mutex<Vec<SizedCtx<f32>>> = Mutex::new(Vec::new());
+pub(super) static SIZED_F64: Mutex<Vec<SizedCtx<f64>>> = Mutex::new(Vec::new());
