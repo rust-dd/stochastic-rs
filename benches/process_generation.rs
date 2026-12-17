@@ -42,6 +42,10 @@ use stochastic_rs::stochastic::volatility::rough_bergomi::RoughBergomi;
 use stochastic_rs::traits::FloatExt;
 use stochastic_rs::traits::ProcessExt;
 
+#[cfg(all(feature = "metal", target_os = "macos", target_arch = "aarch64"))]
+#[path = "common/backend.rs"]
+mod backend;
+
 fn bench_process_generation(c: &mut Criterion) {
   let mut group = c.benchmark_group("ProcessGeneration");
   group.measurement_time(Duration::from_secs(3));
@@ -266,10 +270,14 @@ fn bench_heston_hull_white_2f(c: &mut Criterion) {
     let euler = seeded_heston_hull_white_2f::<f32>().on::<Metal>();
     let qe = seeded_heston_hull_white_2f::<f32>().qe().on::<Metal>();
     group.throughput(Throughput::Elements(100_000 * 252));
+    let check = std::sync::Once::new();
     group.bench_function("euler/metal/sample_par/100000", |b| {
+      check.call_once(|| backend::verify(&euler, euler.backend()));
       b.iter(|| black_box(euler.sample_par(100_000)));
     });
+    let check = std::sync::Once::new();
     group.bench_function("qe/metal/sample_par/100000", |b| {
+      check.call_once(|| backend::verify(&qe, qe.backend()));
       b.iter(|| black_box(qe.sample_par(100_000)));
     });
   }

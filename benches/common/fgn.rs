@@ -12,7 +12,10 @@ use criterion::measurement::WallTime;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::device::FgnBackend;
 use stochastic_rs::stochastic::noise::fgn::Fgn;
+use stochastic_rs::traits::FloatExt;
 use stochastic_rs::traits::ProcessExt;
+
+mod backend;
 
 pub const BATCH: &[(usize, usize)] = &[
   (4096, 32),
@@ -30,13 +33,9 @@ pub fn group<'a>(c: &'a mut Criterion, name: &str, samples: usize) -> BenchmarkG
   group
 }
 
-fn model<B: FgnBackend<f32> + Default>(n: usize) -> Fgn<f32, Deterministic, B> {
-  let fgn = Fgn::new(0.7_f32, n, None, Deterministic::new(73)).on::<B>();
-  let info = fgn.probe().expect("requested fGn backend unavailable");
-  eprintln!(
-    "fGn backend={} device={} precision=f32 n={n}",
-    info.backend, info.name
-  );
+pub fn model<T: FloatExt, B: FgnBackend<T> + Default>(n: usize) -> Fgn<T, Deterministic, B> {
+  let fgn = Fgn::new(T::from_f64_fast(0.7), n, None, Deterministic::new(73)).on::<B>();
+  backend::verify(&fgn, fgn.backend());
   fgn
 }
 
@@ -45,7 +44,7 @@ pub fn single<B: FgnBackend<f32> + Default>(group: &mut BenchmarkGroup<'_, WallT
     let process = OnceCell::new();
     group.throughput(Throughput::Elements(n as u64));
     group.bench_function(BenchmarkId::new(name, n), |b| {
-      let fgn = process.get_or_init(|| model::<B>(n));
+      let fgn = process.get_or_init(|| model::<f32, B>(n));
       b.iter(|| black_box(fgn.try_sample().expect("fGn sampling failed")));
     });
   }
@@ -61,7 +60,7 @@ pub fn batch<B: FgnBackend<f32> + Default>(
     let process = OnceCell::new();
     group.throughput(Throughput::Elements((m * n) as u64));
     group.bench_function(BenchmarkId::new(name, format!("n={n},m={m}")), |b| {
-      let fgn = process.get_or_init(|| model::<B>(n));
+      let fgn = process.get_or_init(|| model::<f32, B>(n));
       b.iter(|| black_box(fgn.try_sample_par(m).expect("fGn batch failed")));
     });
   }

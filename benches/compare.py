@@ -16,6 +16,7 @@ import platform
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -73,9 +74,16 @@ def build(rev, bench, harness, work, name, flags, target):
 
 def measure(exe, pattern, directory, quick):
     options = ["--quick"] if quick else []
-    subprocess.run([exe, "--bench", "--noplot", *options, pattern], check=True,
-                   env={**os.environ, "CRITERION_HOME": str(directory)},
-                   stdout=subprocess.DEVNULL)
+    command = [exe, "--bench", "--noplot", *options, pattern]
+    devices = set()
+    with subprocess.Popen(command, env={**os.environ, "CRITERION_HOME": str(directory)},
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) as proc:
+        for line in proc.stderr:
+            sys.stderr.write(line)
+            if line.startswith("BENCH_BACKEND "):
+                devices.add(line.removeprefix("BENCH_BACKEND ").strip())
+    if proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, command)
     results = {}
     for file in directory.glob("**/new/estimates.json"):
         metadata = json.loads(file.with_name("benchmark.json").read_text())
@@ -89,7 +97,7 @@ def measure(exe, pattern, directory, quick):
         }
     if not results:
         raise RuntimeError(f"no benchmarks matched {pattern!r}")
-    return results
+    return results, sorted(devices)
 
 
 def host_info():
@@ -111,9 +119,14 @@ def host_info():
 
 def paired_runs(executables, work, pattern, pairs, quick):
     runs = [[], []]
+    devices = None
     for pair in range(pairs + 2):
         for idx in ((0, 1) if pair % 2 == 0 else (1, 0)):
-            result = measure(executables[idx], pattern, work / f"run-{pair}-{idx}", quick)
+            result, current = measure(executables[idx], pattern, work / f"run-{pair}-{idx}", quick)
+            if devices is None:
+                devices = current
+            elif current != devices:
+                raise RuntimeError(f"benchmark devices changed from {devices} to {current}")
             if runs[0] and runs[0][0].keys() != result.keys():
                 changed = sorted(runs[0][0].keys() ^ result.keys())
                 raise RuntimeError(f"benchmark set changed between runs: {changed}")
@@ -128,7 +141,7 @@ def paired_runs(executables, work, pattern, pairs, quick):
             if not noisy:
                 break
             print("Repeating both orders due to spread in", *noisy, flush=True)
-    return runs
+    return runs, devices
 
 
 def summarize(runs):
@@ -185,7 +198,7 @@ def main():
         target = Path(os.environ.get("CARGO_TARGET_DIR", work / "target")).resolve()
         executables = [build(rev, args.bench, harness, work, name, flags, target)
                        for rev, name in zip(revisions, ("base", "head"), strict=True)]
-        runs = paired_runs(executables, work, args.pattern, args.pairs, args.quick)
+        runs, host["devices"] = paired_runs(executables, work, args.pattern, args.pairs, args.quick)
     summary = summarize(runs)
     if args.output:
         record = {"base": revisions[0], "head": revisions[1], "harness": source, "bench": args.bench,
