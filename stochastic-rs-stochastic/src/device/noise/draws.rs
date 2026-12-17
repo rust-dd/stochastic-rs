@@ -1,8 +1,8 @@
-//! Philox-4x32-10 and the draws on it in CUDA C, word for word the generator of `euler::philox`.
+//! Philox-4x32-10 and the draws on it in CUDA C, word for word the generator of `philox`.
 //!
 //! Reference: Salmon, Moraes, Dror & Shaw (2011), SC'11, DOI 10.1145/2063384.2063405
 
-use crate::euler::philox;
+use super::philox;
 
 /// The counter sites as C constants, written from the Rust table so the two cannot drift.
 pub(crate) fn sites() -> String {

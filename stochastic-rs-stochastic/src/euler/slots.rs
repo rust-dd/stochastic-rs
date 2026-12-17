@@ -242,23 +242,3 @@ pub(crate) fn flatten_curves<T: FloatExt>(curves: Option<Vec<Vec<T>>>, n: usize)
 }
 
 pub(crate) const PARAM_SLOTS: usize = 20;
-
-/// What a device needs to run the fGN pipeline for a process with fractional increments: the
-/// precomputed circulant eigenvalues and the grid they were built for.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct FgnSpec<'a, T> {
-  /// Square roots of the circulant embedding's eigenvalues.
-  pub sqrt_eigenvalues: &'a [T],
-  /// The padded grid the eigenvalues belong to.
-  pub n: usize,
-  /// How many leading samples the pipeline drops.
-  pub offset: usize,
-  /// The Hurst exponent.
-  pub hurst: f64,
-  /// The horizon the increments are scaled to.
-  pub t: f64,
-  /// How many independent fGN streams the noise components read: one feeds `noise[0]`, a second
-  /// `noise[1]`. A correlated pair shares one embedding, drawn as `streams * m` paths in one call.
-  pub streams: usize,
-}
