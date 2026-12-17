@@ -100,8 +100,15 @@ impl Default for FrftCarrMadanPricer {
 impl FrftCarrMadanPricer {
   /// Construct with explicit integration / strike steps.
   pub fn new(n: usize, alpha: f64, eta: f64, lambda: f64) -> Self {
-    assert!(n.is_power_of_two(), "n must be a power of two");
-    assert!(eta > 0.0 && lambda > 0.0, "eta, lambda must be positive");
+    assert!(
+      n.is_power_of_two(),
+      "n must satisfy `n.is_power_of_two()`, got n = {n}"
+    );
+    assert!(eta > 0.0, "eta must satisfy `eta > 0.0`, got eta = {eta:?}");
+    assert!(
+      lambda > 0.0,
+      "lambda must satisfy `lambda > 0.0`, got lambda = {lambda:?}"
+    );
     Self {
       n,
       alpha,
@@ -378,5 +385,17 @@ mod tests {
   fn cumulant_sizing_rejects_a_vanishing_second_cumulant() {
     let model = BsmFourier { sigma: 0.2 };
     let _ = FrftCarrMadanPricer::cumulant_sized(&model, 0.0, 12.0);
+  }
+
+  #[test]
+  #[should_panic(expected = "n must satisfy `n.is_power_of_two()`, got n = 3")]
+  fn rejects_a_non_radix_two_grid() {
+    let _ = FrftCarrMadanPricer::new(3, 1.5, 0.1, 0.1);
+  }
+
+  #[test]
+  #[should_panic(expected = "lambda must satisfy `lambda > 0.0`, got lambda = NaN")]
+  fn rejects_an_invalid_strike_step() {
+    let _ = FrftCarrMadanPricer::new(4, 1.5, 0.1, f64::NAN);
   }
 }

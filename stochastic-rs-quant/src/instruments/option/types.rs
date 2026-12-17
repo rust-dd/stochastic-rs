@@ -146,10 +146,12 @@ pub struct TreeCouponSchedule<T: RealExt> {
 impl<T: RealExt> TreeCouponSchedule<T> {
   /// Build a coupon schedule; levels are kept in input order.
   pub fn new(levels: Vec<usize>, accrual_factors: Vec<T>) -> Self {
-    assert_eq!(
+    assert!(
+      levels.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `levels.len() == accrual_factors.len()`, got \
+       levels.len() = {}, accrual_factors.len() = {}",
       levels.len(),
-      accrual_factors.len(),
-      "coupon levels and accrual factors must have the same length"
+      accrual_factors.len()
     );
     Self {
       levels,

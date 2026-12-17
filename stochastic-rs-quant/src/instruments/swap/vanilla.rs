@@ -47,11 +47,15 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   ) -> Self {
     assert!(
       fixed_schedule.adjusted_dates.len() >= 2,
-      "fixed schedule must contain at least two dates"
+      "fixed_schedule must satisfy `fixed_schedule.adjusted_dates.len() >= 2`, got \
+       fixed_schedule.adjusted_dates.len() = {}",
+      fixed_schedule.adjusted_dates.len()
     );
     assert!(
       float_schedule.adjusted_dates.len() >= 2,
-      "floating schedule must contain at least two dates"
+      "float_schedule must satisfy `float_schedule.adjusted_dates.len() >= 2`, got \
+       float_schedule.adjusted_dates.len() = {}",
+      float_schedule.adjusted_dates.len()
     );
 
     let fixed_leg = Leg::fixed_rate(

@@ -170,7 +170,10 @@ impl SabrSmileCalibrator {
 
   /// Override the success tolerance applied to the final objective.
   pub fn with_success_tol(mut self, tol: f64) -> Self {
-    assert!(tol >= 0.0, "success_tol must be >= 0");
+    assert!(
+      tol >= 0.0,
+      "success_tol must satisfy `tol >= 0.0`, got tol = {tol:?}"
+    );
     self.success_tol = tol;
     self
   }

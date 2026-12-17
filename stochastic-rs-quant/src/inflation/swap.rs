@@ -103,8 +103,21 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
     accrual_factors: Array1<T>,
     nominal_discount_factors: Array1<T>,
   ) -> Self {
-    assert_eq!(payment_times.len(), accrual_factors.len());
-    assert_eq!(payment_times.len(), nominal_discount_factors.len());
+    assert!(
+      payment_times.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `payment_times.len() == accrual_factors.len()`, got \
+       payment_times.len() = {}, accrual_factors.len() = {}",
+      payment_times.len(),
+      accrual_factors.len()
+    );
+    assert!(
+      payment_times.len() == nominal_discount_factors.len(),
+      "nominal_discount_factors must satisfy `payment_times.len() == \
+       nominal_discount_factors.len()`, got payment_times.len() = {}, \
+       nominal_discount_factors.len() = {}",
+      payment_times.len(),
+      nominal_discount_factors.len()
+    );
     Self {
       notional,
       fixed_rate,

@@ -29,7 +29,10 @@ impl<T: RealExt> TransitionMatrix<T> {
   /// absorbing default state.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
-    assert_eq!(rows, cols, "transition matrix must be square");
+    assert!(
+      rows == cols,
+      "matrix must satisfy `rows == cols`, got rows = {rows}, cols = {cols}"
+    );
     Self { matrix }
   }
 
@@ -101,7 +104,10 @@ impl<T: RealExt> GeneratorMatrix<T> {
   /// entries are non-negative, and diagonal entries are non-positive.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
-    assert_eq!(rows, cols, "generator matrix must be square");
+    assert!(
+      rows == cols,
+      "matrix must satisfy `rows == cols`, got rows = {rows}, cols = {cols}"
+    );
     Self { matrix }
   }
 
@@ -387,6 +393,12 @@ mod tests {
   use ndarray::array;
 
   use super::*;
+
+  #[test]
+  #[should_panic(expected = "matrix must satisfy `rows == cols`, got rows = 1, cols = 2")]
+  fn rejects_a_rectangular_transition_matrix() {
+    let _ = TransitionMatrix::new(array![[0.8_f64, 0.2]]);
+  }
 
   /// `expm` of `Q = [[-α, α], [β, -β]]` at `α = 0.1`, `β = 0.05` against the closed form
   /// `(1/λ) [[β + α·e^{-λ}, α(1-e^{-λ})], [β(1-e^{-λ}), α + β·e^{-λ}]]`, `λ = α + β`.

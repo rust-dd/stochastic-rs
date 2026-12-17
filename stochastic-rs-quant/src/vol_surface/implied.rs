@@ -78,8 +78,17 @@ impl ImpliedVolSurface {
   ) -> Self {
     let nt = maturities.len();
     let nk = strikes.len();
-    assert_eq!(prices.dim(), (nt, nk), "prices shape must be (N_T, N_K)");
-    assert_eq!(forwards.len(), nt, "forwards length must match maturities");
+    assert!(
+      prices.dim() == (nt, nk),
+      "prices must satisfy `prices.dim() == (nt, nk)`, got prices.dim() = {:?}, expected \
+       ({nt}, {nk})",
+      prices.dim()
+    );
+    assert!(
+      forwards.len() == nt,
+      "forwards must satisfy `forwards.len() == nt`, got forwards.len() = {}, nt = {nt}",
+      forwards.len()
+    );
     assert_ascending_axes(&strikes, &maturities);
 
     let mut ivs = Array2::<f64>::from_elem((nt, nk), f64::NAN);
@@ -123,8 +132,17 @@ impl ImpliedVolSurface {
   ) -> Self {
     let nt = maturities.len();
     let nk = strikes.len();
-    assert_eq!(ivs.dim(), (nt, nk), "ivs shape must be (N_T, N_K)");
-    assert_eq!(forwards.len(), nt, "forwards length must match maturities");
+    assert!(
+      ivs.dim() == (nt, nk),
+      "ivs must satisfy `ivs.dim() == (nt, nk)`, got ivs.dim() = {:?}, expected ({nt}, \
+       {nk})",
+      ivs.dim()
+    );
+    assert!(
+      forwards.len() == nt,
+      "forwards must satisfy `forwards.len() == nt`, got forwards.len() = {}, nt = {nt}",
+      forwards.len()
+    );
     assert_ascending_axes(&strikes, &maturities);
 
     let mut total_variance = Array2::<f64>::from_elem((nt, nk), f64::NAN);
@@ -178,13 +196,11 @@ impl ImpliedVolSurface {
   ) -> Self {
     let nt = maturities.len();
     let nk = strikes.len();
-    assert_eq!(
-      flat_ivs.len(),
-      nt * nk,
-      "flat_ivs length must equal N_T * N_K = {} * {} = {}",
-      nt,
-      nk,
-      nt * nk,
+    assert!(
+      flat_ivs.len() == nt * nk,
+      "flat_ivs must satisfy `flat_ivs.len() == nt * nk`, got flat_ivs.len() = {}, nt = \
+       {nt}, nk = {nk}",
+      flat_ivs.len()
     );
     let ivs = Array2::from_shape_vec((nt, nk), flat_ivs.iter().map(|&v| v as f64).collect())
       .expect("shape (N_T, N_K) is consistent with flat_ivs length");

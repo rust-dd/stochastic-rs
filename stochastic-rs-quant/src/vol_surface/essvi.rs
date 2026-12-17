@@ -106,12 +106,16 @@ impl<T: RealExt> EssviSurface<T> {
   pub fn new(slices: Vec<EssviSlice<T>>) -> Self {
     assert!(
       !slices.is_empty(),
-      "an eSSVI surface needs at least one slice"
+      "slices must satisfy `!slices.is_empty()`, got slices.len() = 0"
     );
-    assert!(
-      slices.windows(2).all(|w| w[0].maturity < w[1].maturity),
-      "slices must have increasing maturities"
-    );
+    for w in slices.windows(2) {
+      assert!(
+        w[0].maturity < w[1].maturity,
+        "slices must satisfy `w[0].maturity < w[1].maturity`, got maturities = ({:?}, {:?})",
+        w[0].maturity,
+        w[1].maturity
+      );
+    }
     Self { slices }
   }
 

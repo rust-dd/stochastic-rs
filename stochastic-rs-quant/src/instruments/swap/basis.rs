@@ -44,11 +44,15 @@ impl<T: RealExt> BasisSwap<T> {
   ) -> Self {
     assert!(
       pay_schedule.adjusted_dates.len() >= 2,
-      "pay schedule must contain at least two dates"
+      "pay_schedule must satisfy `pay_schedule.adjusted_dates.len() >= 2`, got \
+       pay_schedule.adjusted_dates.len() = {}",
+      pay_schedule.adjusted_dates.len()
     );
     assert!(
       receive_schedule.adjusted_dates.len() >= 2,
-      "receive schedule must contain at least two dates"
+      "receive_schedule must satisfy `receive_schedule.adjusted_dates.len() >= 2`, got \
+       receive_schedule.adjusted_dates.len() = {}",
+      receive_schedule.adjusted_dates.len()
     );
 
     let pay_leg = Leg::floating_rate(
