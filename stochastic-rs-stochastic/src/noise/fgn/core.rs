@@ -19,7 +19,7 @@ use stochastic_rs_distributions::SimdDistribution;
 use crate::device::Cpu;
 use crate::device::DeviceError;
 use crate::device::FgnBackend;
-use crate::euler::FgnSpec;
+use crate::device::noise::FgnSpec;
 use crate::traits::FloatExt;
 
 /// Fractional Gaussian noise: `n` increments over `[0, t]`. Fields are private because the FFT

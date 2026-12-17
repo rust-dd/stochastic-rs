@@ -22,14 +22,15 @@ use crate::device::Cuda;
 use crate::device::DeviceError;
 use crate::device::DeviceInfo;
 use crate::device::cuda::DeviceCache;
+use crate::device::cuda::PinnedHost;
 use crate::device::cuda::driver_error;
-use crate::noise::fgn::cuda::PinnedHost;
 use crate::traits::FloatExt;
 
 mod launch;
 mod pipeline;
 mod profile;
 
+use launch::Inputs;
 use launch::device_paths;
 use pipeline::pipelined_paths;
 pub use profile::KernelProfile;
@@ -39,13 +40,17 @@ type Result<T> = std::result::Result<T, DeviceError>;
 
 /// Which cached output buffer a precision uses, for the two the kernels are rendered in:
 /// `cudarc`'s slices are typed, so the cache is one array per precision, not one of bytes.
-trait CachedOut: DeviceRepr + ValidAsZeroBits + Copy {
+trait CachedOut: FloatExt + DeviceRepr + ValidAsZeroBits {
+  const REAL: &'static str;
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<Self>>; 2];
 
   fn staging(kernels: &mut Kernels) -> &mut [Option<PinnedHost<Self>>; 2];
 }
 
 impl CachedOut for f32 {
+  const REAL: &'static str = "float";
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<f32>>; 2] {
     &mut kernels.out_f32
   }
@@ -56,6 +61,8 @@ impl CachedOut for f32 {
 }
 
 impl CachedOut for f64 {
+  const REAL: &'static str = "double";
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<f64>>; 2] {
     &mut kernels.out_f64
   }
@@ -98,15 +105,7 @@ fn take_staging<R: CachedOut>(
   slot: usize,
   len: usize,
 ) -> Result<PinnedHost<R>> {
-  match R::staging(kernels)[slot].take() {
-    Some(buffer) if buffer.len() >= len => Ok(buffer),
-    // Freed before the larger one is pinned, for the reason `take_output`
-    // gives: page-locked memory is the scarcer of the two.
-    held => {
-      drop(held);
-      PinnedHost::<R>::alloc(len)
-    }
-  }
+  PinnedHost::take(&mut R::staging(kernels)[slot], len)
 }
 
 /// Puts the host landing buffer back for the next call to grow into.
@@ -278,35 +277,7 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array2<T>> {
-    device_paths(
-      self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      process.grid_points(),
-      process.time_step(),
-      first,
-      m,
-      seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
-      // A family may step more components than the process reports, so the
-      // first plane is taken by the count the launch actually wrote.
-      |data, _| {
-        Array2::from_shape_vec(
-          (m, process.grid_points()),
-          data[..m * process.grid_points()].to_vec(),
-        )
-        .expect("the kernel writes m * n values in its first plane")
-      },
-    )
+    self.euler_kernel_lend(process, first, m, seed, |rows| rows.to_owned())
   }
 
   /// The launch's rows lent to `f`, not copied out: `f` reads the page-locked landing buffer, so
@@ -322,23 +293,11 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     let n = process.grid_points();
     device_paths(
       self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      n,
-      process.time_step(),
+      Inputs::from_process(process, seed),
+      process.fgn_spec(),
       first,
       m,
       seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
       |data, _| {
         f(ndarray::ArrayView2::from_shape((m, n), &data[..m * n])
           .expect("the kernel writes m * n values in its first plane"))
@@ -355,28 +314,13 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array3<T>> {
-    let spec = process.euler_spec();
-    super::check_arity(&spec, D);
-    let slots = process.initial_state();
     device_paths(
       self.ordinal,
-      spec,
-      slots,
-      process.grid_points(),
-      process.time_step(),
+      Inputs::from_system(process, seed),
+      process.fgn_spec(),
       first,
       m,
       seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
       // `check_arity` lets a family step more components than the process returns, so the array
       // is shaped by what the launch wrote, not by `D`.
       |data, planes| {
@@ -436,25 +380,7 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
       })?;
       return Ok(out);
     }
-    let planes = pipelined_paths(
-      self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      n,
-      process.time_step(),
-      m,
-      rows,
-      seed,
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      None,
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
-    )?;
+    let planes = pipelined_paths(self.ordinal, Inputs::from_process(process, seed), m, rows)?;
     Ok(planes.index_axis_move(ndarray::Axis(0), 0))
   }
 }

@@ -13,6 +13,7 @@ mod fgn_backend;
 mod handles;
 #[cfg(metal_backend)]
 pub(crate) mod metal;
+pub(crate) mod noise;
 mod sheet_backend;
 #[cfg(test)]
 mod tests;
