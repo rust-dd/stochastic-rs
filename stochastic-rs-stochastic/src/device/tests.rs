@@ -14,26 +14,33 @@ fn cpu_marker_is_a_backend() {
 fn lru_slot_keeps_four_and_promotes_hits() {
   let mut cache: Vec<usize> = Vec::new();
   for k in 0..4 {
-    lru_slot::<usize, ()>(&mut cache, |c| *c == k, || Ok(k)).unwrap();
+    lru_slot(&mut cache, |c| *c == k, || Ok(k)).unwrap();
   }
   assert_eq!(cache, vec![0, 1, 2, 3]);
-  lru_slot::<usize, ()>(&mut cache, |c| *c == 1, || Ok(1)).unwrap();
+  lru_slot(&mut cache, |c| *c == 1, || Ok(1)).unwrap();
   assert_eq!(
     cache,
     vec![0, 2, 3, 1],
     "a hit moves to the most-recent slot"
   );
-  lru_slot::<usize, ()>(&mut cache, |c| *c == 9, || Ok(9)).unwrap();
+  lru_slot(&mut cache, |c| *c == 9, || Ok(9)).unwrap();
   assert_eq!(
     cache,
     vec![2, 3, 1, 9],
     "a miss evicts the least-recent slot"
   );
-  assert!(lru_slot::<usize, ()>(&mut cache, |c| *c == 7, || Err(())).is_err());
+  assert!(
+    lru_slot(
+      &mut cache,
+      |c| *c == 7,
+      || Err(DeviceError::Launch("test".into()))
+    )
+    .is_err()
+  );
   assert_eq!(
     cache,
     vec![2, 3, 1, 9],
-    "a failed build leaves the cache alone"
+    "an unrelated failure leaves the cache alone"
   );
 }
 
@@ -159,4 +166,24 @@ fn only_recoverable_allocations_retry() {
     assert_eq!(result, Err(error));
     assert_eq!(attempts, expected);
   }
+}
+
+#[test]
+fn memory_pressure_evicts_only_as_many_idle_slots_as_needed() {
+  let mut cache = vec![1, 2, 3, 4];
+  let mut attempts = 0;
+  let oom = || DeviceError::OutOfMemory("test".into());
+  lru_slot(
+    &mut cache,
+    |_| false,
+    || {
+      attempts += 1;
+      if attempts <= 2 { Err(oom()) } else { Ok(5) }
+    },
+  )
+  .unwrap();
+  assert_eq!(cache, [3, 4, 5]);
+  assert_eq!(attempts, 3);
+  assert_eq!(lru_slot(&mut cache, |_| false, || Err(oom())), Err(oom()));
+  assert!(cache.is_empty());
 }

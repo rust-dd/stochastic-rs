@@ -203,7 +203,7 @@ where
     gamma_law != 0,
   );
   let Launcher {
-    context,
+    cache,
     streams,
     func,
   } = ensure_kernels(ordinal, shape, real)?;
@@ -224,8 +224,7 @@ where
   // Both staging buffers come from the cache: pinning pages is a syscall that scales with the
   // allocation, a gigabyte each at the default budget.
   let staging = {
-    let mut guard = KERNELS.lock();
-    let kernels = lender(&mut guard, &context)?;
+    let kernels = &mut *cache.lock();
     [
       take_staging::<R>(kernels, 0, planes * rows * n)?,
       take_staging::<R>(kernels, 1, planes * rows * n)?,
@@ -254,8 +253,7 @@ where
   // The two output buffers the pipeline alternates between, sized for the largest chunk and
   // kept across calls: allocating them per chunk cost more than the kernel.
   let mut buffers = {
-    let mut guard = KERNELS.lock();
-    let kernels = lender(&mut guard, &context)?;
+    let kernels = &mut *cache.lock();
     let need = planes * rows * n;
     [
       take_output::<R>(kernels, &streams[0], 0, need)?,
@@ -325,7 +323,8 @@ where
   }
   drain(0, &mut in_flight, &mut host)?;
   drain(1, &mut in_flight, &mut host)?;
-  if let Ok(kernels) = lender(&mut KERNELS.lock(), &context) {
+  {
+    let kernels = &mut *cache.lock();
     let [b0, b1] = buffers;
     return_output(kernels, 0, b0);
     return_output(kernels, 1, b1);

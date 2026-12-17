@@ -21,6 +21,7 @@ use super::philox;
 use crate::device::Cuda;
 use crate::device::DeviceError;
 use crate::device::DeviceInfo;
+use crate::device::cuda::DeviceCache;
 use crate::device::cuda::driver_error;
 use crate::noise::fgn::cuda::PinnedHost;
 use crate::traits::FloatExt;
@@ -161,7 +162,6 @@ fn kernel_source(real: &'static str, shape: Shape) -> String {
 }
 
 struct Kernels {
-  ordinal: usize,
   context: Arc<CudaContext>,
   stream: Arc<CudaStream>,
   /// Second stream of the batch pipeline: chunk `k + 1` computes on one
@@ -182,46 +182,23 @@ struct Kernels {
   functions: HashMap<(Shape, &'static str), CudaFunction>,
 }
 
-/// SAFETY: the raw driver handles inside are reached only through this mutex, and each chunk's
-/// drain synchronises the two streams before its slot is reused.
-unsafe impl Send for Kernels {}
+static KERNELS: DeviceCache<Mutex<Kernels>> = DeviceCache::new();
 
-static KERNELS: Mutex<Option<Kernels>> = Mutex::new(None);
-
-/// Drops the engine's kernels, output buffers and pinned staging cached for `ordinal`.
 pub(crate) fn release(ordinal: usize) {
-  let mut kernels = KERNELS.lock();
-  if kernels.as_ref().is_some_and(|k| k.ordinal == ordinal) {
-    *kernels = None;
-  }
+  KERNELS.release(ordinal);
 }
 
 #[cfg(test)]
-pub(crate) fn cached_context() -> Option<std::sync::Weak<CudaContext>> {
-  KERNELS.lock().as_ref().map(|k| Arc::downgrade(&k.context))
+pub(crate) fn cached_context(ordinal: usize) -> Option<std::sync::Weak<CudaContext>> {
+  KERNELS
+    .cached(ordinal)
+    .map(|k| Arc::downgrade(&k.lock().context))
 }
 
-/// What a launch of one compiled shape needs, cloned under the lock that compiled it.
 struct Launcher {
-  context: Arc<CudaContext>,
+  cache: Arc<Mutex<Kernels>>,
   streams: [Arc<CudaStream>; 2],
   func: CudaFunction,
-}
-
-/// The cache that compiled `context`'s launch, or the error a release or rebind on another thread
-/// leaves behind: a launch never takes buffers from, or returns them to, another context's cache.
-fn lender<'a>(
-  kernels: &'a mut Option<Kernels>,
-  context: &Arc<CudaContext>,
-) -> Result<&'a mut Kernels> {
-  kernels
-    .as_mut()
-    .filter(|k| Arc::ptr_eq(&k.context, context))
-    .ok_or_else(|| {
-      DeviceError::Launch(
-        "the kernel cache was released or rebound to another device mid-launch".into(),
-      )
-    })
 }
 
 /// The CUDA device at `ordinal`, or why it cannot be used.
@@ -242,11 +219,12 @@ pub(crate) fn probe(ordinal: usize) -> Result<DeviceInfo> {
 /// Opens the device at `ordinal` if it is not already open, compiles the kernel for `shape` at
 /// `real` if that one is not already built, and hands back what a launch of it needs.
 fn ensure_kernels(ordinal: usize, shape: Shape, real: &'static str) -> Result<Launcher> {
-  let mut guard = KERNELS.lock();
-  let kernels = match &mut *guard {
-    Some(kernels) if kernels.ordinal == ordinal => kernels,
-    slot => slot.insert(open(ordinal)?),
-  };
+  let cache = KERNELS.get(ordinal, |d| open(d).map(Mutex::new))?;
+  let kernels = &mut *cache.lock();
+  kernels
+    .context
+    .bind_to_thread()
+    .map_err(|e| driver_error("Euler context", e))?;
   let func = match kernels.functions.entry((shape, real)) {
     std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
     std::collections::hash_map::Entry::Vacant(entry) => {
@@ -264,7 +242,7 @@ fn ensure_kernels(ordinal: usize, shape: Shape, real: &'static str) -> Result<La
     }
   };
   Ok(Launcher {
-    context: kernels.context.clone(),
+    cache: Arc::clone(&cache),
     streams: [kernels.stream.clone(), kernels.stream_b.clone()],
     func,
   })
@@ -281,7 +259,6 @@ fn open(ordinal: usize) -> Result<Kernels> {
     .new_stream()
     .map_err(|e| DeviceError::Launch(format!("stream: {e}")))?;
   Ok(Kernels {
-    ordinal,
     context: stream.context().clone(),
     stream,
     stream_b,

@@ -1,11 +1,16 @@
 #[path = "common/fgn.rs"]
 mod fgn;
 
+use std::cell::OnceCell;
+
+use criterion::BenchmarkId;
 use criterion::Criterion;
+use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use stochastic_rs::stochastic::device::Cpu;
 use stochastic_rs::stochastic::device::Cuda;
+use stochastic_rs::traits::ProcessExt;
 
 struct StderrLogger;
 
@@ -46,9 +51,29 @@ fn compare(c: &mut Criterion) {
   group.finish();
 }
 
+// Set STOCHASTIC_RS_DEVICE to a second ordinal to measure alternating devices as well.
+fn cache(c: &mut Criterion) {
+  let mut group = fgn::group(c, "FGN_cuda_cache", 20);
+  let second = Cuda::from_env().expect("CUDA device").ordinal;
+  for other in std::iter::once(0).chain((second != 0).then_some(second)) {
+    let pair = OnceCell::new();
+    group.throughput(Throughput::Elements(2 * 4096 * 32));
+    group.bench_function(BenchmarkId::new("pair", format!("0-{other}")), |b| {
+      let processes =
+        pair.get_or_init(|| [0, other].map(|d| fgn::model_on::<f32, _>(4096, Cuda::new(d))));
+      b.iter(|| {
+        processes
+          .each_ref()
+          .map(|p| p.try_sample_par(32).expect("CUDA batch"))
+      })
+    });
+  }
+  group.finish();
+}
+
 criterion_group! {
   name = benches;
   config = profiled_criterion();
-  targets = compare
+  targets = compare, cache
 }
 criterion_main!(benches);

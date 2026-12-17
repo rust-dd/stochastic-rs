@@ -14,6 +14,7 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use super::Fbs;
 use super::SheetLaunch;
 use crate::device::DeviceError;
+use crate::device::cuda::DeviceCache;
 use crate::device::cuda::driver_error;
 use crate::device::cuda::make_plan;
 use crate::device::launch_len;
@@ -99,9 +100,9 @@ pub(crate) fn kernel_source(real: &'static str) -> String {
 }
 
 /// Persistent GPU state: the stream and the six compiled kernels.
-#[derive(Clone)]
 struct Kernels {
-  ordinal: usize,
+  sized_f32: Mutex<Vec<SizedF32>>,
+  sized_f64: Mutex<Vec<SizedF64>>,
   stream: Arc<CudaStream>,
   gen_f32: CudaFunction,
   transpose_f32: CudaFunction,
@@ -111,51 +112,20 @@ struct Kernels {
   extract_f64: CudaFunction,
 }
 
-// SAFETY: all GPU ops are serialised through the stream.
-unsafe impl Send for Kernels {}
+static GPU: DeviceCache<Kernels> = DeviceCache::new();
 
-static GPU: Mutex<Option<Kernels>> = Mutex::new(None);
-
-/// Drops the sheet kernels, cuFFT plans and buffers cached for `ordinal`.
 pub(crate) fn release(ordinal: usize) {
-  let mut gpu = GPU.lock();
-  if crate::noise::fgn::cuda::frees(gpu.as_ref().map(|k| k.ordinal), ordinal) {
-    invalidate(&mut gpu);
-  }
-}
-
-/// Empties the cache: the per-size buffers and plans belong to the context that built them.
-fn invalidate(gpu: &mut Option<Kernels>) {
-  *gpu = None;
-  SIZED_F32.lock().clear();
-  SIZED_F64.lock().clear();
+  GPU.release(ordinal);
 }
 
 #[cfg(test)]
-pub(crate) fn cached_sizes() -> usize {
-  SIZED_F32.lock().len() + SIZED_F64.lock().len()
-}
-
-#[cfg(test)]
-pub(crate) fn forget_kernels() {
-  *GPU.lock() = None;
-}
-
-#[cfg(test)]
-pub(crate) fn cached_context() -> Option<std::sync::Weak<CudaContext>> {
+pub(crate) fn cached_context(ordinal: usize) -> Option<std::sync::Weak<CudaContext>> {
   GPU
-    .lock()
-    .as_ref()
-    .map(|k| Arc::downgrade(k.stream.context()))
+    .cached(ordinal)
+    .map(|gpu| Arc::downgrade(gpu.stream.context()))
 }
 
-/// The stream and kernels of the device at `ordinal`, opened if need be and cloned under one lock.
-fn ensure_kernels(ordinal: usize) -> Result<Kernels> {
-  let mut g = GPU.lock();
-  if let Some(k) = g.as_ref().filter(|k| k.ordinal == ordinal) {
-    return Ok(k.clone());
-  }
-  invalidate(&mut g);
+fn open(ordinal: usize) -> Result<Kernels> {
   let ctx =
     CudaContext::new(ordinal).map_err(|e| DeviceError::Unavailable(format!("CudaContext: {e}")))?;
   let stream = ctx
@@ -184,8 +154,9 @@ fn ensure_kernels(ordinal: usize) -> Result<Kernels> {
   let (gen_f32, transpose_f32, extract_f32) = load("float")?;
   let (gen_f64, transpose_f64, extract_f64) = load("double")?;
 
-  let kernels = Kernels {
-    ordinal,
+  Ok(Kernels {
+    sized_f32: Mutex::new(Vec::new()),
+    sized_f64: Mutex::new(Vec::new()),
     stream,
     gen_f32,
     transpose_f32,
@@ -193,9 +164,7 @@ fn ensure_kernels(ordinal: usize) -> Result<Kernels> {
     gen_f64,
     transpose_f64,
     extract_f64,
-  };
-  *g = Some(kernels.clone());
-  Ok(kernels)
+  })
 }
 
 macro_rules! sheet_precision {
@@ -216,6 +185,7 @@ macro_rules! sheet_precision {
 
     impl Drop for $sized {
       fn drop(&mut self) {
+        let _ = self.d_out.stream().context().bind_to_thread();
         unsafe {
           let _ = cufft::result::destroy(self.plan_rows);
           let _ = cufft::result::destroy(self.plan_cols);
@@ -223,13 +193,6 @@ macro_rules! sheet_precision {
       }
     }
 
-    unsafe impl Send for $sized {}
-
-    /// The last [`crate::device::CACHE_SLOTS`] per-size states, least recent first; a launch reuses
-    /// one only on the stream that built it, which its plans run on.
-    static $cache: Mutex<Vec<$sized>> = Mutex::new(Vec::new());
-
-    /// One chunk of the batch: `sheets` sheets from `first` on, as their `sheets · m · n` values.
     fn $chunk(
       sheet: &SheetLaunch<'_, $t>,
       sheets: usize,
@@ -256,32 +219,21 @@ macro_rules! sheet_precision {
       let grid = launch_len::<u32>(total, "sheet grid")?;
       let grid_out = launch_len::<u32>(out_len, "sheet_extract grid")?;
 
-      let Kernels {
-        stream,
-        $gen: draw,
-        $transpose: transpose,
-        $extract: extract,
-        ..
-      } = ensure_kernels(ordinal)?;
-      let mut sized = $cache.lock();
+      let gpu = GPU.get(ordinal, open)?;
+      let stream = &gpu.stream;
+      let mut sized = gpu.$cache.lock();
       let s = crate::device::lru_slot(
         &mut sized,
-        |s| {
-          Arc::ptr_eq(s.d_out.stream(), &stream)
-            && s.m == m
-            && s.n == n
-            && s.sheets == sheets
-            && s.key == sheet.key
-        },
+        |s| s.m == m && s.n == n && s.sheets == sheets && s.key == sheet.key,
         || {
           let plan_rows = make_plan(
-            &stream,
+            stream,
             cols_i,
             launch_len(sheets * big_m, "batch")?,
             cufft::sys::cufftType::$cufft_ty,
           )?;
           let plan_cols = match make_plan(
-            &stream,
+            stream,
             rows_i,
             launch_len(sheets * big_n, "batch")?,
             cufft::sys::cufftType::$cufft_ty,
@@ -331,7 +283,7 @@ macro_rules! sheet_precision {
       // 1. Draw and scale, in natural order.
       unsafe {
         stream
-          .launch_builder(&draw)
+          .launch_builder(&gpu.$gen)
           .arg(&mut s.d_data)
           .arg(&s.d_lam)
           .arg(&cells_i)
@@ -345,7 +297,7 @@ macro_rules! sheet_precision {
 
       // 2. The row transforms.
       {
-        let (ptr, _g) = s.d_data.device_ptr_mut(&stream);
+        let (ptr, _g) = s.d_data.device_ptr_mut(stream);
         unsafe {
           cufft::result::$exec(s.plan_rows, ptr as *mut _, ptr as *mut _, CUFFT_FORWARD)
             .map_err(|e| DeviceError::Launch(format!("cuFFT rows: {e}")))?;
@@ -355,7 +307,7 @@ macro_rules! sheet_precision {
       // 3. Transpose.
       unsafe {
         stream
-          .launch_builder(&transpose)
+          .launch_builder(&gpu.$transpose)
           .arg(&s.d_data)
           .arg(&mut s.d_tmp)
           .arg(&cells_i)
@@ -368,7 +320,7 @@ macro_rules! sheet_precision {
 
       // 4. The column transforms.
       {
-        let (ptr, _g) = s.d_tmp.device_ptr_mut(&stream);
+        let (ptr, _g) = s.d_tmp.device_ptr_mut(stream);
         unsafe {
           cufft::result::$exec(s.plan_cols, ptr as *mut _, ptr as *mut _, CUFFT_FORWARD)
             .map_err(|e| DeviceError::Launch(format!("cuFFT columns: {e}")))?;
@@ -378,7 +330,7 @@ macro_rules! sheet_precision {
       // 5. Read out the leading block, shifted and corrected.
       unsafe {
         stream
-          .launch_builder(&extract)
+          .launch_builder(&gpu.$extract)
           .arg(&s.d_tmp)
           .arg(&mut s.d_out)
           .arg(&cells_i)
@@ -409,7 +361,7 @@ macro_rules! sheet_precision {
 
 sheet_precision!(
   SizedF32,
-  SIZED_F32,
+  sized_f32,
   sample_chunk_f32,
   f32,
   CUFFT_C2C,
@@ -420,7 +372,7 @@ sheet_precision!(
 );
 sheet_precision!(
   SizedF64,
-  SIZED_F64,
+  sized_f64,
   sample_chunk_f64,
   f64,
   CUFFT_Z2Z,

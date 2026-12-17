@@ -12,8 +12,6 @@ use super::super::Fgn;
 use super::state::CUFFT_FORWARD;
 use super::state::GpuKernels;
 use super::state::PinnedHost;
-use super::state::SIZED_F32;
-use super::state::SIZED_F64;
 use super::state::SizedCtx;
 use super::state::get_or_init_gpu;
 use super::state::staging;
@@ -131,7 +129,7 @@ where
 
 pub(crate) trait Precision: FloatExt + DeviceRepr + ValidAsZeroBits {
   const PLAN: cufft::sys::cufftType;
-  fn cache() -> &'static Mutex<Vec<SizedCtx<Self>>>;
+  fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>>;
   fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction);
   fn forward(state: &mut SizedCtx<Self>, stream: &Arc<CudaStream>) -> Result<()>;
 }
@@ -141,8 +139,8 @@ macro_rules! precision {
     impl Precision for $t {
       const PLAN: cufft::sys::cufftType = cufft::sys::cufftType::$plan;
 
-      fn cache() -> &'static Mutex<Vec<SizedCtx<Self>>> {
-        &$cache
+      fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>> {
+        &gpu.$cache
       }
 
       fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction) {
@@ -163,7 +161,7 @@ macro_rules! precision {
 
 precision!(
   f32,
-  SIZED_F32,
+  sized_f32,
   gen_scale_f32,
   extract_f32,
   CUFFT_C2C,
@@ -171,7 +169,7 @@ precision!(
 );
 precision!(
   f64,
-  SIZED_F64,
+  sized_f64,
   gen_scale_f64,
   extract_f64,
   CUFFT_Z2Z,
@@ -206,16 +204,11 @@ fn with_output<T: Precision, R>(
   let gpu = get_or_init_gpu(ordinal)?;
   let stream = &gpu.stream;
   let (gen_scale, extract) = T::kernels(&gpu);
-  let mut sized = T::cache().lock();
+  let mut sized = T::cache(&gpu).lock();
   let s = crate::device::lru_slot(
     &mut sized,
     |s| {
-      Arc::ptr_eq(s.d_out.stream(), stream)
-        && s.n == n
-        && s.m == m
-        && s.offset == offset
-        && s.hurst_bits == hurst_bits
-        && s.t_bits == t_bits
+      s.n == n && s.m == m && s.offset == offset && s.hurst_bits == hurst_bits && s.t_bits == t_bits
     },
     || {
       let eigs = spec
