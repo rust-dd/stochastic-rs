@@ -25,7 +25,6 @@ use stochastic_rs::stochastic::diffusion::gbm::Gbm;
 use stochastic_rs::stochastic::diffusion::multi_gbm::MultiGbm;
 use stochastic_rs::stochastic::diffusion::ou::Ou;
 use stochastic_rs::stochastic::diffusion::wishart::Wishart;
-use stochastic_rs::stochastic::interest::lmm::Lmm;
 use stochastic_rs::stochastic::jump::cgmy::Cgmy;
 use stochastic_rs::stochastic::jump::cts::Cts;
 use stochastic_rs::stochastic::mc::importance_sampling;
@@ -45,6 +44,10 @@ use stochastic_rs::traits::ProcessExt;
 #[cfg(all(feature = "metal", target_os = "macos", target_arch = "aarch64"))]
 #[path = "common/backend.rs"]
 mod backend;
+#[path = "common/lmm.rs"]
+mod lmm;
+
+use lmm::bench_lmm;
 
 fn bench_process_generation(c: &mut Criterion) {
   let mut group = c.benchmark_group("ProcessGeneration");
@@ -472,41 +475,6 @@ fn bench_terminal_paths(c: &mut Criterion) {
   terminal_paths::<f64>(c, "f64");
 }
 
-fn lmm_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
-  let mut group = c.benchmark_group(format!("Lmm/{precision}"));
-  group.warm_up_time(Duration::from_millis(500));
-  group.measurement_time(Duration::from_secs(3));
-  group.sample_size(20);
-  for m in [8, 32, 128] {
-    let f = T::from_f64_fast;
-    let model = Lmm::new(
-      Array1::from_shape_fn(m + 1, |i| f(i as f64 * 0.25)),
-      Array1::from_elem(m, f(0.03)),
-      Array1::from_elem(m, f(0.2)),
-      65,
-      None,
-      Deterministic::new(11),
-    );
-    group.throughput(Throughput::Elements((m * 64) as u64));
-    let mut path = Array2::zeros((m, 65));
-    let mut independent = model.sampler();
-    group.bench_function(BenchmarkId::new("independent", m), |b| {
-      b.iter(|| independent.sample_into(black_box(&mut path)))
-    });
-    let mut rho = Array2::from_elem((m, m), f(0.35));
-    rho.diag_mut().fill(T::one());
-    let correlated = model.with_correlation(rho);
-    let mut sampler = correlated.sampler();
-    group.bench_function(BenchmarkId::new("correlated", m), |b| {
-      b.iter(|| sampler.sample_into(black_box(&mut path)))
-    });
-    group.bench_function(BenchmarkId::new("one_shot", m), |b| {
-      b.iter(|| correlated.sample())
-    });
-  }
-  group.finish();
-}
-
 fn rough_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
   let f = T::from_f64_fast;
   for (method, fft) in [("direct", false), ("fft", true)] {
@@ -551,11 +519,6 @@ fn rough_paths<T: FloatExt>(c: &mut Criterion, precision: &str) {
 fn bench_rough_bergomi(c: &mut Criterion) {
   rough_paths::<f32>(c, "f32");
   rough_paths::<f64>(c, "f64");
-}
-
-fn bench_lmm(c: &mut Criterion) {
-  lmm_paths::<f32>(c, "f32");
-  lmm_paths::<f64>(c, "f64");
 }
 
 fn bench_integrated_series(c: &mut Criterion) {
