@@ -153,8 +153,8 @@ pub struct HestonMalliavinEstimator<S: SeedExt = Unseeded> {
 }
 
 impl<S: SeedExt> HestonMalliavinEstimator<S> {
-  /// Panics on a `model` outside [`HestonModel`]'s domain, a `config` outside its own, or a pair
-  /// that leaves `rho` less orthogonal variance than `minimum_orthogonal_variance_fraction`.
+  /// Panics unless the model and configuration each meet their constraints and
+  /// `1 − rho² ≥ minimum_orthogonal_variance_fraction`.
   pub fn new(model: HestonModel, config: HestonMalliavinConfig<S>) -> Self {
     assert_model(model);
     assert_config(model, &config);

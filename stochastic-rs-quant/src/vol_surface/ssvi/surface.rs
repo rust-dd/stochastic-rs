@@ -13,7 +13,7 @@ pub struct SsviSurface<T: RealExt> {
 }
 
 impl<T: RealExt> SsviSurface<T> {
-  /// Pairs ATM total variances with maturities. Panics if the lengths differ.
+  /// Pairs ATM total variances with maturities. Panics unless `thetas.len() == maturities.len()`.
   pub fn new(params: SsviParams<T>, thetas: Vec<T>, maturities: Vec<T>) -> Self {
     assert_eq!(
       thetas.len(),

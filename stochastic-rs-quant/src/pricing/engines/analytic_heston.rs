@@ -46,7 +46,7 @@ impl AnalyticHestonEngine {
     }
   }
 
-  /// Wraps the scalars in fresh handles; panics as [`new`](Self::new) does.
+  /// Wraps the scalars in fresh handles. Panics unless `params` passes [`HestonParams::new`].
   pub fn with_constants(s: f64, r: f64, q: f64, params: HestonParams) -> Self {
     Self::new(
       Handle::new(Arc::new(SimpleQuote::new(s))),
