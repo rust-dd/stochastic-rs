@@ -22,7 +22,6 @@ use stochastic_rs_distributions::non_central_chi_squared::SimdNonCentralChiSquar
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
-use crate::linalg::determinant;
 use crate::linalg::expm;
 use crate::linalg::extended_cholesky;
 use crate::linalg::invert_matrix;
@@ -306,25 +305,31 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
     out
   }
 
-  /// Laplace transform `E[exp(Tr(v X_t))]` of Proposition 4, eq. (10), for symmetric `v` in the
-  /// convergence domain, which holds every negative semidefinite `v`:
+  /// Laplace transform `E[exp(Tr(v X_t))]` (Prop. 4). Returns +∞ at divergence, NaN for invalid
+  /// queries. Requires finite symmetric `d × d` input and finite `t >= 0`.
   /// $$
   /// \exp\bigl(\operatorname{Tr}[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top]\bigr)
   ///   \big/ \det(I - 2 q_t v)^{\alpha/2}
   /// $$
   pub fn laplace_transform(&self, v: &Array2<T>, t: T) -> T {
     let d = self.dim();
-    let two = T::from_f64_fast(2.0);
-    let (m, q) = drift_maps(&self.a, &self.b, t);
-    let k = &Array2::<T>::eye(d) - &q.dot(v).mapv(|x| x * two);
-    let det = determinant(&k);
-    assert!(
-      det > T::zero(),
-      "v lies outside the convergence domain of the Laplace transform"
-    );
-    let inner = v.dot(&invert_matrix(&k)).dot(&m).dot(&self.x0).dot(&m.t());
-    let trace = (0..d).fold(T::zero(), |acc, i| acc + inner[(i, i)]);
-    trace.exp() / det.powf(self.alpha / two)
+    if t < T::zero()
+      || !t.is_finite()
+      || v.dim() != (d, d)
+      || v != v.t()
+      || !v.iter().all(|x| x.is_finite())
+    {
+      return T::nan();
+    }
+    if v.iter().all(|&x| x == T::zero())
+      || (d == 1 && self.alpha == T::zero() && self.x0[(0, 0)] == T::zero())
+    {
+      return T::one();
+    }
+    if t == T::zero() {
+      return (v * &self.x0).sum().exp();
+    }
+    transform::evaluate(&self.a, &self.b, &self.x0, self.alpha, v, t)
   }
 
   /// One exact step (Algorithm 3): `X ↦ θ Y θᵀ` with
@@ -492,6 +497,7 @@ fn slots_to_matrices<T: FloatExt>(slots: [Array1<T>; 3]) -> Array3<T> {
 backend_switch!([T: FloatExt, S: SeedExt] Wishart<T, S> { alpha, b, a, x0, n, t, seed, step } via euler);
 
 mod sampler;
+mod transform;
 
 #[doc(hidden)]
 pub use sampler::WishartSampler;

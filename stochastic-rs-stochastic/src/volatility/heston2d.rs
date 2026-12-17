@@ -81,9 +81,12 @@ impl<T> From<[Array1<T>; 4]> for Heston2DPaths<T> {
 fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
   // A valid rank-deficient correlation matrix can produce a tiny negative pivot after rounding.
   let tol = T::from_f64_fast(1e-10).max(T::from_f64_fast(100.0) * T::machine_epsilon());
-  let nonneg = |x: T, pivot: usize| {
-    assert!(x >= -tol, "correlation matrix not PSD at pivot {}", pivot);
-    x.max(T::zero())
+  let nonneg = |pivot: T, index: usize| {
+    assert!(
+      pivot >= -tol,
+      "rho must satisfy `pivot >= -tol`, got pivot {index} = {pivot:?}, tol = {tol:?}"
+    );
+    pivot.max(T::zero())
   };
   let divide_or_zero = |residual: T, diagonal: T, pivot: usize| {
     if diagonal > T::zero() {
@@ -91,8 +94,7 @@ fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
     } else {
       assert!(
         residual.abs() <= tol,
-        "correlation matrix not PSD at pivot {}",
-        pivot
+        "rho must satisfy `residual.abs() <= tol`, got residual at pivot {pivot} = {residual:?}, tol = {tol:?}"
       );
       T::zero()
     }

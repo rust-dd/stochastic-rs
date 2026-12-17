@@ -248,3 +248,171 @@ fn rejects_an_indefinite_start() {
     Unseeded,
   );
 }
+
+fn isotropic(a: Array2<f64>) -> Wishart<f64, Deterministic> {
+  Wishart::new(
+    2.0,
+    Array2::zeros((2, 2)),
+    a,
+    Array2::eye(2),
+    2,
+    None,
+    Deterministic::new(1),
+  )
+}
+
+#[test]
+fn laplace_checks_every_direction_even_when_the_determinant_is_positive() {
+  let process = isotropic(Array2::eye(2));
+  for scale in [1.0, 0.5] {
+    let v = Array2::eye(2) * scale;
+    assert_eq!(process.laplace_transform(&v, 1.0), f64::INFINITY);
+  }
+  let v = array![[0.25, 0.3], [0.3, 0.25]];
+  assert_eq!(process.laplace_transform(&v, 1.0), f64::INFINITY);
+}
+
+#[test]
+fn laplace_rejects_invalid_queries_without_panicking() {
+  let process = isotropic(Array2::eye(2));
+  for t in [-1.0, f64::NAN, f64::INFINITY] {
+    assert!(process.laplace_transform(&Array2::eye(2), t).is_nan());
+  }
+  for v in [
+    Array2::zeros((2, 1)),
+    Array2::eye(1),
+    array![[0.0, 1.0], [0.0, 0.0]],
+    array![[f64::NAN, 0.0], [0.0, 0.0]],
+    array![[0.0, 0.0], [0.0, f64::INFINITY]],
+  ] {
+    assert!(process.laplace_transform(&v, 1.0).is_nan());
+  }
+}
+
+#[test]
+fn laplace_keeps_the_deterministic_directions_of_a_singular_covariance() {
+  let process = isotropic(array![[0.0, 1.0], [0.0, 0.0]]);
+  let v = array![[1.0, 0.0], [0.0, 0.25]];
+  let got = process.laplace_transform(&v, 1.0);
+  assert!((got - 2.0 * 1.5_f64.exp()).abs() < 1e-12);
+  assert!((process.laplace_transform(&v, 0.0) - 1.25_f64.exp()).abs() < 1e-12);
+  assert_eq!(
+    process.laplace_transform(&Array2::eye(2), 1.0),
+    f64::INFINITY
+  );
+}
+
+#[test]
+fn laplace_checks_the_symmetric_form_for_noncommuting_inputs() {
+  let process = isotropic(array![[1.0, 0.0], [0.0, 0.5]]);
+  let v = array![[0.0, 0.5], [0.5, 0.0]];
+  let got = process.laplace_transform(&v, 1.0);
+  assert!((got - (5.0_f64 / 6.0).exp() / 0.75).abs() < 1e-12);
+  assert_eq!(process.laplace_transform(&(v * 2.5), 1.0), f64::INFINITY);
+}
+
+#[test]
+fn laplace_of_the_absorbing_scalar_zero_is_one() {
+  let process = Wishart::new(
+    0.0_f32,
+    Array2::zeros((1, 1)),
+    Array2::eye(1),
+    Array2::zeros((1, 1)),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  assert_eq!(process.laplace_transform(&array![[1.0]], 1.0), 1.0);
+}
+
+#[test]
+fn laplace_detects_the_boundary_with_zero_initial_state() {
+  let process = Wishart::new(
+    2.0_f64,
+    Array2::zeros((2, 2)),
+    Array2::eye(2),
+    Array2::zeros((2, 2)),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  for scale in [0.5, 1.0] {
+    assert_eq!(
+      process.laplace_transform(&(Array2::eye(2) * scale), 1.0),
+      f64::INFINITY
+    );
+  }
+  let near = 0.5 - 1e-6;
+  let got = process.laplace_transform(&(Array2::eye(2) * near), 1.0);
+  assert!((got * (1.0 - 2.0 * near).powi(2) - 1.0).abs() < 1e-8);
+}
+
+#[test]
+fn laplace_cancels_opposite_loadings_on_a_common_factor() {
+  let process = Wishart::new(
+    2.0_f32,
+    Array2::zeros((2, 2)),
+    array![[1.0, 1.0], [0.0, 0.0]],
+    Array2::zeros((2, 2)),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  let v = array![[4096.0_f32, 0.0], [0.0, -4096.0]];
+  assert_eq!(process.laplace_transform(&v, 1.0), 1.0);
+}
+
+#[test]
+fn laplace_respects_a_driftless_coordinate_at_the_pole() {
+  let process = Wishart::new(
+    2.0_f64,
+    array![[0.0, 0.0], [0.0, -1.0]],
+    Array2::eye(2),
+    Array2::zeros((2, 2)),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  for s in [0.25, 0.5 - 1e-8, 0.5] {
+    let v = array![[s, 0.0], [0.0, 0.0]];
+    let got = process.laplace_transform(&v, 1.0);
+    if s == 0.5 {
+      assert_eq!(got, f64::INFINITY);
+    } else {
+      assert!((got * (1.0 - 2.0 * s) - 1.0).abs() < 1e-7);
+    }
+  }
+}
+
+#[test]
+fn laplace_preserves_a_large_negative_loading() {
+  let process = Wishart::new(
+    0.0_f64,
+    Array2::zeros((1, 1)),
+    Array2::eye(1),
+    Array2::eye(1),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  let v = -2.0_f64.powi(55);
+  let got = process.laplace_transform(&array![[v]], 1.0);
+  assert!((got - (v / (1.0 - 2.0 * v)).exp()).abs() < 1e-14);
+}
+
+#[test]
+fn laplace_preserves_a_driftless_row_of_a_coupled_process() {
+  let process = Wishart::new(
+    2.0_f64,
+    array![[0.0, 0.0], [1.0, 0.0]],
+    Array2::eye(2),
+    Array2::zeros((2, 2)),
+    2,
+    None,
+    Deterministic::new(1),
+  );
+  assert_eq!(
+    process.laplace_transform(&array![[0.5, 0.0], [0.0, 0.0]], 1.0),
+    f64::INFINITY
+  );
+}

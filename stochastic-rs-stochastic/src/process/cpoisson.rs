@@ -107,6 +107,15 @@ impl<D, S: SeedExt> JumpDriver<D, S> {
   }
 }
 
+fn step_intensity<T: FloatExt>(lambda: T, dt: T) -> f64 {
+  let lambda_dt = (lambda * dt).to_f64().unwrap();
+  assert!(
+    lambda_dt.is_finite(),
+    "lambda_dt must satisfy `lambda_dt.is_finite()`, got lambda_dt = {lambda_dt:?}, lambda = {lambda:?}, dt = {dt:?}"
+  );
+  lambda_dt
+}
+
 /// `n` grid increments, the first zero: per step, the sum of a `Poisson(lambda·dt)` count of
 /// `distribution`'s draws; no draw at all where `lambda·dt` is zero.
 pub(crate) fn grid_increments<T, D, S>(
@@ -126,13 +135,7 @@ where
     return increments;
   }
 
-  let lambda_dt = (lambda * dt).to_f64().unwrap();
-  assert!(
-    lambda_dt.is_finite(),
-    "CompoundPoisson: lambda * dt must be finite (got lambda={}, dt={})",
-    lambda.to_f64().unwrap_or(f64::NAN),
-    dt.to_f64().unwrap_or(f64::NAN),
-  );
+  let lambda_dt = step_intensity(lambda, dt);
   if lambda_dt <= 0.0 {
     return increments;
   }
@@ -203,13 +206,7 @@ where
     return increments;
   }
 
-  let lambda_dt = (lambda * dt).to_f64().unwrap();
-  assert!(
-    lambda_dt.is_finite(),
-    "CompoundPoisson: lambda * dt must be finite (got lambda={}, dt={})",
-    lambda.to_f64().unwrap_or(f64::NAN),
-    dt.to_f64().unwrap_or(f64::NAN),
-  );
+  let lambda_dt = step_intensity(lambda, dt);
   if lambda_dt <= 0.0 {
     return increments;
   }
