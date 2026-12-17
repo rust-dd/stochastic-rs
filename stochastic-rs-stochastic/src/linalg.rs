@@ -80,7 +80,7 @@ pub(crate) fn determinant<T: FloatExt>(a: &Array2<T>) -> T {
   det
 }
 
-/// Panics unless `rho` is square, symmetric and unit-diagonal with entries in $\[-1, 1\]$;
+/// Panics unless `rho` is square, symmetric and unit-diagonal with entries in $[-1, 1]$;
 /// positive-definiteness is left to the Cholesky factorisation that follows.
 pub(crate) fn validate_correlation<T: FloatExt>(rho: &Array2<T>) {
   let m = rho.nrows();
