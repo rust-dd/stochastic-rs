@@ -38,6 +38,7 @@ impl<T: RealExt> std::fmt::Display for FxForward<T> {
 }
 
 impl<T: RealExt> FxForward<T> {
+  /// Uses spot in quote units per base unit and time to delivery in years.
   pub fn new(pair: CurrencyPair, s: T, r_d: T, r_f: T, tau: T) -> Self {
     Self {
       pair,

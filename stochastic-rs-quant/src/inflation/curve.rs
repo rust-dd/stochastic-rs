@@ -45,6 +45,7 @@ pub struct ZeroCouponInflationCurve<T: RealExt> {
 }
 
 impl<T: RealExt> ZeroCouponInflationCurve<T> {
+  /// Panics unless the pillars strictly increase, are nonempty and match the breakeven count.
   pub fn new(pillars: Array1<T>, breakevens: Array1<T>) -> Self {
     assert_eq!(pillars.len(), breakevens.len());
     assert!(!pillars.is_empty(), "need at least one pillar");
@@ -99,6 +100,8 @@ pub struct YoyInflationCurve<T: RealExt> {
 }
 
 impl<T: RealExt> YoyInflationCurve<T> {
+  /// Panics unless the endpoints are nonempty, positive and strictly increasing, with one rate per
+  /// endpoint.
   pub fn new(end_points: Array1<T>, yoy_breakevens: Array1<T>) -> Self {
     assert_eq!(end_points.len(), yoy_breakevens.len());
     assert!(!end_points.is_empty(), "need at least one interval");

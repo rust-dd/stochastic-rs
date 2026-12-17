@@ -3,13 +3,20 @@ use anyhow::bail;
 #[cfg(feature = "quant")]
 use ndarray::ArrayView2;
 
+/// Optimizer settings and the seeded split between training and validation.
 #[derive(Clone, Debug)]
 pub struct TrainConfig {
+  /// Fraction of the observations held out of training.
   pub test_ratio: f32,
+  /// Number of training examples per optimizer update.
   pub batch_size: usize,
+  /// Number of complete passes over the training observations.
   pub epochs: usize,
+  /// Step scale passed to the optimizer.
   pub learning_rate: f64,
+  /// Seed for the training split and shuffling.
   pub random_seed: u64,
+  /// Whether to permute the training observations between passes.
   pub shuffle: bool,
 }
 
@@ -26,15 +33,21 @@ impl Default for TrainConfig {
   }
 }
 
+/// Training and held-out errors after one pass over the training set.
 #[derive(Clone, Debug)]
 pub struct EpochMetrics {
+  /// Position of this pass in the training history.
   pub epoch: usize,
+  /// Training RMSE measured in standardized target units.
   pub train_rmse: f32,
+  /// Held-out RMSE measured in standardized target units.
   pub val_rmse: f32,
 }
 
+/// Error history in training order.
 #[derive(Clone, Debug)]
 pub struct TrainReport {
+  /// Per-epoch metrics in training order.
   pub epochs: Vec<EpochMetrics>,
 }
 
@@ -42,9 +55,13 @@ pub struct TrainReport {
 /// out on.
 #[derive(Clone, Debug)]
 pub struct StochVolModelSpec {
+  /// Identifier used to associate saved weights with the model specification.
   pub model_id: String,
+  /// Number of hidden units per hidden layer.
   pub hidden_dim: usize,
+  /// Lower bounds in the network's input coordinate order.
   pub param_lb: Vec<f32>,
+  /// Upper bounds in the network's input coordinate order.
   pub param_ub: Vec<f32>,
   /// Strikes as `K / S0` in the network's column order (descending for the shipped Heston set).
   pub strikes: Vec<f64>,
@@ -53,6 +70,7 @@ pub struct StochVolModelSpec {
 }
 
 impl StochVolModelSpec {
+  /// Validates the input box and price grid before associating them with the model.
   pub fn new(
     model_id: impl Into<String>,
     hidden_dim: usize,
@@ -153,10 +171,12 @@ impl StochVolModelSpec {
     Ok(market)
   }
 
+  /// Number of model parameters expected in one input row.
   pub fn input_dim(&self) -> usize {
     self.param_lb.len()
   }
 
+  /// Number of grid cells in one flattened surface.
   pub fn output_dim(&self) -> usize {
     self.strikes.len() * self.maturities.len()
   }

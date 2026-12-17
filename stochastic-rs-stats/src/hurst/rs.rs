@@ -60,6 +60,7 @@ impl Default for RescaledRange {
 }
 
 impl RescaledRange {
+  /// Estimates persistence from the scaling of the rescaled range.
   #[must_use]
   pub fn new() -> Self {
     Self::default()

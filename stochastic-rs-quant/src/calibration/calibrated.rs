@@ -16,19 +16,26 @@ use crate::traits::CalibrationResult;
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Calibrated<P, D = ()> {
+  /// Model parameters associated with this evaluation.
   pub params: P,
+  /// Error measures at the reported parameters.
   pub loss: CalibrationLossScore,
+  /// Whether the solver satisfied its stopping criterion.
   pub converged: bool,
+  /// Number of iterations completed, when reported by the solver.
   pub iterations: Option<usize>,
+  /// Solver's explanation of its stopping condition, when supplied.
   pub message: Option<String>,
   /// Worst absolute repricing error over the quotes; `None` when the calibrator has no quote grid.
   pub max_error: Option<f64>,
+  /// Recorded optimizer states, in iteration order.
   pub history: Vec<CalibrationHistory<P>>,
   /// Model-specific output beside the parameters; `()` for most calibrators.
   pub diagnostics: D,
 }
 
 impl<P> Calibrated<P> {
+  /// Records the fitted parameters, loss and stopping status before adding diagnostics.
   pub fn new(params: P, loss: CalibrationLossScore, converged: bool) -> Self {
     Self {
       params,
@@ -64,21 +71,25 @@ impl<P> Calibrated<P> {
 }
 
 impl<P, D> Calibrated<P, D> {
+  /// Records the number of optimizer iterations used for this fit.
   pub fn with_iterations(mut self, n: usize) -> Self {
     self.iterations = Some(n);
     self
   }
 
+  /// Attaches the solver's explanation of its termination.
   pub fn with_message(mut self, message: impl Into<String>) -> Self {
     self.message = Some(message.into());
     self
   }
 
+  /// Records the largest absolute pricing error across the fitted quotes.
   pub fn with_max_error(mut self, max_error: f64) -> Self {
     self.max_error = Some(max_error);
     self
   }
 
+  /// Attaches iteration records in evaluation order.
   pub fn with_history(mut self, history: Vec<CalibrationHistory<P>>) -> Self {
     self.history = history;
     self
@@ -109,6 +120,7 @@ impl<P, D> Calibrated<P, D> {
     }
   }
 
+  /// Carries model-specific diagnostics alongside the shared fit summary.
   pub fn with_diagnostics<E>(self, diagnostics: E) -> Calibrated<P, E> {
     Calibrated {
       params: self.params,
@@ -164,13 +176,18 @@ impl<P: Clone, D> CalibrationResult for Calibrated<P, D> {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CalibrationHistory<P> {
+  /// Optimizer step represented by this record.
   pub iteration: usize,
+  /// Model parameters associated with this evaluation.
   pub params: P,
+  /// Differences between fitted and observed values at this iteration.
   pub residuals: Array1<f64>,
+  /// Error measures at the reported parameters.
   pub loss: CalibrationLossScore,
 }
 
 impl<P> CalibrationHistory<P> {
+  /// Associates the parameter vector and residuals with one optimizer iteration.
   pub fn new(
     iteration: usize,
     params: P,
@@ -254,16 +271,19 @@ impl CalibrationOptions {
     self
   }
 
+  /// Controls whether calibration retains intermediate parameter vectors.
   pub fn with_record_history(mut self, record: bool) -> Self {
     self.record_history = record;
     self
   }
 
+  /// Chooses the error measures to compute on the fitted quotes.
   pub fn with_loss_metrics(mut self, metrics: &'static [LossMetric]) -> Self {
     self.loss_metrics = metrics;
     self
   }
 
+  /// Configures the penalty applied to the calibration objective.
   pub fn with_regularization(mut self, regularization: Regularization) -> Self {
     self.regularization = Some(regularization);
     self

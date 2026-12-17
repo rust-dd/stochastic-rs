@@ -35,6 +35,7 @@ impl Default for Higuchi {
 }
 
 impl Higuchi {
+  /// Uses lags up to the supplied maximum to estimate the curve length scaling.
   #[must_use]
   pub fn new(kmax: usize) -> Self {
     Self { kmax }

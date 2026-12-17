@@ -33,9 +33,13 @@ const BATCH_RHO_MAX: f64 = 0.9999;
 /// Heston parameters used by the CEKF state transition and measurement model.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonNmleCekfParams {
+  /// Speed at which variance reverts to its long-run level.
   pub kappa: f64,
+  /// Long-run level toward which the process reverts.
   pub theta: f64,
+  /// Volatility of variance.
   pub sigma: f64,
+  /// Correlation between the driving innovations.
   pub rho: f64,
 }
 

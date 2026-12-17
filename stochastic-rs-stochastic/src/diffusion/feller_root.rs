@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Logistic drift with diffusion proportional to the state raised to 3/2.
 #[derive(Debug, Clone, Copy)]
 pub struct FellerRoot<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Coefficient θ₁ setting the linear part of the drift

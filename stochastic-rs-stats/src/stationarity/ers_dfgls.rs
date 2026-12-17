@@ -51,6 +51,7 @@ pub struct ErsTest {
   pub statistic: f64,
   /// No p-value table is shipped; the decision is taken against `critical_values`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null (unit root) is rejected at `alpha`.
   pub rejects_null: bool,

@@ -41,6 +41,7 @@ impl SabrPricer {
     }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> SabrParams {
     self.params
   }

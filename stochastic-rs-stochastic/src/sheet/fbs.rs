@@ -43,6 +43,7 @@ pub(crate) mod cuda;
 #[cfg(metal_backend)]
 pub(crate) mod metal;
 
+/// Isotropic fractional Brownian field constructed by circulant embedding.
 #[derive(Debug, Clone)]
 pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent `H`, `α = 2H` in the covariance; the field is isotropic,

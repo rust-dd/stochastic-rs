@@ -41,6 +41,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Rough forward variance coupled to the asset through leverage.
 #[derive(Debug, Clone)]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent `H ∈ (0, ½]` of the Volterra fractional Brownian driver, simulated by the

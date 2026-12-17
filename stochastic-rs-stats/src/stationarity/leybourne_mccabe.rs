@@ -56,6 +56,7 @@ pub struct LeybourneMcCabeTest {
   pub statistic: f64,
   /// Bootstrap p-value under stationarity null.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether stationarity is rejected at `alpha`.
   pub rejects_null: bool,

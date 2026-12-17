@@ -5,6 +5,7 @@ use super::RHO_BOUND;
 use super::XI0_MIN;
 use crate::QuantError;
 
+/// Initial forward variance as a function of time to maturity.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum RBergomiXi0 {
@@ -12,19 +13,26 @@ pub enum RBergomiXi0 {
   Constant(f64),
   /// $\xi_0(t)=\sum_{l=1}^L \theta_l \mathbf{1}_{[T_{l-1},T_l)}(t)$
   PiecewiseConstant {
+    /// At least two strictly increasing knot times in years.
     maturities: Vec<f64>,
+    /// One finite, positive forward variance per interval between successive knots.
     values: Vec<f64>,
   },
   /// $\xi_0(t)=\beta_0+\beta_1e^{-t/\tau}+\beta_2(t/\tau)e^{-t/\tau}$
   NelsonSiegel {
+    /// Long-end level of the initial forward variance curve.
     beta0: f64,
+    /// Loading on the short-end slope of the curve.
     beta1: f64,
+    /// Loading on the curvature term.
     beta2: f64,
+    /// Decay time of the initial forward variance curve.
     tau: f64,
   },
 }
 
 impl RBergomiXi0 {
+  /// Initial forward variance at the supplied time in years.
   pub fn value(&self, t: f64) -> f64 {
     match self {
       Self::Constant(level) => level.max(XI0_MIN),
@@ -195,6 +203,7 @@ impl RBergomiXi0 {
   }
 }
 
+/// Rough Bergomi kernel, leverage and initial forward variance.
 #[derive(Clone, Debug)]
 pub struct RBergomiParams {
   /// Hurst exponent in $(0,\frac12)$ for rough volatility.
@@ -219,6 +228,7 @@ impl RBergomiParams {
     }
   }
 
+  /// Projects each parameter onto its allowed range in place.
   pub fn project_in_place(&mut self) {
     self.hurst = self.hurst.clamp(H_MIN, H_MAX);
     self.rho = self.rho.clamp(-RHO_BOUND, RHO_BOUND);
@@ -226,15 +236,18 @@ impl RBergomiParams {
     self.xi0.project_in_place();
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self
   }
 
+  /// Number of scalar coordinates needed by the optimizer.
   pub fn flattened_len(&self) -> usize {
     3 + self.xi0.flattened_len()
   }
 
+  /// Concatenates the model parameters into optimizer coordinates.
   pub fn flatten(&self) -> Vec<f64> {
     let mut out = Vec::with_capacity(self.flattened_len());
     out.push(self.hurst);
@@ -244,6 +257,7 @@ impl RBergomiParams {
     out
   }
 
+  /// Assigns optimizer coordinates in place. Panics unless `values.len() == self.flattened_len()`.
   pub fn assign_flattened(&mut self, values: &[f64]) {
     assert_eq!(
       values.len(),
@@ -280,6 +294,7 @@ impl RBergomiParams {
   }
 }
 
+/// Market observations sharing one rough Bergomi expiry.
 #[derive(Clone, Debug)]
 pub struct RBergomiMarketSlice {
   /// Time to maturity in years.
@@ -320,6 +335,7 @@ impl RBergomiMarketSlice {
   }
 }
 
+/// Simulation settings used to compare rough Bergomi parameters on the same quotes.
 #[derive(Clone, Debug)]
 pub struct RBergomiCalibrationConfig {
   /// Monte Carlo path count per maturity in each objective evaluation.

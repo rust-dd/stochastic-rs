@@ -8,6 +8,7 @@ use super::FourierModelExt;
 /// Black–Scholes–Merton model for Fourier pricing.
 #[derive(Debug, Clone)]
 pub struct BsmFourier {
+  /// Volatility in units per square root of time.
   pub sigma: f64,
 }
 

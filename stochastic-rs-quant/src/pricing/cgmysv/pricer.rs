@@ -41,6 +41,7 @@ pub struct CgmysvPricer<S: SeedExt = Unseeded> {
 }
 
 impl<S: SeedExt> CgmysvPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> CgmysvPricer<S2> {
     CgmysvPricer {
       params: self.params,

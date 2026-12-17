@@ -27,8 +27,11 @@ pub(crate) use scale::unit_scaled;
 /// Deterministic terms of a unit-root or stationarity regression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trend {
+  /// Regression without a deterministic term.
   None,
+  /// Includes an intercept in the regression.
   Constant,
+  /// Includes both an intercept and a linear time trend.
   ConstantTrend,
 }
 
@@ -38,9 +41,13 @@ pub enum Trend {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LagSelection {
+  /// Use the specified lag order without an information criterion.
   Fixed(usize),
+  /// Akaike information criterion with a linear penalty per parameter.
   Aic,
+  /// Bayesian information criterion with a sample-size-dependent penalty.
   Bic,
+  /// Selects the lag order using the significance of the final lag.
   TStat,
 }
 

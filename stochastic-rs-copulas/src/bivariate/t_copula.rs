@@ -40,6 +40,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// take logarithms.
 const LARGE: f64 = 1e150;
 
+/// Student copula with a common scale mixture for both margins.
 #[derive(Debug, Clone)]
 pub struct TCopula {
   theta: Option<f64>,
@@ -78,11 +79,12 @@ impl TCopula {
     Self::try_new(Self::default().theta_from_tau(tau)?, nu)
   }
 
+  /// Degrees of freedom of the underlying Student distribution.
   pub fn nu(&self) -> f64 {
     self.nu
   }
 
-  /// Panics under the rule of `check_nu`: unless `0 < nu < ∞` and `nu / 2 > 0`.
+  /// Panics unless ν is finite and strictly positive and `nu / 2` remains positive.
   pub fn set_nu(&mut self, nu: f64) {
     student_t::check_nu(nu).unwrap_or_else(|e| panic!("{e}"));
     self.nu = nu;

@@ -121,7 +121,7 @@ pub struct ExerciseSchedule {
 }
 
 impl ExerciseSchedule {
-  /// Build an exercise schedule from tree levels.
+  /// Sorts the exercise levels and keeps one occurrence of each level.
   pub fn new(mut levels: Vec<usize>) -> Self {
     levels.sort_unstable();
     levels.dedup();
@@ -144,7 +144,8 @@ pub struct TreeCouponSchedule<T: RealExt> {
 }
 
 impl<T: RealExt> TreeCouponSchedule<T> {
-  /// Build a coupon schedule; levels are kept in input order.
+  /// Preserves input order. Panics unless the number of coupon levels equals the number of accrual
+  /// factors.
   pub fn new(levels: Vec<usize>, accrual_factors: Vec<T>) -> Self {
     assert_eq!(
       levels.len(),

@@ -85,8 +85,11 @@ pub struct HestonStochCorr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HestonStochCorrPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: Array1<T>,
+  /// Time-varying correlation along the path.
   pub rho: Array1<T>,
 }
 

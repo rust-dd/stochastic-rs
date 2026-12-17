@@ -62,9 +62,17 @@ impl VarianceBoundary {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Drift<T> {
+  /// Drift supplied directly in annualized units.
   Mu(T),
+  /// Drift specified directly as a net carry rate.
   CostOfCarry(T),
-  Rates { r: T, r_f: T },
+  /// Drift obtained from the domestic and foreign rates.
+  Rates {
+    /// Risk-free rate used for discounting.
+    r: T,
+    /// Foreign rate entering the FX forward.
+    r_f: T,
+  },
 }
 
 impl<T: FloatExt> Drift<T> {
@@ -91,7 +99,9 @@ impl<T: FloatExt> Drift<T> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Horizon<T> {
+  /// Stop after the specified number of arrivals.
   Events(usize),
+  /// Stop when the next arrival would pass the time horizon.
   Until(T),
 }
 
@@ -112,7 +122,9 @@ impl<T: FloatExt> Horizon<T> {
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum HoLeeDrift<T: FloatExt> {
+  /// Use the same input level across the time grid.
   Constant(T),
+  /// Computes the drift from the initial forward curve and the rate volatility.
   ForwardCurve(Fn1D<T>),
 }
 

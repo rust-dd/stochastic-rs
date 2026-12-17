@@ -34,6 +34,7 @@ pub struct EssviSlice<T: RealExt> {
 }
 
 impl<T: RealExt> EssviSlice<T> {
+  /// Uses one expiry and its ATM total variance, correlation and skew scale.
   pub fn new(maturity: T, theta: T, rho: T, psi: T) -> Self {
     Self {
       maturity,
@@ -103,6 +104,7 @@ pub struct EssviSurface<T: RealExt> {
 }
 
 impl<T: RealExt> EssviSurface<T> {
+  /// Panics unless the slices are nonempty and their maturities strictly increase.
   pub fn new(slices: Vec<EssviSlice<T>>) -> Self {
     assert!(
       !slices.is_empty(),

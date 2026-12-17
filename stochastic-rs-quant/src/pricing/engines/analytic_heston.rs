@@ -18,8 +18,11 @@ use crate::traits::TimeExt;
 /// [`PricingEngine`] pricing a European option with the semi-closed-form Heston formula.
 #[derive(Clone)]
 pub struct AnalyticHestonEngine {
+  /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,
+  /// Risk-free rate used for discounting.
   pub r: Handle<SimpleQuote<f64>>,
+  /// Continuous income yield deducted from the drift.
   pub dividend_yield: Handle<SimpleQuote<f64>>,
   pricer: HestonPricer,
   /// Relative bump used for finite-difference Greeks (default 1e-3).

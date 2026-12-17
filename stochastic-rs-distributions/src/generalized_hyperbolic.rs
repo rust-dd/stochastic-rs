@@ -80,8 +80,8 @@ pub struct GhState<T: SimdFloatExt, R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdGeneralizedHyperbolic<T> {
-  /// Construct a GH$(\lambda, \alpha, \beta, \delta, \mu)$ over an internal
-  /// GIG$(\lambda, \delta^2, \alpha^2 - \beta^2)$ clock.
+  /// Panics unless all parameters are finite, α > |β|, δ > 0 and the GIG parameters δ² and α² − β²
+  /// are finite and positive.
   pub fn new(lambda: T, alpha: T, beta: T, delta: T, mu: T) -> Self {
     assert!(
       lambda.is_finite(),

@@ -5,8 +5,10 @@ use crate::traits::RealExt;
 /// Direction for cross-currency swaps quoted in the domestic currency.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CrossCurrencySwapDirection {
+  /// Domestic cash flows are outflows and foreign cash flows are inflows.
   #[default]
   PayDomesticReceiveForeign,
+  /// Domestic cash flows are inflows and foreign cash flows are outflows.
   ReceiveDomesticPayForeign,
 }
 

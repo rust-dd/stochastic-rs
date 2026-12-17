@@ -64,9 +64,13 @@ pub struct Heston2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Heston2DPaths<T> {
+  /// Simulated state of the first asset.
   pub x1: Array1<T>,
+  /// Variance path of the first factor.
   pub v1: Array1<T>,
+  /// Simulated state of the second asset.
   pub x2: Array1<T>,
+  /// Variance path of the second factor.
   pub v2: Array1<T>,
 }
 

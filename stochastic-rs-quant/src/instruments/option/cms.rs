@@ -85,6 +85,7 @@ pub struct CmsValuation<T: RealExt> {
   /// What a CMS swaplet adds to the forward, (3.5b) or (3.6b) at the at-the-money vol; zero once
   /// the rate has fixed.
   pub convexity_adjustment: T,
+  /// Discounted value of the instrument at the valuation date.
   pub npv: T,
 }
 

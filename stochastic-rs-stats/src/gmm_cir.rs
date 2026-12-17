@@ -45,11 +45,15 @@ use crate::traits::FloatExt;
 /// The two-step GMM fit of the CIR process, in [`Cir`]'s names: `theta` the speed, `mu` the level.
 #[derive(Debug, Clone)]
 pub struct GmmCirFit {
+  /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,
+  /// Long-run level of the fitted process.
   pub mu: f64,
+  /// Volatility in units per square root of time.
   pub sigma: f64,
   /// Hansen's over-identification statistic, `χ²₁` under the model.
   pub j_stat: f64,
+  /// Tail probability of the overidentifying restrictions statistic.
   pub j_pvalue: f64,
   /// Iterations of both stages' simplexes, the polishes and the refits at `θ → 0`.
   pub iterations: usize,

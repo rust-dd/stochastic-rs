@@ -193,8 +193,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     )
   }
 
-  /// Override the protection-integral granularity. Smaller values approach the
-  /// ISDA daily integration; larger values trade accuracy for speed.
+  /// Sets the spacing of the protection-leg integration grid. Panics unless `days >= 1`.
   pub fn with_integration_step(mut self, days: i64) -> Self {
     assert!(days >= 1, "integration step must be at least 1 day");
     self.integration_step_days = days;

@@ -18,15 +18,20 @@ pub trait MultivariateExt {
   where
     Self: Sized;
 
+  /// Estimates dependence from one observation per row.
   fn fit(&mut self, x: ndarray::ArrayView2<f64>) -> Result<(), CopulaError>;
 
+  /// Checks whether the fitted copula can evaluate the supplied observations.
   fn check_fit(&self, x: ndarray::ArrayView2<f64>) -> Result<(), CopulaError>;
 
+  /// Joint density for each row of marginal probabilities.
   fn pdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError>;
 
+  /// Natural logarithm of the joint density on the unit cube.
   fn log_pdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
     Ok(self.pdf(x)?.ln())
   }
 
+  /// Joint cumulative probability for each row of marginal probabilities.
   fn cdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError>;
 }

@@ -127,11 +127,15 @@ impl ToShortRateModel for Calibrated<BlackKarasinskiParams> {
 /// Black–Karasinski `(a, σ)` of `d ln r = a (ln θ − ln r) dt + σ dW` against a swaption grid.
 #[derive(Debug, Clone)]
 pub struct BlackKarasinskiSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
+  /// Principal used to scale the cash flows.
   pub notional: f64,
   /// Tree levels per year.
   pub steps_per_year: usize,
+  /// Model parameters used to start the tree calibration.
   pub start: BlackKarasinskiParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
@@ -159,6 +163,7 @@ impl<'a> BlackKarasinskiSwaptionCalibrator<'a> {
     }
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -268,10 +273,15 @@ impl CostFunction for BlackKarasinskiCost {
 /// G2++ `(a, b, σ, η, ρ)` and the shift `phi` the fit prices on and keeps fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct G2ppParams {
+  /// Reversion speed of the first Gaussian factor.
   pub mean_reversion_x: f64,
+  /// Reversion speed of the second Gaussian factor.
   pub mean_reversion_y: f64,
+  /// Volatility of the first Gaussian factor.
   pub sigma_x: f64,
+  /// Volatility of the second Gaussian factor.
   pub sigma_y: f64,
+  /// Correlation between the driving innovations.
   pub rho: f64,
   /// Constant shift φ with both factors started at zero; fixed during the fit.
   pub phi: f64,
@@ -301,9 +311,13 @@ impl ToShortRateModel for Calibrated<G2ppParams> {
 /// G2++ `(a, b, σ, η, ρ)` against a swaption grid priced by Brigo & Mercurio's exact European.
 #[derive(Debug, Clone)]
 pub struct G2ppSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
+  /// Principal used to scale the cash flows.
   pub notional: f64,
+  /// Model parameters used to start the tree calibration.
   pub start: G2ppParams,
   /// Nelder–Mead: `max_iterations` (default 1000), `tolerance` its relative spread; pull
   /// `(a, b, σ, η, ρ)`, and `patience` is `Unsupported`.
@@ -329,6 +343,7 @@ impl<'a> G2ppSwaptionCalibrator<'a> {
     }
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

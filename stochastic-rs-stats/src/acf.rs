@@ -120,6 +120,7 @@ pub struct LjungBoxTest {
   pub statistic: f64,
   /// p-value under the chi-square(`df`) asymptotic null (upper-tail survival function).
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the no-autocorrelation null is rejected at `alpha`.
   pub rejects_null: bool,

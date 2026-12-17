@@ -57,6 +57,7 @@ impl Default for Dfa {
 }
 
 impl Dfa {
+  /// Fits a polynomial of the given order to remove the trend in each window.
   #[must_use]
   pub fn new(order: usize) -> Self {
     Self {

@@ -93,6 +93,7 @@ impl<T: FloatExt, S: SeedExt, B> TengScp<T, S, B> {
     self.kappa + self.sigma * self.sigma
   }
 
+  /// Adjusted long-run level of the correlation process.
   pub fn mu_star(&self) -> T {
     self.kappa * self.mu / self.kappa_star()
   }

@@ -32,9 +32,13 @@ pub use monte_carlo::McBarrierPricer;
 /// Barrier type for single-barrier options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarrierType {
+  /// Activated by reaching the upper barrier.
   UpAndIn,
+  /// Cancelled by reaching the upper barrier.
   UpAndOut,
+  /// Activated by reaching the lower barrier.
   DownAndIn,
+  /// Cancelled by reaching the lower barrier.
   DownAndOut,
 }
 

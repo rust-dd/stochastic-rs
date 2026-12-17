@@ -83,16 +83,19 @@ impl Default for ParticleMethod {
 }
 
 impl<S: SeedExt> ParticleMethod<S> {
+  /// Sets the particle count in the conditional variance estimate.
   pub fn with_particles(mut self, n_particles: usize) -> Self {
     self.n_particles = n_particles;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps_per_year: usize) -> Self {
     self.steps_per_year = steps_per_year;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> ParticleMethod<S2> {
     ParticleMethod {
       n_particles: self.n_particles,
@@ -103,11 +106,13 @@ impl<S: SeedExt> ParticleMethod<S> {
     }
   }
 
+  /// Scales the bandwidth used to smooth the particle estimate.
   pub fn with_bandwidth_factor(mut self, factor: f64) -> Self {
     self.bandwidth_factor = factor;
     self
   }
 
+  /// Sets the minimum time entering the bandwidth rule.
   pub fn with_bandwidth_t_min(mut self, t_min: f64) -> Self {
     self.bandwidth_t_min = t_min;
     self
@@ -149,7 +154,9 @@ impl<S: SeedExt> ParticleMethod<S> {
 /// particles the surface was read off, so the target grid prices without a second simulation.
 #[derive(Clone, Debug)]
 pub struct ParticleCalibration {
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
+  /// Simulated spot prices of the particles at each requested snapshot maturity.
   pub snapshots: Vec<Array1<f64>>,
 }
 

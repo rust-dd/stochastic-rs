@@ -5,15 +5,36 @@ use crate::traits::FloatExt;
 #[non_exhaustive]
 pub enum MtPayoff<T: FloatExt> {
   /// Vanilla call `(S^{asset}_T − K)₊`.
-  Call { asset: usize, strike: T },
+  Call {
+    /// Zero-based index of the underlying in the joint path.
+    asset: usize,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Vanilla put `(K − S^{asset}_T)₊`.
-  Put { asset: usize, strike: T },
+  Put {
+    /// Zero-based index of the underlying in the joint path.
+    asset: usize,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Digital put on 2 assets: `1(0≤S₁≤K₁)·1(0≤S₂≤K₂)`.
-  DigitalPut2D { strikes: [T; 2] },
+  DigitalPut2D {
+    /// Exercise levels in the same order as the quoted instruments.
+    strikes: [T; 2],
+  },
   /// Basket call `(Σ wᵢ Sᵢ − K)₊`.
-  BasketCall { weights: Vec<T>, strike: T },
+  BasketCall {
+    /// Contributions of the individual assets to the basket.
+    weights: Vec<T>,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Worst-of put `(K − min Sᵢ)₊`.
-  WorstOfPut { strike: T },
+  WorstOfPut {
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
 }
 
 impl<T: FloatExt> MtPayoff<T> {

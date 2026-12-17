@@ -28,6 +28,7 @@ pub(super) const OBSERVABLES: usize = 4;
 pub struct HestonModel {
   /// Initial underlying price.
   pub s: f64,
+  /// Model parameters associated with this evaluation.
   pub params: HestonParams,
   /// Continuously compounded risk-free rate.
   pub risk_free_rate: f64,
@@ -75,6 +76,7 @@ impl Default for HestonMalliavinConfig {
 }
 
 impl<S: SeedExt> HestonMalliavinConfig<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinConfig<S2> {
     HestonMalliavinConfig {
       paths: self.paths,

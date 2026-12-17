@@ -26,8 +26,8 @@ pub struct CallableBondSpec<T: RealExt> {
 }
 
 impl<T: RealExt> CallableBondSpec<T> {
-  /// Straight coupon bond; add the embedded options with
-  /// [`with_calls`](Self::with_calls) and [`with_puts`](Self::with_puts).
+  /// Straight bond before adding exercise rights. Panics unless coupon times are nonempty,
+  /// positive and strictly increasing.
   pub fn new(face: T, coupon_rate: T, coupon_times: Vec<T>) -> Self {
     assert!(
       !coupon_times.is_empty(),
@@ -68,9 +68,13 @@ impl<T: RealExt> CallableBondSpec<T> {
 /// puts-only minus straight, and `price` carries both schedules.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CallableBondPrice<T> {
+  /// Bond price after accounting for the embedded exercise rights.
   pub price: T,
+  /// Value of the same bond without embedded exercise rights.
   pub straight_price: T,
+  /// Value of the issuer's right to redeem early.
   pub call_value: T,
+  /// Value of the holder's right to redeem early.
   pub put_value: T,
 }
 

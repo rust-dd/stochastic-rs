@@ -29,8 +29,11 @@ pub enum TrsDirection {
 /// Schedule entry: accrual end time (in years) and day-count fraction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TrsPeriod<T: RealExt> {
+  /// End of the financing period in years.
   pub end_time: T,
+  /// Year fraction used to convert a quoted rate to a cash amount.
   pub accrual: T,
+  /// Annualized financing rate applied to the notional.
   pub funding_rate: T,
 }
 
@@ -38,6 +41,7 @@ pub struct TrsPeriod<T: RealExt> {
 /// grows at `equity_drift_rate` in expectation, so the dividend yield is not an input.
 #[derive(Debug, Clone)]
 pub struct TotalReturnSwap<T: RealExt> {
+  /// Principal used to scale the cash flows.
   pub notional: T,
   /// Spot price of the reference asset.
   pub s: T,
@@ -48,6 +52,7 @@ pub struct TotalReturnSwap<T: RealExt> {
   pub schedule: Vec<TrsPeriod<T>>,
   /// Spread paid on top of the funding rate.
   pub spread: T,
+  /// Determines which leg the position receives.
   pub direction: TrsDirection,
 }
 

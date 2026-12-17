@@ -134,11 +134,17 @@ pub struct LogRealizedVarianceQmlDiagnostics {
 /// Structural-bound proximity flags in natural parameter coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LogRealizedVarianceParameterBoundaryFlags {
+  /// Whether the fitted `mu` reached its lower search bound.
   pub mu_at_lower_bound: bool,
+  /// Whether the fitted `mu` reached its upper search bound.
   pub mu_at_upper_bound: bool,
+  /// Whether the fitted `phi` reached its lower search bound.
   pub phi_at_lower_bound: bool,
+  /// Whether the fitted `phi` reached its upper search bound.
   pub phi_at_upper_bound: bool,
+  /// Whether the fitted `q` reached its lower search bound.
   pub q_at_lower_bound: bool,
+  /// Whether the fitted `q` reached its upper search bound.
   pub q_at_upper_bound: bool,
 }
 

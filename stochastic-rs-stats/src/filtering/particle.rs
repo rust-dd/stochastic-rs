@@ -53,11 +53,17 @@ where
   F: Fn(ArrayView1<f64>, &mut SimdRng) -> Array1<f64>,
   G: Fn(ArrayView1<f64>, ArrayView1<f64>) -> f64,
 {
+  /// Current support points of the empirical state distribution.
   pub particles: Array2<f64>,
+  /// Particle importance weights stored in log space.
   pub log_weights: Array1<f64>,
+  /// State evolution rule between observations.
   pub transition: F,
+  /// Log likelihood of an observation conditional on a particle.
   pub log_observation_lik: G,
+  /// Method for drawing the next particle population from the current weights.
   pub resampling: ResamplingScheme,
+  /// Effective sample size threshold for triggering resampling.
   pub effective_threshold: f64,
   rng: SimdRng,
 }

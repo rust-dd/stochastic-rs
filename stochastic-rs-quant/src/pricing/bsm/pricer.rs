@@ -7,6 +7,7 @@ use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::VanillaEuropeanCall;
 
+/// Cost-of-carry convention for converting rates into the asset drift.
 #[derive(Default, Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum BsmCoc {

@@ -27,6 +27,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Extreme-value family with upper-tail dependence for θ > 1.
 #[derive(Debug, Clone, Default)]
 pub struct Gumbel {
   theta: Option<f64>,

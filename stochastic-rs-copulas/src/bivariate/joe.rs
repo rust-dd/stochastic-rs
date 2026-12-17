@@ -34,6 +34,7 @@ use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::invert_tau;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Archimedean family with upper-tail dependence and independence at θ = 1.
 #[derive(Debug, Clone, Default)]
 pub struct Joe {
   theta: Option<f64>,

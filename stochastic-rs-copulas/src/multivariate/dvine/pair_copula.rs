@@ -53,9 +53,19 @@ pub enum PairCopula {
     nu: f64,
   },
   /// BB1 (Clayton–Gumbel) copula — see [`crate::bivariate::bb1::Bb1`].
-  Bb1 { theta: f64, delta: f64 },
+  Bb1 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
   /// BB7 (Joe–Clayton) copula — see [`crate::bivariate::bb7::Bb7`].
-  Bb7 { theta: f64, delta: f64 },
+  Bb7 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
 }
 
 impl PairCopula {

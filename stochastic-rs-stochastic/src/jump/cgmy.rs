@@ -40,6 +40,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Tempered stable jumps with distinct exponential damping on the two tails.
 #[derive(Debug, Clone)]
 pub struct Cgmy<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Overall jump intensity scale C > 0

@@ -143,6 +143,7 @@ impl HkdeFourier {
     Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HkdeParams {
     self.params
   }
@@ -293,6 +294,7 @@ impl BatesFourier {
     Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> SvjParams {
     self.params
   }

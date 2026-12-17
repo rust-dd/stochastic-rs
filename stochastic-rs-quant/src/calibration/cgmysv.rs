@@ -51,6 +51,7 @@ pub struct CgmysvCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from (0.5, 20, 5, 1, 0.05, 0.3, −1, 0.01); a start is clamped to the bounds.
   pub start: Option<CgmysvParams>,
@@ -72,14 +73,17 @@ impl CgmysvCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -91,6 +95,7 @@ impl CgmysvCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

@@ -59,10 +59,12 @@ impl GaussianKde {
     Self::new(data, bandwidth)
   }
 
+  /// Smoothing scale in the units of the observations.
   pub fn bandwidth(&self) -> f64 {
     self.bandwidth
   }
 
+  /// Kernel density estimate at the query point.
   pub fn evaluate(&self, x: f64) -> f64 {
     let norm = 1.0 / (self.bandwidth * (2.0 * PI).sqrt());
     let sum: f64 = self

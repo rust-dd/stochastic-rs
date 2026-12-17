@@ -25,8 +25,7 @@ pub struct TransitionMatrix<T: RealExt> {
 }
 
 impl<T: RealExt> TransitionMatrix<T> {
-  /// Build from a row-stochastic matrix. The last state is treated as the
-  /// absorbing default state.
+  /// The last state represents default. Panics unless the transition matrix is square.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
     assert_eq!(rows, cols, "transition matrix must be square");
@@ -97,8 +96,7 @@ pub struct GeneratorMatrix<T: RealExt> {
 }
 
 impl<T: RealExt> GeneratorMatrix<T> {
-  /// Wrap an existing generator matrix. Rows must sum to zero, off-diagonal
-  /// entries are non-negative, and diagonal entries are non-positive.
+  /// Wraps a continuous-time generator. Panics unless the matrix is square.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
     assert_eq!(rows, cols, "generator matrix must be square");

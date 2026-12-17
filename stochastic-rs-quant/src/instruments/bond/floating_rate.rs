@@ -27,7 +27,7 @@ pub struct FloatingRateBond<T: RealExt> {
 }
 
 impl<T: RealExt> FloatingRateBond<T> {
-  /// Build a floating-rate note from a schedule.
+  /// Panics unless the floating leg has at least one accrual period.
   pub fn new(
     schedule: &crate::calendar::Schedule,
     face_value: T,

@@ -87,6 +87,7 @@ impl Default for CarrMadanPricer {
 }
 
 impl CarrMadanPricer {
+  /// Sets the Fourier grid size and damping. Panics unless `n` is a power of two.
   pub fn new(n: usize, alpha: f64) -> Self {
     assert!(
       n.is_power_of_two(),

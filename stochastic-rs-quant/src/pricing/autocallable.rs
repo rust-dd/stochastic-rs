@@ -63,6 +63,7 @@ impl AutocallablePricer {
 }
 
 impl<S: SeedExt> AutocallablePricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> AutocallablePricer<S2> {
     AutocallablePricer {
       sigma: self.sigma,

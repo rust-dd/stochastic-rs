@@ -76,8 +76,11 @@ pub struct DoubleHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DoubleHestonPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Variance path of the first factor.
   pub v1: Array1<T>,
+  /// Variance path of the second factor.
   pub v2: Array1<T>,
 }
 

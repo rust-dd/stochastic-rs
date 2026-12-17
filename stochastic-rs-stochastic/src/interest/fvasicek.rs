@@ -21,6 +21,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Short rate driven by fractional Gaussian increments.
 #[derive(Debug, Clone)]
 pub struct Fvasicek<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent controlling roughness and long-memory.

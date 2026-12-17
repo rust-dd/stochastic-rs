@@ -20,6 +20,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian short rate with time-dependent drift and no mean reversion.
 #[derive(Debug, Clone)]
 pub struct HoLee<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// The module header's θ(t): a constant, or read off the forward curve.

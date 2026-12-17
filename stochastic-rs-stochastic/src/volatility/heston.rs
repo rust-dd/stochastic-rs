@@ -26,6 +26,7 @@ pub use scheme::AndersenQe;
 pub use scheme::Euler;
 pub use scheme::HestonScheme;
 
+/// Asset and square-root variance driven by correlated Brownian motions.
 #[derive(Debug, Clone)]
 pub struct Heston<T: FloatExt, Sch: HestonScheme = Euler, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial spot.

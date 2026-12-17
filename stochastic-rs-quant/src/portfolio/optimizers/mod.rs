@@ -52,7 +52,9 @@ use crate::portfolio::types::empty_result;
 /// monthly, 365 calendar, 8760 hourly), `lambda` (default 10) weights the target term `λ(R − R*)²`.
 #[derive(Clone, Debug)]
 pub struct OptimizerConfig {
+  /// Number of observations used to annualize the statistic.
   pub periods_per_year: f64,
+  /// Risk penalty applied when balancing return against variance.
   pub lambda: f64,
 }
 

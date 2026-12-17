@@ -39,6 +39,7 @@ pub struct AndersonDarlingTest {
   pub statistic: f64,
   /// Stephens' (1986) p-value of `adjusted_statistic`, `3.7e-24` from 10 on.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether normality is rejected at `alpha`.
   pub rejects_null: bool,

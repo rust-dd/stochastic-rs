@@ -107,7 +107,10 @@ pub enum HurstDiagnostic<T: FloatExt> {
   },
   /// The fractal dimension `D` behind `H = 2 − D`, from [`crate::fractal_dim::Higuchi`] or
   /// [`crate::fractal_dim::Variogram`] through [`HurstEstimator`].
-  FractalDim { d: T },
+  FractalDim {
+    /// Estimated fractal dimension used to infer roughness.
+    d: T,
+  },
   /// No diagnostic available.
   None,
 }

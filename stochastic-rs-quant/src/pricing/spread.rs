@@ -186,6 +186,7 @@ impl McSpreadPricer {
 }
 
 impl<S: SeedExt> McSpreadPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McSpreadPricer<S2> {
     McSpreadPricer {
       sigma1: self.sigma1,

@@ -55,6 +55,7 @@ pub struct LoMacKinlayTest {
   pub statistic: f64,
   /// Two-sided p-value $2\Phi(-|M_2|)$.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the random-walk null is rejected at `alpha` by the robust statistic.
   pub rejects_null: bool,

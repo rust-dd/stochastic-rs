@@ -97,6 +97,7 @@ where
   /// Hurst parameters for fractional noise, one per dimension.
   /// Required when `noise` is [`NoiseModel::Fractional`], ignored otherwise.
   pub hursts: Option<Array1<T>>,
+  /// Sampling device selected for this process.
   pub backend: B,
 }
 

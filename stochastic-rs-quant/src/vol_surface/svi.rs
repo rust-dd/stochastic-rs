@@ -41,6 +41,7 @@ pub struct SviRawParams<T: RealExt> {
 }
 
 impl<T: RealExt> SviRawParams<T> {
+  /// Uses the raw five-parameter SVI representation of total variance.
   pub fn new(a: T, b: T, rho: T, m: T, sigma: T) -> Self {
     Self {
       a,

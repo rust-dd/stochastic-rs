@@ -48,6 +48,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// `1 − τ < 2⁻⁵⁴`.
 const THETA_BRACKET: (f64, f64) = (1e-4, 1e17);
 
+/// Extreme-value dependence with a negative logistic Pickands function.
 #[derive(Debug, Clone, Default)]
 pub struct Galambos {
   theta: Option<f64>,

@@ -104,8 +104,8 @@ impl<T: SimdFloatExt, G: Rng + ?Sized> TruncatedGammaSource<T> for AnyRng<'_, G>
 }
 
 impl<T: SimdFloatExt> SimdTruncatedGamma<T> {
-  /// The base [`SimdGamma`] `Gamma(alpha, scale)`, both > 0, renormalised on `[lower, upper]`,
-  /// `0 ≤ lower < upper`.
+  /// Conditional gamma law. Panics unless shape and scale are finite and positive and `0 ≤ lower <
+  /// upper`.
   pub fn new(alpha: T, scale: T, lower: T, upper: T) -> Self {
     assert!(
       alpha.is_finite(),

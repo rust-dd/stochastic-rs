@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Diffusion with a bounded restoring drift and a hyperbolic stationary law.
 #[derive(Debug, Clone)]
 pub struct Hyperbolic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Restoring-force strength κ in the drift `-κX_t/√(1+X_t²)`: a bounded pull toward 0, not a

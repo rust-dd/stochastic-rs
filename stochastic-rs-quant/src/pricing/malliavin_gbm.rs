@@ -162,6 +162,7 @@ impl GbmMalliavinPricer {
 }
 
 impl<S: SeedExt> GbmMalliavinPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> GbmMalliavinPricer<S2> {
     GbmMalliavinPricer {
       sigma: self.sigma,
@@ -172,6 +173,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     }
   }
 
+  /// Annualized volatility in decimal units.
   pub fn sigma(&self) -> f64 {
     self.sigma
   }

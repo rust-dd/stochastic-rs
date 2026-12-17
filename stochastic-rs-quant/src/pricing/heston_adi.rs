@@ -72,6 +72,7 @@ impl HestonAdiPricer {
     }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HestonParams {
     self.params
   }

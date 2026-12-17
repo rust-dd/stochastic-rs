@@ -28,6 +28,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Geometric Brownian motion with a lognormal marginal law.
 #[derive(Debug, Clone)]
 pub struct Gbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ: the rate `S_t` grows at in expectation, not a long-run

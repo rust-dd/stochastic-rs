@@ -75,10 +75,12 @@ impl HestonPricer {
     self
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HestonParams {
     self.params
   }
 
+  /// Volatility risk premium used to change the variance drift.
   pub fn vol_risk_premium(&self) -> f64 {
     self.lambda
   }

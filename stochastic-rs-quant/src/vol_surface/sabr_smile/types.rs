@@ -1,5 +1,6 @@
 use crate::QuantError;
 
+/// ATM volatility and 25-delta risk reversal and butterfly spreads for one FX expiry.
 #[derive(Clone, Copy, Debug)]
 pub struct SabrSmileQuotes {
   /// Time to maturity in years.
@@ -50,10 +51,15 @@ impl SabrSmileQuotes {
 /// butterfly call/put pairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SmileStrikes {
+  /// Strike corresponding to the chosen at-the-money convention.
   pub k_atm: f64,
+  /// Call strike used for the risk reversal.
   pub k_rr_call: f64,
+  /// Put strike used for the risk reversal.
   pub k_rr_put: f64,
+  /// Call strike used for the butterfly quote.
   pub k_bf_call: f64,
+  /// Put strike used for the butterfly quote.
   pub k_bf_put: f64,
 }
 
@@ -62,10 +68,13 @@ pub struct SmileStrikes {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SmileFit {
+  /// Exercise levels in the same order as the quoted instruments.
   pub strikes: SmileStrikes,
+  /// Value of the calibration criterion at the selected smile.
   pub objective: f64,
 }
 
+/// Fits the FX smile while solving for strikes from the quoted deltas.
 #[derive(Clone, Debug)]
 pub struct SabrSmileCalibrator {
   /// Spot FX rate.
@@ -131,14 +140,17 @@ impl SabrSmileCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Domestic rate used to discount the option payoff.
   pub fn r_d(&self) -> f64 {
     self.r_d
   }
 
+  /// Foreign rate entering the FX forward.
   pub fn r_f(&self) -> f64 {
     self.r_f
   }
@@ -156,8 +168,7 @@ impl SabrSmileCalibrator {
     self
   }
 
-  /// Bounds for `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]` in place of `(s · 0.5, s · 2.0)`, for penny FX,
-  /// deep out-of-the-money commodities or any non-multiplicative regime.
+  /// Limits the wing strikes during calibration. Panics unless `0 < lo < hi`.
   pub fn with_strike_bounds(mut self, lo: f64, hi: f64) -> Self {
     assert!(
       lo > 0.0 && hi > lo,
@@ -168,7 +179,7 @@ impl SabrSmileCalibrator {
     self
   }
 
-  /// Override the success tolerance applied to the final objective.
+  /// Sets the objective threshold for convergence. Panics unless `tol >= 0`.
   pub fn with_success_tol(mut self, tol: f64) -> Self {
     assert!(tol >= 0.0, "success_tol must be >= 0");
     self.success_tol = tol;

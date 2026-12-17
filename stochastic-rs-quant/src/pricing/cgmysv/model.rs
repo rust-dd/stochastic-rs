@@ -45,6 +45,7 @@ pub struct CgmysvParams {
 /// the time `E[e^{L_t}]` turns infinite on.
 #[derive(Debug, Clone)]
 pub struct CgmysvModel {
+  /// Model parameters associated with this evaluation.
   pub params: CgmysvParams,
 }
 

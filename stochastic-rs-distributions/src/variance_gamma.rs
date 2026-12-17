@@ -72,8 +72,8 @@ pub struct VgState<T: SimdFloatExt, R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdVarianceGamma<T> {
-  /// Construct a VG$(\sigma, \nu, \theta, \mu)$ over an internal gamma
-  /// subordinator with shape $1/\nu$ and scale $\nu$.
+  /// Panics unless all parameters are finite, σ and ν are positive and the gamma shape `1 / ν` is
+  /// finite.
   pub fn new(sigma: T, nu: T, theta: T, mu: T) -> Self {
     assert!(
       sigma.is_finite(),

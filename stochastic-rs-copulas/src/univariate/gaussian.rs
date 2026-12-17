@@ -73,18 +73,22 @@ impl GaussianUnivariate {
     })
   }
 
+  /// Location of the Gaussian margin.
   pub fn mu(&self) -> f64 {
     self.mu
   }
 
+  /// Standard deviation in the same units as the observations.
   pub fn sigma(&self) -> f64 {
     self.sigma
   }
 
+  /// Gaussian probability at or below the supplied observation.
   pub fn cdf(&self, x: f64) -> f64 {
     norm_cdf((x - self.mu) / self.sigma)
   }
 
+  /// Gaussian density in the original measurement units.
   pub fn pdf(&self, x: f64) -> f64 {
     norm_pdf((x - self.mu) / self.sigma) / self.sigma
   }

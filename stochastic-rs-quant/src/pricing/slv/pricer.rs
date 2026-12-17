@@ -70,16 +70,19 @@ impl HestonSlvPricer {
 }
 
 impl<S: SeedExt> HestonSlvPricer<S> {
+  /// Sets the number of simulated paths per price estimate.
   pub fn with_paths(mut self, n: usize) -> Self {
     self.n_paths = n;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, n: usize) -> Self {
     self.steps_per_year = n;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonSlvPricer<S2> {
     HestonSlvPricer {
       params: self.params,

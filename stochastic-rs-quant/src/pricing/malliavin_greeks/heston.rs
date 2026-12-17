@@ -70,6 +70,7 @@ impl HestonMalliavinGreeks {
 }
 
 impl<S: SeedExt> HestonMalliavinGreeks<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinGreeks<S2> {
     HestonMalliavinGreeks {
       s: self.s,
