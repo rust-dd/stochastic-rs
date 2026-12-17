@@ -323,21 +323,13 @@ impl<T: SimdFloatExt> SimdTruncatedGamma<T> {
   }
 
   pub(super) fn direct_quantile(&self, p: f64) -> Option<f64> {
-    if !(0.0..=1.0).contains(&p) {
-      return Some(f64::NAN);
-    }
-    let (lo, up) = (self.lower.to_f64()?, self.upper.to_f64()?);
-    if p == 0.0 {
-      return Some(lo);
-    }
-    if p == 1.0 {
-      return Some(up);
-    }
-    let x = match self.analytics()? {
-      Model::Full(t) => self.located(t.quantile(p)),
-      Model::Local(l) => l.quantile(p),
-    };
-    Some(x.clamp(lo, up))
+    super::quantile(p, self.lower, self.upper, |lo, up| {
+      let x = match self.analytics()? {
+        Model::Full(t) => self.located(t.quantile(p)),
+        Model::Local(l) => l.quantile(p),
+      };
+      Some(x.clamp(lo, up))
+    })
   }
 
   /// Out of line, so the rejection loop stays lean; clamped to the support as `quantile` is, since

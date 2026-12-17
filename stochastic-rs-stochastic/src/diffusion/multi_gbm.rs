@@ -245,9 +245,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> [Array1<T>; 4] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -283,72 +281,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine for up to four assets, stepped in one kernel under their Cholesky
-  /// factor; a larger basket needs more shocks than a launch has and stays on the host sampler.
-  fn sample(&self) -> Array2<T> {
-    if self.device_ready() {
-      slots_to_matrix(
-        self.backend.system_sample(&MultiGbmLaunch(self)),
-        self.assets(),
-      )
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      let k = self.assets();
-      self
-        .backend
-        .system_paths_map(&MultiGbmLaunch(self), m, |slots| {
-          f(&slots_to_matrix(slots.clone(), k))
-        })
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.device_ready() {
-      let k = self.assets();
-      self
-        .backend
-        .system_paths(&MultiGbmLaunch(self), m)
-        .into_iter()
-        .map(|slots| slots_to_matrix(slots, k))
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let slots = self.backend.try_system_sample(&MultiGbmLaunch(self))?;
-      Ok(slots_to_matrix(slots, self.assets()))
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let k = self.assets();
-      Ok(
-        self
-          .backend
-          .try_system_paths(&MultiGbmLaunch(self), m)?
-          .into_iter()
-          .map(|slots| slots_to_matrix(slots, k))
-          .collect(),
-      )
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  projected_sampling!(MultiGbmLaunch, |p, slots| crate::euler::slots_to_matrix(
+    slots,
+    p.assets()
+  ));
 
   /// What a device runs here: at most as many assets as a
   /// launch has state slots and shocks; a wider basket stays on the host.
@@ -356,17 +292,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     (!(self.assets() <= crate::euler::CORRELATED_STREAMS))
       .then_some("more assets than a launch has state slots and shocks")
   }
-}
-
-/// The first `k` of the engine's four slots as the `k × n` matrix the process
-/// reports; the padded slots are dropped.
-fn slots_to_matrix<T: FloatExt>(slots: [Array1<T>; 4], k: usize) -> Array2<T> {
-  let n = slots[0].len();
-  let mut out = Array2::<T>::zeros((k, n));
-  for (i, row) in slots.iter().take(k).enumerate() {
-    out.row_mut(i).assign(row);
-  }
-  out
 }
 
 /// Reusable [`MultiGbm`] sampling state with a derived seed, so parallel

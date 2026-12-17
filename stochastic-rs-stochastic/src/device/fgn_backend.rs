@@ -184,75 +184,46 @@ impl<T: FloatExt> FgnBackend<T> for Cpu {
   }
 }
 
-/// Owns rows returned by the CUDA sampler, using the caller's seed source.
 #[cfg(feature = "cuda")]
-macro_rules! gpu_backend_owning {
-  ($sampler:ident, $scalar:ty) => {
-    fn try_generate<S: SeedExt, S2: SeedExt>(
-      &self,
-      fgn: &Fgn<$scalar, S, Self>,
-      seed: &S2,
-    ) -> Result<Array1<$scalar>, DeviceError> {
-      Ok(fgn.$sampler(1, seed, self)?.row(0).to_owned())
-    }
+impl<T: crate::noise::fgn::cuda::sampler::Precision> FgnBackend<T> for Cuda {
+  fn try_generate<S: SeedExt, S2: SeedExt>(
+    &self,
+    fgn: &Fgn<T, S, Self>,
+    seed: &S2,
+  ) -> Result<Array1<T>, DeviceError> {
+    Ok(
+      fgn
+        .sample_cuda_impl(1, seed, self)?
+        .index_axis_move(ndarray::Axis(0), 0),
+    )
+  }
 
-    fn try_generate_batch<S: SeedExt, S2: SeedExt>(
-      &self,
-      fgn: &Fgn<$scalar, S, Self>,
-      m: usize,
-      seed: &S2,
-    ) -> Result<Vec<Array1<$scalar>>, DeviceError> {
-      Ok(
-        fgn
-          .$sampler(m, seed, self)?
-          .outer_iter()
-          .map(|row| row.to_owned())
-          .collect(),
-      )
-    }
-  };
+  fn try_generate_batch<S: SeedExt, S2: SeedExt>(
+    &self,
+    fgn: &Fgn<T, S, Self>,
+    m: usize,
+    seed: &S2,
+  ) -> Result<Vec<Array1<T>>, DeviceError> {
+    Ok(
+      fgn
+        .sample_cuda_impl(m, seed, self)?
+        .outer_iter()
+        .map(|row| row.to_owned())
+        .collect(),
+    )
+  }
+
+  fn try_generate_map<S: SeedExt, S2: SeedExt, R: Send>(
+    &self,
+    fgn: &Fgn<T, S, Self>,
+    m: usize,
+    seed: &S2,
+    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
+  ) -> Result<Vec<R>, DeviceError> {
+    let batch = fgn.sample_cuda_impl(m, seed, self)?;
+    Ok(batch.outer_iter().into_par_iter().map(&f).collect())
+  }
 }
-
-/// An [`FgnBackend`] impl for a GPU marker behind a bus, gated on its cfg: the map form walks the
-/// rows of the batch once it is in host memory, which saves the default's copy per row.
-macro_rules! gpu_backend {
-  ($cfg:meta, $marker:ident => $sampler:ident, $($scalar:ty),+) => {
-    $(
-      #[cfg($cfg)]
-      impl FgnBackend<$scalar> for $marker {
-        gpu_backend_owning!($sampler, $scalar);
-
-        fn try_generate_map<S: SeedExt, S2: SeedExt, R: Send>(
-          &self,
-          fgn: &Fgn<$scalar, S, Self>,
-          m: usize,
-          seed: &S2,
-          f: impl Fn(ndarray::ArrayView1<$scalar>) -> R + Sync,
-        ) -> Result<Vec<R>, DeviceError> {
-          use rayon::prelude::*;
-          let batch = fgn.$sampler(m, seed, self)?;
-          // The rows are read where the device's block lies; owning them first costs a copy each.
-          Ok(match batch.as_slice() {
-            Some(flat) => flat
-              .par_chunks(fgn.n().max(1))
-              .map(|row| f(ndarray::ArrayView1::from(row)))
-              .collect(),
-            None => batch
-              .outer_iter()
-              .collect::<Vec<_>>()
-              .into_par_iter()
-              .map(&f)
-              .collect(),
-          })
-        }
-      }
-    )+
-  };
-}
-
-// Each device implements the capability for the scalars its kernels compute in, so `Fgn<f64>` on
-// `Metal` is a compile error, not an `f32` computation behind an `f64` type.
-gpu_backend!(feature = "cuda", Cuda => sample_cuda_impl, f32, f64);
 
 /// Owned rows copy from shared Metal storage; map callbacks borrow it. Best effort, as on `Cuda`:
 /// one seed gives one batch, but identical bits across drivers, devices or runs are not promised.

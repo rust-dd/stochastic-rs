@@ -267,15 +267,15 @@ impl<T: FloatExt> TerminalSampler<T> for GbmSampler<T> {
   fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
     let drift = T::splat(self.drift_scale);
     let sigma = T::splat(self.diff_scale);
-    normal_terminals(
+    let tail = normal_terminals(
       &mut self.normal,
       self.n - 1,
-      len / 8,
+      len,
       self.x0,
       |x, z| x + drift * x + sigma * x * z,
       &mut emit,
     );
-    terminal_tail(self, len % 8, emit, |path| *path.last().unwrap());
+    terminal_tail(self, tail, emit, |path| *path.last().unwrap());
   }
 }
 

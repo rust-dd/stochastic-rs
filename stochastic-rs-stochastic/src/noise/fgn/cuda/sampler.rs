@@ -1,34 +1,23 @@
-use std::any::TypeId;
 use std::sync::Arc;
+use std::time::Instant;
 
 use cudarc::driver::*;
 use ndarray::Array2;
+use parking_lot::Mutex;
 use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 
 use super::super::Fgn;
-use super::convert::array2_from_vec_f32;
-use super::convert::array2_from_vec_f64;
-use super::state::CUFFT_FORWARD;
 use super::state::GpuKernels;
-use super::state::PinnedHost;
-use super::state::SIZED_F32;
-use super::state::SIZED_F64;
-use super::state::SizedCtxF32;
-use super::state::SizedCtxF64;
+use super::state::SizedCtx;
 use super::state::get_or_init_gpu;
-use super::state::staging;
 use crate::device::DeviceError;
+use crate::device::cuda::FftPlan;
+use crate::device::cuda::PinnedHost;
+use crate::device::cuda::driver_error;
 use crate::device::launch_len;
+use crate::device::noise::FgnSpec;
 use crate::traits::FloatExt;
-
-mod double;
-mod single;
-
-use double::sample_f64;
-pub(crate) use double::sample_f64_device;
-use single::sample_f32;
-pub(crate) use single::sample_f32_device;
 
 type Result<T> = std::result::Result<T, DeviceError>;
 
@@ -106,26 +95,12 @@ fn alloc_prefaulted<T: ValidAsZeroBits + Copy>(len: usize) -> Vec<T> {
 
 /// DMAs a device buffer through the cached page-locked staging buffer, then copies into `host`
 /// in parallel; `host` must be pre-faulted (see [`alloc_prefaulted`]) so the copy takes no faults.
-fn drain_into<T>(
-  stream: &Arc<CudaStream>,
+fn drain_into<T: Copy + Send + Sync + DeviceRepr>(
   d_out: &CudaSlice<T>,
-  staging: &PinnedHost<T>,
+  staging: &mut Option<PinnedHost<T>>,
   host: &mut [T],
-) -> Result<()>
-where
-  T: Copy + Send + Sync + DeviceRepr,
-{
-  let len = host.len();
-  debug_assert_eq!(staging.len, len, "staging buffer sized to the output");
-  let dst = unsafe { std::slice::from_raw_parts_mut(staging.ptr, len) };
-  stream
-    .memcpy_dtoh(d_out, dst)
-    .map_err(|e| DeviceError::Launch(format!("dtoh: {e}")))?;
-  stream
-    .synchronize()
-    .map_err(|e| DeviceError::Launch(format!("sync dtoh: {e}")))?;
-
-  let src = unsafe { std::slice::from_raw_parts(staging.ptr, len) };
+) -> Result<()> {
+  let src = PinnedHost::read(staging, d_out)?;
   const CHUNK: usize = 1 << 18;
   host
     .par_chunks_mut(CHUNK)
@@ -134,56 +109,208 @@ where
   Ok(())
 }
 
+pub(crate) trait Precision: FloatExt + DeviceRepr + ValidAsZeroBits {
+  fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>>;
+  fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction);
+}
+
+macro_rules! precision {
+  ($t:ty, $cache:ident, $gen:ident, $extract:ident) => {
+    impl Precision for $t {
+      fn cache(gpu: &GpuKernels) -> &Mutex<Vec<SizedCtx<Self>>> {
+        &gpu.$cache
+      }
+
+      fn kernels(gpu: &GpuKernels) -> (&CudaFunction, &CudaFunction) {
+        (&gpu.$gen, &gpu.$extract)
+      }
+    }
+  };
+}
+
+precision!(f32, sized_f32, gen_scale_f32, extract_f32);
+precision!(f64, sized_f64, gen_scale_f64, extract_f64);
+
+/// Keep the cache locked until the consumer has copied the output off the reusable buffer.
+fn with_output<T: Precision, R>(
+  spec: &FgnSpec<'_, impl FloatExt>,
+  m: usize,
+  first: usize,
+  seed: u64,
+  ordinal: usize,
+  finish: impl FnOnce(&Arc<CudaStream>, &mut SizedCtx<T>, Option<Instant>) -> Result<R>,
+) -> Result<R> {
+  let n = spec.n;
+  let offset = spec.offset;
+  let out_size = n
+    .checked_sub(offset)
+    .ok_or_else(|| DeviceError::Config("fGn offset exceeds the FFT grid".into()))?;
+  let args = LaunchArgs::new(n, m, out_size)?;
+  let traj_size = 2 * n;
+  if spec.sqrt_eigenvalues.len() != traj_size {
+    return Err(DeviceError::Config(
+      "fGn spectrum must cover the FFT grid".into(),
+    ));
+  }
+  let hurst_bits = spec.hurst.to_bits();
+  let t_bits = spec.t.to_bits();
+  let hurst = T::from_f64_fast(spec.hurst);
+  let scale = T::from_usize_(out_size.max(1)).powf(-hurst) * T::from_f64_fast(spec.t).powf(hurst);
+  let gpu = get_or_init_gpu(ordinal)?;
+  let stream = &gpu.stream;
+  let (gen_scale, extract) = T::kernels(&gpu);
+  let mut sized = T::cache(&gpu).lock();
+  let s = crate::device::lru_slot(
+    &mut sized,
+    |s| {
+      s.n == n && s.m == m && s.offset == offset && s.hurst_bits == hurst_bits && s.t_bits == t_bits
+    },
+    || {
+      let eigs = spec
+        .sqrt_eigenvalues
+        .iter()
+        .map(|x| T::from_f64_fast(x.to_f64().unwrap()))
+        .collect::<Vec<_>>();
+      Ok(SizedCtx {
+        d_eigs: stream
+          .clone_htod(&eigs)
+          .map_err(|e| driver_error("htod eigs", e))?,
+        d_data: stream
+          .alloc_zeros::<T>(2 * m * traj_size)
+          .map_err(|e| driver_error("alloc data", e))?,
+        d_out: stream
+          .alloc_zeros::<T>(m * out_size)
+          .map_err(|e| driver_error("alloc out", e))?,
+        fft_plan: FftPlan::new(stream, args.traj, args.batch)?,
+        host_pinned: None,
+        n,
+        m,
+        offset,
+        hurst_bits,
+        t_bits,
+      })
+    },
+  )?;
+  let started = log::log_enabled!(log::Level::Trace).then(Instant::now);
+  // One Philox key per batch. A retry or split changes only the starting cell.
+  let [seed_lo, seed_hi] = crate::device::noise::philox::key(seed);
+  let first_cell = (first * traj_size) as u64;
+  // SAFETY: LaunchArgs checks the grid and buffer extents. Both kernels use T's precision.
+  unsafe {
+    stream
+      .launch_builder(gen_scale)
+      .arg(&mut s.d_data)
+      .arg(&s.d_eigs)
+      .arg(&args.traj)
+      .arg(&args.total)
+      .arg(&seed_lo)
+      .arg(&seed_hi)
+      .arg(&first_cell)
+      .launch(LaunchConfig::for_num_elems(args.grid))
+      .map_err(|e| DeviceError::Launch(format!("gen_scale: {e}")))?;
+  }
+  s.fft_plan.forward(&mut s.d_data)?;
+  // SAFETY: the extraction grid writes exactly m rows of out_size elements.
+  unsafe {
+    stream
+      .launch_builder(extract)
+      .arg(&s.d_data)
+      .arg(&mut s.d_out)
+      .arg(&args.out_size)
+      .arg(&args.traj)
+      .arg(&scale)
+      .arg(&args.total_out)
+      .launch(LaunchConfig::for_num_elems(args.grid_out))
+      .map_err(|e| DeviceError::Launch(format!("extract: {e}")))?;
+  }
+  finish(stream, s, started)
+}
+
+pub(crate) fn sample_device<T: Precision>(
+  spec: &FgnSpec<'_, impl FloatExt>,
+  m: usize,
+  first: usize,
+  seed: u64,
+  ordinal: usize,
+) -> Result<CudaSlice<T>> {
+  with_output::<T, _>(
+    spec,
+    spec.streams * m,
+    spec.streams * first,
+    seed,
+    ordinal,
+    |stream, s, _| {
+      stream
+        .clone_dtod(&s.d_out)
+        .map_err(|e| driver_error("dtod", e))
+    },
+  )
+}
+
+fn copy_to_host<T: Precision>(
+  stream: &Arc<CudaStream>,
+  s: &mut SizedCtx<T>,
+  started: Option<Instant>,
+) -> Result<Vec<T>> {
+  let len = s.d_out.len();
+  let prefaulted = (len * size_of::<T>() >= STAGING_MIN_BYTES).then(|| alloc_prefaulted::<T>(len));
+  let compute = if let Some(t) = started {
+    stream
+      .synchronize()
+      .map_err(|e| driver_error("compute sync", e))?;
+    t.elapsed()
+  } else {
+    std::time::Duration::ZERO
+  };
+  let host = match prefaulted {
+    Some(mut host) => {
+      drain_into(&s.d_out, &mut s.host_pinned, &mut host)?;
+      host
+    }
+    None => stream
+      .clone_dtoh(&s.d_out)
+      .map_err(|e| driver_error("dtoh", e))?,
+  };
+  if let Some(t) = started {
+    let total = t.elapsed();
+    log::trace!(
+      "CUDAPROF {} n={} m={} compute={:.2?} dtoh={:.2?} total={:.2?}",
+      std::any::type_name::<T>(),
+      s.n,
+      s.m,
+      compute,
+      total.saturating_sub(compute),
+      total
+    );
+  }
+  Ok(host)
+}
+
 impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
-  /// `m` paths on the selected CUDA device, in chunks that fit the batch budget: one seed and a
-  /// running element offset, so the result is the same whatever the budget.
   pub(crate) fn sample_cuda_impl<S2: SeedExt>(
     &self,
     m: usize,
     seed_src: &S2,
     device: &crate::device::Cuda,
-  ) -> Result<Array2<T>> {
-    let n = self.padded_n;
-    let offset = self.offset;
-    let out_size = n - offset;
-    let hurst = self.hurst().to_f64().unwrap();
-    let t = self.t().unwrap_or(T::one()).to_f64().unwrap();
+  ) -> Result<Array2<T>>
+  where
+    T: Precision,
+  {
+    let spec = self.fgn_spec(1);
+    let out_size = spec.n - spec.offset;
     let seed = seed_src.next_seed();
-    // Per path: 2 * traj_size complex scalars of work buffer plus the output row.
     let rows = index_rows(
-      crate::device::chunk_rows(
-        device.batch_budget,
-        4 * n + out_size,
-        std::mem::size_of::<T>(),
-      ),
+      crate::device::chunk_rows(device.batch_budget, 4 * spec.n + out_size, size_of::<T>()),
       1,
-      n,
+      spec.n,
     );
-    let mut out = Array2::<T>::zeros((m, out_size));
-    if m == 0 {
-      return Ok(out);
-    }
-    macro_rules! sample {
-      ($convert:ident, $sample:ident) => {{
-        let eigs = self
-          .sqrt_eigenvalues()
-          .iter()
-          .map(|x| x.$convert().unwrap())
-          .collect::<Vec<_>>();
-        crate::device::over_chunks(m, rows, |first, len| {
-          let chunk = $sample::<T>(&eigs, n, len, offset, hurst, t, seed, first, device.ordinal)?;
-          out
-            .slice_mut(ndarray::s![first..first + len, ..])
-            .assign(&chunk);
-          Ok(())
-        })?;
-      }};
-    }
-    if TypeId::of::<T>() == TypeId::of::<f32>() {
-      sample!(to_f32, sample_f32);
-    } else {
-      sample!(to_f64, sample_f64);
-    }
+    let mut out = Array2::zeros((m, out_size));
+    crate::device::over_chunks(m, rows, |first, len| {
+      let host = with_output(&spec, len, first, seed, device.ordinal, copy_to_host::<T>)?;
+      out.as_slice_mut().unwrap()[first * out_size..(first + len) * out_size]
+        .copy_from_slice(&host);
+      Ok(())
+    })?;
     Ok(out)
   }
 }

@@ -409,7 +409,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 }
 
 /// The launch's three slots back into the `n × 2 × 2` matrix path.
-fn slots_to_matrices<T: FloatExt>(slots: [Array1<T>; 3]) -> Array3<T> {
+fn slots_to_matrices<T: FloatExt>(slots: &[Array1<T>; 3]) -> Array3<T> {
   let n = slots[0].len();
   let mut out = Array3::<T>::zeros((n, 2, 2));
   for j in 0..n {

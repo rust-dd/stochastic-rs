@@ -1,6 +1,10 @@
 //! `ndarray`-view linear algebra on faer for the sibling crates; outside the stability promise.
 //! SPD and eigenvalue functions read the lower triangle; symmetry and finiteness are the caller's.
 
+#[cfg(all(feature = "accelerate", target_os = "macos", target_arch = "aarch64"))]
+pub mod sme;
+pub(crate) mod triangular;
+
 use faer::Side;
 use faer::linalg::solvers::ColPivQr;
 use faer::linalg::solvers::DenseSolveCore;

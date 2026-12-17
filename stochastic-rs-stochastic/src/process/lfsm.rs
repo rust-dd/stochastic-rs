@@ -20,6 +20,7 @@ use stochastic_rs_distributions::alpha_stable::SimdAlphaStable;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
+use crate::device::HostBackend;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
@@ -122,8 +123,10 @@ impl<T: FloatExt, S: SeedExt> Lfsm<T, S> {
       seed,
     }
   }
+}
 
-  /// Use an FFT for long CPU histories. The draws are identical, but rounding can differ,
+impl<T: FloatExt, S: SeedExt, B: HostBackend> Lfsm<T, S, B> {
+  /// Use an FFT for long host histories. The draws are identical, but rounding can differ,
   /// especially with extreme innovations. The direct sum remains the default.
   pub fn fft_history(self) -> impl ProcessExt<T, Output = Array1<T>> + Clone {
     FftLfsm(self)
@@ -203,9 +206,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -231,61 +232,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     self.chunks(m, false)
   }
 
-  /// Through the Euler engine when the grid fits the kernels' per-path history and `α ≠ 1`;
-  /// anything else stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      self.backend.euler_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map_view(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      self.backend.euler_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_euler_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(scalar);
 
   /// What a device runs: a grid that fits the kernels' per-path history and `α ≠ 1`, since the
   /// Chambers–Mallows–Stuck draw at `α = 1` is a formula the kernels do not carry.
@@ -329,11 +276,11 @@ impl<T: FloatExt, S: SeedExt, B> Lfsm<T, S, B> {
 }
 
 #[derive(Clone)]
-struct FftLfsm<T: FloatExt, S: SeedExt>(Lfsm<T, S>);
+struct FftLfsm<T: FloatExt, S: SeedExt, B>(Lfsm<T, S, B>);
 
-impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for FftLfsm<T, S> {}
+impl<T: FloatExt, S: SeedExt, B: HostBackend> crate::traits::Sealed for FftLfsm<T, S, B> {}
 
-impl<T: FloatExt, S: SeedExt> ProcessExt<T> for FftLfsm<T, S> {
+impl<T: FloatExt, S: SeedExt, B: HostBackend> ProcessExt<T> for FftLfsm<T, S, B> {
   type Output = Array1<T>;
   type Sampler<'a>
     = LfsmSampler<T>
@@ -422,6 +369,28 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  #[cfg(accelerate_backend)]
+  #[test]
+  fn fft_history_preserves_the_host_seed_sequence() {
+    use crate::device::Accelerate;
+
+    let model = Lfsm::new(
+      1.7_f64,
+      -0.3,
+      0.8,
+      1.2,
+      513,
+      None,
+      None,
+      Deterministic::new(73),
+    );
+    let cpu = model.clone().fft_history();
+    let accelerated = model.on::<Accelerate>().fft_history();
+    assert_eq!(cpu.sample(), accelerated.sample());
+    assert_eq!(cpu.sample_par(7), accelerated.sample_par(7));
+    assert_eq!(cpu.sample(), accelerated.sample());
+  }
 
   fn check_history<T: FloatExt>() {
     let f = T::from_f64_fast;
