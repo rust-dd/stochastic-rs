@@ -8,8 +8,11 @@ use std::fmt;
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
+use kernel::BetaKernel;
 use rand::Rng;
 use rand::distr::Distribution;
+use route::Mirror;
+use route::gamma_route;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::SimdRngExt;
 
@@ -29,9 +32,6 @@ use crate::traits::SimdFloatExt;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
-use kernel::BetaKernel;
-use route::Mirror;
-use route::gamma_route;
 
 mod kernel;
 mod route;
@@ -339,27 +339,19 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedBeta<T> {
   }
 
   fn quantile(&self, p: f64) -> Option<f64> {
-    if !(0.0..=1.0).contains(&p) {
-      return Some(f64::NAN);
-    }
-    let (lo, up) = (self.lower.to_f64()?, self.upper.to_f64()?);
-    if p == 0.0 {
-      return Some(lo);
-    }
-    if p == 1.0 {
-      return Some(up);
-    }
-    let analytics = self.analytics()?;
-    let x = super::quadrature::interpolate(self, p, |p| {
-      let x = match analytics {
-        Analytics::Beta(Model::Full(t)) => t.quantile(p).value(),
-        Analytics::Beta(Model::Local(l)) => l.quantile(p),
-        Analytics::Gamma(g) => g.direct_quantile(p)?,
-        Analytics::Mirror(m) => m.quantile(p),
-      };
-      Some(x)
-    })?;
-    Some(x.clamp(lo, up))
+    super::quantile(p, self.lower, self.upper, |lo, up| {
+      let analytics = self.analytics()?;
+      let x = super::quadrature::interpolate(self, p, |p| {
+        let x = match analytics {
+          Analytics::Beta(Model::Full(t)) => t.quantile(p).value(),
+          Analytics::Beta(Model::Local(l)) => l.quantile(p),
+          Analytics::Gamma(g) => g.direct_quantile(p)?,
+          Analytics::Mirror(m) => m.quantile(p),
+        };
+        Some(x)
+      })?;
+      Some(x.clamp(lo, up))
+    })
   }
 
   fn mean(&self) -> Option<f64> {
