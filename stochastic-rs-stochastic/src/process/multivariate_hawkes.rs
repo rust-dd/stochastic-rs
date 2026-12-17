@@ -16,7 +16,6 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::params::Horizon;
 use crate::precondition::assert_entries;
 use crate::traits::FloatExt;
@@ -240,9 +239,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -274,76 +271,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine in count mode with at most two components and one decay per
-  /// target; anything else stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      rows_to_components(
-        &self.backend.system_sample(&MultivariateHawkesLaunch(self)),
-        self.dim(),
-      )
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Vec<Array1<T>>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      let d = self.dim();
-      self
-        .backend
-        .system_paths_map(&MultivariateHawkesLaunch(self), m, |rows| {
-          f(&rows_to_components(rows, d))
-        })
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Vec<Array1<T>>> {
-    if self.device_ready() {
-      let d = self.dim();
-      self
-        .backend
-        .system_paths(&MultivariateHawkesLaunch(self), m)
-        .into_iter()
-        .map(|rows| rows_to_components(&rows, d))
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Vec<Array1<T>>, DeviceError> {
-    if self.device_ready() {
-      Ok(rows_to_components(
-        &self
-          .backend
-          .try_system_sample(&MultivariateHawkesLaunch(self))?,
-        self.dim(),
-      ))
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Vec<Array1<T>>>, DeviceError> {
-    if self.device_ready() {
-      let d = self.dim();
-      Ok(
-        self
-          .backend
-          .try_system_paths(&MultivariateHawkesLaunch(self), m)?
-          .into_iter()
-          .map(|rows| rows_to_components(&rows, d))
-          .collect(),
-      )
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  projected_sampling!(MultivariateHawkesLaunch, |p, rows| rows_to_components(
+    rows,
+    p.dim()
+  ));
 
   /// What a device runs: count mode, at most two components, positive baselines and one decay
   /// per target, which makes each target's excess clock closed-form; per-pair decays stay on host.

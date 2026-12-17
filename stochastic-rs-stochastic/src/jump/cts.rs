@@ -221,9 +221,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -268,61 +266,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine when the grid fits the kernels' per-path series cells; a longer
-  /// grid stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      self.backend.euler_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map_view(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      self.backend.euler_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_euler_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(scalar);
 
   /// What a device runs here: the grid fits the kernels'
   /// per-path series cells. A longer grid samples on the host.

@@ -305,9 +305,7 @@ where
 
   fn host_sample(&self) -> CompoundPaths<T> {
     let _ = <Self as crate::euler::EulerSystem<T, 3>>::grid_points(self);
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -343,49 +341,7 @@ where
     }
   }
 
-  /// Through the Euler engine when the arrival count is fixed and the jump-size law is one the
-  /// kernels draw; anything else stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> CompoundPaths<T> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::system_sample(&self.backend, self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&CompoundPaths<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::system_paths_map(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<CompoundPaths<T>> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::system_paths(&self.backend, self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<CompoundPaths<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_system_sample(&self.backend, self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<CompoundPaths<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_system_paths(&self.backend, self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(system);
 
   /// What a device runs here: a fixed number of arrivals — the
   /// horizon mode has no grid — and sizes under a law the kernels draw.

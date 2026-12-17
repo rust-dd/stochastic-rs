@@ -38,67 +38,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       .collect()
   }
 
-  /// Through the Euler engine when the curve fits a launch's four slots; a wider one stays on
-  /// the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array2<T> {
-    if self.device_ready() {
-      rows_to_matrix(self.backend.system_sample(&LmmLaunch(self)), self.l0.len())
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      let rows = self.l0.len();
-      self.backend.system_paths_map(&LmmLaunch(self), m, |slots| {
-        f(&rows_to_matrix(slots.clone(), rows))
-      })
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.device_ready() {
-      let rows = self.l0.len();
-      self
-        .backend
-        .system_paths(&LmmLaunch(self), m)
-        .into_iter()
-        .map(|slots| rows_to_matrix(slots, rows))
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let slots = self.backend.try_system_sample(&LmmLaunch(self))?;
-      Ok(rows_to_matrix(slots, self.l0.len()))
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let rows = self.l0.len();
-      Ok(
-        self
-          .backend
-          .try_system_paths(&LmmLaunch(self), m)?
-          .into_iter()
-          .map(|slots| rows_to_matrix(slots, rows))
-          .collect(),
-      )
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  projected_sampling!(LmmLaunch, |p, slots| crate::euler::slots_to_matrix(
+    slots,
+    p.l0.len()
+  ));
 
   /// What a device runs here: at most as many forwards as a
   /// launch has state slots and shocks. A wider curve samples on the host.

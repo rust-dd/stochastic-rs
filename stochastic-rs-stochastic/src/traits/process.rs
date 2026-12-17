@@ -31,6 +31,14 @@ pub use markers::OneDimensional;
 pub use markers::TwoDimensional;
 pub use markers::VariableDimensional;
 
+/// Host-only single draw, including configurations that cannot enter a device kernel.
+/// Calling `sample` here would re-enter dispatch. Clone-based samplers need the tick after the draw.
+pub(crate) fn sample_host<T: FloatExt, P: ProcessExt<T> + ?Sized>(process: &P) -> P::Output {
+  let out = process.sampler().sample();
+  process.advance_chunk_seed();
+  out
+}
+
 /// Samples a process. On `Cpu` one seed and one `m` give bit-identical output on any thread pool;
 /// `Clone` snapshots the seed. See <https://stochastic.rust-dd.com/docs/concepts/process-ext>.
 ///
@@ -100,9 +108,7 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
   /// A single sampled path. `advance_chunk_seed` ticks after sampling, not before: a clone-based
   /// `sampler()` reads the seed's current state, so a tick first would skip a state.
   fn sample(&self) -> Self::Output {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
+    sample_host(self)
   }
 
   /// Maps `f` over `m` independent paths, reusing one sampler and one output buffer per chunk.

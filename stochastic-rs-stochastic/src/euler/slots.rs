@@ -4,6 +4,18 @@ use super::*;
 /// host sampler whatever the backend.
 pub(crate) const CORRELATED_STREAMS: usize = 4;
 
+/// Copy the live rows of a padded launch to a process matrix, leaving unused slots behind.
+pub(crate) fn slots_to_matrix<T: FloatExt>(
+  slots: &[Array1<T>; CORRELATED_STREAMS],
+  rows: usize,
+) -> Array2<T> {
+  let mut out = Array2::zeros((rows, slots[0].len()));
+  for (mut dst, src) in out.rows_mut().into_iter().zip(&slots[..rows]) {
+    dst.assign(src);
+  }
+  out
+}
+
 /// A lower Cholesky factor of at most [`CORRELATED_STREAMS`] rows, packed row-major into ten
 /// lower-triangle slots. A missing row gets a unit diagonal, so a padded component is constant.
 pub(crate) fn pack_cholesky<T: FloatExt>(chol: &ndarray::Array2<T>) -> [T; 10] {
