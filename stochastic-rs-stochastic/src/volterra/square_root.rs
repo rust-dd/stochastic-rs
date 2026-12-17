@@ -287,7 +287,7 @@ where
     }
   }
 
-  volterra_sampling!();
+  routed_sampling!(scalar);
 
   fn device_fallback(&self) -> Option<&'static str> {
     self.lift.device_fallback()

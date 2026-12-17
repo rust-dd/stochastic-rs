@@ -9,8 +9,12 @@ use std::fmt;
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
+use kernels::NormalKernel;
+use located::standardised;
+use located::width;
 use rand::Rng;
 use rand::distr::Distribution;
+use sampler::TailSetup;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::SimdRngExt;
 
@@ -26,10 +30,6 @@ use crate::traits::SimdFloatExt;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
-use kernels::NormalKernel;
-use located::standardised;
-use located::width;
-use sampler::TailSetup;
 
 mod kernels;
 mod located;
@@ -346,34 +346,25 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedNormal<T> {
   }
 
   fn quantile(&self, p: f64) -> Option<f64> {
-    if !(0.0..=1.0).contains(&p) {
-      return Some(f64::NAN);
-    }
-    let (lo, up) = (self.lower.to_f64()?, self.upper.to_f64()?);
-    // The bounds exactly, which the unstandardised map misses by a few ulps.
-    if p == 0.0 {
-      return Some(lo);
-    }
-    if p == 1.0 {
-      return Some(up);
-    }
-    let analytics = self.analytics()?;
-    let x = super::quadrature::interpolate(self, p, |p| {
-      let x = match analytics {
-        Model::Full(t) => {
-          let x = self.located(t.quantile(p))?;
-          // A point whose standardised offset the doubles hold only as a coarse subnormal: the
-          // engine's zone, in logs.
-          match t.zone_quantile(p).filter(|_| self.zone_offset(x).is_some()) {
-            Some(point) => self.located(point)?,
-            None => x,
+    super::quantile(p, self.lower, self.upper, |lo, up| {
+      let analytics = self.analytics()?;
+      let x = super::quadrature::interpolate(self, p, |p| {
+        let x = match analytics {
+          Model::Full(t) => {
+            let x = self.located(t.quantile(p))?;
+            // A point whose standardised offset the doubles hold only as a coarse subnormal: the
+            // engine's zone, in logs.
+            match t.zone_quantile(p).filter(|_| self.zone_offset(x).is_some()) {
+              Some(point) => self.located(point)?,
+              None => x,
+            }
           }
-        }
-        Model::Local(l) => l.quantile(p),
-      };
-      Some(x)
-    })?;
-    Some(x.clamp(lo, up))
+          Model::Local(l) => l.quantile(p),
+        };
+        Some(x)
+      })?;
+      Some(x.clamp(lo, up))
+    })
   }
 
   fn mean(&self) -> Option<f64> {

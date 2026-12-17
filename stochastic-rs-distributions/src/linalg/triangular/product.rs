@@ -3,7 +3,7 @@
 
 use ndarray::Array2;
 
-use super::backend::BartlettProduct;
+use super::Tiled;
 use crate::traits::SimdFloatExt;
 
 #[cfg(all(feature = "accelerate", target_os = "macos", target_arch = "aarch64"))]
