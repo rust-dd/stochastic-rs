@@ -36,7 +36,7 @@ mod located;
 mod mgf;
 mod sampler;
 
-/// Truncated normal law $\mathcal{N}(\mu, \sigma^2)$ on $[\text{lower}, \text{upper}]$: parameters
+/// Truncated normal law $\mathcal{N}(\mu, \sigma^2)$ on $\[\text{lower}, \text{upper}\]$: parameters
 /// and the interval's cdf constants; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone)]
 pub struct SimdTruncatedNormal<T> {

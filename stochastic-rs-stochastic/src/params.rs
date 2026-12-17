@@ -6,7 +6,7 @@ use crate::traits::FloatExt;
 use crate::traits::Fn1D;
 
 /// How an Euler step treats a square-root state `x̃` that leaves the half-line, as the `f`s of
-/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\,\Delta W$$
+/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\\,\Delta W$$
 /// Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]

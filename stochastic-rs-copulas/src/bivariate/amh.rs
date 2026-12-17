@@ -3,7 +3,7 @@
 //!
 //! $$
 //! C_\theta(u,v) = \frac{uv}{1 - \theta (1-u)(1-v)},
-//! \qquad \theta \in [-1, 1].
+//! \qquad \theta \in \[-1, 1\].
 //! $$
 //!
 //! Reference: Ali et al. (1978), J. Multivar. Anal. 8, 405-412, DOI 10.1016/0047-259X(78)90063-5.

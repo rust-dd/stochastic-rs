@@ -2,12 +2,12 @@
 //! underlyings, with the combined volatility `V`.
 //!
 //! $$
-//! C=(F_2+X)\bigl[F\,e^{-rT}N(d_1)-e^{-rT}N(d_2)\bigr],\quad
+//! C=(F_2+X)\bigl\[F\\,e^{-rT}N(d_1)-e^{-rT}N(d_2)\bigr\],\quad
 //! F=\frac{F_1}{F_2+X}
 //! $$
 //! $$
 //! V=\sqrt{\sigma_1^2+\Bigl(\sigma_2\frac{F_2}{F_2+X}\Bigr)^2
-//!          -2\rho\,\sigma_1\sigma_2\frac{F_2}{F_2+X}}
+//!          -2\rho\\,\sigma_1\sigma_2\frac{F_2}{F_2+X}}
 //! $$
 //!
 //! Reference: Kirk (1995), "Correlation in the Energy Markets", Managing Energy Price Risk, 71–78

@@ -1,35 +1,34 @@
 //! Gaussian quasi-maximum likelihood for GARCH, Glosten–Jagannathan–Runkle GJR-GARCH and EGARCH.
 //!
 //! $$
-//! \ell(\theta) = -\frac12\sum_{t=1}^{n}\Bigl[\log 2\pi + \log\sigma_t^2 +
-//! \frac{\varepsilon_t^2}{\sigma_t^2}\Bigr],\qquad \varepsilon_t = r_t - \mu,\qquad
+//! \ell(\theta) = -\frac12\sum_{t=1}^{n}\Bigl\[\log 2\pi + \log\sigma_t^2 +
+//! \frac{\varepsilon_t^2}{\sigma_t^2}\Bigr\],\qquad \varepsilon_t = r_t - \mu,\qquad
 //! z_t = \varepsilon_t/\sigma_t
 //! $$
 //!
 //! $$
 //! \begin{aligned}
 //! \text{GARCH}(p,q):&\quad \sigma_t^2 = \omega + \sum_{i=1}^{p}\alpha_i\varepsilon_{t-i}^2 +
-//! \sum_{j=1}^{q}\beta_j\sigma_{t-j}^2,\\
+//! \sum_{j=1}^{q}\beta_j\sigma_{t-j}^2,\\\\
 //! \text{GJR}(p,q):&\quad \sigma_t^2 = \omega + \sum_{i=1}^{p}\bigl(\alpha_i +
-//! \gamma_i\mathbf 1_{\{\varepsilon_{t-i}<0\}}\bigr)\varepsilon_{t-i}^2 +
-//! \sum_{j=1}^{q}\beta_j\sigma_{t-j}^2,\\
-//! \text{EGARCH}(p,q):&\quad \log\sigma_t^2 = \omega + \sum_{i=1}^{p}\bigl[\alpha_i(|z_{t-i}| -
-//! \sqrt{2/\pi}) + \gamma_i z_{t-i}\bigr] + \sum_{j=1}^{q}\beta_j\log\sigma_{t-j}^2,
+//! \gamma_i\mathbf 1_{\\{\varepsilon_{t-i}<0\\}}\bigr)\varepsilon_{t-i}^2 +
+//! \sum_{j=1}^{q}\beta_j\sigma_{t-j}^2,\\\\
+//! \text{EGARCH}(p,q):&\quad \log\sigma_t^2 = \omega + \sum_{i=1}^{p}\bigl\[\alpha_i(|z_{t-i}| -
+//! \sqrt{2/\pi}) + \gamma_i z_{t-i}\bigr\] + \sum_{j=1}^{q}\beta_j\log\sigma_{t-j}^2,
 //! \end{aligned}
 //! $$
 //!
 //! $$
-//! \bar\sigma^2 = \frac1n\sum_t (r_t - \bar r)^2,\qquad
-//! \widehat{\mathrm{Cov}}_{H} = (-H)^{-1},\qquad
-//! \widehat{\mathrm{Cov}}_{BW} = H^{-1} J H^{-1},\quad J = \sum_t s_t s_t'
+//! \bar\sigma^2 = \frac1n\sum\_t (r\_t - \bar r)^2,\qquad
+//! \widehat{\mathrm{Cov}}\_{H} = (-H)^{-1},\qquad
+//! \widehat{\mathrm{Cov}}\_{BW} = H^{-1} J H^{-1},\quad J = \sum\_t s\_t s\_t\'
 //! $$
 //!
 //! Pre-sample terms take the backcast `σ̄²`, as `arch` does; the sandwich is the robust covariance.
 //!
 //! Reference: Bollerslev (1986), J. Econometrics 31(3), 307-327, DOI: 10.1016/0304-4076(86)90063-1
 //! Reference: Nelson (1991), Econometrica 59(2), 347-370, DOI: 10.2307/2938260
-//! Reference: Straumann & Mikosch (2006), Ann. Statist. 34(5), 2449-2495, Example 3.8,
-//! DOI: 10.1214/009053606000000803 (EGARCH(1,1)'s region)
+//! Reference: Straumann & Mikosch (2006), Ann. Statist., Ex. 3.8, DOI 10.1214/009053606000000803
 //! Reference: Glosten et al. (1993), J. Fin. 48(5), 1779-1801, 10.1111/j.1540-6261.1993.tb05128.x
 //! Reference: Bollerslev–Wooldridge (1992), Econom. Rev. 11(2), 143-172, 10.1080/07474939208800229
 

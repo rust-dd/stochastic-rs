@@ -1,7 +1,7 @@
 //! Cox–Ingersoll–Ross square-root diffusion; its `VarianceBoundary` treats a step below zero.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)\,dt+\sigma\sqrt{X_t}\,dW_t
+//! dX_t=\kappa(\theta-X_t)\\,dt+\sigma\sqrt{X_t}\\,dW_t
 //! $$
 //!
 //! Reference: Cox, Ingersoll & Ross (1985), Econometrica 53(2), 385–407, DOI 10.2307/1911242
@@ -145,7 +145,7 @@ impl<T: FloatExt, S: SeedExt, B> Cir<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls how a negative Euler step enters the next step and the reported state.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

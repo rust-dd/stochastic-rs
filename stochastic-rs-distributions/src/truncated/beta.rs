@@ -36,7 +36,7 @@ use route::gamma_route;
 mod kernel;
 mod route;
 
-/// Truncated beta law on $[\text{lower}, \text{upper}] \subseteq [0, 1]$: parameters and the base
+/// Truncated beta law on $\[\text{lower}, \text{upper}\] \subseteq \[0, 1\]$: parameters and the base
 /// mass on the interval; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone)]
 pub struct SimdTruncatedBeta<T> {

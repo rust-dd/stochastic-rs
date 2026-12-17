@@ -15,12 +15,12 @@ pub fn forward_fx(s: f64, tau: f64, r_d: f64, r_f: f64) -> f64 {
 ///
 /// $$
 /// \sigma(K)\approx
-/// \frac{\alpha}{(FK)^{(1-\beta)/2}\!\bigl[1+\tfrac{(1-\beta)^2}{24}\ln^2\!\tfrac FK
-/// +\tfrac{(1-\beta)^4}{1920}\ln^4\!\tfrac FK\bigr]}
-/// \;\frac{z}{x(z)}
-/// \;\Bigl[1+\Bigl(\tfrac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}}
+/// \frac{\alpha}{(FK)^{(1-\beta)/2}\\!\bigl\[1+\tfrac{(1-\beta)^2}{24}\ln^2\\!\tfrac FK
+/// +\tfrac{(1-\beta)^4}{1920}\ln^4\\!\tfrac FK\bigr\]}
+/// \\;\frac{z}{x(z)}
+/// \\;\Bigl\[1+\Bigl(\tfrac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}}
 /// +\tfrac{\rho\beta\nu\alpha}{4(FK)^{(1-\beta)/2}}
-/// +\tfrac{(2-3\rho^2)\nu^2}{24}\Bigr)\tau\Bigr]
+/// +\tfrac{(2-3\rho^2)\nu^2}{24}\Bigr)\tau\Bigr\]
 /// $$
 ///
 /// NaN for `k ≤ 0`, `f ≤ 0` or a negative or non-finite `tau` (`tau = 0` is the leading order);
@@ -71,10 +71,10 @@ pub fn hagan_implied_vol(k: f64, f: f64, tau: f64, params: &SabrParams) -> f64 {
 /// relative `√ε`, else NaN as at `f ≤ 0`, `v_atm ≤ 0` or `tau ∉ [0, ∞)`; panics unless `|rho| < 1`.
 ///
 /// $$
-/// \frac{(1-\beta)^2 f_*^3}{24}\,\tau\;\alpha^3
-/// +\frac{\rho\beta\nu\,f_*^2}{4}\,\tau\;\alpha^2
-/// +\bigl(1+\tfrac{(2-3\rho^2)\nu^2}{24}\,\tau\bigr)\,f_*\;\alpha
-/// -\sigma_{ATM}=0, \quad f_*=F^{\beta-1}
+/// \frac{(1-\beta)^2 f\_\*^3}{24}\\,\tau\\;\alpha^3
+/// +\frac{\rho\beta\nu\\,f\_\*^2}{4}\\,\tau\\;\alpha^2
+/// +\bigl(1+\tfrac{(2-3\rho^2)\nu^2}{24}\\,\tau\bigr)\\,f\_\*\\;\alpha
+/// -\sigma\_{ATM}=0, \quad f\_\*=F^{\beta-1}
 /// $$
 pub fn alpha_from_atm_vol(v_atm: f64, f: f64, tau: f64, beta: f64, rho: f64, nu: f64) -> f64 {
   assert!(

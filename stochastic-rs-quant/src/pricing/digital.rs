@@ -306,7 +306,7 @@ impl ModelPricer for GapPricer {
 /// `tau = 0` it is worth that payoff.
 ///
 /// $$
-/// V = \frac{S}{X_L} e^{(b-r)T}[N(d_1) - N(d_2)]
+/// V = \frac{S}{X_L} e^{(b-r)T}\[N(d_1) - N(d_2)\]
 /// $$
 ///
 /// ```

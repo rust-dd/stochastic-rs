@@ -1,7 +1,7 @@
 //! Black–Karasinski: a Gaussian log-rate, so `r_t = exp(Y_t)` is positive with no boundary policy.
 //!
 //! $$
-//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\,dW_t
+//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\\,dW_t
 //! $$
 //!
 //! Its OU transition freezes `theta` over a step: exact for a constant `theta` at any step size.
@@ -108,7 +108,7 @@ impl<T: FloatExt, S: SeedExt, B> BlackKarasinski<T, S, B> {
     require!(r0.is_none_or(|v| v.is_finite()), r0);
   }
 
-  /// Replace `theta`.
+  /// The log-rate drift is `theta(t) - a * ln(r)`, with `theta` frozen over each step.
   pub fn with_theta(mut self, theta: impl Into<Fn1D<T>>) -> Self {
     self.theta = theta.into();
     self

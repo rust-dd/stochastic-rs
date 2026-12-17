@@ -54,4 +54,5 @@ stochastic-rs-stochastic = { workspace = true }
 syn = { workspace = true }
 
 [package.metadata.docs.rs]
+features = ["viz"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

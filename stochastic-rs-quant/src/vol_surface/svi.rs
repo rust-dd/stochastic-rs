@@ -25,7 +25,7 @@ use crate::calibration::least_squares::LmOptions;
 use crate::calibration::least_squares::minimize;
 use crate::traits::RealExt;
 
-/// Raw SVI parameters: $\{a, b, \rho, m, \sigma\}$.
+/// Raw SVI parameters: $\\{a, b, \rho, m, \sigma\\}$.
 #[derive(Clone, Copy, Debug)]
 pub struct SviRawParams<T: RealExt> {
   /// Vertical shift
@@ -71,7 +71,7 @@ impl<T: RealExt> SviRawParams<T> {
     }
   }
 
-  /// First derivative $w'(k)$.
+  /// First derivative $w\'(k)$.
   #[inline]
   pub fn w_prime(&self, k: T) -> T {
     let dk = k - self.m;
@@ -79,7 +79,7 @@ impl<T: RealExt> SviRawParams<T> {
     self.b * (self.rho + dk / r)
   }
 
-  /// Second derivative $w''(k)$.
+  /// Second derivative $w\'\'(k)$.
   #[inline]
   pub fn w_double_prime(&self, k: T) -> T {
     let dk = k - self.m;

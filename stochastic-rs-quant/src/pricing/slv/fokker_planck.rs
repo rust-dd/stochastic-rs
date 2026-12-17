@@ -1,18 +1,18 @@
 //! Leverage calibration by the forward Kolmogorov (Fokker–Planck) equation of the Heston SLV model:
 //!
 //! $$
-//! \partial_t p = \partial_{xx}\bigl(\tfrac12 L^2 v\, p\bigr) +
-//!   \partial_{xv}\bigl(\rho\,\xi L v\, p\bigr) +
-//!   \partial_{vv}\bigl(\tfrac12 \xi^2 v\, p\bigr) -
-//!   \partial_x\bigl((r - q - \tfrac12 L^2 v)\, p\bigr) -
-//!   \partial_v\bigl(\kappa(\theta - v)\, p\bigr),
+//! \partial_t p = \partial_{xx}\bigl(\tfrac12 L^2 v\\, p\bigr) +
+//!   \partial_{xv}\bigl(\rho\\,\xi L v\\, p\bigr) +
+//!   \partial_{vv}\bigl(\tfrac12 \xi^2 v\\, p\bigr) -
+//!   \partial_x\bigl((r - q - \tfrac12 L^2 v)\\, p\bigr) -
+//!   \partial_v\bigl(\kappa(\theta - v)\\, p\bigr),
 //! \qquad p(0, \cdot) = \delta_{(x_0, v_0)},\quad \xi = \eta\sigma,\quad L = L(t, e^x),
 //! $$
 //!
 //! $$
-//! L^2(t, x) = \frac{\sigma_{\text{LV}}^2(t, e^x)}{\mathbb{E}[V_t \mid X_t = x]},
+//! L^2(t, x) = \frac{\sigma_{\text{LV}}^2(t, e^x)}{\mathbb{E}\[V_t \mid X_t = x\]},
 //! \qquad
-//! \mathbb{E}[V_t \mid X_t = x] = \frac{\int_0^\infty v\, p(t, x, v)\, dv}{\int_0^\infty p(t, x, v)\, dv},
+//! \mathbb{E}\[V_t \mid X_t = x\] = \frac{\int_0^\infty v\\, p(t, x, v)\\, dv}{\int_0^\infty p(t, x, v)\\, dv},
 //! $$
 //!
 //! Finite volumes (§2), Hundsdorfer–Verwer ADI from a Rannacher start (§3), `Q` passes of §4 (4.4).

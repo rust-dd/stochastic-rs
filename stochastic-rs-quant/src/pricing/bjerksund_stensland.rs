@@ -2,11 +2,11 @@
 //!
 //! $$
 //! C_{\mathrm{am}}=\alpha_2 F^{\beta}
-//!   -\alpha_2\,\phi(F,t_1,\beta,I_2,I_2)
+//!   -\alpha_2\\,\phi(F,t_1,\beta,I_2,I_2)
 //!   +\phi(F,t_1,1,I_2,I_2)
 //!   -\phi(F,t_1,1,I_1,I_2)
-//!   -X\,\phi(F,t_1,0,I_2,I_2)
-//!   +X\,\phi(F,t_1,0,I_1,I_2)
+//!   -X\\,\phi(F,t_1,0,I_2,I_2)
+//!   +X\\,\phi(F,t_1,0,I_1,I_2)
 //!   +\cdots
 //! $$
 //!

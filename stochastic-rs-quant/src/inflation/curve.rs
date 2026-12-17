@@ -3,7 +3,7 @@
 //!
 //! $$
 //! \big(1 + b_{\text{ZC}}(T)\big)^T = \frac{I(0, T)}{I(0)},\qquad
-//! 1 + b_{\text{YoY}}(T_{i-1}, T_i) = E^{\mathbb Q_{T_i}}\!\big[I(T_i)/I(T_{i-1})\big]
+//! 1 + b_{\text{YoY}}(T_{i-1}, T_i) = E^{\mathbb Q_{T_i}}\\!\big\[I(T_i)/I(T_{i-1})\big\]
 //! $$
 use std::fmt::Debug;
 
@@ -101,11 +101,11 @@ impl<T: RealExt> InflationCurve<T> for ZeroCouponInflationCurve<T> {
 }
 
 /// Year-on-year breakeven curve. Stores annualised forward
-/// year-on-year breakeven rates for each interval $[T_{i-1}, T_i]$.
+/// year-on-year breakeven rates for each interval $\[T_{i-1}, T_i\]$.
 #[derive(Debug, Clone)]
 pub struct YoyInflationCurve<T: RealExt> {
-  /// Tenor end points in years, positive and strictly increasing: the intervals are $[0, t_1]$,
-  /// $[t_1, t_2]$, and so on.
+  /// Tenor end points in years, positive and strictly increasing: the intervals are $\[0, t_1\]$,
+  /// $\[t_1, t_2\]$, and so on.
   pub end_points: Array1<T>,
   /// Annualised breakeven rates for each interval.
   pub yoy_breakevens: Array1<T>,

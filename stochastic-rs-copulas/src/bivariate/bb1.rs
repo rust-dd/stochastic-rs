@@ -2,7 +2,7 @@
 //! `θ → 0`.
 //!
 //! $$
-//! C_{\theta,\delta}(u,v)=\Bigl(1+\bigl[(u^{-\theta}-1)^\delta+(v^{-\theta}-1)^\delta\bigr]^{1/\delta}\Bigr)^{-1/\theta},\qquad \theta>0,\ \delta\ge1
+//! C_{\theta,\delta}(u,v)=\Bigl(1+\bigl\[(u^{-\theta}-1)^\delta+(v^{-\theta}-1)^\delta\bigr\]^{1/\delta}\Bigr)^{-1/\theta},\qquad \theta>0,\ \delta\ge1
 //! $$
 //!
 //! $$
@@ -15,7 +15,7 @@
 //!
 //! $$
 //! c=(1+w)^{-1/\theta-2}s^{1/\delta-2}(xy)^{\delta-1}(uv)^{-\theta-1}
-//! \bigl[\theta(\delta-1)+(\theta\delta+1)w\bigr].
+//! \bigl\[\theta(\delta-1)+(\theta\delta+1)w\bigr\].
 //! $$
 //!
 //! Reference: Joe, H. (1997), Chapman & Hall, §5.2, DOI 10.1201/b13150.

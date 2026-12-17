@@ -2,14 +2,14 @@
 //! the clock's cumulants; finite at `x = μ` only for `ν < 2`; no closed cdf.
 //!
 //! $$
-//! X = \mu + \theta G + \sigma\sqrt{G}\,Z,\qquad
+//! X = \mu + \theta G + \sigma\sqrt{G}\\,Z,\qquad
 //! G \sim \mathrm{Gamma}(1/\nu,\ \nu),\ Z \sim \mathcal N(0,1),
 //! $$
 //!
 //! $$
-//! f(x) = \frac{2\,e^{\theta(x-\mu)/\sigma^2}}{\sigma\sqrt{2\pi}\,\nu^{1/\nu}\,\Gamma(1/\nu)}
+//! f(x) = \frac{2\\,e^{\theta(x-\mu)/\sigma^2}}{\sigma\sqrt{2\pi}\\,\nu^{1/\nu}\\,\Gamma(1/\nu)}
 //! \left(\frac{|x-\mu|}{\sqrt{2\sigma^2/\nu + \theta^2}}\right)^{\frac1\nu - \frac12}
-//! K_{\frac1\nu - \frac12}\!\left(\frac{|x-\mu|\sqrt{2\sigma^2/\nu + \theta^2}}{\sigma^2}\right),
+//! K_{\frac1\nu - \frac12}\\!\left(\frac{|x-\mu|\sqrt{2\sigma^2/\nu + \theta^2}}{\sigma^2}\right),
 //! \qquad
 //! \varphi(u) = e^{iu\mu}\bigl(1 - i\theta\nu u + \tfrac12\sigma^2\nu u^2\bigr)^{-1/\nu}
 //! $$

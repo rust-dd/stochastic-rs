@@ -98,7 +98,7 @@ impl<T: FloatExt, S: SeedExt, B> HullWhite<T, S, B> {
     require!(x0.is_none_or(|v| v.is_finite()), x0);
   }
 
-  /// Replace `theta`.
+  /// The short-rate drift is `theta(t) - alpha * r`.
   pub fn with_theta(mut self, theta: impl Into<Fn1D<T>>) -> Self {
     self.theta = theta.into();
     self

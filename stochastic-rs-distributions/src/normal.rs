@@ -1,7 +1,7 @@
 //! Normal law, sampled by Marsaglia and Tsang's ziggurat.
 //!
 //! $$
-//! f(x)=\frac{1}{\sigma\sqrt{2\pi}}\exp\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)
+//! f(x)=\frac{1}{\sigma\sqrt{2\pi}}\exp\\!\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)
 //! $$
 //!
 //! Reference: Marsaglia, G., Tsang, W.W. (2000), J. Stat. Softw. 5(8), DOI 10.18637/jss.v005.i08.

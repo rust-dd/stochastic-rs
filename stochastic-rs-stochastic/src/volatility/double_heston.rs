@@ -2,10 +2,10 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + \sqrt{v_{1,t}}\,S_t\,dW_{1,t}^S + \sqrt{v_{2,t}}\,S_t\,dW_{2,t}^S \\
-//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\,dt + \sigma_1\sqrt{v_{1,t}}\,dW_{1,t}^v \\
-//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\,dt + \sigma_2\sqrt{v_{2,t}}\,dW_{2,t}^v \\
-//! d\langle W_1^S,W_1^v\rangle_t &= \rho_1\,dt,\quad d\langle W_2^S,W_2^v\rangle_t=\rho_2\,dt
+//! dS_t &= \mu S_t\\,dt + \sqrt{v_{1,t}}\\,S_t\\,dW_{1,t}^S + \sqrt{v_{2,t}}\\,S_t\\,dW_{2,t}^S \\\\
+//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\\,dt + \sigma_1\sqrt{v_{1,t}}\\,dW_{1,t}^v \\\\
+//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\\,dt + \sigma_2\sqrt{v_{2,t}}\\,dW_{2,t}^v \\\\
+//! d\langle W_1^S,W_1^v\rangle_t &= \rho_1\\,dt,\quad d\langle W_2^S,W_2^v\rangle_t=\rho_2\\,dt
 //! \end{aligned}
 //! $$
 //!
@@ -315,7 +315,7 @@ impl<T: FloatExt, S: SeedExt, B> DoubleHeston<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Both variance factors use the same rule for negative Euler steps.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

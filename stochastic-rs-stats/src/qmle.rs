@@ -1,8 +1,8 @@
 //! Gaussian quasi-likelihood of `dX = θ(μ − X) dt + σ X^γ dW`, OU's `γ = 0` and CIR's `γ = ½`.
 //!
 //! $$
-//! \ell(\psi) = -\tfrac{1}{2}\sum_{t}\Bigl[\ln\bigl(2\pi\,v(X_t;\psi)\bigr) +
-//! \frac{\bigl(X_{t+\Delta} - m(X_t;\psi)\bigr)^2}{v(X_t;\psi)}\Bigr]
+//! \ell(\psi) = -\tfrac{1}{2}\sum_{t}\Bigl\[\ln\bigl(2\pi\\,v(X_t;\psi)\bigr) +
+//! \frac{\bigl(X_{t+\Delta} - m(X_t;\psi)\bigr)^2}{v(X_t;\psi)}\Bigr\]
 //! $$
 //!
 //! Each transition is a normal with the model's exact conditional mean and variance: OU's law.

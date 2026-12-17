@@ -1,7 +1,7 @@
 //! The Wishart process on the PSD cone (Bru 1991), `α ≥ d − 1`, exact on the grid by identity (14).
 //!
 //! $$
-//! dX_t = (\alpha\, a^\top a + b X_t + X_t b^\top)\,dt + \sqrt{X_t}\,dW_t\,a +
+//! dX_t = (\alpha\\, a^\top a + b X_t + X_t b^\top)\\,dt + \sqrt{X_t}\\,dW_t\\,a +
 //! a^\top dW_t^\top \sqrt{X_t}
 //! $$
 //!
@@ -96,7 +96,7 @@ impl<T: FloatExt> StepMaps<T> {
 /// `(m_t, q_t)` of Proposition 4 from one block exponential (Van Loan 1978): `exp(t [[b, aᵀa],
 /// [0, −bᵀ]]) = [[m_t, q_t m_t⁻ᵀ], [0, m_t⁻ᵀ]]`, so `q_t` is the top-right block times `m_tᵀ`.
 ///
-/// $$ q_t = \int_0^t e^{sb}\,a^\top a\,e^{sb^\top}\,ds $$
+/// $$ q_t = \int_0^t e^{sb}\\,a^\top a\\,e^{sb^\top}\\,ds $$
 fn drift_maps<T: FloatExt>(a: &Array2<T>, b: &Array2<T>, t: T) -> (Array2<T>, Array2<T>) {
   let d = a.nrows();
   let ata = a.t().dot(a);
@@ -309,7 +309,7 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
   /// Laplace transform `E[exp(Tr(v X_t))]` (Prop. 4). Returns +∞ at divergence, NaN for invalid
   /// queries. Requires finite symmetric `d × d` input and finite `t >= 0`.
   /// $$
-  /// \exp\bigl(\operatorname{Tr}[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top]\bigr)
+  /// \exp\bigl(\operatorname{Tr}\[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top\]\bigr)
   ///   \big/ \det(I - 2 q_t v)^{\alpha/2}
   /// $$
   pub fn laplace_transform(&self, v: &Array2<T>, t: T) -> T {

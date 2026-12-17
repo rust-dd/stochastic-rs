@@ -3,7 +3,7 @@
 //! $$
 //! \ell(\mu, \sigma, \xi) = -n\log\sigma - \Bigl(1 + \frac1\xi\Bigr)\sum_{i=1}^{n}\log t_i -
 //! \sum_{i=1}^{n} t_i^{-1/\xi},\qquad
-//! t_i = 1 + \xi\,\frac{z_i - \mu}{\sigma} > 0
+//! t_i = 1 + \xi\\,\frac{z_i - \mu}{\sigma} > 0
 //! $$
 //!
 //! $$
@@ -12,7 +12,7 @@
 //! $$
 //!
 //! $$
-//! z_m = \hat\mu - \frac{\hat\sigma}{\hat\xi}\Bigl[1 - \bigl(-\log(1 - 1/m)\bigr)^{-\hat\xi}\Bigr].
+//! z_m = \hat\mu - \frac{\hat\sigma}{\hat\xi}\Bigl\[1 - \bigl(-\log(1 - 1/m)\bigr)^{-\hat\xi}\Bigr\].
 //! $$
 //!
 //! Standard errors are the inverse observed information, a central-difference Hessian.

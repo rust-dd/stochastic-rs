@@ -11,7 +11,7 @@ use crate::QuantError;
 pub enum RBergomiXi0 {
   /// $\xi_0(t)=\theta_0$
   Constant(f64),
-  /// $\xi_0(t)=\sum_{l=1}^L \theta_l \mathbf{1}_{[T_{l-1},T_l)}(t)$
+  /// $\xi\_0(t)=\sum\_{l=1}^L \theta\_l \mathbf{1}\_{\[T\_{l-1},T\_l)}(t)$
   PiecewiseConstant {
     /// At least two strictly increasing knot times in years.
     maturities: Vec<f64>,
@@ -299,7 +299,7 @@ impl RBergomiParams {
 pub struct RBergomiMarketSlice {
   /// Time to maturity in years.
   pub tau: f64,
-  /// Market terminal samples $\{S_{T_j}^{\mathrm{MKT},(m)}\}$.
+  /// Market terminal samples $\\{S_{T_j}^{\mathrm{MKT},(m)}\\}$.
   pub terminal_samples: Vec<f64>,
 }
 

@@ -1,8 +1,8 @@
 //! A Gaussian process under a causal kernel; fBM is `K(t,s) = (t-s)^(H-1/2) / Γ(H+1/2)`.
 //!
 //! $$
-//! X_t = \int_0^t K(t,s)\,dW_s,\qquad
-//! \mathrm{Cov}(X_t, X_u) = \int_0^{\min(t,u)} K(t,s)\,K(u,s)\,ds
+//! X_t = \int_0^t K(t,s)\\,dW_s,\qquad
+//! \mathrm{Cov}(X_t, X_u) = \int_0^{\min(t,u)} K(t,s)\\,K(u,s)\\,ds
 //! $$
 //!
 //! With `H < 1/2` it takes [`VolterraSde`]'s lift, any other [`reference_path`]'s `O(n²)` sum.
@@ -98,7 +98,7 @@ impl<T: FloatExt> PreparedVolterraKernel<T> {
 #[derive(Clone, Debug)]
 enum VolterraEngine<T: FloatExt> {
   /// $H \in (0, 1/2)$: an [`RlKernel`], driving
-  /// [`VolterraSde`](crate::volterra::volterra_sde::VolterraSde) at $O(nN')$.
+  /// [`VolterraSde`](crate::volterra::volterra_sde::VolterraSde) at $O(nN\')$.
   Lift(RlKernel<T>),
   /// Everything else: the prepared closed-form kernel, driving the direct
   /// $O(n^2)$ convolution.
@@ -416,7 +416,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for VolterraSampler<T, S> {
   }
 }
 
-/// The $O(n^2)$ direct-convolution sampler, $X_{t_i} = \sum_{j=1}^{i} K(t_i, t_{j-1})\,\Delta W_j$
+/// The $O(n^2)$ direct-convolution sampler, $X_{t_i} = \sum_{j=1}^{i} K(t_i, t_{j-1})\\,\Delta W_j$
 /// through [`reference_path`]: the Gaussian source, the time step and the prepared kernel.
 #[doc(hidden)]
 #[derive(Debug)]

@@ -2,7 +2,7 @@
 //! Craig–Sneyd, MCS (the default, at `θ = ⅓`) and HV steps with Rannacher damping (§2.4–§2.6).
 //!
 //! $$
-//! u_t = \tfrac12 s^2 v\,u_{ss} + \rho\sigma s v\,u_{sv} + \tfrac12\sigma^2 v\,u_{vv} + (r_d - r_f)\,s\,u_s + \kappa(\eta - v)\,u_v - r_d u
+//! u_t = \tfrac12 s^2 v\\,u_{ss} + \rho\sigma s v\\,u_{sv} + \tfrac12\sigma^2 v\\,u_{vv} + (r_d - r_f)\\,s\\,u_s + \kappa(\eta - v)\\,u_v - r_d u
 //! $$
 //!
 //! Reference: in 't Hout & Foulon (2010), Int. J. Numer. Anal. Model. 7, 303–320, arXiv:0811.3427

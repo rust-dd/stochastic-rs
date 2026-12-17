@@ -1,19 +1,19 @@
 //! Guyon–Henry-Labordère particle calibration of the leverage `L(S, t)` by Gyöngy's theorem:
 //!
 //! $$
-//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}[V_t \mid S_t = K]}
+//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}\[V_t \mid S_t = K\]}
 //! $$
 //!
 //! $$
-//! \hat{\mathbb{E}}[V_t \mid S_t = K]
-//!   = \frac{\sum_i V^i_t\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
+//! \hat{\mathbb{E}}\[V_t \mid S_t = K\]
+//!   = \frac{\sum_i V^i_t\\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
 //! \qquad
 //! \delta_N(x) = \frac{e^{-\frac12 (x / h_N(t))^2}}{h_N(t)\sqrt{2\pi}},
 //! $$
 //!
 //! $$
-//! h_N(t) = \kappa\, S_0\, \sigma_{\text{LV}}(t, S_0)\,
-//!   \sqrt{\max(t, t_{\min})}\; N^{-1/5},
+//! h_N(t) = \kappa\\, S_0\\, \sigma_{\text{LV}}(t, S_0)\\,
+//!   \sqrt{\max(t, t_{\min})}\\; N^{-1/5},
 //! \qquad \kappa = 1.5,\ t_{\min} = 0.25,
 //! $$
 //!
@@ -400,7 +400,7 @@ fn window_half_width(h: f64) -> f64 {
   }
 }
 
-/// The Nadaraya–Watson estimate of $\mathbb{E}[V \mid S = K]$ over the
+/// The Nadaraya–Watson estimate of $\mathbb{E}\[V \mid S = K\]$ over the
 /// particles inside the window, `NaN` when none is.
 fn conditional_variance(sorted: &[(f64, f64)], node: f64, h: f64, half_width: f64) -> f64 {
   let lo = sorted.partition_point(|&(s, _)| s < node - half_width);

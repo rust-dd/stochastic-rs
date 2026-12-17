@@ -38,7 +38,7 @@ pub enum PairCopula {
     theta: f64,
   },
   /// Frank, any real $\theta$, symmetric tail-independent:
-  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
+  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
   Frank {
     /// Generator parameter $\theta$; $\theta = 0$ is the independence copula.
     theta: f64,
@@ -104,7 +104,7 @@ impl PairCopula {
     confine(u)
   }
 
-  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\,\partial v}$, an
+  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\\,\partial v}$, an
   /// edge's term of the vine likelihood: the bivariate family's own.
   pub fn log_density(&self, u: f64, v: f64) -> f64 {
     match *self {

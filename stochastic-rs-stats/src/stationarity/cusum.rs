@@ -9,13 +9,13 @@
 //! $$
 //! W_t = \hat\sigma^{-1} \sum_{j=k+1}^t w_j,\qquad
 //! |W_t| \le a_\alpha \sqrt{T-k} + \frac{2 a_\alpha (t-k)}{\sqrt{T-k}},\qquad
-//! a_\alpha \in \{1.143, 0.948, 0.850\}
+//! a_\alpha \in \\{1.143, 0.948, 0.850\\}
 //! $$
 //!
 //! $$
 //! S_t = \frac{\sum_{j=k+1}^t w_j^2}{\sum_{j=k+1}^T w_j^2},\qquad
 //! \Bigl|S_t - \frac{t-k}{T-k}\Bigr| \le c_\alpha \sqrt{\frac{2}{T-k-2}},\qquad
-//! c_\alpha \in \{1.07275, 0.84717, 0.74346\}
+//! c_\alpha \in \\{1.07275, 0.84717, 0.74346\\}
 //! $$
 //!
 //! CUSUM watches the mean (Table 1), CUSUMQ the variance; `breakpoint` is the first crossing.

@@ -2,7 +2,7 @@
 //! structures.
 //!
 //! $$
-//! D(t) = e^{-\int_0^t f(s)\,ds}, \quad r(t) = -\frac{\ln D(t)}{t}, \quad
+//! D(t) = e^{-\int_0^t f(s)\\,ds}, \quad r(t) = -\frac{\ln D(t)}{t}, \quad
 //! f(t_1, t_2) = -\frac{\ln D(t_2) - \ln D(t_1)}{t_2 - t_1}
 //! $$
 //!

@@ -2,7 +2,7 @@
 //! quantile; `ν → ∞` gives the Gaussian copula, and `cdf.rs` evaluates `T_{ρ,ν}`.
 //!
 //! $$
-//! C_{\rho,\nu}(u,v) = T_{\rho,\nu}\!\big(t_\nu^{-1}(u),\, t_\nu^{-1}(v)\big),
+//! C_{\rho,\nu}(u,v) = T_{\rho,\nu}\\!\big(t_\nu^{-1}(u),\\, t_\nu^{-1}(v)\big),
 //! $$
 //!
 //! Reference: Embrechts et al. (2003), ch. 8, DOI 10.1016/B978-044450896-6.50010-8.
@@ -401,7 +401,7 @@ impl BivariateExt for TCopula {
   }
 
   /// $$
-  /// \lambda_L = \lambda_U = 2\,t_{\nu+1}\!\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big)
+  /// \lambda_L = \lambda_U = 2\\,t_{\nu+1}\\!\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big)
   /// $$
   /// Symmetric and positive for finite $\nu$; the Gaussian copula's are zero.
   /// Reference: Embrechts, Lindskog, McNeil (2003), §3.2, DOI 10.1016/B978-044450896-6.50010-8.

@@ -2,15 +2,15 @@
 //! rescaled t, the cdf and quantile piecewise; skewness from `η > 3`, kurtosis `η > 4`.
 //!
 //! $$
-//! g(z) = b\,c\left(1 + \frac{1}{\eta - 2}
+//! g(z) = b\\,c\left(1 + \frac{1}{\eta - 2}
 //! \Bigl(\frac{bz + a}{1 \mp \lambda}\Bigr)^2\right)^{-(\eta+1)/2},
 //! \qquad \text{“$-$” for } z < -a/b,\ \text{“$+$” for } z \ge -a/b,
 //! $$
 //!
 //! $$
-//! a = 4\lambda c\,\frac{\eta - 2}{\eta - 1},\qquad b^2 = 1 + 3\lambda^2 - a^2,\qquad
-//! c = \frac{\Gamma\!\bigl(\tfrac{\eta+1}{2}\bigr)}
-//! {\sqrt{\pi(\eta - 2)}\,\Gamma\!\bigl(\tfrac\eta2\bigr)},
+//! a = 4\lambda c\\,\frac{\eta - 2}{\eta - 1},\qquad b^2 = 1 + 3\lambda^2 - a^2,\qquad
+//! c = \frac{\Gamma\\!\bigl(\tfrac{\eta+1}{2}\bigr)}
+//! {\sqrt{\pi(\eta - 2)}\\,\Gamma\\!\bigl(\tfrac\eta2\bigr)},
 //! $$
 //! $$
 //! z = \frac{sW - a}{b},\quad W = |T|\sqrt{(\eta-2)/\eta},\ T \sim t_\eta,\quad

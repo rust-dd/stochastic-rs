@@ -1,7 +1,7 @@
 //! Isonormal Gaussian process `W` over a Hilbert space, whose inner product is its covariance.
 //!
 //! $$
-//! \mathbb{E}[W(h)W(g)] = \langle h, g \rangle_{\mathcal H}
+//! \mathbb{E}\[W(h)W(g)\] = \langle h, g \rangle_{\mathcal H}
 //! $$
 //!
 //! `f64` only: `ndrustfft`, `Complex64` and `gauss_quad` have no `f32` twin; `Fgn` is generic.

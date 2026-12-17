@@ -1,7 +1,7 @@
 //! `k` Brownian increment streams correlated by `ρ`'s lower Cholesky factor.
 //!
 //! $$
-//! \Delta W_t = L\,\varepsilon_t\sqrt{\Delta t},\quad
+//! \Delta W_t = L\\,\varepsilon_t\sqrt{\Delta t},\quad
 //! \varepsilon_t\sim\mathcal N(0,I_k),\ LL^\top=\rho
 //! $$
 //!

@@ -2,13 +2,13 @@
 //!
 //! $$
 //! VR(q) = \frac{\widehat{\mathrm{Var}}(r_t(q))}{q \cdot \widehat{\mathrm{Var}}(r_t)} \to 1,\qquad
-//! Z_1(q) = \frac{\sqrt{nq}\,(VR(q)-1)}{\sqrt{\phi(q)}},\quad \phi(q) = \frac{2(2q-1)(q-1)}{3q}
+//! Z_1(q) = \frac{\sqrt{nq}\\,(VR(q)-1)}{\sqrt{\phi(q)}},\quad \phi(q) = \frac{2(2q-1)(q-1)}{3q}
 //! $$
 //!
 //! $$
-//! Z_2(q) = \frac{\sqrt{nq}\,(VR(q)-1)}{\sqrt{\phi^*(q)}},\quad
-//! \phi^*(q) = \sum_{j=1}^{q-1} \Bigl[\frac{2(q-j)}{q}\Bigr]^2 \delta(j),\quad
-//! \delta(j) = \frac{\sum_t (r_t-\bar r)^2 (r_{t-j}-\bar r)^2}{[\sum_t (r_t-\bar r)^2]^2}
+//! Z\_2(q) = \frac{\sqrt{nq}\\,(VR(q)-1)}{\sqrt{\phi^\*(q)}},\quad
+//! \phi^\*(q) = \sum\_{j=1}^{q-1} \Bigl\[\frac{2(q-j)}{q}\Bigr\]^2 \delta(j),\quad
+//! \delta(j) = \frac{\sum\_t (r\_t-\bar r)^2 (r\_{t-j}-\bar r)^2}{\[\sum\_t (r\_t-\bar r)^2\]^2}
 //! $$
 //!
 //! `Z₁` assumes IID innovations, `Z₂` allows heteroskedasticity; both are two-sided `N(0, 1)`.
@@ -51,7 +51,7 @@ impl Default for LoMacKinlayConfig {
 /// Lo–MacKinlay variance-ratio test (null: a random walk), decided by the two-sided normal p-value.
 #[derive(Debug, Clone)]
 pub struct LoMacKinlayTest {
-  /// Lo-MacKinlay M2 statistic — heteroskedasticity-robust; NaN when $\phi^*(q)$ is zero.
+  /// Lo-MacKinlay M2 statistic — heteroskedasticity-robust; NaN when $\phi^\*(q)$ is zero.
   pub statistic: f64,
   /// Two-sided p-value $2\Phi(-|M_2|)$.
   pub p_value: Option<f64>,

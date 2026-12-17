@@ -2,9 +2,9 @@
 //! name and aggregated by notional weight; the upfront follows the ISDA flat-hazard convention.
 //!
 //! $$
-//! \mathrm{PV}_{\text{prot}} = \sum_i w_i\,\mathrm{PV}^{(i)}_{\text{prot}},\qquad
-//! \mathrm{RPV01} = \sum_i w_i\,\mathrm{RPV01}^{(i)},\qquad
-//! s^\star = \frac{\mathrm{PV}_{\text{prot}}}{\mathrm{RPV01}}
+//! \mathrm{PV}\_{\text{prot}} = \sum\_i w\_i\\,\mathrm{PV}^{(i)}\_{\text{prot}},\qquad
+//! \mathrm{RPV01} = \sum\_i w\_i\\,\mathrm{RPV01}^{(i)},\qquad
+//! s^\star = \frac{\mathrm{PV}\_{\text{prot}}}{\mathrm{RPV01}}
 //! $$
 //!
 //! Reference: O'Kane (2008), "Modelling Single-name and Multi-name Credit Derivatives", Ch. 10–11

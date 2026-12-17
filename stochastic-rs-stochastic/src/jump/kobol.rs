@@ -2,18 +2,18 @@
 //! [`Cgmy`](crate::jump::cgmy::Cgmy) is the case `D = C`, `p = q = 1`, `λ₊ = M`, `λ₋ = G`.
 //!
 //! $$
-//! \nu(dx)=D\left(p\,e^{-\lambda_+ x}x^{-1-\alpha}\mathbf 1_{x>0}
-//! \;+\;q\,e^{-\lambda_-|x|}|x|^{-1-\alpha}\mathbf 1_{x<0}\right)dx,\quad
+//! \nu(dx)=D\left(p\\,e^{-\lambda_+ x}x^{-1-\alpha}\mathbf 1_{x>0}
+//! \\;+\\;q\\,e^{-\lambda_-|x|}|x|^{-1-\alpha}\mathbf 1_{x<0}\right)dx,\quad
 //! D>0,\ p,q>0,\ \lambda_\pm>0,\ \alpha\in(0,2)
 //! $$
 //!
 //! $$
-//! \mathbb E\,X(t)=\begin{cases}t\,\Gamma(1-\alpha)\,D\left(p\lambda_+^{\alpha-1}-q\lambda_-^{\alpha-1}\right),
-//! &\alpha\ne1\\ tDp\ln(\lambda_-/\lambda_+),&\alpha=1,\ p=q\end{cases}
+//! \mathbb E\\,X(t)=\begin{cases}t\\,\Gamma(1-\alpha)\\,D\left(p\lambda_+^{\alpha-1}-q\lambda_-^{\alpha-1}\right),
+//! &\alpha\ne1\\\\ tDp\ln(\lambda_-/\lambda_+),&\alpha=1,\ p=q\end{cases}
 //! $$
 //!
 //! $$
-//! \ln\mathbb E\,e^{iuX(t)}=tD\,\Gamma(-\alpha)\left(p\left((\lambda_+-iu)^\alpha
+//! \ln\mathbb E\\,e^{iuX(t)}=tD\\,\Gamma(-\alpha)\left(p\left((\lambda_+-iu)^\alpha
 //! -\lambda_+^\alpha\right)+q\left((\lambda_-+iu)^\alpha-\lambda_-^\alpha\right)\right)
 //! $$
 //!

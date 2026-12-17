@@ -7,12 +7,12 @@
 //! $$
 //!
 //! $$
-//! \hat F(x) = 1 - \frac{n_u}{n}\Bigl(1 + \hat\xi\,\frac{x - u}{\hat\sigma}\Bigr)^{-1/\hat\xi}
+//! \hat F(x) = 1 - \frac{n_u}{n}\Bigl(1 + \hat\xi\\,\frac{x - u}{\hat\sigma}\Bigr)^{-1/\hat\xi}
 //! $$
 //!
 //! $$
 //! \widehat{\mathrm{VaR}}_p = u + \frac{\hat\sigma}{\hat\xi}
-//! \Bigl[\Bigl(\frac{1-p}{n_u/n}\Bigr)^{-\hat\xi} - 1\Bigr],\qquad
+//! \Bigl\[\Bigl(\frac{1-p}{n_u/n}\Bigr)^{-\hat\xi} - 1\Bigr\],\qquad
 //! \widehat{\mathrm{ES}}_p = \frac{\widehat{\mathrm{VaR}}_p}{1-\hat\xi} +
 //! \frac{\hat\sigma - \hat\xi u}{1-\hat\xi}.
 //! $$
@@ -202,7 +202,7 @@ pub struct GpdPwmFit {
   pub xi: f64,
   /// $a_0$, the sample mean.
   pub a0: f64,
-  /// $a_1$, the estimate of $\mathbb E[X(1 - F(X))]$.
+  /// $a_1$, the estimate of $\mathbb E\[X(1 - F(X))\]$.
   pub a1: f64,
   /// Number of excesses.
   pub nobs: usize,
@@ -211,7 +211,7 @@ pub struct GpdPwmFit {
 /// Hosking–Wallis PWM estimates of the GPD from the order statistics `x(i)`; `Err` below 2, on a
 /// negative or non-finite excess, a constant sample or an estimate past the double range.
 /// $$
-/// a_0 = \bar x,\qquad a_1 = \frac1n\sum_{i=1}^{n}\frac{n - i}{n - 1}\,x_{(i)},\qquad
+/// a_0 = \bar x,\qquad a_1 = \frac1n\sum_{i=1}^{n}\frac{n - i}{n - 1}\\,x_{(i)},\qquad
 /// \hat\xi = 2 - \frac{a_0}{a_0 - 2a_1},\qquad \hat\sigma = \frac{2a_0a_1}{a_0 - 2a_1}
 /// $$
 /// Reference: Hosking & Wallis (1987), Technometrics 29(3), 339-349, 10.1080/00401706.1987.10488243
@@ -279,7 +279,7 @@ pub fn fit_pot<T: FloatExt>(data: ArrayView1<T>, threshold: f64) -> Result<PotFi
   })
 }
 
-/// Mean excess $e(u) = \mathbb E[X - u \mid X > u]$ at each threshold, the mean-residual-life plot
+/// Mean excess $e(u) = \mathbb E\[X - u \mid X > u\]$ at each threshold, the mean-residual-life plot
 /// that picks one; NaN where nothing exceeds $u$, and at every $u$ when `data` holds a NaN.
 pub fn mean_excess<T: FloatExt>(data: ArrayView1<T>, thresholds: ArrayView1<f64>) -> Array1<f64> {
   let x: Vec<f64> = data.iter().map(|v| v.to_f64().unwrap()).collect();

@@ -1,7 +1,7 @@
 //! Inhomogeneous GBM: a constant drift and a volatility given per step by `sigmas`.
 //!
 //! $$
-//! dS_t=\mu S_t\,dt+\sigma(t)S_t\,dW_t
+//! dS_t=\mu S_t\\,dt+\sigma(t)S_t\\,dW_t
 //! $$
 //!
 

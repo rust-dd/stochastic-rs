@@ -27,7 +27,7 @@ use crate::multivariate::on_open_cube;
 use crate::traits::MultivariateExt;
 
 /// Canonical vine (C-vine) over `dim` marginals: `pair_copulas[m][i]` is the pair-copula on edge
-/// $(m+1,\,m+i+2 \mid 1,\dots,m)$ of tree $T_{m+1}$, which has $d-1-m$ edges.
+/// $(m+1,\\,m+i+2 \mid 1,\dots,m)$ of tree $T_{m+1}$, which has $d-1-m$ edges.
 #[derive(Debug, Clone)]
 pub struct CVine {
   dim: usize,

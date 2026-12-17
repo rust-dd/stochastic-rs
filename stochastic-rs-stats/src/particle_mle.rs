@@ -1,8 +1,8 @@
 //! Particle-filter maximum likelihood for a discrete-time stochastic-volatility model.
 //!
 //! $$
-//! h_t = \mu + \phi(h_{t-1} - \mu) + \sigma_\eta\,\eta_t,\qquad
-//! y_t = e^{h_t/2}\,\varepsilon_t,\qquad \eta_t, \varepsilon_t \sim \mathcal{N}(0,1)
+//! h_t = \mu + \phi(h_{t-1} - \mu) + \sigma_\eta\\,\eta_t,\qquad
+//! y_t = e^{h_t/2}\\,\varepsilon_t,\qquad \eta_t, \varepsilon_t \sim \mathcal{N}(0,1)
 //! $$
 //!
 //! $$

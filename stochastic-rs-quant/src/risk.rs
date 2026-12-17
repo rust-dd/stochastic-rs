@@ -2,8 +2,8 @@
 //! Calmar), a scenario / stress-test engine and instrument Greeks by bump-and-reprice.
 //!
 //! $$
-//! \mathrm{VaR}_{\alpha}(L)=\inf\{\ell:\mathbb{P}(L>\ell)\le 1-\alpha\},\qquad
-//! \mathrm{ES}_{\alpha}(L)=\frac{1}{1-\alpha}\int_{\alpha}^{1}\mathrm{VaR}_{u}(L)\,du
+//! \mathrm{VaR}\_{\alpha}(L)=\inf\\{\ell:\mathbb{P}(L>\ell)\le 1-\alpha\\},\qquad
+//! \mathrm{ES}\_{\alpha}(L)=\frac{1}{1-\alpha}\int\_{\alpha}^{1}\mathrm{VaR}\_{u}(L)\\,du
 //! $$
 
 pub mod credit;

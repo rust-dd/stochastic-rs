@@ -16,11 +16,12 @@ const POLE_BAND: f64 = 0.1;
 /// poles of `Γ(−Y)`; its chf and cumulants are NaN at `Y ≥ 2`, where (7) is no Lévy density.
 ///
 /// $$
-/// \psi(\xi)=C\Gamma(-Y)\bigl[(M-i\xi)^Y-M^Y+(G+i\xi)^Y-G^Y\bigr],\quad
-/// \psi\big|_{Y=0}=-C\ln\bigl[(1-\tfrac{i\xi}{M})(1+\tfrac{i\xi}{G})\bigr],
+/// \psi(\xi)=C\Gamma(-Y)\bigl\[(M-i\xi)^Y-M^Y+(G+i\xi)^Y-G^Y\bigr\],\quad
+/// \psi\big|_{Y=0}=-C\ln\bigl\[(1-\tfrac{i\xi}{M})(1+\tfrac{i\xi}{G})\bigr\],
 /// $$
+///
 /// $$
-/// \psi\big|_{Y=1}=C\bigl[(M-i\xi)\ln(M-i\xi)-M\ln M+(G+i\xi)\ln(G+i\xi)-G\ln G\bigr]
+/// \psi\big|_{Y=1}=C\bigl\[(M-i\xi)\ln(M-i\xi)-M\ln M+(G+i\xi)\ln(G+i\xi)-G\ln G\bigr\]
 /// $$
 ///
 /// Reference: Carr et al. (2002), J. Bus. 75(2), Thm. 1 and eqs. (7)–(10), DOI 10.1086/338705

@@ -1,8 +1,8 @@
 //! Log-price of a geometric Brownian motion with normal log-jumps, at most one per grid step.
 //!
 //! $$
-//! \frac{dS_t}{S_{t^-}} = \mu\,dt + \sigma\,dW_t + (Y-1)\,dN_t,\quad
-//! d\lambda_t = \beta(\mu_\lambda - \lambda_t)\,dt + \alpha\,dN_t
+//! \frac{dS_t}{S_{t^-}} = \mu\\,dt + \sigma\\,dW_t + (Y-1)\\,dN_t,\quad
+//! d\lambda_t = \beta(\mu_\lambda - \lambda_t)\\,dt + \alpha\\,dN_t
 //! $$
 //!
 //! Jumps arrive by a self-exciting Hawkes process, which clusters volatility and correlates jumps.

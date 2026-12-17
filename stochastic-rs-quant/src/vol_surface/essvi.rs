@@ -4,7 +4,7 @@
 //! w_t(k) = \frac{\theta_t}{2}\left(1 + \rho_t\varphi_t k + \sqrt{(\varphi_t k + \rho_t)^2 + 1 - \rho_t^2}\right),\qquad \psi_t := \theta_t\varphi_t
 //! $$
 //!
-//! $$\theta = \theta^* - \rho\psi k^*,\qquad \psi \le \min\bigl(\psi_+(\rho, k^*, \theta^*),\ 4/(1+|\rho|)\bigr)$$
+//! $$\theta = \theta^\* - \rho\psi k^\*,\qquad \psi \le \min\bigl(\psi\_+(\rho, k^\*, \theta^\*),\ 4/(1+|\rho|)\bigr)$$
 //!
 //! Fitted forward from the nearest-the-money `(k*, θ*)`, `ψ/θ` non-increasing, `(θ, ψ, ρψ)` linear.
 //! Reference: Corbetta et al. (2019), Decis. Econ. Finance 42(2), 665–677, arXiv:1804.04924

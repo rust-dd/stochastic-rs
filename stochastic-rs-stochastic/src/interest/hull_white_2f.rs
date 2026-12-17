@@ -1,8 +1,8 @@
 //! Two-factor Hull–White in the state-space form of Brigo–Mercurio §4.2; the output is `[r, u]`.
 //!
 //! $$
-//! dr_t=\bigl[\theta(t)+u_t-a\,r_t\bigr]dt+\sigma_1\,dW_t^1,\qquad
-//! du_t=-b\,u_t\,dt+\sigma_2\,dW_t^2
+//! dr_t=\bigl\[\theta(t)+u_t-a\\,r_t\bigr\]dt+\sigma_1\\,dW_t^1,\qquad
+//! du_t=-b\\,u_t\\,dt+\sigma_2\\,dW_t^2
 //! $$
 //!
 //! `θ(t)` and the auxiliary factor `u_t` enter `r`'s drift directly, where G2++ sums two factors.

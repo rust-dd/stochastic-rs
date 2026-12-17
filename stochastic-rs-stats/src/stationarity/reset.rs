@@ -1,7 +1,7 @@
 //! Ramsey (1969) RESET, the regression equation specification error test of functional form.
 //!
 //! $$
-//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\,j} + \varepsilon_t,\qquad
+//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\\,j} + \varepsilon_t,\qquad
 //! H_0: \gamma_2 = \dots = \gamma_p = 0
 //! $$
 //!

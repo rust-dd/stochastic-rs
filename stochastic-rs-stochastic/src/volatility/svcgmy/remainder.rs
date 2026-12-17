@@ -3,7 +3,7 @@
 //!
 //! $$
 //! V=vC\sum_s\lambda_s^{\alpha-2}\Phi_V(\lambda_s\varepsilon),\quad
-//! \mu=-vC\sum_s s\,\lambda_s^{\alpha-1}\Phi_\mu(\lambda_s\varepsilon),\quad
+//! \mu=-vC\sum_s s\\,\lambda_s^{\alpha-1}\Phi_\mu(\lambda_s\varepsilon),\quad
 //! \varepsilon=\Big(\frac{2CTv}{\alpha g}\Big)^{1/\alpha}
 //! $$
 //!
@@ -22,15 +22,15 @@
 //!
 //! $$
 //! a_k=\frac1{k+2-\alpha}-\frac2{(\alpha+2)(k+2)}
-//! -\frac{\alpha\,[k\ne1]}{(\alpha+2)(k-\alpha)},\quad
+//! -\frac{\alpha\\,\[k\ne1\]}{(\alpha+2)(k-\alpha)},\quad
 //! b_k=\frac1{k+1-\alpha}-\frac1{(\alpha+1)(k+1)}
-//! -\frac{\alpha\,[k\ne1]}{(\alpha+1)(k-\alpha)}
+//! -\frac{\alpha\\,\[k\ne1\]}{(\alpha+1)(k-\alpha)}
 //! $$
 //!
 //! $$
 //! \Gamma(-\alpha,x)=x^{-\alpha}e^{-x}F(x),\quad
-//! F(x)=\cfrac{1}{x+\alpha+1-\cfrac{1\,(\alpha+1)}
-//! {x+\alpha+3-\cfrac{2\,(\alpha+2)}{x+\alpha+5-\cdots}}}
+//! F(x)=\cfrac{1}{x+\alpha+1-\cfrac{1\\,(\alpha+1)}
+//! {x+\alpha+3-\cfrac{2\\,(\alpha+2)}{x+\alpha+5-\cdots}}}
 //! $$
 //!
 //! Reference: Olver et al. (2010), CUP, ISBN 978-0-521-19225-5, §8.9

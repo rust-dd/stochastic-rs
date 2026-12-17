@@ -1,7 +1,7 @@
 //! Shared enums and result containers for portfolio optimization.
 //!
 //! $$
-//! \mathbf{w}^\*=\arg\max_{\mathbf{w}} \frac{\mathbb E\left[R_p\right]-r_f}{\sigma_p}
+//! \mathbf{w}^\*=\arg\max_{\mathbf{w}} \frac{\mathbb E\left\[R_p\right\]-r_f}{\sigma_p}
 //! $$
 
 use crate::error::QuantError;

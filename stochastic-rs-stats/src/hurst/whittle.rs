@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \hat H = \arg\min_{(H,\nu)} U_n(H,\nu), \quad
-//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\!\left[\log g_{H,\nu}(\lambda)
-//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right]\mathrm d\lambda
+//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\\!\left\[\log g_{H,\nu}(\lambda)
+//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right\]\mathrm d\lambda
 //!       + A^1_{H,\nu}(\psi) + A^2_{H,\nu}(\psi)
 //! $$
 //!

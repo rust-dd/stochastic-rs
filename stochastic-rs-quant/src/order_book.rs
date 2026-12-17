@@ -1,7 +1,7 @@
 //! Limit-order book (`Side`, `Order`, `Trade`, `OrderBook`) with price-time matching and cancels.
 //!
 //! $$
-//! \text{mid}_t=\frac{best\_bid_t+best\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
+//! \text{mid}_t=\frac{best\\_bid_t+best\\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
 //! $$
 //!
 use std::collections::BTreeMap;

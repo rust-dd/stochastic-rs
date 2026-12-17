@@ -1,9 +1,9 @@
 //! The lifted Heston model's characteristic function: `n` factors on one Brownian motion.
 //!
 //! $$
-//! (\psi^i)' = -x_i\psi^i + F\Bigl(z, \sum_j c_j\psi^j\Bigr),\qquad
-//! \ln\phi = \int_0^T F\Bigl(z, \sum_i c_i\psi^i(s)\Bigr)\,g_0(T-s)\,ds,\qquad
-//! g_0(t) = V_0 + \kappa\theta\sum_i c_i\,\frac{1-e^{-x_it}}{x_i}
+//! (\psi^i)\' = -x_i\psi^i + F\Bigl(z, \sum_j c_j\psi^j\Bigr),\qquad
+//! \ln\phi = \int_0^T F\Bigl(z, \sum_i c_i\psi^i(s)\Bigr)\\,g_0(T-s)\\,ds,\qquad
+//! g_0(t) = V_0 + \kappa\theta\sum_i c_i\\,\frac{1-e^{-x_it}}{x_i}
 //! $$
 //!
 //! The Riccati system steps by Euler, implicit in the mean reversions as his (C.2) and in `F` too.

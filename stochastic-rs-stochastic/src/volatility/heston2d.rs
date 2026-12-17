@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\, dW^i_t \\
-//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\, dt + \sigma_i \sqrt{v^i_t}\, dZ^i_t, \quad i=1,2
+//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\\, dW^i_t \\\\
+//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\\, dt + \sigma_i \sqrt{v^i_t}\\, dZ^i_t, \quad i=1,2
 //! \end{aligned}
 //! $$
 //!

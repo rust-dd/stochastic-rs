@@ -12,8 +12,8 @@ use crate::traits::RealExt;
 ///
 /// $$
 /// D(t) = \begin{cases}
-/// e^{-r t} & \text{continuous} \\
-/// \frac{1}{1 + r\,t} & \text{simple} \\
+/// e^{-r t} & \text{continuous} \\\\
+/// \frac{1}{1 + r\\,t} & \text{simple} \\\\
 /// \frac{1}{(1 + r/n)^{n t}} & \text{periodic with frequency } n
 /// \end{cases}
 /// $$

@@ -1,15 +1,15 @@
 //! Complex fractional Ornstein–Uhlenbeck: decay `lambda`, rotation `omega`, on a complex fBM.
 //!
 //! $$
-//! dZ_t=-(\lambda-i\omega)Z_t\,dt+\sqrt{a}\,d\zeta_t,\qquad
+//! dZ_t=-(\lambda-i\omega)Z_t\\,dt+\sqrt{a}\\,d\zeta_t,\qquad
 //! \zeta_t=\frac{B_t^{(1)}+iB_t^{(2)}}{\sqrt{2}}
 //! $$
 //!
 //! The real-imaginary form this implementation steps:
 //! $$
 //! \begin{aligned}
-//! dX_1(t)&=-(\lambda X_1(t)+\omega X_2(t))\,dt+\sqrt{a/2}\,dB_t^{(1)},\\
-//! dX_2(t)&=(\omega X_1(t)-\lambda X_2(t))\,dt+\sqrt{a/2}\,dB_t^{(2)}.
+//! dX_1(t)&=-(\lambda X_1(t)+\omega X_2(t))\\,dt+\sqrt{a/2}\\,dB_t^{(1)},\\\\
+//! dX_2(t)&=(\omega X_1(t)-\lambda X_2(t))\\,dt+\sqrt{a/2}\\,dB_t^{(2)}.
 //! \end{aligned}
 //! $$
 //!

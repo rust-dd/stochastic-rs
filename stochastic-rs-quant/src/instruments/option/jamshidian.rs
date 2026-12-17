@@ -1,8 +1,8 @@
 //! Jamshidian decomposition of Hull-White European swaptions:
 //!
 //! $$
-//! V_{\mathrm{payer}}(0)=\sum_{i=1}^{n} c_i\,\mathrm{ZBP}(0,T_0,T_i,X_i),\qquad
-//! \sum_{i=1}^{n} c_i\,P(T_0,T_i;r^\star)=N
+//! V_{\mathrm{payer}}(0)=\sum_{i=1}^{n} c_i\\,\mathrm{ZBP}(0,T_0,T_i,X_i),\qquad
+//! \sum_{i=1}^{n} c_i\\,P(T_0,T_i;r^\star)=N
 //! $$
 //!
 //! with zero-coupon-bond puts (payer) or calls (receiver) at `X_i = A(T₀, T_i)e^{−B(T₀, T_i)r*}`.

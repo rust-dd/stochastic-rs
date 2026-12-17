@@ -2,7 +2,7 @@
 //!
 //! $$
 //! \hat\theta = \arg\max_\theta \sum_{i=1}^{N} \ln p(X_{t_i} \mid X_{t_{i-1}};\theta,\Delta t),
-//! \qquad dX_t = \mu(X_t, t;\theta)\,dt + \sigma(X_t, t;\theta)\,dW_t
+//! \qquad dX_t = \mu(X_t, t;\theta)\\,dt + \sigma(X_t, t;\theta)\\,dW_t
 //! $$
 //!
 //! The densities are Euler, Ozaki, Shoji–Ozaki, Elerian, Kessler, the exact one and Aït-Sahalia's.
@@ -18,7 +18,7 @@ pub use fit::fit_mle;
 /// A one-dimensional stochastic differential equation
 ///
 /// $$
-/// dX_t = \mu(X_t,t)\,dt + \sigma(X_t,t)\,dW_t
+/// dX_t = \mu(X_t,t)\\,dt + \sigma(X_t,t)\\,dW_t
 /// $$
 pub trait DiffusionModel: Send + Sync {
   /// Number of parameters.

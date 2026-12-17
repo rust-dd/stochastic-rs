@@ -2,7 +2,7 @@
 //! values onto `[0, 1]` for a copula `fit`, extrapolating, unlike [`crate::empirical`].
 //!
 //! $$
-//! F(x) = \Phi\!\left(\frac{x - \mu}{\sigma}\right), \qquad (\mu, \sigma)
+//! F(x) = \Phi\\!\left(\frac{x - \mu}{\sigma}\right), \qquad (\mu, \sigma)
 //! \text{ fit from data}
 //! $$
 

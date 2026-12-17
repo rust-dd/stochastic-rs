@@ -1,19 +1,18 @@
-//! Bijection from unconstrained coordinates onto each kind's region, which no step can leave.
+//! EGARCH uses the cited region at order (1,1) and this crate's bounds at higher orders.
 //!
 //! $$
 //! \begin{aligned}
 //! \text{GARCH}:&\quad \omega = e^{\theta_\omega},\quad s = \sigma(\theta_s) \in (0, 1),\quad
-//! \alpha_i = s w_i,\quad \beta_j = s w_{p+j},\\
+//! \alpha_i = s w_i,\quad \beta_j = s w_{p+j},\\\\
 //! \text{GJR}:&\quad \alpha_i = 2 s w_i,\quad \alpha_i + \gamma_i = 2 s w_{p+i},\quad
-//! \beta_j = s w_{2p+j},\quad \sum\alpha_i + \tfrac12\sum\gamma_i + \sum\beta_j = s,\\
+//! \beta_j = s w_{2p+j},\quad \sum\alpha_i + \tfrac12\sum\gamma_i + \sum\beta_j = s,\\\\
 //! \text{EGARCH}:&\quad \alpha_i \pm \gamma_i = e^{\theta_a} v_{2i - 1},\ e^{\theta_a} v_{2i},\quad
-//! \sum\beta_j = \sigma(\theta_s),\quad \beta_{j+1} = \beta_j\,\sigma(\theta_j),
+//! \sum\beta_j = \sigma(\theta_s),\quad \beta_{j+1} = \beta_j\\,\sigma(\theta_j),
 //! \end{aligned}
 //! $$
 //!
-//! `w` and `v` are sticks: each logit is the share a weight takes of what the earlier ones leave,
-//! the first weight keeping the rest. `μ` and EGARCH's `ω` are free.
-//! EGARCH(1,1)'s region is Straumann & Mikosch's (2006, Example 3.8); above it the crate's own.
+//! Stick breaking gives `w` and `v` the remainder at index one. `μ` and EGARCH's `ω` are free.
+//! Reference: Straumann & Mikosch (2006), Ex. 3.8 for EGARCH(1,1), DOI 10.1214/009053606000000803
 
 use super::GarchKind;
 use super::GarchSpec;

@@ -2,8 +2,8 @@
 //! antithetic pairs optional.
 //!
 //! $$
-//! dS_t = rS_t\,dt + S_t\sqrt{V_t}\bigl(\rho\,dW_t + \sqrt{1-\rho^2}\,dW_t^\perp\bigr),
-//! \quad V_t = \xi_0(t)\exp\!\bigl(\eta\,\hat I_t - \tfrac{\eta^2}{2}t^{2H}\bigr)
+//! dS_t = rS_t\\,dt + S_t\sqrt{V_t}\bigl(\rho\\,dW_t + \sqrt{1-\rho^2}\\,dW_t^\perp\bigr),
+//! \quad V_t = \xi_0(t)\exp\\!\bigl(\eta\\,\hat I_t - \tfrac{\eta^2}{2}t^{2H}\bigr)
 //! $$
 //!
 //! Reference: Bayer, Friz & Gatheral (2016), Quant. Finance 16(6), 887–904

@@ -1,10 +1,10 @@
 //! [`VolterraKernel`]: an exponential-sum representation plus the two closed forms a lift needs.
 //!
 //! $$
-//! K(t) \approx \sum_{l=1}^{N'} w_l\, e^{-x_l t},
+//! K(t) \approx \sum_{l=1}^{N\'} w_l\\, e^{-x_l t},
 //! $$
 //!
-//! For the current step, which has no history: $K(\delta t)$ and $\int_0^{\delta t} K(u)\,du$.
+//! For the current step, which has no history: $K(\delta t)$ and $\int_0^{\delta t} K(u)\\,du$.
 use ndarray::Array1;
 use stochastic_rs_distributions::special::gamma_p;
 
@@ -12,7 +12,7 @@ use crate::precondition::assert_entries;
 use crate::rough::kernel::RlKernel;
 use crate::traits::FloatExt;
 
-/// Exponential-sum representation of a Volterra kernel, $K(t) \approx \sum_l w_l\, e^{-x_l t}$,
+/// Exponential-sum representation of a Volterra kernel, $K(t) \approx \sum_l w_l\\, e^{-x_l t}$,
 /// fitted or exact, with the exact kernel value and its integral from the origin.
 pub trait VolterraKernel<T: FloatExt>: Clone {
   /// Quadrature nodes $x_l$.
@@ -20,7 +20,7 @@ pub trait VolterraKernel<T: FloatExt>: Clone {
   /// Normalised weights: $\sum_l w_l e^{-x_l t} \approx K(t)$ for `evaluate`'s $K$, with nothing
   /// to renormalise; `RlKernel::scaled_weights` and `exp_sum` are an un-normalised pair outside it.
   fn weights(&self) -> &Array1<T>;
-  /// Number of exponential factors $N'$.
+  /// Number of exponential factors $N\'$.
   fn degree(&self) -> usize {
     self.nodes().len()
   }
@@ -28,12 +28,12 @@ pub trait VolterraKernel<T: FloatExt>: Clone {
   /// Exact kernel value $K(t)$, $t > 0$. Used by the reference path, by the
   /// diffusion boundary weight, and by the fit diagnostics.
   fn evaluate(&self, t: T) -> T;
-  /// Drift boundary weight $\int_0^{\delta t} K(u)\,du$, in closed form where available; it
+  /// Drift boundary weight $\int_0^{\delta t} K(u)\\,du$, in closed form where available; it
   /// generalises [`MarkovLift`](crate::rough::MarkovLift)'s $\delta t^{H+1/2} / \Gamma(H+3/2)$.
   fn integral_from_zero(&self, dt: T) -> T;
 }
 
-/// Pure exponential kernel $K(t) = c\,e^{-\beta t}$: one exponential, so the $N'=1$ sum
+/// Pure exponential kernel $K(t) = c\\,e^{-\beta t}$: one exponential, so the $N\'=1$ sum
 /// reproduces `evaluate` with no fitting error.
 #[derive(Debug, Clone)]
 pub struct ExponentialKernel<T: FloatExt> {
@@ -49,7 +49,7 @@ pub struct ExponentialKernel<T: FloatExt> {
 }
 
 impl<T: FloatExt> ExponentialKernel<T> {
-  /// $K(t) = c\,e^{-\beta t}$; panics unless both are finite and `beta > 0`.
+  /// $K(t) = c\\,e^{-\beta t}$; panics unless both are finite and `beta > 0`.
   #[must_use]
   pub fn new(beta: T, c: T) -> Self {
     assert!(
@@ -86,13 +86,13 @@ impl<T: FloatExt> VolterraKernel<T> for ExponentialKernel<T> {
     self.c * (-self.beta * t).exp()
   }
 
-  /// $\int_0^{dt} c\,e^{-\beta u}\,du = c\,(1-e^{-\beta\,dt})/\beta$.
+  /// $\int_0^{dt} c\\,e^{-\beta u}\\,du = c\\,(1-e^{-\beta\\,dt})/\beta$.
   fn integral_from_zero(&self, dt: T) -> T {
     self.c * (T::one() - (-self.beta * dt).exp()) / self.beta
   }
 }
 
-/// Tempered fractional kernel $K(t) = t^{H-1/2}\,e^{-\lambda t}/\Gamma(H+1/2)$: [`RlKernel`]'s sum
+/// Tempered fractional kernel $K(t) = t^{H-1/2}\\,e^{-\lambda t}/\Gamma(H+1/2)$: [`RlKernel`]'s sum
 /// with every node shifted by $\lambda$, which is exact, so tempering adds no fitting error.
 #[derive(Debug, Clone)]
 pub struct GammaKernel<T: FloatExt> {
@@ -155,7 +155,7 @@ impl<T: FloatExt> VolterraKernel<T> for GammaKernel<T> {
     t.powf(self.hurst - T::from_f64_fast(0.5)) * (-self.lambda * t).exp() / self.gamma_h_half
   }
 
-  /// $\int_0^{dt} K(u)\,du = P(H{+}1/2,\ \lambda\,dt) / \lambda^{H+1/2}$ with $P = \gamma/\Gamma$
+  /// $\int_0^{dt} K(u)\\,du = P(H{+}1/2,\ \lambda\\,dt) / \lambda^{H+1/2}$ with $P = \gamma/\Gamma$
   /// the regularised lower incomplete gamma, by the substitution $v=\lambda u$.
   fn integral_from_zero(&self, dt: T) -> T {
     let a = self
@@ -224,7 +224,7 @@ impl<T: FloatExt> VolterraKernel<T> for SumOfExponentials<T> {
       .sum()
   }
 
-  /// $\int_0^{dt} \sum_l w_l e^{-x_l u}\,du = \sum_l w_l(1-e^{-x_l\,dt})/x_l$,
+  /// $\int_0^{dt} \sum_l w_l e^{-x_l u}\\,du = \sum_l w_l(1-e^{-x_l\\,dt})/x_l$,
   /// term by term.
   fn integral_from_zero(&self, dt: T) -> T {
     self

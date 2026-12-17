@@ -122,7 +122,7 @@ impl DayCountConvention {
     }
   }
 
-  /// ICMA year fraction $(d_2 - d_1) / (f\,(r_2 - r_1))$ of a period inside the reference period
+  /// ICMA year fraction $(d_2 - d_1) / (f\\,(r_2 - r_1))$ of a period inside the reference period
   /// $r_1 \to r_2$ paying $f$ coupons a year; NaN unless `reference_end > reference_start`.
   pub fn year_fraction_icma<T: RealExt>(
     d1: NaiveDate,

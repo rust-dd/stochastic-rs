@@ -1,7 +1,7 @@
 //! Barrier options: Reiner–Rubinstein for one barrier, Kunitomo–Ikeda for two, and Monte Carlo.
 //!
 //! $$
-//! V_0=e^{-rT}\,\mathbb E^{\mathbb Q}\!\left[\Pi(S_T)\,\mathbf{1}_{\{\tau_H>T\}}\right]
+//! V_0=e^{-rT}\\,\mathbb E^{\mathbb Q}\\!\left\[\Pi(S_T)\\,\mathbf{1}_{\\{\tau_H>T\\}}\right\]
 //! $$
 //!
 //! Reference: Reiner, E. & Rubinstein, M. (1991), "Breaking Down the Barriers", *Risk* 4(8), 28–35
@@ -45,7 +45,7 @@ pub enum BarrierType {
 /// Closed-form European barrier option pricer (Reiner–Rubinstein 1991).
 ///
 /// $$
-/// \text{Down-and-out call}=\begin{cases}A-C+F&K>H\\B-D+F&K\le H\end{cases}
+/// \text{Down-and-out call}=\begin{cases}A-C+F&K>H\\\\B-D+F&K\le H\end{cases}
 /// $$
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BarrierPricer {
@@ -243,18 +243,18 @@ fn deterministic(option: &BarrierOption, s: f64, r: f64, q: f64, tau: f64) -> f6
 /// strike bounded to the corridor by `α` and `β` (Vector Risk 2017); a put flips both legs.
 ///
 /// $$
-/// c=Se^{-qT}\sum_{n}\Bigl[\bigl(\tfrac{U^n}{L^n}\bigr)^{\mu_1}\bigl(N(d_1)-N(d_2)\bigr)
-/// -\bigl(\tfrac{L^{n+1}}{U^nS}\bigr)^{\mu_1}\bigl(N(d_3)-N(d_4)\bigr)\Bigr]
-/// -Ke^{-rT}\sum_{n}\Bigl[\bigl(\tfrac{U^n}{L^n}\bigr)^{\mu_1-2}\bigl(N(d_1')-N(d_2')\bigr)
-/// -\bigl(\tfrac{L^{n+1}}{U^nS}\bigr)^{\mu_1-2}\bigl(N(d_3')-N(d_4')\bigr)\Bigr],
+/// c=Se^{-qT}\sum_{n}\Bigl\[\bigl(\tfrac{U^n}{L^n}\bigr)^{\mu_1}\bigl(N(d_1)-N(d_2)\bigr)
+/// -\bigl(\tfrac{L^{n+1}}{U^nS}\bigr)^{\mu_1}\bigl(N(d_3)-N(d_4)\bigr)\Bigr\]
+/// -Ke^{-rT}\sum_{n}\Bigl\[\bigl(\tfrac{U^n}{L^n}\bigr)^{\mu_1-2}\bigl(N(d_1\')-N(d_2\')\bigr)
+/// -\bigl(\tfrac{L^{n+1}}{U^nS}\bigr)^{\mu_1-2}\bigl(N(d_3\')-N(d_4\')\bigr)\Bigr\],
 /// $$
 /// $$
-/// d_{1,2}=\frac{\ln\frac{SU^{2n}}{\{\alpha,\beta\}L^{2n}}+(b+\frac{\sigma^2}{2})T}
+/// d_{1,2}=\frac{\ln\frac{SU^{2n}}{\\{\alpha,\beta\\}L^{2n}}+(b+\frac{\sigma^2}{2})T}
 /// {\sigma\sqrt T},\quad
-/// d_{3,4}=\frac{\ln\frac{L^{2n+2}}{\{\alpha,\beta\}SU^{2n}}+(b+\frac{\sigma^2}{2})T}
+/// d_{3,4}=\frac{\ln\frac{L^{2n+2}}{\\{\alpha,\beta\\}SU^{2n}}+(b+\frac{\sigma^2}{2})T}
 /// {\sigma\sqrt T},\quad
-/// d'=d-\sigma\sqrt T,\quad \mu_1=\frac{2b}{\sigma^2}+1,\quad
-/// (\alpha,\beta)=\begin{cases}(\max(K,L),\,U)&\text{call}\\(L,\,\min(K,U))&\text{put}\end{cases}
+/// d\'=d-\sigma\sqrt T,\quad \mu_1=\frac{2b}{\sigma^2}+1,\quad
+/// (\alpha,\beta)=\begin{cases}(\max(K,L),\\,U)&\text{call}\\\\(L,\\,\min(K,U))&\text{put}\end{cases}
 /// $$
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DoubleBarrierPricer {
@@ -456,9 +456,9 @@ impl Leg {
   /// `e^{μc}(N(x_α) − N(x_β))` for `x = c″/σ√T + D`; in a tail each `e^{μc}φ(x)` is folded, and
   /// Mills' ratio carries the rest:
   /// $$
-  /// e^{\mu c}\,\varphi\Bigl(\frac{c''}{\sigma\sqrt T}+D\Bigr)
-  /// =\varphi\Bigl(\frac{\ln(S/a)}{\sigma\sqrt T}+D\Bigr)\,e^{E},\qquad
-  /// E=-\frac{2c\,\bigl(c+\ln(S/a)\bigr)}{\sigma^2T}\le0
+  /// e^{\mu c}\\,\varphi\Bigl(\frac{c\'\'}{\sigma\sqrt T}+D\Bigr)
+  /// =\varphi\Bigl(\frac{\ln(S/a)}{\sigma\sqrt T}+D\Bigr)\\,e^{E},\qquad
+  /// E=-\frac{2c\\,\bigl(c+\ln(S/a)\bigr)}{\sigma^2T}\le0
   /// $$
   fn weighted(&self, image: &Image, sd: f64) -> f64 {
     let [x, y] = image.ends.map(|(numerator, _)| numerator / sd + self.drift);

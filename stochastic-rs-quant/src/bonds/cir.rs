@@ -2,7 +2,7 @@
 //! in the reference).
 //!
 //! $$
-//! dr_t=\theta(\mu-r_t)dt+\sigma\sqrt{r_t}\,dW_t
+//! dr_t=\theta(\mu-r_t)dt+\sigma\sqrt{r_t}\\,dW_t
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2007), "Interest Rate Models: Theory and Practice", §3.2.3

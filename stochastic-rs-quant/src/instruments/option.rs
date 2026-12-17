@@ -2,8 +2,8 @@
 //! swaptions on the Hull–White trinomial lattice.
 //!
 //! $$
-//! \mathrm{Caplet}=N\,\alpha\,P(t,t_p)\,[F\Phi(d_1)-K\Phi(d_2)],\quad
-//! V_{\mathrm{swpn}}=A\,[s\Phi(d_1)-K\Phi(d_2)]
+//! \mathrm{Caplet}=N\\,\alpha\\,P(t,t_p)\\,\[F\Phi(d_1)-K\Phi(d_2)\],\quad
+//! V_{\mathrm{swpn}}=A\\,\[s\Phi(d_1)-K\Phi(d_2)\]
 //! $$
 //!
 //! Reference: Hagan et al. (2002), "Managing Smile Risk", Wilmott Mag., 84–108

@@ -99,7 +99,7 @@ impl ItoCalculator {
   /// Itô's lemma for `f(t, x)`: returns the coefficient of `dt` and the coefficient of `dW_t`.
   ///
   /// $$
-  /// df = \left(f_t + \mu f_x + \tfrac12 \sigma^2 f_{xx}\right)dt + \sigma f_x\,dW_t
+  /// df = \left(f_t + \mu f_x + \tfrac12 \sigma^2 f_{xx}\right)dt + \sigma f_x\\,dW_t
   /// $$
   pub fn ito_transform(&self, t: f64, x: f64) -> ItoResult {
     let mu = (self.process.drift)(t, x);

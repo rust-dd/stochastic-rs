@@ -1,13 +1,13 @@
 //! Cliquet (ratchet) options, chains of forward-start options; the common payoffs:
 //!
 //! $$
-//! \text{Cliquet} = N \sum_{i=1}^M \min\!\Big(\max(R_i, f_l), c_l\Big),\quad
+//! \text{Cliquet} = N \sum_{i=1}^M \min\\!\Big(\max(R_i, f_l), c_l\Big),\quad
 //! R_i = \frac{S_{t_i}}{S_{t_{i-1}}} - 1
 //! $$
 //!
 //! With an outer global cap/floor:
 //! $$
-//! \text{Globally capped} = N \min\!\Big(c_g, \max\!\Big(f_g,
+//! \text{Globally capped} = N \min\\!\Big(c_g, \max\\!\Big(f_g,
 //!   \sum_i \min(\max(R_i, f_l), c_l)\Big)\Big)
 //! $$
 //!
@@ -79,7 +79,7 @@ impl CliquetPricer {
     }
   }
 
-  /// $E^Q[\max(S_T/S_0 - K, 0)] = e^{(r-q)T} N(d_1) - K N(d_2)$ —
+  /// $E^Q\[\max(S_T/S_0 - K, 0)\] = e^{(r-q)T} N(d_1) - K N(d_2)$ —
   /// undiscounted.
   fn expected_max_return_minus(r: f64, q: f64, sigma: f64, t: f64, k: f64) -> f64 {
     let v_sq = sigma * sigma;
@@ -193,7 +193,7 @@ mod tests {
   }
 
   /// Cliquet with M=1 and no caps pays the simple return $R$ at maturity.
-  /// PV = $e^{-rT} E^Q[R] = e^{-rT}(e^{(r-q)T} - 1)$.
+  /// PV = $e^{-rT} E^Q\[R\] = e^{-rT}(e^{(r-q)T} - 1)$.
   #[test]
   fn unbounded_cliquet_one_period_equals_expected_return() {
     let r: f64 = 0.05;

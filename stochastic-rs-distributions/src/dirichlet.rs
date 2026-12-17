@@ -308,7 +308,7 @@ mod tests {
     }
   }
 
-  /// Marginal expectations match $E[X_k] = \alpha_k / \sum_j \alpha_j$.
+  /// Marginal expectations match $E\[X_k\] = \alpha_k / \sum_j \alpha_j$.
   #[test]
   fn dirichlet_marginal_means() {
     let alpha = vec![1.0, 2.0, 3.0];

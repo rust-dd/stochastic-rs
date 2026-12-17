@@ -1,16 +1,16 @@
 //! Two-step GMM of CIR on its exact transition moments, four conditions for three parameters.
 //!
 //! $$
-//! dX_t = \theta(\mu - X_t)\,dt + \sigma\sqrt{X_t}\,dW_t,\qquad a = e^{-\theta\Delta},\qquad
+//! dX_t = \theta(\mu - X_t)\\,dt + \sigma\sqrt{X_t}\\,dW_t,\qquad a = e^{-\theta\Delta},\qquad
 //! g_t = \bigl(e_t,\ e_t X_t,\ u_t,\ u_t X_t\bigr)^\top
 //! $$
 //!
 //! $$
-//! e_t = X_{t+\Delta} - \mu - (X_t - \mu)\,a,\qquad J = T\,\bar g^\top \hat S^{-1} \bar g
+//! e_t = X_{t+\Delta} - \mu - (X_t - \mu)\\,a,\qquad J = T\\,\bar g^\top \hat S^{-1} \bar g
 //! $$
 //!
 //! $$
-//! u_t = e_t^2 - X_t\,\frac{\sigma^2}{\theta}(a - a^2) - \mu\,\frac{\sigma^2}{2\theta}(1 - a)^2
+//! u_t = e_t^2 - X_t\\,\frac{\sigma^2}{\theta}(a - a^2) - \mu\\,\frac{\sigma^2}{2\theta}(1 - a)^2
 //! $$
 //!
 //! Stage 1 weighs by the identity, on the path over its mean, stage 2 by `Ŝ⁻¹`; `J ~ χ²₁`.

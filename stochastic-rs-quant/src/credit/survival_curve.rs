@@ -2,7 +2,7 @@
 //! forward hazard `h(t₁, t₂)` between grid times `t₁ < t₂`.
 //!
 //! $$
-//! Q(t)=\mathbb{P}(\tau>t)=\exp\!\left(-\int_0^t h(s)\,ds\right),\qquad
+//! Q(t)=\mathbb{P}(\tau>t)=\exp\\!\left(-\int_0^t h(s)\\,ds\right),\qquad
 //! h(t_1,t_2)=-\frac{\ln Q(t_2)-\ln Q(t_1)}{t_2-t_1}
 //! $$
 //!
@@ -111,8 +111,8 @@ impl<T: RealExt> SurvivalCurve<T> {
     Self::from_survival_probs(times, survivals.view(), method)
   }
 
-  /// Build from times and piecewise-constant forward hazards, `hazards[i]` on $[t_{i-1}, t_i)$ and
-  /// the first on $[0, t_0)$; panics on unequal lengths and as [`new`](Self::new) does.
+  /// Build from times and piecewise-constant forward hazards, `hazards[i]` on $\[t_{i-1}, t_i)$ and
+  /// the first on $\[0, t_0)$; panics on unequal lengths and as [`new`](Self::new) does.
   pub fn from_hazard_rates(
     times: ArrayView1<T>,
     hazards: ArrayView1<T>,
@@ -197,7 +197,7 @@ impl<T: RealExt> SurvivalCurve<T> {
     T::one() - self.survival_probability(t)
   }
 
-  /// Conditional default probability over $(t_1, t_2]$.
+  /// Conditional default probability over $(t_1, t_2\]$.
   ///
   /// $$\mathbb{P}(t_1<\tau\le t_2\mid\tau>t_1)=1-\frac{Q(t_2)}{Q(t_1)}.$$
   pub fn conditional_default_probability(&self, t1: T, t2: T) -> T {

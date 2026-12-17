@@ -2,13 +2,13 @@
 //! is `e^{rΔt}` whatever the dividend yield, and pays `funding_rate + spread`.
 //!
 //! $$
-//! F_{\mathrm{TR}}(t) = S_0\,e^{r\,t},\qquad
-//! R_i = \frac{F_{\mathrm{TR}}(t_i)}{F_{\mathrm{TR}}(t_{i-1})} - 1 = e^{r\,\alpha_i} - 1
+//! F_{\mathrm{TR}}(t) = S_0\\,e^{r\\,t},\qquad
+//! R_i = \frac{F_{\mathrm{TR}}(t_i)}{F_{\mathrm{TR}}(t_{i-1})} - 1 = e^{r\\,\alpha_i} - 1
 //! $$
 //!
 //! $$
-//! \mathrm{PV}_{\mathrm{eq}} = N \sum_i D(t_i)\, R_i,\qquad
-//! \mathrm{PV}_{\mathrm{fnd}} = N \sum_i D(t_i)\,\alpha_i\,(r_i + s)
+//! \mathrm{PV}\_{\mathrm{eq}} = N \sum\_i D(t\_i)\\, R\_i,\qquad
+//! \mathrm{PV}\_{\mathrm{fnd}} = N \sum\_i D(t\_i)\\,\alpha\_i\\,(r\_i + s)
 //! $$
 //!
 //! Reference: Hull (2021), "Options, Futures, and Other Derivatives", 11th ed., §35.8
@@ -69,7 +69,7 @@ pub struct TrsValuation<T: RealExt> {
   /// Fair spread (added to funding rate) that makes `net_pv = 0` for the
   /// prevailing equity-drift / dividend / discount inputs.
   pub fair_spread: T,
-  /// Annuity = $\sum_i D(t_i)\,\alpha_i$ — basis-point value of the spread.
+  /// Annuity = $\sum_i D(t_i)\\,\alpha_i$ — basis-point value of the spread.
   pub spread_annuity: T,
   /// Per-period equity cash flows (forward returns × notional).
   pub equity_cashflows: Vec<T>,
@@ -78,7 +78,7 @@ pub struct TrsValuation<T: RealExt> {
 }
 
 impl<T: RealExt> TotalReturnSwap<T> {
-  /// Total-return forward $F_{\mathrm{TR}}(t) = S_0\,e^{r\,t}$ — the
+  /// Total-return forward $F_{\mathrm{TR}}(t) = S_0\\,e^{r\\,t}$ — the
   /// reference for per-period total-return calculations.
   pub fn total_return_forward(&self, t: T) -> T {
     self.s * (self.equity_drift_rate * t).exp()
