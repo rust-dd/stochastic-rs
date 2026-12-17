@@ -3,7 +3,7 @@
     python3 benches/compare.py release/v3-rc6 copulas 'copulas/student'
     python3 benches/compare.py HEAD~1 process_generation HestonReuse --harness HEAD~1
     python3 benches/compare.py HEAD~1 calibration rbergomi --output paired.json
-    python3 benches/compare.py HEAD~1 fgn_accelerate fgn --features accelerate
+    python3 benches/compare.py HEAD~1 fgn_accelerate FGN --features accelerate
 
 The selected harness must compile on both revisions. Only run trusted commits.
 If the paired speedups span more than 15%, repeat both orders once.
@@ -30,7 +30,11 @@ def harness_files(rev, bench):
     targets.update(Path(f).parent.name for f in files if Path(f).match("benches/*/main.rs"))
     if bench not in targets:
         raise ValueError(f"unknown benchmark {bench!r}, choose from {', '.join(sorted(targets))}")
-    selected = [f for f in files if f == f"benches/{bench}.rs" or f.startswith(f"benches/{bench}/")]
+    selected = [
+        f for f in files
+        if f == f"benches/{bench}.rs" or f.startswith((f"benches/{bench}/", "benches/common/"))
+    ]
+
     def read(path):
         return subprocess.check_output(["git", "show", f"{rev}:{path}"])
 
@@ -74,10 +78,12 @@ def measure(exe, pattern, directory, quick):
                    stdout=subprocess.DEVNULL)
     results = {}
     for file in directory.glob("**/new/estimates.json"):
-        case = json.loads(file.with_name("benchmark.json").read_text())["full_id"]
+        metadata = json.loads(file.with_name("benchmark.json").read_text())
+        case = metadata["full_id"]
         if case in results:
             raise RuntimeError(f"duplicate Criterion case {case!r}")
         results[case] = {
+            "throughput": metadata.get("throughput"),
             "median_ns": json.loads(file.read_text())["median"]["point_estimate"],
             "sample": json.loads(file.with_name("sample.json").read_text()),
         }
@@ -111,6 +117,10 @@ def paired_runs(executables, work, pattern, pairs, quick):
             if runs[0] and runs[0][0].keys() != result.keys():
                 changed = sorted(runs[0][0].keys() ^ result.keys())
                 raise RuntimeError(f"benchmark set changed between runs: {changed}")
+            if runs[0]:
+                for case, values in result.items():
+                    if values["throughput"] != runs[0][0][case]["throughput"]:
+                        raise RuntimeError(f"benchmark throughput changed for {case!r}")
             runs[idx].append(result)
         if pair + 1 == pairs:
             noisy = [case for case, stats in summarize(runs).items()
@@ -125,7 +135,7 @@ def summarize(runs):
     summary = {}
     for case in sorted(runs[0][0]):
         base, head = [[r[case]["median_ns"] for r in leg] for leg in runs]
-        ratios = [a / b for a, b in zip(base, head)]
+        ratios = [a / b for a, b in zip(base, head, strict=True)]
         summary[case] = {"base_ns": statistics.median(base), "head_ns": statistics.median(head),
                          "paired_speedup": statistics.median(ratios), "min": min(ratios), "max": max(ratios)}
     return summary
@@ -174,7 +184,7 @@ def main():
         work = Path(directory)
         target = Path(os.environ.get("CARGO_TARGET_DIR", work / "target")).resolve()
         executables = [build(rev, args.bench, harness, work, name, flags, target)
-                       for rev, name in zip(revisions, ("base", "head"))]
+                       for rev, name in zip(revisions, ("base", "head"), strict=True)]
         runs = paired_runs(executables, work, args.pattern, args.pairs, args.quick)
     summary = summarize(runs)
     if args.output:
