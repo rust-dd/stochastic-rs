@@ -4,6 +4,7 @@ use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::Unseeded;
 
+use super::Increments;
 use super::NoiseModel;
 use super::Sde;
 use super::SdeMethod;
@@ -256,11 +257,20 @@ fn srk_strong_error_decreases_on_coupled_ou_paths() {
       }
       mse += (gaussian[[p, steps, 0]] - exact).powi(2);
     }
-    let supplied = if rk4 {
-      sde.solve_srk4_fractional(&x0, 0.0, dt, &incs)
+    let method = if rk4 {
+      SdeMethod::SRK4
     } else {
-      sde.solve_srk2_fractional(&x0, 0.0, dt, &incs)
+      SdeMethod::SRK2
     };
+    let supplied = sde.integrate(
+      &x0,
+      0.0,
+      dt,
+      steps,
+      paths,
+      &method,
+      Increments::Fractional(incs),
+    );
     assert_eq!(gaussian, supplied);
     (mse / paths as f64).sqrt()
   };
