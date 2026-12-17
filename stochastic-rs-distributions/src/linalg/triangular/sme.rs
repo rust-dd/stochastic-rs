@@ -2,7 +2,7 @@
 
 use ndarray::Array2;
 
-use super::BartlettProduct;
+use super::Tiled;
 use super::product;
 use crate::linalg::sme;
 use crate::traits::SimdFloatExt;
@@ -12,9 +12,9 @@ unsafe fn square<T: SimdFloatExt>(a: *const T, b: *const T, c: *mut T, n: usize,
   unsafe { sme::tile(a, b, c, [n; 3], k) }
 }
 
-macro_rules! bartlett {
+macro_rules! dispatch {
   ($t:ty) => {
-    impl BartlettProduct for $t {
+    impl Tiled for $t {
       fn tiled_product(l: &Array2<Self>, a: &Array2<Self>) -> Option<Array2<Self>> {
         const BLOCK: usize = sme::block::<$t>();
         if !l.nrows().is_multiple_of(BLOCK) || !sme::available::<$t>() {
@@ -27,5 +27,5 @@ macro_rules! bartlett {
   };
 }
 
-bartlett!(f32);
-bartlett!(f64);
+dispatch!(f32);
+dispatch!(f64);
