@@ -20,6 +20,7 @@ use stochastic_rs_distributions::alpha_stable::SimdAlphaStable;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
+use crate::device::HostBackend;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
@@ -122,8 +123,10 @@ impl<T: FloatExt, S: SeedExt> Lfsm<T, S> {
       seed,
     }
   }
+}
 
-  /// Use an FFT for long CPU histories. The draws are identical, but rounding can differ,
+impl<T: FloatExt, S: SeedExt, B: HostBackend> Lfsm<T, S, B> {
+  /// Use an FFT for long host histories. The draws are identical, but rounding can differ,
   /// especially with extreme innovations. The direct sum remains the default.
   pub fn fft_history(self) -> impl ProcessExt<T, Output = Array1<T>> + Clone {
     FftLfsm(self)
@@ -329,11 +332,11 @@ impl<T: FloatExt, S: SeedExt, B> Lfsm<T, S, B> {
 }
 
 #[derive(Clone)]
-struct FftLfsm<T: FloatExt, S: SeedExt>(Lfsm<T, S>);
+struct FftLfsm<T: FloatExt, S: SeedExt, B>(Lfsm<T, S, B>);
 
-impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for FftLfsm<T, S> {}
+impl<T: FloatExt, S: SeedExt, B: HostBackend> crate::traits::Sealed for FftLfsm<T, S, B> {}
 
-impl<T: FloatExt, S: SeedExt> ProcessExt<T> for FftLfsm<T, S> {
+impl<T: FloatExt, S: SeedExt, B: HostBackend> ProcessExt<T> for FftLfsm<T, S, B> {
   type Output = Array1<T>;
   type Sampler<'a>
     = LfsmSampler<T>
@@ -422,6 +425,28 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  #[cfg(accelerate_backend)]
+  #[test]
+  fn fft_history_preserves_the_host_seed_sequence() {
+    use crate::device::Accelerate;
+
+    let model = Lfsm::new(
+      1.7_f64,
+      -0.3,
+      0.8,
+      1.2,
+      513,
+      None,
+      None,
+      Deterministic::new(73),
+    );
+    let cpu = model.clone().fft_history();
+    let accelerated = model.on::<Accelerate>().fft_history();
+    assert_eq!(cpu.sample(), accelerated.sample());
+    assert_eq!(cpu.sample_par(7), accelerated.sample_par(7));
+    assert_eq!(cpu.sample(), accelerated.sample());
+  }
 
   fn check_history<T: FloatExt>() {
     let f = T::from_f64_fast;
