@@ -50,5 +50,4 @@ required-features = ["metal"]
 
 [package.metadata.docs.rs]
 features = ["cuda", "metal", "accelerate"]
-targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]
