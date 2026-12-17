@@ -34,7 +34,11 @@ pub fn group<'a>(c: &'a mut Criterion, name: &str, samples: usize) -> BenchmarkG
 }
 
 pub fn model<T: FloatExt, B: FgnBackend<T> + Default>(n: usize) -> Fgn<T, Deterministic, B> {
-  let fgn = Fgn::new(T::from_f64_fast(0.7), n, None, Deterministic::new(73)).on::<B>();
+  model_on(n, B::default())
+}
+
+pub fn model_on<T: FloatExt, B: FgnBackend<T>>(n: usize, device: B) -> Fgn<T, Deterministic, B> {
+  let fgn = Fgn::new(T::from_f64_fast(0.7), n, None, Deterministic::new(73)).with_backend(device);
   backend::verify(&fgn, fgn.backend());
   fgn
 }

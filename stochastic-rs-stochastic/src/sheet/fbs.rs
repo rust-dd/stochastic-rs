@@ -33,7 +33,6 @@ use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::device::SheetBackend;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
@@ -193,9 +192,7 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> Fbs<T, S, B> {
   /// One sheet from this process's own sampler, the seed advanced as [`ProcessExt::sample`]
   /// advances it: the host devices' output, and a device build's off the powers of two.
   pub(crate) fn host_sheet(&self) -> Array2<T> {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -222,56 +219,7 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
     }
   }
 
-  /// Through the backend's sheet pipeline when both embedding sides are powers of two; any other
-  /// grid samples on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array2<T> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheet(self)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      self.host_sheet()
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheets_map(self, m, f)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheets(self, m)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array2<T>, DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sheet(self)
-    } else {
-      Ok(self.host_sheet())
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sheets(self, m)
-    } else {
-      Ok(crate::traits::process::sample_par_chunked(self, m))
-    }
-  }
+  routed_sampling!(sheet);
 
   /// What a device runs here: both embedding sides, `2(rows − 1)` and `2(cols − 1)`, powers of
   /// two, as the kernels' radix-2 transforms take; any other grid samples on the host.

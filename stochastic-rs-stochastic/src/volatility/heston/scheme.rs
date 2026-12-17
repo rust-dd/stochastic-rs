@@ -10,6 +10,7 @@ use super::Heston;
 use super::HestonSampler;
 use crate::device::Cpu;
 use crate::traits::FloatExt;
+use crate::traits::process::TerminalBatch;
 use crate::traits::process::TerminalSampler;
 use crate::traits::process::batched_terminals;
 use crate::traits::process::gather_steps;
@@ -265,10 +266,11 @@ impl<T: FloatExt, S: SeedExt> Heston<T, Euler, S> {
 impl<T: FloatExt, S: SeedExt> TerminalSampler<T> for HestonSampler<'_, T, Euler, S, Cpu> {
   fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
     let model = self.model;
-    if len >= 8 {
+    let batch = TerminalBatch::new(len);
+    if batch.groups > 0 {
       let steps = model.n - 1;
-      let mut spot = Array1::zeros(8 * steps);
-      let mut variance = Array1::zeros(8 * steps);
+      let mut spot = batch.draws(steps);
+      let mut variance = batch.draws(steps);
       let ds = spot.as_slice_mut().unwrap();
       let dv = variance.as_slice_mut().unwrap();
       let dt = T::splat(model.cgns.dt());
@@ -277,7 +279,7 @@ impl<T: FloatExt, S: SeedExt> TerminalSampler<T> for HestonSampler<'_, T, Euler,
       let theta = T::splat(model.theta);
       let sigma = T::splat(model.sigma);
       let exponent = variance_exponent::<T>(model.pow);
-      for _ in 0..len / 8 {
+      for _ in 0..batch.groups {
         for (a, b) in ds.chunks_exact_mut(steps).zip(dv.chunks_exact_mut(steps)) {
           model.cgns.fill_increments(&self.seed, a, b);
         }
@@ -295,6 +297,6 @@ impl<T: FloatExt, S: SeedExt> TerminalSampler<T> for HestonSampler<'_, T, Euler,
         T::simd_to_array(s).into_iter().for_each(&mut emit);
       }
     }
-    terminal_tail(self, len % 8, emit, |path| path[0][model.n - 1]);
+    terminal_tail(self, batch.tail, emit, |path| path[0][model.n - 1]);
   }
 }

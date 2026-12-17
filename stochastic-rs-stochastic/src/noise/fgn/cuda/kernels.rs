@@ -1,4 +1,5 @@
-use crate::euler::kernel::{cuda_language, philox_prelude};
+use crate::device::noise::cuda_language;
+use crate::device::noise::philox_prelude;
 
 /// Two Philox normals per complex cell, `which` 0 the real part and 1 the imaginary, scaled by the
 /// embedding's eigenvalue root; `cell` is the batch-global index, so a chunk continues one launch.

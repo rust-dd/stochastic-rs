@@ -26,7 +26,6 @@ use stochastic_rs_distributions::special::gamma;
 
 use crate::device::Cpu;
 use crate::traits::FloatExt;
-use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 mod device;
@@ -278,49 +277,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine when the exact variance step has a degree of freedom to spare and
-  /// the series fits the kernels' slots; anything else stays on the host's chunked sampler.
-  fn sample(&self) -> [Array1<T>; 2] {
-    if self.device_ready() {
-      self.backend.system_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.system_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    if self.device_ready() {
-      self.backend.system_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(system);
 
   /// What a device runs: at least one degree of freedom in the exact variance step (below it the
   /// host draws a Poisson mixture the kernels do not carry) and a level for `j` the cells reach.

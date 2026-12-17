@@ -10,11 +10,11 @@ use super::super::Fgn;
 use super::*;
 use crate::device::Backend;
 use crate::device::Metal;
-use crate::euler::philox::LN_2_23;
-use crate::euler::philox::SITE_FGN;
-use crate::euler::philox::philox4x32_10;
-use crate::euler::philox::u01_f32;
-use crate::euler::philox::u01_f32_zero_cell;
+use crate::device::noise::philox::LN_2_23;
+use crate::device::noise::philox::SITE_FGN;
+use crate::device::noise::philox::philox4x32_10;
+use crate::device::noise::philox::u01_f32;
+use crate::device::noise::philox::u01_f32_zero_cell;
 
 fn reference(launch: Launch<'_>) -> Vec<f64> {
   let len = 2 * launch.n;

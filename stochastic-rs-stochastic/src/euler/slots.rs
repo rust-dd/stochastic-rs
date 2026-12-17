@@ -4,6 +4,18 @@ use super::*;
 /// host sampler whatever the backend.
 pub(crate) const CORRELATED_STREAMS: usize = 4;
 
+/// Copy the live rows of a padded launch to a process matrix, leaving unused slots behind.
+pub(crate) fn slots_to_matrix<T: FloatExt>(
+  slots: &[Array1<T>; CORRELATED_STREAMS],
+  rows: usize,
+) -> Array2<T> {
+  let mut out = Array2::zeros((rows, slots[0].len()));
+  for (mut dst, src) in out.rows_mut().into_iter().zip(&slots[..rows]) {
+    dst.assign(src);
+  }
+  out
+}
+
 /// A lower Cholesky factor of at most [`CORRELATED_STREAMS`] rows, packed row-major into ten
 /// lower-triangle slots. A missing row gets a unit diagonal, so a padded component is constant.
 pub(crate) fn pack_cholesky<T: FloatExt>(chol: &ndarray::Array2<T>) -> [T; 10] {
@@ -242,23 +254,3 @@ pub(crate) fn flatten_curves<T: FloatExt>(curves: Option<Vec<Vec<T>>>, n: usize)
 }
 
 pub(crate) const PARAM_SLOTS: usize = 20;
-
-/// What a device needs to run the fGN pipeline for a process with fractional increments: the
-/// precomputed circulant eigenvalues and the grid they were built for.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct FgnSpec<'a, T> {
-  /// Square roots of the circulant embedding's eigenvalues.
-  pub sqrt_eigenvalues: &'a [T],
-  /// The padded grid the eigenvalues belong to.
-  pub n: usize,
-  /// How many leading samples the pipeline drops.
-  pub offset: usize,
-  /// The Hurst exponent.
-  pub hurst: f64,
-  /// The horizon the increments are scaled to.
-  pub t: f64,
-  /// How many independent fGN streams the noise components read: one feeds `noise[0]`, a second
-  /// `noise[1]`. A correlated pair shares one embedding, drawn as `streams * m` paths in one call.
-  pub streams: usize,
-}

@@ -116,18 +116,12 @@ mod sealed {
     message = "`{Self}` cannot implement the sealed trait `SimdFloatExt`",
     note = "`f32` and `f64` are the simulation scalars; a custom scalar stops at `RealExt`"
   )]
-  pub trait Sealed: Sized + crate::wishart::backend::BartlettProduct {
+  pub trait Sealed: Sized {
     #[cfg(all(feature = "accelerate", target_os = "macos"))]
     fn exp_in_place(values: &mut [Self]);
 
     #[cfg(all(feature = "accelerate", target_os = "macos"))]
     fn pow_in_place(values: &mut [Self], exponent: Self);
-
-    #[cfg(all(feature = "accelerate", target_os = "macos"))]
-    fn bartlett_product(
-      l: &ndarray::Array2<Self>,
-      a: &ndarray::Array2<Self>,
-    ) -> ndarray::Array2<Self>;
   }
 
   #[cfg(not(all(feature = "accelerate", target_os = "macos")))]
