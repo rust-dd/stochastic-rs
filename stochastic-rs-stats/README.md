@@ -74,6 +74,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-stats` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-stats](https://docs.rs/stochastic-rs-stats)
 

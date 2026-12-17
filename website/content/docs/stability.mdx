@@ -1,0 +1,72 @@
+---
+title: API stability and reproducibility
+description: What can change on upgrade, which Rust and Python interfaces are covered and how to reproduce a simulation.
+category: reference
+crate: stochastic-rs
+---
+
+This page proposes the compatibility rules for stable 3.x releases. Release candidates can still change.
+
+To replay a simulation, keep the exact build, model inputs, seed, call order, path count and backend together. To upgrade an application, check the [migration guide](/docs/migration) for API changes and the release notes for numerical changes.
+
+## 1. Release versions
+
+The umbrella crate, its seven published Rust subcrates and the Python package share one release series. A major release can introduce breaking changes. Minor releases add compatible functionality, and patch releases correct defects.
+
+## 2. Public Rust API
+
+Documented public items are covered through the umbrella and through their defining crates. A public path can matter even if the underlying type stays the same. Removing a supported path, tightening a bound or changing a return type requires a major release.
+
+New pricers, calibrators and optional capabilities can arrive in a minor release. A new prelude export can make two glob imports ambiguous. Import the conflicting names explicitly.
+
+## 3. Experimental and internal interfaces
+
+Items marked `#[doc(hidden)]`, private modules, internal SIMD representations and the Rust plumbing behind the `python` features can change between releases. The `ai` feature, `stochastic-rs-ai`, its model files and `unstable-dual-stream-rng` are experimental. See [feature flags](/docs/concepts/feature-flags).
+
+## 4. Device backends
+
+The documented backend handles, selection methods, capability checks and error types form the public interface. Use `probe()` to check a device and `device_ready()` to check a process. A process can gain a device implementation in a minor release.
+
+Kernel names, launch geometry, internal buffers, cache layout and private backend traits can change. See [backend selection](/docs/concepts/backends) and [device support](/docs/concepts/gpu-support).
+
+## 5. Construction and pattern matching
+
+Use a type's documented constructor and `with_*` methods where provided. For a `#[non_exhaustive]` struct, use `..` when destructuring. For a `#[non_exhaustive]` enum, include a wildcard arm. New fields or variants on those types can arrive in a minor release. Adding a variant to an exhaustive enum such as `OptionType` is a breaking change.
+
+## 6. Public dependencies
+
+Use the umbrella's re-exports when passing values across the API boundary, for example `stochastic_rs::ndarray::Array1`. A semver-incompatible upgrade of a dependency whose types callers exchange with the library requires a new major release. This includes a change from one incompatible 0.x series to another. The [README](https://github.com/rust-dd/stochastic-rs#public-dependencies) lists the public dependencies.
+
+## 7. Rust toolchain
+
+The minimum supported Rust version is 1.89. The experimental AI feature on Apple Silicon requires Rust 1.94. An increase to the supported minimum belongs in a minor or major release and is announced in the release notes.
+
+## 8. Replaying a simulation
+
+For the built-in samplers with `Deterministic` on `Cpu`, the same build, target, floating-point type, parameters, initial seed state, calls and path count give the same bits across Rayon pool sizes. A second call advances the stream. Cloning a seeded process snapshots its current position. Changing the sampler, RNG engine, build or architecture can change the bits. Callbacks must also be deterministic. A Python jump-size callback that uses its own RNG must seed that generator separately.
+
+CUDA and Metal derive their draws from the process seed. For a replay, also pin the device, driver and runtime. Even then, bitwise identity is outside the GPU guarantee. Compare results across devices or against CPU by distribution. Accelerate keeps seed consumption deterministic, but the floating-point FFT can vary even on one machine. See [seeding](/docs/concepts/seeding) and [backend reproducibility](/docs/concepts/backends#reproducibility-per-backend).
+
+## 9. Numerical changes
+
+A patch can correct a faulty formula or improve rounding. A minor release can add a solver or sampler. Both can change last digits, iteration counts, convergence decisions or seeded paths. A change to a documented model convention, unit or parameter meaning is breaking.
+
+The release notes describe material changes under **Numerical changes**. When upgrading, check fit quality and stopping reasons as well as the final parameters. Keep the original binary if an audit requires an exact replay.
+
+## 10. Failure modes
+
+A documented panic, an error return, a missing capability and an undefined numerical value have different meanings. Changing the documented channel for the same valid call is breaking. Match error types and variants instead of parsing messages. Panic text and diagnostic wording may change.
+
+## 11. Deprecation
+
+For a planned removal from a stable API, the migration path is documented first. Rust uses `#[deprecated]` and Python uses `DeprecationWarning`. The old entry point stays available for at least one minor release before removal in a major release. Release candidates can remove provisional interfaces directly.
+
+## 12. Python compatibility
+
+Documented import names, arguments including keyword names, return shapes, NumPy dtypes and exception classes are part of the Python interface. Incompatible changes require a major release. Python 3.11 is the current minimum. Check [installation](/docs/getting-started/installation-python) for the available wheels and optional source builds.
+
+## 13. Platforms and earlier releases
+
+Rust CI covers Linux, macOS and Windows. The CPU wheels target Linux x86-64 and ARM64, Apple Silicon macOS and Windows x86-64. Device support also depends on the backend, driver and hardware. Wheel availability for a specific interpreter is listed on [PyPI](https://pypi.org/project/stochastic-rs/#files).
+
+Applications on 2.x can pin that series while migrating. This policy sets no end date or guaranteed backport window for 2.x. Check the [release history](https://github.com/rust-dd/stochastic-rs/releases) for fixes available on that line.
