@@ -108,3 +108,30 @@ fn alternating_grids_reuse_only_matching_plans_and_spectra() {
   check!(f32, SIZED_F32);
   check!(f64, SIZED_F64);
 }
+
+#[test]
+fn device_rows_match_the_same_two_stream_window_on_the_host() {
+  use stochastic_rs_core::simd_rng::SeedExt;
+
+  fn check<T: super::sampler::Precision>() {
+    let device = Cuda::default();
+    let fgn = Fgn::<T>::new(T::from_f64_fast(0.7), 511, Some(T::one()), Unseeded);
+    let seed = || Deterministic::new(73);
+    let host = fgn.sample_cuda_impl(20, &seed(), &device).unwrap();
+    let output = super::sampler::sample_device::<T>(
+      &fgn.fgn_spec(2),
+      7,
+      3,
+      seed().next_seed(),
+      device.ordinal,
+    )
+    .unwrap();
+    let stream = output.stream();
+    let rows = stream.clone_dtoh(&output).unwrap();
+    stream.synchronize().unwrap();
+    assert_eq!(rows, &host.as_slice().unwrap()[6 * 511..]);
+  }
+
+  check::<f32>();
+  check::<f64>();
+}

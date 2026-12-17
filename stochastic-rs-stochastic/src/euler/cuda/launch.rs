@@ -272,27 +272,12 @@ pub(super) fn device_paths<T: FloatExt, O>(
       std::array::from_fn(|i| params[i].to_f64().unwrap_or(0.0));
     let streams = fgn.as_ref().map_or(1, |spec| spec.streams) as u32;
     if TypeId::of::<T>() == TypeId::of::<f64>() {
-      let incs = match fgn.as_ref() {
-        Some(spec) => {
-          let eigs: Vec<f64> = spec
-            .sqrt_eigenvalues
-            .iter()
-            .map(|v| v.to_f64().unwrap_or(0.0))
-            .collect();
-          Some(crate::noise::fgn::cuda::sampler::sample_f64_device(
-            &eigs,
-            spec.n,
-            spec.streams * m,
-            spec.offset,
-            spec.hurst,
-            spec.t,
-            seed,
-            spec.streams * first,
-            ordinal,
-          )?)
-        }
-        None => None,
-      };
+      let incs = fgn
+        .as_ref()
+        .map(|spec| {
+          crate::noise::fgn::cuda::sampler::sample_device::<f64>(spec, m, first, seed, ordinal)
+        })
+        .transpose()?;
       let curve64: Vec<f64> = curve.iter().map(|v| v.to_f64().unwrap_or(0.0)).collect();
       return run::<f64, O>(
         ordinal,
@@ -352,27 +337,12 @@ pub(super) fn device_paths<T: FloatExt, O>(
       .iter()
       .map(|t| t.iter().map(|v| *v as f32).collect())
       .collect();
-    let incs = match fgn.as_ref() {
-      Some(spec) => {
-        let eigs: Vec<f32> = spec
-          .sqrt_eigenvalues
-          .iter()
-          .map(|v| v.to_f32().unwrap_or(0.0))
-          .collect();
-        Some(crate::noise::fgn::cuda::sampler::sample_f32_device(
-          &eigs,
-          spec.n,
-          spec.streams * m,
-          spec.offset,
-          spec.hurst,
-          spec.t,
-          seed,
-          spec.streams * first,
-          ordinal,
-        )?)
-      }
-      None => None,
-    };
+    let incs = fgn
+      .as_ref()
+      .map(|spec| {
+        crate::noise::fgn::cuda::sampler::sample_device::<f32>(spec, m, first, seed, ordinal)
+      })
+      .transpose()?;
     let curve32: Vec<f32> = curve.iter().map(|v| v.to_f32().unwrap_or(0.0)).collect();
     assert!(
       TypeId::of::<T>() == TypeId::of::<f32>(),

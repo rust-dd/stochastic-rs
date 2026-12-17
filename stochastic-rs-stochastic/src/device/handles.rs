@@ -29,7 +29,7 @@ device_handle!(
   "Which device to open: the index into `Device::all()`, `0` being the system default."
 );
 
-/// Apple vDSP / AMX (FFI system framework, macOS).
+/// Apple Accelerate framework on macOS, using vDSP for fGn.
 #[cfg(accelerate_backend)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Accelerate;
