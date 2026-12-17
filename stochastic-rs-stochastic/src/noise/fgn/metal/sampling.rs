@@ -69,7 +69,7 @@ impl<S: SeedExt, B> Fgn<f32, S, B> {
     let (n, offset) = (self.padded_n, self.offset);
     let out_size = n - offset;
     let eigs = self.sqrt_eigenvalues();
-    let key = crate::euler::philox::key(seed_src.next_seed());
+    let key = crate::device::noise::philox::key(seed_src.next_seed());
     let budget = device
       .batch_budget
       .min(crate::device::metal::working_set(device.ordinal));

@@ -4,7 +4,7 @@ use std::arch::x86_64::*;
 
 use ndarray::Array2;
 
-use super::BartlettProduct;
+use super::Tiled;
 use super::product;
 
 macro_rules! tile {
@@ -85,7 +85,7 @@ tile!(
 
 macro_rules! dispatch {
   ($t:ty, $wide:ident, $narrow:ident, $cols:literal) => {
-    impl BartlettProduct for $t {
+    impl Tiled for $t {
       fn tiled_product(l: &Array2<Self>, a: &Array2<Self>) -> Option<Array2<Self>> {
         let n = l.nrows();
         if n.is_multiple_of($cols) && is_x86_feature_detected!("avx512f") {
