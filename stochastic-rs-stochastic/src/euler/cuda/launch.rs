@@ -60,15 +60,12 @@ where
   let use_incs = increments.map_or(0, |(_, streams)| streams);
   let (steps, paths, first_path) = super::launch_scalars(n, first, m, use_incs)?;
   let Launcher {
-    context,
+    cache,
     streams: [stream, _],
     func,
   } = ensure_kernels(ordinal, shape, real)?;
   let out_len = components as usize * m * n;
-  let mut d_out = {
-    let mut guard = KERNELS.lock();
-    take_output::<R>(lender(&mut guard, &context)?, &stream, 0, out_len)?
-  };
+  let mut d_out = take_output::<R>(&mut cache.lock(), &stream, 0, out_len)?;
   let stream = &stream;
   let func = &func;
   let d_params = stream
@@ -173,10 +170,7 @@ where
   }
   // Only this launch's rows: an earlier launch may have grown the buffer. The copy goes through
   // page-locked memory; `clone_dtoh` would allocate per launch and copy into pageable pages.
-  let mut staging = {
-    let mut guard = KERNELS.lock();
-    take_staging::<R>(lender(&mut guard, &context)?, 0, out_len)?
-  };
+  let mut staging = take_staging::<R>(&mut cache.lock(), 0, out_len)?;
   stream
     .memcpy_dtoh(&d_out.slice(0..out_len), unsafe {
       staging.as_mut_slice(out_len)
@@ -188,11 +182,9 @@ where
     .synchronize()
     .map_err(|e| driver_error("dtoh sync", e))?;
   let out = finish(unsafe { staging.as_slice(out_len) });
-  // Only the cache that lent the buffers takes them back; after a release or rebind they drop here.
-  if let Ok(kernels) = lender(&mut KERNELS.lock(), &context) {
-    return_output(kernels, 0, d_out);
-    return_staging(kernels, 0, staging);
-  }
+  let mut kernels = cache.lock();
+  return_output(&mut kernels, 0, d_out);
+  return_staging(&mut kernels, 0, staging);
   Ok(out)
 }
 
