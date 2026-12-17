@@ -49,7 +49,8 @@ jobs:
           cargo nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci
           --no-tests=fail -E 'binary_id(=stochastic-rs-stochastic) &
           (test(/^device::cuda::tests::/) | test(/^device::tests::/)
-          | test(/^euler::cuda::launch::tests::/) | test(/^interest::lmm::/))'
+          | test(/^euler::cuda::launch::tests::/) | test(/^interest::lmm::/)
+          | test(=euler::tests::devices::cuda_empty_launch_answers_first))'
       # The GPU image ships the driver but not NVRTC or cuFFT; NVIDIA's wheels carry the CUDA 12.8
       # runtime libraries.
       - name: Fetch the NVRTC and cuFFT runtime libraries
