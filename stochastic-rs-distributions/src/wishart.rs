@@ -29,6 +29,7 @@ use stochastic_rs_core::simd_rng::SimdRngExt;
 
 use crate::chi_square::SimdChiSquared;
 use crate::gamma::GammaState;
+use crate::linalg::triangular;
 use crate::normal::SimdNormal;
 use crate::seeded::Seeded;
 use crate::seeded::StreamState;
@@ -37,32 +38,6 @@ use crate::traits::SimdFloatExt;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
-
-#[cfg(any(
-  target_arch = "x86_64",
-  all(feature = "accelerate", target_os = "macos", target_arch = "aarch64")
-))]
-mod product;
-
-pub(crate) mod backend {
-  use ndarray::Array2;
-
-  pub trait BartlettProduct: Sized {
-    fn tiled_product(l: &Array2<Self>, a: &Array2<Self>) -> Option<Array2<Self>>;
-  }
-
-  #[cfg(not(any(
-    target_arch = "x86_64",
-    all(feature = "accelerate", target_os = "macos", target_arch = "aarch64")
-  )))]
-  impl<T> BartlettProduct for T {
-    fn tiled_product(_: &Array2<T>, _: &Array2<T>) -> Option<Array2<T>> {
-      None
-    }
-  }
-}
-
-const TILED_MIN_DIM: usize = 64;
 
 /// Wishart law `W_p(nu, scale)`: parameters and the scale's Cholesky factor; a [`Seeded`] stream
 /// draws its matrices.
@@ -149,16 +124,7 @@ impl<T: SimdFloatExt> SimdWishart<T> {
     let chol = cholesky_lower(&scale).unwrap_or_else(|(i, pivot)| {
       panic!("scale must satisfy `pivot[i] > 0.0` (positive definite), got pivot[{i}] = {pivot:?}")
     });
-    // Keep Lᵀ contiguous for the outer products without caching a second copy of L.
-    #[cfg(any(
-      target_arch = "x86_64",
-      all(feature = "accelerate", target_os = "macos")
-    ))]
-    let chol = if p >= TILED_MIN_DIM {
-      chol.t().as_standard_layout().into_owned().reversed_axes()
-    } else {
-      chol
-    };
+    let chol = triangular::prepare(chol);
     let diag = (0..p)
       .map(|j| {
         let k = nu - T::from_usize_(j);
@@ -202,15 +168,7 @@ impl<T: SimdFloatExt> SimdWishart<T> {
         a[[i, j]] = src.normal();
       }
     }
-    if self.p >= TILED_MIN_DIM {
-      if let Some(x) = T::tiled_product(&self.chol, &a) {
-        return x;
-      }
-      #[cfg(all(feature = "accelerate", target_os = "macos"))]
-      return T::bartlett_product(&self.chol, &a);
-    }
-    let m = self.chol.dot(&a);
-    m.dot(&m.t())
+    triangular::gram(&self.chol, &a)
   }
 
   /// Log-density of an SPD `X`, in `f64` from the scale's stored factor; NaN where `X` is not
@@ -381,8 +339,8 @@ mod tests {
       let tol = T::from_usize_(4 * p) * T::machine_epsilon() * scale;
       assert!((actual - expected).abs() <= tol, "p={p}, ({i}, {j})");
     }
-    if p >= TILED_MIN_DIM {
-      let tiled = T::tiled_product(&law.chol, &a);
+    if p >= triangular::TILED_MIN_DIM {
+      let tiled = triangular::tiled_product(&law.chol, &a);
       if !p.is_multiple_of(8) {
         assert!(tiled.is_none());
       }
