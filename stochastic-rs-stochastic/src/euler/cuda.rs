@@ -291,6 +291,12 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     f: impl FnOnce(ndarray::ArrayView2<T>) -> O,
   ) -> Result<O> {
     let n = process.grid_points();
+    // An empty batch has no kernel limits. In particular, do not encode its history grid.
+    if m == 0 || n == 0 {
+      return Ok(f(
+        ndarray::ArrayView2::from_shape((m, n), &[]).expect("empty Euler batch")
+      ));
+    }
     device_paths(
       self.ordinal,
       Inputs::from_process(process, seed),
@@ -314,6 +320,13 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array3<T>> {
+    let n = process.grid_points();
+    if m == 0 || n == 0 {
+      let spec = process.euler_spec();
+      super::check_arity(&spec, D);
+      let family = families::Family::from_code(spec.encode().0).expect("a declared family");
+      return Ok(Array3::zeros((family.components(), m, n)));
+    }
     device_paths(
       self.ordinal,
       Inputs::from_system(process, seed),
@@ -324,7 +337,7 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
       // `check_arity` lets a family step more components than the process returns, so the array
       // is shaped by what the launch wrote, not by `D`.
       |data, planes| {
-        Array3::from_shape_vec((planes, m, process.grid_points()), data.to_vec())
+        Array3::from_shape_vec((planes, m, n), data.to_vec())
           .expect("the kernel returns components * m * n values")
       },
     )
@@ -361,6 +374,9 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
   ) -> Result<Array2<T>> {
     super::check_path_index(m)?;
     let n = process.grid_points();
+    if m == 0 || n == 0 {
+      return Ok(Array2::zeros((m, n)));
+    }
     let rows = super::launch_rows(self, n, process.euler_spec(), n, process.fgn_spec());
     if m <= rows {
       return self.euler_kernel(process, 0, m, seed);

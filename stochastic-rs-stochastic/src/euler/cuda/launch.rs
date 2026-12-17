@@ -286,9 +286,6 @@ pub(super) fn device_paths<T: FloatExt, O>(
   seed: u64,
   finish: impl FnOnce(&[T], usize) -> O,
 ) -> Result<O> {
-  if input.n == 0 || m == 0 {
-    return Ok(finish(&[], input.planes()));
-  }
   if TypeId::of::<T>() == TypeId::of::<f64>() {
     run::<f64, _>(
       ordinal,
@@ -353,6 +350,43 @@ mod tests {
 
   use super::*;
   use crate::diffusion::gbm::Gbm;
+
+  #[test]
+  fn empty_system_skips_the_history_limit_and_keeps_all_reported_planes() {
+    use crate::volatility::bergomi::Bergomi;
+    use crate::volatility::rough_bergomi::RoughBergomi;
+
+    let n = euler::HISTORY_SLOTS + 1;
+    let process = RoughBergomi::<f32, _>::new(
+      0.1,
+      0.7,
+      0.2,
+      100.0,
+      0.01,
+      -0.5,
+      n,
+      Some(1.0),
+      Deterministic::new(73),
+    );
+    let device = Cuda::new(usize::MAX);
+    let paths = device.euler_system_kernel(&process, 0, 0, 91).unwrap();
+    // Rough Bergomi reports only the spot and variance, omitting its convolution state.
+    assert_eq!(paths.dim(), (2, 0, n));
+
+    // The two-factor Bergomi kernel writes four planes even though the process returns two.
+    let model = Bergomi::<f32, _>::new(
+      0.5,
+      0.04,
+      100.0,
+      0.0,
+      -0.7,
+      64,
+      Some(1.0),
+      Deterministic::new(73),
+    );
+    let paths = device.euler_system_kernel(&model, 0, 0, 91).unwrap();
+    assert_eq!(paths.dim(), (4, 0, 64));
+  }
 
   #[test]
   fn scalar_inputs_keep_precision_and_reject_wrapped_offsets_before_device_access() {
