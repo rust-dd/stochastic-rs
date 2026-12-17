@@ -328,3 +328,11 @@ fn a_swap_exposure_with_an_infinite_fixed_rate_is_a_precondition() {
 fn a_swap_exposure_with_a_nan_accrual_is_a_precondition() {
   HullWhiteSwapExposure::new(0.1, 0.01, 1.0, 0.03, vec![1.0, 2.0], f64::NAN);
 }
+
+#[test]
+#[should_panic(
+  expected = "ene must satisfy `times.len() == ene.len()`, got times.len() = 1, ene.len() = 0"
+)]
+fn rejects_a_missing_negative_exposure() {
+  let _ = ExposureProfile::from_expected(vec![0.5], vec![1.0], vec![]);
+}

@@ -1,7 +1,7 @@
 //! Recombining binomial and trinomial trees for discrete-time valuation.
 //!
 //! $$
-//! V_i(x)=e^{-r_i(x)\Delta t}\,\mathbb{E}^{\mathbb Q}[V_{i+1}(X_{i+1})\mid X_i=x]
+//! V_i(x)=e^{-r_i(x)\Delta t}\\,\mathbb{E}^{\mathbb Q}\[V_{i+1}(X_{i+1})\mid X_i=x\]
 //! $$
 //!
 //! Reference: Hull & White (1994), J. Deriv. 2(1), 7–16, DOI 10.3905/jod.1994.407902

@@ -1,9 +1,9 @@
 //! Arbitrage-free conditions for implied-volatility surfaces; the butterfly density (§2):
 //!
 //! $$
-//! g(k)=\Bigl(1-\frac{k\,w'(k)}{2\,w(k)}\Bigr)^2
-//!     -\frac{w'(k)^2}{4}\Bigl(\frac{1}{w(k)}+\frac{1}{4}\Bigr)
-//!     +\frac{w''(k)}{2}
+//! g(k)=\Bigl(1-\frac{k\\,w\'(k)}{2\\,w(k)}\Bigr)^2
+//!     -\frac{w\'(k)^2}{4}\Bigl(\frac{1}{w(k)}+\frac{1}{4}\Bigr)
+//!     +\frac{w\'\'(k)}{2}
 //! $$
 //!
 //! Butterfly-free iff `g(k) ≥ 0`, calendar-free iff `∂_t w ≥ 0`; Lee: `limsup w(k)/|k| ≤ 2`.
@@ -17,9 +17,9 @@ use crate::traits::RealExt;
 /// Butterfly arbitrage density $g(k)$ at point $k$.
 ///
 /// $$
-/// g(k) = \Bigl(1 - \frac{k\,w'(k)}{2\,w(k)}\Bigr)^2
-///     - \frac{w'(k)^2}{4}\Bigl(\frac{1}{w(k)} + \frac{1}{4}\Bigr)
-///     + \frac{w''(k)}{2}
+/// g(k) = \Bigl(1 - \frac{k\\,w\'(k)}{2\\,w(k)}\Bigr)^2
+///     - \frac{w\'(k)^2}{4}\Bigl(\frac{1}{w(k)} + \frac{1}{4}\Bigr)
+///     + \frac{w\'\'(k)}{2}
 /// $$
 #[inline]
 pub fn butterfly_density_at<T: RealExt>(k: T, w: T, w_prime: T, w_double_prime: T) -> T {

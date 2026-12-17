@@ -2,14 +2,14 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= (r-q)S_t\,dt + \sqrt{v_{1,t}}\,S_t\,dW_{1,t}^S + \sqrt{v_{2,t}}\,S_t\,dW_{2,t}^S \\
-//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\,dt + \sigma_1\sqrt{v_{1,t}}\,dW_{1,t}^v \\
-//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\,dt + \sigma_2\sqrt{v_{2,t}}\,dW_{2,t}^v
+//! dS_t &= (r-q)S_t\\,dt + \sqrt{v_{1,t}}\\,S_t\\,dW_{1,t}^S + \sqrt{v_{2,t}}\\,S_t\\,dW_{2,t}^S \\\\
+//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\\,dt + \sigma_1\sqrt{v_{1,t}}\\,dW_{1,t}^v \\\\
+//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\\,dt + \sigma_2\sqrt{v_{2,t}}\\,dW_{2,t}^v
 //! \end{aligned}
 //! $$
 //! with `dW_i^S dW_i^v = ρ_i dt` and every other pair independent; the chf sums two Heston terms:
 //! $$
-//! \phi_T(u) = \exp\!\left(iu(r-q)T + \sum_{j=1}^2\bigl[C_j(u,T) + D_j(u,T)\,v_{j,0}\bigr]\right)
+//! \phi_T(u) = \exp\\!\left(iu(r-q)T + \sum_{j=1}^2\bigl\[C_j(u,T) + D_j(u,T)\\,v_{j,0}\bigr\]\right)
 //! $$
 //!
 //! Reference: Christoffersen et al. (2009), Manag. Sci. 55, 1914–1932, DOI 10.1287/mnsc.1090.1065

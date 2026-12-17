@@ -12,6 +12,7 @@ use crate::input::reject_constant;
 use crate::input::validate_domain;
 use crate::input::validate_view_domain;
 
+/// Parameter estimates from paired price and variance observations.
 #[derive(Clone, Debug)]
 pub struct HestonMleFit {
   /// Initial variance/volatility level.

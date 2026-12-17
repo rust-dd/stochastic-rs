@@ -19,7 +19,7 @@ use crate::stationarity::common::params_in_data_units;
 use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
 
-/// Bipower variation $BV = \frac{\pi}{2}\sum_{i=2}^{n} |r_{i-1}|\,|r_i|$, robust to finite-activity
+/// Bipower variation $BV = \frac{\pi}{2}\sum_{i=2}^{n} |r_{i-1}|\\,|r_i|$, robust to finite-activity
 /// jumps (BN-Shephard 2004); NaN below two returns.
 pub fn bipower_variation<T: FloatExt>(returns: ArrayView1<T>) -> T {
   let n = returns.len();
@@ -75,7 +75,7 @@ pub fn medrv<T: FloatExt>(returns: ArrayView1<T>) -> T {
   scale * (nn / (nn - T::from_f64_fast(2.0))) * sum
 }
 
-/// Tripower quarticity $TPQ = n\,\mu_{4/3}^{-3}\sum_{i=3}^n |r_{i-2} r_{i-1} r_i|^{4/3}$, the
+/// Tripower quarticity $TPQ = n\\,\mu_{4/3}^{-3}\sum_{i=3}^n |r_{i-2} r_{i-1} r_i|^{4/3}$, the
 /// jump-robust integrated quarticity of the BNS test; NaN below three returns.
 pub fn tripower_quarticity<T: FloatExt>(returns: ArrayView1<T>) -> T {
   let n = returns.len();
@@ -96,11 +96,12 @@ pub fn tripower_quarticity<T: FloatExt>(returns: ArrayView1<T>) -> T {
 /// BNS jump test in Huang–Tauchen's ratio form (null: no jump), decided by its normal p-value.
 #[derive(Debug, Clone)]
 pub struct BnsJumpTest {
-  /// Standardised log-difference $\sqrt n\,(\ln RV - \ln BV) / \sqrt{\theta\,\max(1, TPQ / BV^2)}$,
+  /// Standardised log-difference $\sqrt n\\,(\ln RV - \ln BV) / \sqrt{\theta\\,\max(1, TPQ / BV^2)}$,
   /// $\theta = (\pi/2)^2 + \pi - 5$.
   pub statistic: f64,
   /// Two-sided p-value `2 Φ(−|statistic|)` under `N(0, 1)`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the no-jump null is rejected at the given $\alpha$.
   pub rejects_null: bool,

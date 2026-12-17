@@ -2,8 +2,8 @@
 //! `[0, T]`:
 //!
 //! $$
-//! V_0 = \sup_{\tau \in \mathcal T} E^{\mathbb Q}\!\big[e^{-r\tau} h(S_\tau)\big],
-//! \qquad \mathcal T = \{t_{e_1}, \ldots, t_{e_K}\}
+//! V_0 = \sup_{\tau \in \mathcal T} E^{\mathbb Q}\\!\big\[e^{-r\tau} h(S_\tau)\big\],
+//! \qquad \mathcal T = \\{t_{e_1}, \ldots, t_{e_K}\\}
 //! $$
 //!
 //! Reference: Longstaff & Schwartz (2001), Rev. Financ. Stud. 14, 113–147, DOI 10.1093/rfs/14.1.113

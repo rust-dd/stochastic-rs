@@ -2,12 +2,12 @@
 //! integrals into one, whatever the dimension.
 //!
 //! $$
-//! \frac{\partial}{\partial\mu_k}\mathbb E[f(F^\mu)]
-//! =\sum_{i,j}^d\mathbb E\!\bigl[g^h_{i,j}(F^\mu)\,H_{(i)}\!\bigl(F^\mu;\tfrac{\partial F^\mu_j}{\partial\mu_k}\bigr)\bigr]
+//! \frac{\partial}{\partial\mu_k}\mathbb E\[f(F^\mu)\]
+//! =\sum_{i,j}^d\mathbb E\\!\bigl\[g^h_{i,j}(F^\mu)\\,H_{(i)}\\!\bigl(F^\mu;\tfrac{\partial F^\mu_j}{\partial\mu_k}\bigr)\bigr\]
 //! $$
 //!
 //! $$
-//! Q_2(x) = \tfrac{1}{2\pi}\ln|x|,\qquad Q_d(x) = -\frac{|x|^{2-d}}{(d-2)\,a_d},\qquad
+//! Q_2(x) = \tfrac{1}{2\pi}\ln|x|,\qquad Q_d(x) = -\frac{|x|^{2-d}}{(d-2)\\,a_d},\qquad
 //! a_d = \frac{2\pi^{d/2}}{\Gamma(d/2)}
 //! $$
 //!

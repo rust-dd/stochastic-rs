@@ -9,12 +9,12 @@
 //!
 //! $$
 //! X_t=\sum_{j=1}^{J}\Big(\Big(\frac{\alpha\Gamma_j}{2CT}\Big)^{-1/\alpha}\wedge
-//! E_j\,U_j^{1/\alpha}\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\{\tau_j\le t\}}+b_T\,t
+//! E_j\\,U_j^{1/\alpha}\\,|V_j|^{-1}\Big)\frac{V_j}{|V_j|}\mathbf 1_{\\{\tau_j\le t\\}}+b_T\\,t
 //! +R_J(t),
 //! $$
 //!
 //! $$
-//! \Gamma_j-\Gamma_{j-1},\,E_j\sim\mathrm{Exp}(1),\quad U_j,\,\tau_j/T\sim U(0,1),\quad
+//! \Gamma_j-\Gamma_{j-1},\\,E_j\sim\mathrm{Exp}(1),\quad U_j,\\,\tau_j/T\sim U(0,1),\quad
 //! P(V_j=\lambda_+)=P(V_j=-\lambda_-)=\tfrac12
 //! $$
 //!

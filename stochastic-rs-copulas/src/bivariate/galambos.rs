@@ -2,14 +2,14 @@
 //! `θ → 0` is independence (`A ≡ 1`), `θ → ∞` comonotone.
 //!
 //! $$
-//! C_\theta(u,v) = u v \cdot \exp\!\Big\{\big[(-\ln u)^{-\theta} +
-//!   (-\ln v)^{-\theta}\big]^{-1/\theta}\Big\},
+//! C_\theta(u,v) = u v \cdot \exp\\!\Big\\{\big\[(-\ln u)^{-\theta} +
+//!   (-\ln v)^{-\theta}\big\]^{-1/\theta}\Big\\},
 //! \qquad \theta \in (0, \infty).
 //! $$
 //!
 //! $$
 //! A(t) = 1 - \big(t^{-\theta} + (1-t)^{-\theta}\big)^{-1/\theta},
-//! \qquad t \in [0, 1].
+//! \qquad t \in \[0, 1\].
 //! $$
 //!
 //! Reference: Galambos, J. (1975), JASA 70(351), 674-680, DOI 10.1080/01621459.1975.10482493.
@@ -48,6 +48,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// `1 − τ < 2⁻⁵⁴`.
 const THETA_BRACKET: (f64, f64) = (1e-4, 1e17);
 
+/// Extreme-value dependence with a negative logistic Pickands function.
 #[derive(Debug, Clone, Default)]
 pub struct Galambos {
   theta: Option<f64>,

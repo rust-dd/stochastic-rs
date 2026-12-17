@@ -1,7 +1,7 @@
 //! Heston stochastic volatility, by the `Euler` or `AndersenQe` scheme chosen at compile time.
 //!
 //! $$
-//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\
+//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\\\
 //! dv_t&=\kappa(\theta-v_t)dt+\xi\sqrt{v_t}dW_t^v,\ d\langle W^S,W^v\rangle_t=\rho dt\end{aligned}
 //! $$
 //!
@@ -26,6 +26,7 @@ pub use scheme::AndersenQe;
 pub use scheme::Euler;
 pub use scheme::HestonScheme;
 
+/// Asset and square-root variance driven by correlated Brownian motions.
 #[derive(Debug, Clone)]
 pub struct Heston<T: FloatExt, Sch: HestonScheme = Euler, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial spot.
@@ -235,13 +236,13 @@ impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B> Heston<T, Sch, S, B> {
     self
   }
 
-  /// Replace `pow`.
+  /// Selects the variance diffusion exponent. Andersen QE requires `HestonPow::Sqrt`.
   pub fn with_pow(mut self, pow: HestonPow) -> Self {
     self.pow = pow;
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls negative variance steps under Euler. The QE scheme samples nonnegative variance.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

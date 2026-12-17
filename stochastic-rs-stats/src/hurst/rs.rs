@@ -2,13 +2,13 @@
 //!
 //! $$
 //! \frac RS = \frac{\max_k Y_k - \min_k Y_k}{s},\quad Y_k = \sum_{i \le k}(X_i - \bar X),\qquad
-//! \log\Bigl(\frac RS - E\Bigl[\frac RS\Bigr]_{iid} + \sqrt{\pi n_w / 2}\Bigr) \sim H \log n_w
+//! \log\Bigl(\frac RS - E\Bigl\[\frac RS\Bigr\]_{iid} + \sqrt{\pi n_w / 2}\Bigr) \sim H \log n_w
 //! $$
 //!
 //! $$
-//! E\Bigl[\frac RS\Bigr]_{iid} = \frac{n - \tfrac12}{n}\,c_n \sum_{i=1}^{n-1}\sqrt{\frac{n-i}{i}},
-//! \qquad c_n = \frac{\Gamma((n-1)/2)}{\sqrt\pi\,\Gamma(n/2)}\ (n \le 340),\qquad
-//! c_n = \sqrt{\frac{2}{n\pi}}\ (n > 340)
+//! E\Bigl\[\frac RS\Bigr\]\_{iid} = \frac{n - \tfrac12}{n}\\,c\_n \sum\_{i=1}^{n-1}\sqrt{\frac{n-i}{i}},
+//! \qquad c\_n = \frac{\Gamma((n-1)/2)}{\sqrt\pi\\,\Gamma(n/2)}\ (n \le 340),\qquad
+//! c\_n = \sqrt{\frac{2}{n\pi}}\ (n > 340)
 //! $$
 //!
 //! `R/S` averages the `⌊N / n_w⌋` chunks of a window, `s` a chunk's biased standard deviation.
@@ -60,6 +60,7 @@ impl Default for RescaledRange {
 }
 
 impl RescaledRange {
+  /// Estimates persistence from the scaling of the rescaled range.
   #[must_use]
   pub fn new() -> Self {
     Self::default()

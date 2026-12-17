@@ -2,15 +2,15 @@
 //! `F = S₀e^{(r−q)T}` with cutoff `K₀`, and Brockhaus–Long's Heston closed form.
 //!
 //! $$
-//! K_{\text{var}}=\frac{2}{T}\!\left[
-//!   (r-q)T - \!\!\left(\!\frac{F}{K_0}\!-\!1\!\right)\! -
+//! K_{\text{var}}=\frac{2}{T}\\!\left\[
+//!   (r-q)T - \\!\\!\left(\\!\frac{F}{K_0}\\!-\\!1\\!\right)\\! -
 //!   \ln\frac{K_0}{S_0} +
-//!   e^{rT}\!\!\int_0^{K_0}\!\!\frac{P(K)}{K^2}\,dK +
-//!   e^{rT}\!\!\int_{K_0}^{\infty}\!\!\frac{C(K)}{K^2}\,dK
-//! \right]
+//!   e^{rT}\\!\\!\int_0^{K_0}\\!\\!\frac{P(K)}{K^2}\\,dK +
+//!   e^{rT}\\!\\!\int_{K_0}^{\infty}\\!\\!\frac{C(K)}{K^2}\\,dK
+//! \right\]
 //! $$
 //! $$
-//! K_{\text{var}}^{\text{Heston}}=\theta+(V_0-\theta)\,\frac{1-e^{-\kappa T}}{\kappa T}
+//! K_{\text{var}}^{\text{Heston}}=\theta+(V_0-\theta)\\,\frac{1-e^{-\kappa T}}{\kappa T}
 //! $$
 //!
 //! Reference: Demeterfi et al. (1999), "More Than You Ever Wanted to Know…", Goldman Sachs
@@ -208,7 +208,7 @@ pub fn replication_weights(strikes: &[f64], maturity: f64) -> Vec<f64> {
 /// Volatility-swap fair strike: `√K_var` less the Jensen correction of the variance of variance.
 ///
 /// $$
-/// K_{\text{vol}} \approx \sqrt{K_{\text{var}}} - \frac{\text{Var}(V)}{8\,K_{\text{var}}^{3/2}}
+/// K_{\text{vol}} \approx \sqrt{K_{\text{var}}} - \frac{\text{Var}(V)}{8\\,K_{\text{var}}^{3/2}}
 /// $$
 pub struct VolatilitySwapPricer;
 

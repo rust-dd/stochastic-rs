@@ -1,7 +1,7 @@
 //! Ornstein–Uhlenbeck: `theta` is the reversion speed, `mu` the level and `sigma` the noise scale.
 //!
 //! $$
-//! dX_t=\theta(\mu-X_t)\,dt+\sigma\,dW_t
+//! dX_t=\theta(\mu-X_t)\\,dt+\sigma\\,dW_t
 //! $$
 //!
 //! `interest::vasicek::Vasicek` holds an `Ou` (`a` = `theta`, `b` = `mu`): one recursion for both.
@@ -31,6 +31,7 @@ use crate::traits::process::normal_terminals;
 use crate::traits::process::terminal_estimate;
 use crate::traits::process::terminal_tail;
 
+/// Ornstein–Uhlenbeck process reverting to μ at speed θ.
 #[derive(Debug, Clone, Copy)]
 pub struct Ou<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed θ in `dX = θ(μ − X) dt + σ dW`, which

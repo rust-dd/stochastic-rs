@@ -46,8 +46,8 @@ pub struct MtGreeks<T: FloatExt, S: SeedExt = Unseeded> {
 }
 
 impl<T: FloatExt> MtGreeks<T> {
-  /// Construct an M-T engine for the given model, regularization level and
-  /// Monte Carlo path count.
+  /// Panics unless the model passes validation, `h` is finite and positive, and at least one path
+  /// is requested. See [`Self::try_new`].
   pub fn new(params: MultiHestonParams<T>, h: T, n_paths: usize) -> Self {
     Self::try_new(params, h, n_paths).unwrap_or_else(|e| panic!("{e}"))
   }
@@ -74,6 +74,7 @@ impl<T: FloatExt> MtGreeks<T> {
 }
 
 impl<T: FloatExt, S: SeedExt> MtGreeks<T, S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> MtGreeks<T, S2> {
     MtGreeks {
       params: self.params,

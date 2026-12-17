@@ -1,7 +1,7 @@
 //! Ramsey (1969) RESET, the regression equation specification error test of functional form.
 //!
 //! $$
-//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\,j} + \varepsilon_t,\qquad
+//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\\,j} + \varepsilon_t,\qquad
 //! H_0: \gamma_2 = \dots = \gamma_p = 0
 //! $$
 //!
@@ -69,6 +69,7 @@ pub struct ResetTest {
   pub statistic: f64,
   /// Asymptotic p-value from the $F(q, T-k-q)$ distribution.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the correct-specification null is rejected at `alpha`.
   pub rejects_null: bool,

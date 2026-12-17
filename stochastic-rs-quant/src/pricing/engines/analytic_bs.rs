@@ -22,10 +22,15 @@ use crate::traits::TimeExt;
 /// relinked handle takes effect at the next [`calculate`](Self::calculate).
 #[derive(Clone)]
 pub struct AnalyticBsEngine {
+  /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,
+  /// Volatility input used to price the contract.
   pub volatility: Handle<SimpleQuote<f64>>,
+  /// Risk-free rate used for discounting.
   pub r: Handle<SimpleQuote<f64>>,
+  /// Continuous income yield deducted from the drift.
   pub dividend_yield: Handle<SimpleQuote<f64>>,
+  /// Carry convention used to form the asset drift.
   pub coc: BsmCoc,
 }
 

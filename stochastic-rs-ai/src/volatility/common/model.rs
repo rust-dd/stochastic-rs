@@ -42,6 +42,7 @@ use super::spec::check_ascending;
 const META_FILE: &str = "metadata.txt";
 const WEIGHTS_FILE: &str = "weights.safetensors";
 
+/// Feed-forward surrogate mapping a batch of model parameters to implied volatility grids.
 pub struct StochVolNn {
   spec: StochVolModelSpec,
   device: Device,
@@ -69,10 +70,12 @@ impl StochVolNn {
     })
   }
 
+  /// Parameter bounds and the output grid paired with these weights.
   pub fn spec(&self) -> &StochVolModelSpec {
     &self.spec
   }
 
+  /// Fits the network and records the error on both sides of the data split.
   pub fn train(
     &mut self,
     params: &Array2<f32>,
@@ -163,6 +166,7 @@ impl StochVolNn {
     Ok(report)
   }
 
+  /// Returns implied volatilities in maturity-major order for one parameter vector.
   pub fn predict_surface(&self, params: &[f32]) -> Result<Vec<f32>> {
     let scaler = self
       .output_scaler
@@ -242,6 +246,7 @@ impl StochVolNn {
     )
   }
 
+  /// Each input row is one parameter vector and each output row a flattened surface.
   pub fn predict_surfaces(&self, params: &Array2<f32>) -> Result<Array2<f32>> {
     let scaler = self
       .output_scaler
@@ -264,6 +269,7 @@ impl StochVolNn {
     scaler.inverse_transform(&arr)
   }
 
+  /// Writes the model weights and their grid specification to the supplied directory.
   pub fn save<P: AsRef<Path>>(&self, dir: P) -> Result<()> {
     let scaler = self
       .output_scaler
@@ -283,6 +289,7 @@ impl StochVolNn {
     Ok(())
   }
 
+  /// Restores the weights and grid specification on the requested device.
   pub fn load<P: AsRef<Path>>(expected_model_id: &str, dir: P, device: &Device) -> Result<Self> {
     let dir = dir.as_ref();
     let meta_path = dir.join(META_FILE);

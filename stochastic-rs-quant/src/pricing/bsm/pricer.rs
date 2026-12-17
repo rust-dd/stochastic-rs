@@ -7,6 +7,7 @@ use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::VanillaEuropeanCall;
 
+/// Cost-of-carry convention for converting rates into the asset drift.
 #[derive(Default, Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum BsmCoc {
@@ -49,8 +50,8 @@ pub struct BsmPricer {
 }
 
 impl BsmPricer {
-  /// Panics for a negative or infinite `sigma`, a negative one flipping `d₁` into a wrong price; a
-  /// NaN is kept, as `AnalyticBsEngine` reads one off an unlinked handle and must price NaN.
+  /// Panics unless `sigma` is finite and nonnegative or is NaN. NaN propagates a missing
+  /// volatility quote from an unlinked handle through `AnalyticBsEngine`.
   pub fn new(sigma: f64, b: BsmCoc) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma, b }

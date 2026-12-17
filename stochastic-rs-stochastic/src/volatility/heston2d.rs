@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\, dW^i_t \\
-//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\, dt + \sigma_i \sqrt{v^i_t}\, dZ^i_t, \quad i=1,2
+//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\\, dW^i_t \\\\
+//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\\, dt + \sigma_i \sqrt{v^i_t}\\, dZ^i_t, \quad i=1,2
 //! \end{aligned}
 //! $$
 //!
@@ -64,9 +64,13 @@ pub struct Heston2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Heston2DPaths<T> {
+  /// Simulated state of the first asset.
   pub x1: Array1<T>,
+  /// Variance path of the first factor.
   pub v1: Array1<T>,
+  /// Simulated state of the second asset.
   pub x2: Array1<T>,
+  /// Variance path of the second factor.
   pub v2: Array1<T>,
 }
 
@@ -81,9 +85,12 @@ impl<T> From<[Array1<T>; 4]> for Heston2DPaths<T> {
 fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
   // A valid rank-deficient correlation matrix can produce a tiny negative pivot after rounding.
   let tol = T::from_f64_fast(1e-10).max(T::from_f64_fast(100.0) * T::machine_epsilon());
-  let nonneg = |x: T, pivot: usize| {
-    assert!(x >= -tol, "correlation matrix not PSD at pivot {}", pivot);
-    x.max(T::zero())
+  let nonneg = |pivot: T, index: usize| {
+    assert!(
+      pivot >= -tol,
+      "rho must satisfy `pivot >= -tol`, got pivot {index} = {pivot:?}, tol = {tol:?}"
+    );
+    pivot.max(T::zero())
   };
   let divide_or_zero = |residual: T, diagonal: T, pivot: usize| {
     if diagonal > T::zero() {
@@ -91,8 +98,7 @@ fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
     } else {
       assert!(
         residual.abs() <= tol,
-        "correlation matrix not PSD at pivot {}",
-        pivot
+        "rho must satisfy `residual.abs() <= tol`, got residual at pivot {pivot} = {residual:?}, tol = {tol:?}"
       );
       T::zero()
     }

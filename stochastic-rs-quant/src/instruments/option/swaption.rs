@@ -2,8 +2,8 @@
 //! annuity `A = Σ_j D(t_j) δ_j N_j` come from the underlying swap's valuation.
 //!
 //! $$
-//! V_{\mathrm{payer}} = A\,\bigl[s\,\Phi(d_1) - K\,\Phi(d_2)\bigr],\qquad
-//! V_{\mathrm{receiver}} = A\,\bigl[K\,\Phi(-d_2) - s\,\Phi(-d_1)\bigr]
+//! V_{\mathrm{payer}} = A\\,\bigl\[s\\,\Phi(d_1) - K\\,\Phi(d_2)\bigr\],\qquad
+//! V_{\mathrm{receiver}} = A\\,\bigl\[K\\,\Phi(-d_2) - s\\,\Phi(-d_1)\bigr\]
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §6.7

@@ -1,4 +1,4 @@
-// docs: distributions#poisson-discrete-count-distribution
+// docs: distributions#poisson--discrete-count-distribution
 //! Backs the Poisson example on the distributions catalog page.
 
 use stochastic_rs::distributions::DistributionSampler;

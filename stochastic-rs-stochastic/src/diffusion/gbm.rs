@@ -1,7 +1,7 @@
 //! Geometric Brownian motion, with its terminal log-normal law through `DistributionExt`.
 //!
 //! $$
-//! dS_t=\mu S_t\,dt+\sigma S_t\,dW_t,\quad S_0=s_0
+//! dS_t=\mu S_t\\,dt+\sigma S_t\\,dW_t,\quad S_0=s_0
 //! $$
 //!
 
@@ -33,6 +33,7 @@ use crate::traits::process::normal_terminals;
 use crate::traits::process::terminal_estimate;
 use crate::traits::process::terminal_tail;
 
+/// Geometric Brownian motion with a lognormal marginal law.
 #[derive(Debug, Clone)]
 pub struct Gbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ: the rate `S_t` grows at in expectation, not a long-run

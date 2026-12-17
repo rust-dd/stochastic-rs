@@ -2,7 +2,7 @@
 //!
 //! $$
 //! P=\sum_{i=1}^{n}\frac{CF_i}{(1+y/m)^{m t_i}},\qquad
-//! D_{\mathrm{Mac}}=\frac{\sum_i t_i\,PV_i}{P}
+//! D_{\mathrm{Mac}}=\frac{\sum_i t_i\\,PV_i}{P}
 //! $$
 //!
 //! Reference: Fabozzi (2006), Fixed Income Mathematics, 4th ed., ISBN 978-0-07-146073-6

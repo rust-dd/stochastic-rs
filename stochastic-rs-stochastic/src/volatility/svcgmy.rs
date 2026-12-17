@@ -7,12 +7,12 @@
 //! $$
 //!
 //! $$
-//! \hat L_{t_m}=Y_{t_m}+\rho v_{t_m},\quad
-//! E\,e^{iu(Y_{t_m}-Y_{t_{m-1}})}\big|_v=e^{v_{t_{m-1}}\Delta t\,\psi(u)},\quad
-//! \psi(u)=\frac{iu(\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1})}
-//! {(\alpha-1)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})}
-//! +\frac{(\lambda_+-iu)^\alpha-\lambda_+^\alpha+(\lambda_-+iu)^\alpha-\lambda_-^\alpha}
-//! {\alpha(\alpha-1)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})}
+//! \hat L\_{t\_m}=Y\_{t\_m}+\rho v\_{t\_m},\quad
+//! E\\,e^{iu(Y\_{t\_m}-Y\_{t\_{m-1}})}\big|\_v=e^{v\_{t\_{m-1}}\Delta t\\,\psi(u)},\quad
+//! \psi(u)=\frac{iu(\lambda\_+^{\alpha-1}-\lambda\_-^{\alpha-1})}
+//! {(\alpha-1)(\lambda\_+^{\alpha-2}+\lambda\_-^{\alpha-2})}
+//! +\frac{(\lambda\_+-iu)^\alpha-\lambda\_+^\alpha+(\lambda\_-+iu)^\alpha-\lambda\_-^\alpha}
+//! {\alpha(\alpha-1)(\lambda\_+^{\alpha-2}+\lambda\_-^{\alpha-2})}
 //! $$
 //!
 //! Reference: Kim (2021), JRFM 14(2), 77, eq. (3), (7)–(9), Algorithm 1, DOI 10.3390/jrfm14020077

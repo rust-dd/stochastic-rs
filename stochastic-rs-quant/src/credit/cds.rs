@@ -2,13 +2,13 @@
 //! integral is the accrual on default, and both integrals run on a daily grid by trapezoid.
 //!
 //! $$
-//! \mathrm{PV}_{\text{prem}} = N\,s\!\left[\sum_i \alpha_i\,Q(t_i)\,D(t_i)\,
-//! +\,\int_0^T D(u)(u-t_{i(u)-1})\bigl(-dQ(u)\bigr)\right],
+//! \mathrm{PV}\_{\text{prem}} = N\\,s\\!\left\[\sum\_i \alpha\_i\\,Q(t\_i)\\,D(t\_i)\\,
+//! +\\,\int\_0^T D(u)(u-t\_{i(u)-1})\bigl(-dQ(u)\bigr)\right\],
 //! $$
 //!
 //! $$
 //! \mathrm{PV}_{\text{prot}}
-//! = N(1-R)\int_0^T D(u)\,\bigl(-dQ(u)\bigr).
+//! = N(1-R)\int_0^T D(u)\\,\bigl(-dQ(u)\bigr).
 //! $$
 //!
 //! Reference: O'Kane & Turnbull (2003), "Valuation of Credit Default Swaps", Lehman Brothers QCR
@@ -31,7 +31,7 @@ use crate::traits::RealExt;
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CdsPosition {
   /// Protection buyer pays the running premium and receives $N(1-R)$ on
-  /// default.  Net PV is $\mathrm{PV}_{\text{prot}}-\mathrm{PV}_{\text{prem}}$.
+  /// default.  Net PV is $\mathrm{PV}\_{\text{prot}}-\mathrm{PV}\_{\text{prem}}$.
   #[default]
   Buyer,
   /// Protection seller — opposite sign of the buyer.
@@ -61,7 +61,7 @@ pub struct CdsValuation<T: RealExt> {
   pub premium_leg_npv: T,
   /// Present value of a 1 bp running premium (aka risky PV01).
   pub risky_annuity: T,
-  /// Fair running spread $s^\star=\mathrm{PV}_{\text{prot}}/\mathrm{PV}_{\text{risky-annuity}}$.
+  /// Fair running spread $s^\star=\mathrm{PV}\_{\text{prot}}/\mathrm{PV}\_{\text{risky-annuity}}$.
   pub fair_spread: T,
   /// Net signed PV consistent with the contract direction.
   pub net_npv: T,
@@ -193,10 +193,12 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     )
   }
 
-  /// Override the protection-integral granularity. Smaller values approach the
-  /// ISDA daily integration; larger values trade accuracy for speed.
+  /// Sets the spacing of the protection-leg integration grid. Panics unless `days >= 1`.
   pub fn with_integration_step(mut self, days: i64) -> Self {
-    assert!(days >= 1, "integration step must be at least 1 day");
+    assert!(
+      days >= 1,
+      "days must satisfy `days >= 1`, got days = {days}"
+    );
     self.integration_step_days = days;
     self
   }

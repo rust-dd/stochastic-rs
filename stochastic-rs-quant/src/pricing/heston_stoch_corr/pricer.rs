@@ -16,9 +16,9 @@ impl HestonStochCorrPricer {
   /// past expiry and, before it, for a spot or strike that is not positive.
   ///
   /// $$
-  /// C(K)=\frac{e^{-\alpha\ln K}}{\pi}\int_0^\infty\operatorname{Re}\!\left[
-  /// \frac{e^{-iu\ln K}\,e^{-r\tau}\,\varphi\bigl(u-(\alpha+1)i\bigr)}
-  /// {\alpha^2+\alpha-u^2+i(2\alpha+1)u}\right]du
+  /// C(K)=\frac{e^{-\alpha\ln K}}{\pi}\int_0^\infty\operatorname{Re}\\!\left\[
+  /// \frac{e^{-iu\ln K}\\,e^{-r\tau}\\,\varphi\bigl(u-(\alpha+1)i\bigr)}
+  /// {\alpha^2+\alpha-u^2+i(2\alpha+1)u}\right\]du
   /// $$
   pub fn price_call_carr_madan(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     if let Some(value) = expired(tau, &[r, q], || vanilla_payoff(OptionType::Call, s, k)) {

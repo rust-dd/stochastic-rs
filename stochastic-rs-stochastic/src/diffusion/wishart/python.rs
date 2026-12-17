@@ -93,8 +93,8 @@ impl PyWishart {
       .unwrap())
   }
 
-  /// Laplace transform `E[exp(Tr(v X_t))]` for a symmetric `v` in the
-  /// convergence domain (every negative semidefinite `v` qualifies).
+  /// Laplace transform for finite symmetric v of size d × d and finite t >= 0.
+  /// Returns +∞ at divergence and NaN for invalid queries.
   fn laplace_transform(&self, v: numpy::PyReadonlyArray2<'_, f64>, t: f64) -> f64 {
     let v = v.as_array().to_owned();
     py_dispatch_f64!(self, |inner| inner.laplace_transform(&v, t))

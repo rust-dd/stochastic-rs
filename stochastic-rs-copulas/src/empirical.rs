@@ -2,7 +2,7 @@
 //! rank: asymptotically that of Deheuvels (1979).
 //!
 //! $$
-//! C_n(u,v)=\frac{1}{n}\sum_{i=1}^n \mathbf 1\{U_i\le u,\,V_i\le v\}
+//! C_n(u,v)=\frac{1}{n}\sum_{i=1}^n \mathbf 1\\{U_i\le u,\\,V_i\le v\\}
 //! $$
 //!
 //! Reference: Genest et al. (2009), §2.2, §3.1 eq. (1), DOI 10.1016/j.insmatheco.2007.10.005.

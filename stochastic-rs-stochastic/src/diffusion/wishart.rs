@@ -1,7 +1,7 @@
 //! The Wishart process on the PSD cone (Bru 1991), `α ≥ d − 1`, exact on the grid by identity (14).
 //!
 //! $$
-//! dX_t = (\alpha\, a^\top a + b X_t + X_t b^\top)\,dt + \sqrt{X_t}\,dW_t\,a +
+//! dX_t = (\alpha\\, a^\top a + b X_t + X_t b^\top)\\,dt + \sqrt{X_t}\\,dW_t\\,a +
 //! a^\top dW_t^\top \sqrt{X_t}
 //! $$
 //!
@@ -22,7 +22,6 @@ use stochastic_rs_distributions::non_central_chi_squared::SimdNonCentralChiSquar
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
-use crate::linalg::determinant;
 use crate::linalg::expm;
 use crate::linalg::extended_cholesky;
 use crate::linalg::invert_matrix;
@@ -33,6 +32,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Positive semidefinite matrix process with exact grid transitions.
 #[derive(Debug, Clone)]
 pub struct Wishart<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Degree α ≥ d − 1.
@@ -96,7 +96,7 @@ impl<T: FloatExt> StepMaps<T> {
 /// `(m_t, q_t)` of Proposition 4 from one block exponential (Van Loan 1978): `exp(t [[b, aᵀa],
 /// [0, −bᵀ]]) = [[m_t, q_t m_t⁻ᵀ], [0, m_t⁻ᵀ]]`, so `q_t` is the top-right block times `m_tᵀ`.
 ///
-/// $$ q_t = \int_0^t e^{sb}\,a^\top a\,e^{sb^\top}\,ds $$
+/// $$ q_t = \int_0^t e^{sb}\\,a^\top a\\,e^{sb^\top}\\,ds $$
 fn drift_maps<T: FloatExt>(a: &Array2<T>, b: &Array2<T>, t: T) -> (Array2<T>, Array2<T>) {
   let d = a.nrows();
   let ata = a.t().dot(a);
@@ -270,25 +270,31 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
     out
   }
 
-  /// Laplace transform `E[exp(Tr(v X_t))]` of Proposition 4, eq. (10), for symmetric `v` in the
-  /// convergence domain, which holds every negative semidefinite `v`:
+  /// Laplace transform `E[exp(Tr(v X_t))]` (Prop. 4). Returns +∞ at divergence, NaN for invalid
+  /// queries. Requires finite symmetric `d × d` input and finite `t >= 0`.
   /// $$
-  /// \exp\bigl(\operatorname{Tr}[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top]\bigr)
+  /// \exp\bigl(\operatorname{Tr}\[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top\]\bigr)
   ///   \big/ \det(I - 2 q_t v)^{\alpha/2}
   /// $$
   pub fn laplace_transform(&self, v: &Array2<T>, t: T) -> T {
     let d = self.dim();
-    let two = T::from_f64_fast(2.0);
-    let (m, q) = drift_maps(&self.a, &self.b, t);
-    let k = &Array2::<T>::eye(d) - &q.dot(v).mapv(|x| x * two);
-    let det = determinant(&k);
-    assert!(
-      det > T::zero(),
-      "v lies outside the convergence domain of the Laplace transform"
-    );
-    let inner = v.dot(&invert_matrix(&k)).dot(&m).dot(&self.x0).dot(&m.t());
-    let trace = (0..d).fold(T::zero(), |acc, i| acc + inner[(i, i)]);
-    trace.exp() / det.powf(self.alpha / two)
+    if t < T::zero()
+      || !t.is_finite()
+      || v.dim() != (d, d)
+      || v != v.t()
+      || !v.iter().all(|x| x.is_finite())
+    {
+      return T::nan();
+    }
+    if v.iter().all(|&x| x == T::zero())
+      || (d == 1 && self.alpha == T::zero() && self.x0[(0, 0)] == T::zero())
+    {
+      return T::one();
+    }
+    if t == T::zero() {
+      return (v * &self.x0).sum().exp();
+    }
+    transform::evaluate(&self.a, &self.b, &self.x0, self.alpha, v, t)
   }
 }
 
@@ -424,6 +430,7 @@ fn slots_to_matrices<T: FloatExt>(slots: &[Array1<T>; 3]) -> Array3<T> {
 backend_switch!([T: FloatExt, S: SeedExt] Wishart<T, S> { alpha, b, a, x0, n, t, seed, step } via euler);
 
 mod sampler;
+mod transform;
 
 #[doc(hidden)]
 pub use sampler::WishartSampler;

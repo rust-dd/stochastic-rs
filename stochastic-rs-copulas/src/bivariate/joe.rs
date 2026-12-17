@@ -2,8 +2,8 @@
 //! independence at `θ = 1`.
 //!
 //! $$
-//! C_\theta(u,v) = 1 - \left[(1-u)^\theta + (1-v)^\theta - (1-u)^\theta (1-v)^\theta\right]^{1/\theta},
-//! \qquad \theta \in [1, \infty).
+//! C_\theta(u,v) = 1 - \left\[(1-u)^\theta + (1-v)^\theta - (1-u)^\theta (1-v)^\theta\right\]^{1/\theta},
+//! \qquad \theta \in \[1, \infty).
 //! $$
 //!
 //! Reference: Joe, H. (1997), Chapman & Hall, §5.1, DOI 10.1201/b13150.
@@ -34,6 +34,7 @@ use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::invert_tau;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Archimedean family with upper-tail dependence and independence at θ = 1.
 #[derive(Debug, Clone, Default)]
 pub struct Joe {
   theta: Option<f64>,

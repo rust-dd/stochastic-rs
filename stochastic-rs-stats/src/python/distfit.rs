@@ -93,7 +93,7 @@ fit_class!(
   "SkewTFit",
   crate::distfit::SkewTFit,
   crate::distfit::fit_skew_t,
-  "Hansen skew-t maximum-likelihood fit with location and scale; parameters `mu`, `sigma`, `eta`, `lambda_`.",
+  "Hansen skew-t maximum-likelihood fit for `mu`, `sigma`, `eta` and `lambda_`.",
   [(mu, mu), (sigma, sigma), (eta, eta), (lambda_, lambda)]
 );
 

@@ -1,7 +1,7 @@
 //! GJR-GARCH(p, q): the variance-level threshold recursion of Glosten, Jagannathan and Runkle.
 //!
 //! $$
-//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\gamma_i\mathbf 1_{\{X_{t-i}<0\}})X_{t-i}^2
+//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\gamma_i\mathbf 1_{\\{X_{t-i}<0\\}})X_{t-i}^2
 //! +\sum_{j=1}^q\beta_j\sigma_{t-j}^2
 //! $$
 //!

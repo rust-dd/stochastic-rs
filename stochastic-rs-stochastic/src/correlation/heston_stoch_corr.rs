@@ -1,10 +1,10 @@
 //! Heston with stochastic correlation (HSCM): the price–variance correlation is a diffusion.
 //!
 //! $$
-//! dS = rS\,dt + \sqrt{v}\,S\,dW^S \\
-//! dv = \kappa_v(\mu_v - v)\,dt + \sigma_v\sqrt{v}\,dW^v \\
-//! d\rho = \kappa_r(\mu_r - \tanh(X))\,dt + \sigma_r\,dW^\rho,\quad \rho=\tanh(X) \\
-//! dW^S\,dW^v = \rho_t\,dt,\quad dW^v\,dW^\rho = \rho_2\,dt
+//! dS = rS\\,dt + \sqrt{v}\\,S\\,dW^S \\\\
+//! dv = \kappa_v(\mu_v - v)\\,dt + \sigma_v\sqrt{v}\\,dW^v \\\\
+//! d\rho = \kappa_r(\mu_r - \tanh(X))\\,dt + \sigma_r\\,dW^\rho,\quad \rho=\tanh(X) \\\\
+//! dW^S\\,dW^v = \rho_t\\,dt,\quad dW^v\\,dW^\rho = \rho_2\\,dt
 //! $$
 //!
 //! Teng's eq. 2.4 at ρ₁ = 0; the variance always steps by full truncation (`ṽ` carried, `ṽ⁺` read).
@@ -31,13 +31,13 @@ use crate::traits::ProcessExt;
 /// the log-price is the Cholesky split of Eq. 2.7 with $\rho_1 = 0$.
 ///
 /// $$
-/// d\rho_t = (1-\rho_t^2)\bigl[\kappa_r(\mu_r-\rho_t)-\sigma_r^2\rho_t\bigr]dt +
-///   (1-\rho_t^2)\sigma_r\,dW^\rho
+/// d\rho_t = (1-\rho_t^2)\bigl\[\kappa_r(\mu_r-\rho_t)-\sigma_r^2\rho_t\bigr\]dt +
+///   (1-\rho_t^2)\sigma_r\\,dW^\rho
 /// $$
 ///
 /// $$
-/// dx = (r-\tfrac12 v)\,dt + \rho_t\sqrt{v}\,d\tilde W^\nu + \rho_2\sqrt{v}\,d\tilde W^\rho +
-///   \sqrt{1-\rho_t^2-\rho_2^2}\,\sqrt{v}\,d\tilde W^x
+/// dx = (r-\tfrac12 v)\\,dt + \rho_t\sqrt{v}\\,d\tilde W^\nu + \rho_2\sqrt{v}\\,d\tilde W^\rho +
+///   \sqrt{1-\rho_t^2-\rho_2^2}\\,\sqrt{v}\\,d\tilde W^x
 /// $$
 #[derive(Debug, Clone)]
 pub struct HestonStochCorr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -85,8 +85,11 @@ pub struct HestonStochCorr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HestonStochCorrPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: Array1<T>,
+  /// Time-varying correlation along the path.
   pub rho: Array1<T>,
 }
 

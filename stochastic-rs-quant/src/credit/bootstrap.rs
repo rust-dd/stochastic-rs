@@ -2,7 +2,7 @@
 //! Brent root that reprices the `k`-th quote given `h_1, …, h_{k−1}`.
 //!
 //! $$
-//! h(t)=h_k\quad\text{for }t\in(t_{k-1},t_k]
+//! h(t)=h_k\quad\text{for }t\in(t_{k-1},t_k\]
 //! $$
 //!
 //! Reference: O'Kane & Turnbull (2003), "Valuation of Credit Default Swaps", Lehman Brothers QCR

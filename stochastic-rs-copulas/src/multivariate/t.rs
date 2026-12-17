@@ -2,19 +2,19 @@
 //! quantile, `z_j = t_ν⁻¹(u_j)`; every pair tail-dependent at finite `ν`.
 //!
 //! $$
-//! C_{\Sigma,\nu}(u) = t_{\Sigma,\nu}\!\big(t_\nu^{-1}(u_1), \dots, t_\nu^{-1}(u_d)\big),
+//! C_{\Sigma,\nu}(u) = t_{\Sigma,\nu}\\!\big(t_\nu^{-1}(u_1), \dots, t_\nu^{-1}(u_d)\big),
 //! $$
 //!
 //! $$
 //! c_{\Sigma,\nu}(u) = \frac{f_{\Sigma,\nu}(z)}{\prod_{j=1}^{d} f_\nu(z_j)},
 //! \qquad
-//! f_{\Sigma,\nu}(z) = \frac{\Gamma\!\big(\tfrac{\nu+d}{2}\big)}
-//! {\Gamma\!\big(\tfrac{\nu}{2}\big)\,(\nu\pi)^{d/2}\,|\Sigma|^{1/2}}
-//! \left(1 + \tfrac{1}{\nu}\,z^\top \Sigma^{-1} z\right)^{-\tfrac{\nu+d}{2}}.
+//! f_{\Sigma,\nu}(z) = \frac{\Gamma\\!\big(\tfrac{\nu+d}{2}\big)}
+//! {\Gamma\\!\big(\tfrac{\nu}{2}\big)\\,(\nu\pi)^{d/2}\\,|\Sigma|^{1/2}}
+//! \left(1 + \tfrac{1}{\nu}\\,z^\top \Sigma^{-1} z\right)^{-\tfrac{\nu+d}{2}}.
 //! $$
 //!
 //! $$
-//! \lambda = 2\,t_{\nu+1}\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big).
+//! \lambda = 2\\,t_{\nu+1}\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big).
 //! $$
 //!
 //! Reference: Demarta, McNeil (2005), 73(1), 111-129, DOI 10.1111/j.1751-5823.2005.tb00254.x.

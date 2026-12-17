@@ -2,11 +2,11 @@
 //! the model's mSOE terminal samples and the market's, per maturity.
 //!
 //! $$
-//! dS_t=rS_t\,dt+S_t\sqrt{V_t}\left(\rho\,dW_t+\sqrt{1-\rho^2}\,dW_t^\perp\right),
+//! dS_t=rS_t\\,dt+S_t\sqrt{V_t}\left(\rho\\,dW_t+\sqrt{1-\rho^2}\\,dW_t^\perp\right),
 //! $$
 //! $$
 //! V_t=\xi_0(t)\exp\left(\eta I_t-\frac{\eta^2}{2}t^{2H}\right),\quad
-//! I_t=\sqrt{2H}\int_0^t (t-s)^{H-\frac12}\,dW_s.
+//! I_t=\sqrt{2H}\int_0^t (t-s)^{H-\frac12}\\,dW_s.
 //! $$
 //! $$
 //! L(\theta)=\frac1M\sum_{j=1}^M W_1\left(S_{T_j}(\theta),S_{T_j}^{\mathrm{MKT}}\right).

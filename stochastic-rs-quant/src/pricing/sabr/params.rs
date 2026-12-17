@@ -3,10 +3,13 @@
 /// Hagan, Kumar, Lesniewski & Woodward (2002), "Managing Smile Risk", Wilmott Magazine, 84–108.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SabrParams {
+  /// Initial volatility level.
   pub alpha: f64,
   /// CEV exponent; `0` normal, `1` lognormal.
   pub beta: f64,
+  /// Correlation between the driving innovations.
   pub rho: f64,
+  /// Volatility of the lognormal volatility process.
   pub nu: f64,
 }
 

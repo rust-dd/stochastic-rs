@@ -187,10 +187,13 @@ impl ToShortRateModel for Calibrated<HullWhiteParams> {
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's decomposition on `curve`.
 #[derive(Debug, Clone)]
 pub struct HullWhiteSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
   /// Notional used consistently for all quotes.
   pub notional: f64,
+  /// Hull–White parameters used to start the optimizer.
   pub start: HullWhiteParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
@@ -220,6 +223,7 @@ impl<'a> HullWhiteSwaptionCalibrator<'a> {
     }
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

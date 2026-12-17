@@ -1,10 +1,10 @@
 //! LIBOR market model under Glasserman's (2003) §3.7 spot measure; log-Euler keeps forwards > 0.
 //!
 //! $$
-//! \frac{dL_n(t)}{L_n(t)} \;=\;
-//!   \sigma_n(t)\!\!\sum_{j=\eta(t)}^{n}\!\!
-//!     \frac{\delta_j\,\rho_{n,j}\,\sigma_j(t)\,L_j(t)}{1+\delta_j L_j(t)}\,dt
-//!   \;+\;\sigma_n(t)\,dW_n^{\!*}(t)
+//! \frac{dL_n(t)}{L_n(t)} \\;=\\;
+//!   \sigma_n(t)\\!\\!\sum_{j=\eta(t)}^{n}\\!\\!
+//!     \frac{\delta_j\\,\rho_{n,j}\\,\sigma_j(t)\\,L_j(t)}{1+\delta_j L_j(t)}\\,dt
+//!   \\;+\\;\sigma_n(t)\\,dW_n^{\\!\*}(t)
 //! $$
 //!
 //! ```text

@@ -3,7 +3,7 @@
 //!
 //! $$
 //! \big(1 + b_{\text{ZC}}(T)\big)^T = \frac{I(0, T)}{I(0)},\qquad
-//! 1 + b_{\text{YoY}}(T_{i-1}, T_i) = E^{\mathbb Q_{T_i}}\!\big[I(T_i)/I(T_{i-1})\big]
+//! 1 + b_{\text{YoY}}(T_{i-1}, T_i) = E^{\mathbb Q_{T_i}}\\!\big\[I(T_i)/I(T_{i-1})\big\]
 //! $$
 use std::fmt::Debug;
 
@@ -45,11 +45,24 @@ pub struct ZeroCouponInflationCurve<T: RealExt> {
 }
 
 impl<T: RealExt> ZeroCouponInflationCurve<T> {
+  /// Panics unless the pillars strictly increase, are nonempty and match the breakeven count.
   pub fn new(pillars: Array1<T>, breakevens: Array1<T>) -> Self {
-    assert_eq!(pillars.len(), breakevens.len());
-    assert!(!pillars.is_empty(), "need at least one pillar");
+    assert!(
+      pillars.len() == breakevens.len(),
+      "breakevens must satisfy `pillars.len() == breakevens.len()`, got pillars.len() = {}, \
+       breakevens.len() = {}",
+      pillars.len(),
+      breakevens.len()
+    );
+    assert!(
+      !pillars.is_empty(),
+      "pillars must satisfy `!pillars.is_empty()`, got pillars.len() = 0"
+    );
     for w in pillars.windows(2) {
-      assert!(w[1] > w[0], "pillars must be strictly increasing");
+      assert!(
+        w[1] > w[0],
+        "pillars must satisfy `w[1] > w[0]`, got adjacent pillars = {w:?}"
+      );
     }
     Self {
       pillars,
@@ -88,24 +101,42 @@ impl<T: RealExt> InflationCurve<T> for ZeroCouponInflationCurve<T> {
 }
 
 /// Year-on-year breakeven curve. Stores annualised forward
-/// year-on-year breakeven rates for each interval $[T_{i-1}, T_i]$.
+/// year-on-year breakeven rates for each interval $\[T_{i-1}, T_i\]$.
 #[derive(Debug, Clone)]
 pub struct YoyInflationCurve<T: RealExt> {
-  /// Tenor end points in years, positive and strictly increasing: the intervals are $[0, t_1]$,
-  /// $[t_1, t_2]$, and so on.
+  /// Tenor end points in years, positive and strictly increasing: the intervals are $\[0, t_1\]$,
+  /// $\[t_1, t_2\]$, and so on.
   pub end_points: Array1<T>,
   /// Annualised breakeven rates for each interval.
   pub yoy_breakevens: Array1<T>,
 }
 
 impl<T: RealExt> YoyInflationCurve<T> {
+  /// Panics unless the endpoints are nonempty, positive and strictly increasing, with one rate per
+  /// endpoint.
   pub fn new(end_points: Array1<T>, yoy_breakevens: Array1<T>) -> Self {
-    assert_eq!(end_points.len(), yoy_breakevens.len());
-    assert!(!end_points.is_empty(), "need at least one interval");
+    assert!(
+      end_points.len() == yoy_breakevens.len(),
+      "yoy_breakevens must satisfy `end_points.len() == yoy_breakevens.len()`, got \
+       end_points.len() = {}, yoy_breakevens.len() = {}",
+      end_points.len(),
+      yoy_breakevens.len()
+    );
+    assert!(
+      !end_points.is_empty(),
+      "end_points must satisfy `!end_points.is_empty()`, got end_points.len() = 0"
+    );
     for w in end_points.windows(2) {
-      assert!(w[1] > w[0], "end points must be strictly increasing");
+      assert!(
+        w[1] > w[0],
+        "end_points must satisfy `w[1] > w[0]`, got adjacent end points = {w:?}"
+      );
     }
-    assert!(end_points[0] > T::zero(), "first end point must be > 0");
+    assert!(
+      end_points[0] > T::zero(),
+      "end_points must satisfy `end_points[0] > T::zero()`, got end_points[0] = {:?}",
+      end_points[0]
+    );
     Self {
       end_points,
       yoy_breakevens,

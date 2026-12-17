@@ -48,6 +48,7 @@ pub struct ShapiroFranciaTest {
   pub statistic: f64,
   /// Bootstrap p-value (left tail, small W indicates non-normality).
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether normality is rejected at `alpha`.
   pub rejects_null: bool,

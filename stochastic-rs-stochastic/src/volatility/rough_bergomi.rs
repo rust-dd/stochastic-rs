@@ -2,26 +2,26 @@
 //! The default history costs `O(n²)`. [FFT history](RoughBergomi::with_fft_history) costs `O(n log n)`.
 //!
 //! $$
-//! dS_t = r S_t\,dt + S_t\sqrt{v_t}\,dW^1_t,\qquad
-//! v_t = v_0^2\exp\!\Bigl(\nu W^H_t - \tfrac12\nu^2 t^{2H}\Bigr),\qquad
-//! W^H_t = \sqrt{2H}\int_0^t (t-s)^{H-1/2}\,dW^2_s
+//! dS_t = r S_t\\,dt + S_t\sqrt{v_t}\\,dW^1_t,\qquad
+//! v_t = v_0^2\exp\\!\Bigl(\nu W^H_t - \tfrac12\nu^2 t^{2H}\Bigr),\qquad
+//! W^H_t = \sqrt{2H}\int_0^t (t-s)^{H-1/2}\\,dW^2_s
 //! $$
 //!
-//! At the optimal $b_k^*$ (Proposition 2.8) the scheme's covariance error is second order in `Δ`.
+//! At the optimal $b_k^\*$ (Proposition 2.8) the scheme's covariance error is second order in `Δ`.
 //!
 //! $$
-//! X_{t_i} = \int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s
-//!         + \sum_{k=2}^{i} \bigl(b_k^*\Delta\bigr)^{\alpha}\,
-//!           \bigl(W^2_{t_{i-k+1}} - W^2_{t_{i-k}}\bigr),\qquad
+//! X\_{t\_i} = \int\_{t\_{i-1}}^{t\_i} (t\_i-s)^{\alpha}\\,dW^2\_s
+//!         + \sum\_{k=2}^{i} \bigl(b\_k^\*\Delta\bigr)^{\alpha}\\,
+//!           \bigl(W^2\_{t\_{i-k+1}} - W^2\_{t\_{i-k}}\bigr),\qquad
 //! \alpha = H - \tfrac12,\quad
-//! b_k^* = \Bigl(\frac{k^{\alpha+1}-(k-1)^{\alpha+1}}{\alpha+1}\Bigr)^{1/\alpha},
+//! b\_k^\* = \Bigl(\frac{k^{\alpha+1}-(k-1)^{\alpha+1}}{\alpha+1}\Bigr)^{1/\alpha},
 //! $$
 //!
 //! $$
-//! W^H_{t_i} = \sqrt{2H}\,X_{t_i},\qquad
-//! \operatorname{Cov}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s,\ \Delta W^2_i\Bigr)
+//! W^H_{t_i} = \sqrt{2H}\\,X_{t_i},\qquad
+//! \operatorname{Cov}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\\,dW^2_s,\ \Delta W^2_i\Bigr)
 //! = \frac{\Delta^{\alpha+1}}{\alpha+1},\qquad
-//! \operatorname{Var}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s\Bigr)
+//! \operatorname{Var}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\\,dW^2_s\Bigr)
 //! = \frac{\Delta^{2\alpha+1}}{2\alpha+1}
 //! $$
 //!
@@ -48,6 +48,7 @@ use crate::traits::process::chunk_count;
 use crate::traits::process::chunk_lens;
 use crate::traits::process::history::History;
 
+/// Rough forward variance coupled to the asset through leverage.
 #[derive(Debug, Clone)]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent `H ∈ (0, ½]` of the Volterra fractional Brownian driver, simulated by the

@@ -2,12 +2,12 @@
 //! no closed density. Devroye's double rejection averages under 8.12 loops, Kanter's at `λ = 0`.
 //!
 //! $$
-//! \mathbb E\,e^{-uX} = \exp\!\bigl(\theta\,(\lambda^\alpha - (u + \lambda)^\alpha)\bigr),\qquad
-//! X \overset{\mathcal L}{=} \theta^{1/\alpha}\,S_{\alpha,\ \lambda\theta^{1/\alpha}},\qquad
-//! \theta = C\,\Gamma(1-\alpha)/\alpha,
+//! \mathbb E\\,e^{-uX} = \exp\\!\bigl(\theta\\,(\lambda^\alpha - (u + \lambda)^\alpha)\bigr),\qquad
+//! X \overset{\mathcal L}{=} \theta^{1/\alpha}\\,S_{\alpha,\ \lambda\theta^{1/\alpha}},\qquad
+//! \theta = C\\,\Gamma(1-\alpha)/\alpha,
 //! $$
 //! $$
-//! \kappa_n = \theta\,(-1)^{n+1}\alpha(\alpha-1)\cdots(\alpha-n+1)\,\lambda^{\alpha-n}.
+//! \kappa_n = \theta\\,(-1)^{n+1}\alpha(\alpha-1)\cdots(\alpha-n+1)\\,\lambda^{\alpha-n}.
 //! $$
 //!
 //! Reference: Devroye, L. (2009), ACM TOMACS 19(4), Article 18, DOI 10.1145/1596519.1596523.
@@ -42,7 +42,7 @@ pub struct SimdTemperedStable<T> {
   scale: f64,
   /// $\ln\theta/\alpha$, the log path's `scale`.
   ln_scale: f64,
-  /// $\lambda'^\alpha = \lambda^\alpha\theta$, formed without $\lambda'$.
+  /// $\lambda\'^\alpha = \lambda^\alpha\theta$, formed without $\lambda\'$.
   lambda_alpha: f64,
   path: Path,
 }
@@ -67,7 +67,7 @@ fn sinc(x: f64) -> f64 {
   }
 }
 
-/// $$B(x)/B(0) = \mathcal S(x) / \bigl(\mathcal S(\alpha x)^\alpha\,\mathcal S((1-\alpha)x)^{1-\alpha}\bigr)$$
+/// $$B(x)/B(0) = \mathcal S(x) / \bigl(\mathcal S(\alpha x)^\alpha\\,\mathcal S((1-\alpha)x)^{1-\alpha}\bigr)$$
 #[inline]
 fn zolotarev_ratio(alpha: f64, x: f64) -> f64 {
   sinc(x) / (sinc(alpha * x).powf(alpha) * sinc((1.0 - alpha) * x).powf(1.0 - alpha))
@@ -345,7 +345,7 @@ impl<T: SimdFloatExt> SimdTemperedStable<T> {
     )
   }
 
-  /// $\kappa_n = \theta\,(-1)^{n+1}\,\alpha(\alpha-1)\cdots(\alpha-n+1)\,\lambda^{\alpha-n}$;
+  /// $\kappa_n = \theta\\,(-1)^{n+1}\\,\alpha(\alpha-1)\cdots(\alpha-n+1)\\,\lambda^{\alpha-n}$;
   /// `+∞` for every $n \ge 1$ when $\lambda = 0$.
   pub fn cumulant(&self, n: u32) -> f64 {
     let (alpha, lambda, theta) = self.params();

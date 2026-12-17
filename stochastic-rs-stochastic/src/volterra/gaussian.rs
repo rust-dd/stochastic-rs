@@ -1,8 +1,8 @@
 //! A Gaussian process under a causal kernel; fBM is `K(t,s) = (t-s)^(H-1/2) / Γ(H+1/2)`.
 //!
 //! $$
-//! X_t = \int_0^t K(t,s)\,dW_s,\qquad
-//! \mathrm{Cov}(X_t, X_u) = \int_0^{\min(t,u)} K(t,s)\,K(u,s)\,ds
+//! X_t = \int_0^t K(t,s)\\,dW_s,\qquad
+//! \mathrm{Cov}(X_t, X_u) = \int_0^{\min(t,u)} K(t,s)\\,K(u,s)\\,ds
 //! $$
 //!
 //! With `H < 1/2` it takes [`VolterraSde`]'s lift, any other [`reference_path`]'s `O(n²)` sum.
@@ -33,11 +33,20 @@ use crate::volterra::volterra_sde::VolterraSdeSampler;
 #[non_exhaustive]
 pub enum VolterraKernelSpec<T> {
   /// Fractional Brownian motion: $K(t,s) = (t-s)^{H-1/2}/\Gamma(H+1/2)$
-  FractionalBM { h: T },
+  FractionalBM {
+    /// Hurst exponent controlling increment dependence.
+    h: T,
+  },
   /// Power-law: $K(t,s) = (t-s)^\gamma$ for $\gamma > -1/2$
-  PowerLaw { gamma: T },
+  PowerLaw {
+    /// Power governing the kernel decay.
+    gamma: T,
+  },
   /// Exponential: $K(t,s) = e^{-\beta(t-s)}$
-  Exponential { beta: T },
+  Exponential {
+    /// Decay rate controlling the kernel's memory.
+    beta: T,
+  },
 }
 
 impl<T: FloatExt> VolterraKernelSpec<T> {
@@ -89,7 +98,7 @@ impl<T: FloatExt> PreparedVolterraKernel<T> {
 #[derive(Clone, Debug)]
 enum VolterraEngine<T: FloatExt> {
   /// $H \in (0, 1/2)$: an [`RlKernel`], driving
-  /// [`VolterraSde`](crate::volterra::volterra_sde::VolterraSde) at $O(nN')$.
+  /// [`VolterraSde`](crate::volterra::volterra_sde::VolterraSde) at $O(nN\')$.
   Lift(RlKernel<T>),
   /// Everything else: the prepared closed-form kernel, driving the direct
   /// $O(n^2)$ convolution.
@@ -351,7 +360,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for VolterraSampler<T, S> {
   }
 }
 
-/// The $O(n^2)$ direct-convolution sampler, $X_{t_i} = \sum_{j=1}^{i} K(t_i, t_{j-1})\,\Delta W_j$
+/// The $O(n^2)$ direct-convolution sampler, $X_{t_i} = \sum_{j=1}^{i} K(t_i, t_{j-1})\\,\Delta W_j$
 /// through [`reference_path`]: the Gaussian source, the time step and the prepared kernel.
 #[doc(hidden)]
 #[derive(Debug)]

@@ -27,7 +27,7 @@ pub struct FloatingRateBond<T: RealExt> {
 }
 
 impl<T: RealExt> FloatingRateBond<T> {
-  /// Build a floating-rate note from a schedule.
+  /// Panics unless the floating leg has at least one accrual period.
   pub fn new(
     schedule: &crate::calendar::Schedule,
     face_value: T,
@@ -37,7 +37,9 @@ impl<T: RealExt> FloatingRateBond<T> {
   ) -> Self {
     assert!(
       schedule.adjusted_dates.len() >= 2,
-      "bond schedule must contain at least two dates"
+      "schedule must satisfy `schedule.adjusted_dates.len() >= 2`, got \
+       schedule.adjusted_dates.len() = {}",
+      schedule.adjusted_dates.len()
     );
     let maturity = *schedule.adjusted_dates.last().unwrap();
     let leg = Leg::floating_rate(

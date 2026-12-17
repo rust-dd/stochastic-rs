@@ -2,9 +2,9 @@
 //! minimising `E[C] + λ Var[C]`; `λ = 0` is TWAP.
 //!
 //! $$
-//! x_k = X\,\frac{\sinh\bigl(\kappa(T-t_k)\bigr)}{\sinh(\kappa T)},
+//! x_k = X\\,\frac{\sinh\bigl(\kappa(T-t_k)\bigr)}{\sinh(\kappa T)},
 //! \qquad
-//! \kappa = \frac{1}{\tau}\,\mathrm{arccosh}\!\left(
+//! \kappa = \frac{1}{\tau}\\,\mathrm{arccosh}\\!\left(
 //!   1+\tfrac{\lambda\sigma^2\tau^2}{2\tilde\eta}\right),
 //! \qquad
 //! \tilde\eta = \eta - \gamma\tau/2.
@@ -84,14 +84,14 @@ pub struct AlmgrenChrissPlan<T: RealExt> {
   pub kappa: T,
   /// Modified temporary-impact coefficient $\tilde\eta = \eta - \gamma\tau/2$.
   pub eta_tilde: T,
-  /// Expected execution cost $E\left[C\right]$.
+  /// Expected execution cost $E\left\[C\right\]$.
   pub expected_cost: T,
-  /// Variance of execution cost $\mathrm{Var}\left[C\right]$.
+  /// Variance of execution cost $\mathrm{Var}\left\[C\right\]$.
   pub variance: T,
 }
 
 impl<T: RealExt> AlmgrenChrissPlan<T> {
-  /// Implementation shortfall: $E\left[C\right] + \lambda\,\mathrm{Var}\left[C\right]$.
+  /// Implementation shortfall: $E\left\[C\right\] + \lambda\\,\mathrm{Var}\left\[C\right\]$.
   pub fn risk_adjusted_cost(&self, lambda: T) -> T {
     self.expected_cost + lambda * self.variance
   }

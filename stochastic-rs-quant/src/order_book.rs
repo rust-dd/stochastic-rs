@@ -1,7 +1,7 @@
 //! Limit-order book (`Side`, `Order`, `Trade`, `OrderBook`) with price-time matching and cancels.
 //!
 //! $$
-//! \text{mid}_t=\frac{best\_bid_t+best\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
+//! \text{mid}_t=\frac{best\\_bid_t+best\\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
 //! $$
 //!
 use std::collections::BTreeMap;
@@ -22,7 +22,9 @@ pub type Price = OrderedFloat<f64>;
 /// Order side; also the direction of an Almgren–Chriss parent order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
+  /// Bids for the requested quantity.
   Buy,
+  /// Offers the requested quantity for sale.
   Sell,
 }
 
@@ -37,6 +39,7 @@ pub struct Order {
   pub price: f64,
   /// Order/trade size.
   pub size: f64,
+  /// Arrival time in microseconds since the Unix epoch.
   pub timestamp: u128, // µs since Unix epoch – used for *time* priority
 }
 
@@ -58,29 +61,38 @@ pub struct Trade {
 /// One price level: the price and the total size resting at it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Level {
+  /// Limit or execution price per unit of the asset.
   pub price: f64,
+  /// Total quantity still resting at this price across all orders.
   pub size: f64,
 }
 
 /// What a limit order did on arrival: its id and the trades it crossed into.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
+  /// Identifier assigned to the incoming order.
   pub order_id: u64,
+  /// Fills against resting orders, in matching order.
   pub trades: Vec<Trade>,
 }
 
 /// What a market order did: its id, its trades and the size the book could not fill.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Execution {
+  /// Identifier assigned to the incoming order.
   pub order_id: u64,
+  /// Fills against resting orders, in matching order.
   pub trades: Vec<Trade>,
+  /// Remaining quantity after matching against resting liquidity.
   pub unfilled: f64,
 }
 
 /// Both sides of the book, each from its best price outwards.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Depth {
+  /// Resting buy orders by price level.
   pub bids: Vec<Level>,
+  /// Resting sell orders by price level.
   pub asks: Vec<Level>,
 }
 
@@ -91,6 +103,7 @@ fn level((&price, queue): (&Price, &VecDeque<Order>)) -> Level {
   }
 }
 
+/// Limit orders matched by price and then by time within a price level.
 #[derive(Debug, Clone, Default)]
 pub struct OrderBook {
   bids: BTreeMap<Price, VecDeque<Order>>, // best bid = last key
@@ -216,10 +229,12 @@ impl OrderBook {
     true
   }
 
+  /// Highest price among resting buy orders, if any.
   pub fn best_bid(&self) -> Option<Level> {
     self.bids.iter().next_back().map(level)
   }
 
+  /// Lowest price among resting sell orders, if any.
   pub fn best_ask(&self) -> Option<Level> {
     self.asks.iter().next().map(level)
   }
@@ -234,6 +249,7 @@ impl OrderBook {
     Some(self.best_ask()?.price - self.best_bid()?.price)
   }
 
+  /// Resting liquidity grouped by price on both sides of the book.
   pub fn depth(&self) -> Depth {
     Depth {
       bids: self.bids.iter().rev().map(level).collect(),

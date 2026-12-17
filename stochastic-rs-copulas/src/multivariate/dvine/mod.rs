@@ -34,7 +34,7 @@ pub use pair_copula::PairCopula;
 pub struct DVine {
   dim: usize,
   order: VineOrder,
-  /// `pair_copulas[m][i]` is the edge $(i,\,i+m+1\mid i+1,\dots,i+m)$ of
+  /// `pair_copulas[m][i]` is the edge $(i,\\,i+m+1\mid i+1,\dots,i+m)$ of
   /// tree $T_{m+1}$. Outer length = $d-1$; tree $m$ has length $d-1-m$.
   pair_copulas: Vec<Vec<PairCopula>>,
 }

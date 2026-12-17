@@ -162,24 +162,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { crate: stochastic-rs-core, features: "" }
-          - { crate: stochastic-rs-distributions, features: "" }
-          - { crate: stochastic-rs-stochastic, features: "" }
-          - { crate: stochastic-rs-copulas, features: "" }
-          - { crate: stochastic-rs-stats, features: "" }
-          - { crate: stochastic-rs-quant, features: "" }
-          - { crate: stochastic-rs-ai, features: "" }
-          - { crate: stochastic-rs, features: "ai,viz" }
+        crate:
+          - stochastic-rs-core
+          - stochastic-rs-distributions
+          - stochastic-rs-stochastic
+          - stochastic-rs-stats
+          - stochastic-rs-copulas
+          - stochastic-rs-quant
+          - stochastic-rs-ai
+          - stochastic-rs
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@nightly
         with:
           toolchain: nightly-2026-11-11
-      - name: cargo doc (${{ matrix.crate }}, docsrs)
-        run: cargo doc -p ${{ matrix.crate }} --no-deps --features "${{ matrix.features }}" --locked
+      - name: Build with the published docs.rs settings
         env:
-          RUSTDOCFLAGS: --cfg docsrs -D warnings
+          CRATE: ${{ matrix.crate }}
+        run: |
+          if [[ "$CRATE" != stochastic-rs ]]; then
+            cmp docs/katex-header.html "$CRATE/docs/katex-header.html"
+            cd "$CRATE"
+          fi
+          python3 - <<'PY'
+          import os, shlex, subprocess, tomllib
+          with open("Cargo.toml", "rb") as manifest:
+              docs = tomllib.load(manifest)["package"]["metadata"]["docs"]["rs"]
+          os.environ["RUSTDOCFLAGS"] = shlex.join(["--cfg", "docsrs", "-D", "warnings", *docs["rustdoc-args"]])
+          subprocess.run(["cargo", "doc", "--locked", "--no-deps", "-p", os.environ["CRATE"],
+                          "--features", ",".join(docs.get("features", []))], check=True)
+          PY
 
   # Every feature on its own; the Apple-only ones are left out, since candle's Metal needs objc2.
   check_each_feature:

@@ -1,9 +1,10 @@
 //! Profit and loss of a delta-hedged position, attributed to its Greeks:
 //!
 //! $$
-//! \mathrm{PnL}_t=V_t-V_0-\int_0^t \Delta_u\,dS_u
+//! \mathrm{PnL}_t=V_t-V_0-\int_0^t \Delta_u\\,dS_u
 //! $$
 //!
+/// Local changes in option value through second order in spot and first order in volatility.
 #[derive(Clone, Debug)]
 pub struct GreekPnl {
   /// `∂V/∂S`, the coefficient of `ΔS`.
@@ -17,6 +18,7 @@ pub struct GreekPnl {
 }
 
 impl GreekPnl {
+  /// Uses the spot, volatility and time derivatives at a common valuation point.
   pub fn new(delta: f64, gamma: f64, vega: f64, theta: f64) -> Self {
     Self {
       delta,
@@ -34,6 +36,7 @@ impl GreekPnl {
   }
 }
 
+/// Mark-to-market gain on a fixed position relative to its entry price.
 #[derive(Clone, Debug)]
 pub struct DiscretePnL {
   /// Position quantity
@@ -43,6 +46,7 @@ pub struct DiscretePnL {
 }
 
 impl DiscretePnL {
+  /// Records the signed position and the entry price per unit.
   pub fn new(quantity: f64, p0: f64) -> Self {
     Self { quantity, p0 }
   }
@@ -54,6 +58,7 @@ impl DiscretePnL {
   }
 }
 
+/// Local carry and gamma contribution of a delta-neutral position.
 #[derive(Clone, Debug)]
 pub struct DeltaHedgedPnL {
   /// `∂V/∂t` of the hedged option.
@@ -67,6 +72,7 @@ pub struct DeltaHedgedPnL {
 }
 
 impl DeltaHedgedPnL {
+  /// Uses local time decay and curvature to approximate the hedged return.
   pub fn new(theta: f64, gamma: f64, sigma: f64, s: f64) -> Self {
     Self {
       theta,

@@ -1,7 +1,7 @@
 //! [`Ou`](crate::diffusion::ou::Ou) driven by fractional Gaussian noise.
 //!
 //! $$
-//! dX_t=\theta(\mu-X_t)\,dt+\sigma\,dB_t^H
+//! dX_t=\theta(\mu-X_t)\\,dt+\sigma\\,dB_t^H
 //! $$
 //!
 //! `interest::fvasicek::Fvasicek` holds a `Fou` as `a` = `theta`, `b` = `mu`, on a child seed.

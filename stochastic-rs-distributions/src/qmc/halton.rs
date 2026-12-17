@@ -1,8 +1,8 @@
 //! Halton sequence: van der Corput sequences in successive prime bases.
 //!
 //! $$
-//! x_n^{(j)} = \sum_{k=0}^{\infty} d_k(n)\,p_j^{-(k+1)},\quad
-//! n = \sum_{k=0}^{\infty} d_k(n)\,p_j^k
+//! x_n^{(j)} = \sum_{k=0}^{\infty} d_k(n)\\,p_j^{-(k+1)},\quad
+//! n = \sum_{k=0}^{\infty} d_k(n)\\,p_j^k
 //! $$
 //!
 //! Reference: Halton (1964), DOI: 10.1007/BF01386213
@@ -71,6 +71,7 @@ impl HaltonSeq {
     }
   }
 
+  /// Number of coordinates returned for each point of the sequence.
   pub fn n_dims(&self) -> usize {
     self.n_dims
   }

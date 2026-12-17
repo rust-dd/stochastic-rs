@@ -2,12 +2,12 @@
 //! the Adams scheme, its rational approximation, and the lifted model's ordinary Riccati system.
 //!
 //! $$
-//! V_t = V_0 + \int_0^t K(t-s)\,\kappa(\theta - V_s)\,ds + \int_0^t K(t-s)\,\nu\sqrt{V_s}\,dW^v_s,
+//! V_t = V_0 + \int_0^t K(t-s)\\,\kappa(\theta - V_s)\\,ds + \int_0^t K(t-s)\\,\nu\sqrt{V_s}\\,dW^v_s,
 //! \qquad K(t) = \frac{t^{\alpha-1}}{\Gamma(\alpha)},\quad \alpha = H + \tfrac12
 //! $$
 //!
 //! $$
-//! \ln\phi(t,\xi) = \kappa\theta\,I^{1}h(t) + V_0\,I^{1-\alpha}h(t),\qquad
+//! \ln\phi(t,\xi) = \kappa\theta\\,I^{1}h(t) + V_0\\,I^{1-\alpha}h(t),\qquad
 //! D^{\alpha}h = F(z,h) = \tfrac12(z^2-z) + (\rho\nu z-\kappa)h + \tfrac12\nu^2h^2,\quad z = i\xi
 //! $$
 //!
@@ -41,15 +41,24 @@ use super::FourierModelExt;
 pub enum RoughHestonCf {
   /// The fractional Riccati equation by the Adams scheme on `steps` steps, its implicit corrector
   /// solved exactly: the reference, `O(steps²)` a frequency.
-  Adams { steps: usize },
+  Adams {
+    /// Number of time subdivisions used for the numerical approximation.
+    steps: usize,
+  },
   /// Gatheral & Radoičić's rational approximation, order 3 or 4: fast, validated for `ν ≤ 0.4` and
   /// `ρ ∈ [−0.85, 0.75]` ([−0.99, 0.85] at order 3); NaN off `−1 ≤ Im ξ ≤ 0` and where `|φ| > 1`.
-  Pade { order: usize },
+  Pade {
+    /// Approximation order used by the rational characteristic function.
+    order: usize,
+  },
   /// Abi Jaber's lifted model, `factors` factors on the geometric partition of ratio `ratio`, by
   /// implicit Euler: another model near the rough one; 300 steps leave up to 4.7e-4 implied vol.
   Lifted {
+    /// Number of exponential factors in the lifted kernel.
     factors: usize,
+    /// Geometric spacing of the lifted mean-reversion rates.
     ratio: f64,
+    /// Number of time subdivisions used for the numerical approximation.
     steps: usize,
   },
 }
@@ -137,10 +146,12 @@ impl RoughHeston {
     Self { params, cf, engine }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> RoughHestonParams {
     self.params
   }
 
+  /// Characteristic-function approximation selected for the rough Heston model.
   pub fn cf(&self) -> RoughHestonCf {
     self.cf
   }

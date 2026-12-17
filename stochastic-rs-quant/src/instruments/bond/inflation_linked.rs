@@ -34,7 +34,7 @@ pub struct InflationLinkedBond<T: RealExt> {
 }
 
 impl<T: RealExt> InflationLinkedBond<T> {
-  /// Build an inflation-linked bond from projected index ratios for each payment date.
+  /// Panics unless the schedule has at least one period and one projected index ratio per period.
   pub fn new(
     schedule: &Schedule,
     real_face_value: T,
@@ -47,12 +47,12 @@ impl<T: RealExt> InflationLinkedBond<T> {
     let periods = schedule.adjusted_dates.len().saturating_sub(1);
     assert!(
       periods > 0,
-      "bond schedule must contain at least one period"
+      "schedule must satisfy `periods > 0`, got periods = {periods}"
     );
-    assert_eq!(
-      index_ratios.len(),
-      periods,
-      "expected {periods} projected index ratios, got {}",
+    assert!(
+      index_ratios.len() == periods,
+      "index_ratios must satisfy `index_ratios.len() == periods`, got index_ratios.len() = \
+       {}, periods = {periods}",
       index_ratios.len()
     );
 

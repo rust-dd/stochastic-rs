@@ -2,12 +2,12 @@
 //!
 //! $$
 //! \begin{aligned}
-//! X_{n+1} &= X_0 + \Bigl(\textstyle\int_0^{\delta t} K(u)\,du\Bigr) f(t_n, X_n) +
-//! \sum_{l=1}^{N'} w_l\, e^{-x_l \delta t}\,\bigl(H_l^{(n)} + J_l^{(n)}\bigr) +
-//! K(\delta t)\, g(t_n, X_n)\,\delta W_n \\
+//! X_{n+1} &= X_0 + \Bigl(\textstyle\int_0^{\delta t} K(u)\\,du\Bigr) f(t_n, X_n) +
+//! \sum_{l=1}^{N\'} w_l\\, e^{-x_l \delta t}\\,\bigl(H_l^{(n)} + J_l^{(n)}\bigr) +
+//! K(\delta t)\\, g(t_n, X_n)\\,\delta W_n \\\\
 //! H_l^{(n+1)} &= \tfrac{f(t_n,X_n)}{x_l}\bigl(1 - e^{-x_l \delta t}\bigr) +
-//! e^{-x_l \delta t}\, H_l^{(n)} \\
-//! J_l^{(n+1)} &= e^{-x_l \delta t}\bigl(g(t_n,X_n)\,\delta W_n + J_l^{(n)}\bigr)
+//! e^{-x_l \delta t}\\, H_l^{(n)} \\\\
+//! J_l^{(n+1)} &= e^{-x_l \delta t}\bigl(g(t_n,X_n)\\,\delta W_n + J_l^{(n)}\bigr)
 //! \end{aligned}
 //! $$
 //!
@@ -35,12 +35,12 @@ pub struct VolterraLift<T: FloatExt, K: VolterraKernel<T>> {
   pub dt: T,
   /// $e^{-x_l \delta t}$ for each node.
   pub(crate) exp_neg_x_dt: Array1<T>,
-  /// Pre-merged $w_l\, e^{-x_l \delta t}$, constant across steps, from [`VolterraKernel::weights`]
+  /// Pre-merged $w_l\\, e^{-x_l \delta t}$, constant across steps, from [`VolterraKernel::weights`]
   /// alone: they carry every normalising constant, so no further factor is applied anywhere.
   pub(crate) we: Array1<T>,
   /// Pre-computed $(1 - e^{-x_l \delta t})/x_l$ for the $H_l$ update.
   pub(crate) one_minus_e_over_x: Array1<T>,
-  /// Drift boundary weight $\int_0^{\delta t} K(u)\,du$ — see
+  /// Drift boundary weight $\int_0^{\delta t} K(u)\\,du$ — see
   /// [`VolterraKernel::integral_from_zero`].
   pub(crate) drift_boundary: T,
   /// Diffusion boundary weight $K(\delta t)$ — see
@@ -309,7 +309,7 @@ mod tests {
     }
   }
 
-  /// A pure exponential kernel with constant `f` and `g = 0` gives $f\,c\,(1 - e^{-\beta t})/\beta$
+  /// A pure exponential kernel with constant `f` and `g = 0` gives $f\\,c\\,(1 - e^{-\beta t})/\beta$
   /// with no fitting error, so the recursion must match to near machine precision.
   #[test]
   fn exponential_kernel_constant_drift_matches_closed_form() {

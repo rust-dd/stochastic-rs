@@ -2,9 +2,9 @@
 //!
 //! $$
 //! W(\tau) = (\hat\beta_1 - \hat\beta_2)^\top
-//!           [\hat V(\hat\beta_1) + \hat V(\hat\beta_2)]^{-1}
+//!           \[\hat V(\hat\beta_1) + \hat V(\hat\beta_2)\]^{-1}
 //!           (\hat\beta_1 - \hat\beta_2),\qquad t_\tau = \lfloor \tau T \rfloor,\quad
-//!           \tau \in [\pi_0, 1-\pi_0]
+//!           \tau \in \[\pi_0, 1-\pi_0\]
 //! $$
 //!
 //! $$
@@ -41,7 +41,7 @@ use crate::traits::RealExt;
 pub enum AndrewsPlobergerStatistic {
   /// $\sup_\tau W(\tau)$, the Sup-Wald of Quandt (1960) and Andrews (1993).
   Sup,
-  /// $\ln \{ (1/N) \sum_\tau \exp[W(\tau)/2] \}$, Andrews–Ploberger's Exp-Wald, optimal against a
+  /// $\ln \\{ (1/N) \sum_\tau \exp\[W(\tau)/2\] \\}$, Andrews–Ploberger's Exp-Wald, optimal against a
   /// Pitman drift with large $\xi$.
   Exp,
   /// $(1/N) \sum_\tau W(\tau)$, Andrews–Ploberger's Avg-Wald, optimal under small $\xi$.
@@ -80,12 +80,13 @@ pub struct AndrewsPlobergerTest {
   /// Upper bound on the p-value, the smallest of `0.01`, `0.05`, `0.10` whose critical value the
   /// statistic reaches, else `1.0`: a rejection at a tabulated `alpha` reads `p_value == alpha`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the parameter-constancy null is rejected at `alpha`; `None` off the table.
   pub rejects_null: Option<bool>,
   /// Statistic actually computed (Sup, Exp, or Avg-Wald).
   pub statistic_kind: AndrewsPlobergerStatistic,
-  /// $\tau^* = \arg\max_\tau W(\tau)$: the break estimate under Sup-Wald, a diagnostic otherwise.
+  /// $\tau^\* = \arg\max_\tau W(\tau)$: the break estimate under Sup-Wald, a diagnostic otherwise.
   pub breakpoint_frac: f64,
   /// Local Wald statistic on the trimmed grid `[pi0, 1-pi0]`.
   pub wald_path: Vec<(f64, f64)>,

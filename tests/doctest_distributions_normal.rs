@@ -1,10 +1,10 @@
-// docs: distributions#normal-bulk-sampling-and-closed-form-moments
+// docs: distributions#normal--bulk-sampling-and-closed-form-moments
 //! Backs the Normal example on the distributions catalog page.
 
-use rand::distr::Distribution;
 use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::rand::distr::Distribution;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::SeedExt;
 use stochastic_rs::traits::DistributionExt;

@@ -1,7 +1,7 @@
 //! Two Brownian motions correlated by `rho`: the running sums of a correlated Gaussian pair.
 //!
 //! $$
-//! dX_t=L\,dW_t,\quad LL^\top=\Sigma
+//! dX_t=L\\,dW_t,\quad LL^\top=\Sigma
 //! $$
 //!
 
@@ -15,6 +15,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Pair of Brownian paths built from correlated Gaussian increments.
 #[derive(Debug, Clone)]
 pub struct Cbms<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation between the two Brownian components.

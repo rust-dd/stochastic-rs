@@ -34,6 +34,7 @@ pub struct JarqueBeraTest {
   pub statistic: f64,
   /// p-value under chi-square(2) asymptotics.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether normality is rejected at `alpha`.
   pub rejects_null: bool,

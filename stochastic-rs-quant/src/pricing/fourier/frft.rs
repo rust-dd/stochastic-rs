@@ -2,8 +2,8 @@
 //! it: `γ = ηλ/2π` frees the strike step from `λη = 2π/N`, so the grid centres on `ln F_T + c₁`.
 //!
 //! $$
-//! G_k = \sum_{j=0}^{N-1} x_j\,e^{-2\pi i \gamma j k}
-//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\,e^{-i\pi\gamma j^2}\bigr)\,e^{i\pi\gamma (k-j)^2},
+//! G_k = \sum_{j=0}^{N-1} x_j\\,e^{-2\pi i \gamma j k}
+//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\\,e^{-i\pi\gamma j^2}\bigr)\\,e^{i\pi\gamma (k-j)^2},
 //! \qquad k = 0,\dots,N-1
 //! $$
 //!
@@ -122,10 +122,18 @@ impl Default for FrftCarrMadanPricer {
 }
 
 impl FrftCarrMadanPricer {
-  /// Construct with explicit integration / strike steps.
+  /// Panics unless the grid size is a power of two and both the integration step and the strike
+  /// step are positive.
   pub fn new(n: usize, alpha: f64, eta: f64, lambda: f64) -> Self {
-    assert!(n.is_power_of_two(), "n must be a power of two");
-    assert!(eta > 0.0 && lambda > 0.0, "eta, lambda must be positive");
+    assert!(
+      n.is_power_of_two(),
+      "n must satisfy `n.is_power_of_two()`, got n = {n}"
+    );
+    assert!(eta > 0.0, "eta must satisfy `eta > 0.0`, got eta = {eta:?}");
+    assert!(
+      lambda > 0.0,
+      "lambda must satisfy `lambda > 0.0`, got lambda = {lambda:?}"
+    );
     Self {
       n,
       alpha,
@@ -413,5 +421,17 @@ mod tests {
   fn cumulant_sizing_rejects_a_vanishing_second_cumulant() {
     let model = BsmFourier { sigma: 0.2 };
     let _ = FrftCarrMadanPricer::cumulant_sized(&model, 0.0, 12.0);
+  }
+
+  #[test]
+  #[should_panic(expected = "n must satisfy `n.is_power_of_two()`, got n = 3")]
+  fn rejects_a_non_radix_two_grid() {
+    let _ = FrftCarrMadanPricer::new(3, 1.5, 0.1, 0.1);
+  }
+
+  #[test]
+  #[should_panic(expected = "lambda must satisfy `lambda > 0.0`, got lambda = NaN")]
+  fn rejects_an_invalid_strike_step() {
+    let _ = FrftCarrMadanPricer::new(4, 1.5, 0.1, f64::NAN);
   }
 }

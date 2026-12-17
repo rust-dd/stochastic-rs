@@ -1,7 +1,7 @@
 //! Jacobi diffusion: mean-reverting on [0, 1], its diffusion vanishing at both ends.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t(1-X_t)}\,dW_t
+//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t(1-X_t)}\\,dW_t
 //! $$
 //!
 
@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Mean-reverting diffusion whose volatility vanishes at both ends of the unit interval.
 #[derive(Debug, Clone)]
 pub struct Jacobi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept `alpha = κθ` in `alpha - beta·X`, i.e. `κ(θ-X)`; it must be less than

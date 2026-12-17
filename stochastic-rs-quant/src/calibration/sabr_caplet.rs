@@ -30,6 +30,7 @@ use crate::traits::ToModel;
 /// The caplet smile's Hagan parameters and the displacement they were calibrated under.
 #[derive(Debug, Clone, Copy)]
 pub struct SabrCapletParams {
+  /// Parameters shared by the caplet smile.
   pub sabr: SabrParams,
   /// Displacement of forward and strikes; `sabr` is in shifted coordinates when it is nonzero.
   pub shift: f64,
@@ -67,9 +68,11 @@ impl Calibrated<SabrCapletParams> {
 /// Nelder–Mead fit of one expiry's Black-76 vol smile.
 #[derive(Debug, Clone)]
 pub struct SabrCapletCalibrator {
+  /// Forward rate underlying the quoted caplet.
   pub forward: f64,
   /// Expiry in years.
   pub tau: f64,
+  /// Exercise levels in the same order as the quoted instruments.
   pub strikes: Vec<f64>,
   /// Black-76 implied vols, one per strike.
   pub market_vols: Vec<f64>,
@@ -128,6 +131,7 @@ impl SabrCapletCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

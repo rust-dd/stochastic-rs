@@ -1,15 +1,15 @@
 //! `k` GBMs on the correlated Brownian motion of [`crate::noise::mcgns::Mcgns`]; output `k × n`.
 //!
 //! $$
-//! dS^{(i)}_t = \mu_i S^{(i)}_t\,dt + \sigma_i S^{(i)}_t\,dW^{(i)}_t,\qquad
-//! d\langle W^{(i)}, W^{(j)}\rangle_t = \rho_{ij}\,dt,
+//! dS^{(i)}\_t = \mu\_i S^{(i)}\_t\\,dt + \sigma\_i S^{(i)}\_t\\,dW^{(i)}\_t,\qquad
+//! d\langle W^{(i)}, W^{(j)}\rangle\_t = \rho\_{ij}\\,dt,
 //! $$
 //!
 //! Stepped by log-Euler, which is exact in law on the grid.
 //!
 //! $$
 //! S^{(i)}_{t+\Delta t} = S^{(i)}_t\exp\bigl((\mu_i - \tfrac12\sigma_i^2)\Delta t +
-//! \sigma_i\,\Delta W^{(i)}_t\bigr)
+//! \sigma_i\\,\Delta W^{(i)}_t\bigr)
 //! $$
 //!
 //! Reference: Glasserman (2003), Springer, §3.2.3, DOI 10.1007/978-0-387-21617-1
@@ -27,6 +27,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Geometric Brownian motions driven by correlated Gaussian increments.
 #[derive(Debug, Clone)]
 pub struct MultiGbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drifts $\mu_i$, one per asset.

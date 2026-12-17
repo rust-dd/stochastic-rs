@@ -2,8 +2,8 @@
 //! quarticity; [`FmVol`] computes the Fourier coefficients once.
 //!
 //! $$
-//! \widehat\sigma^2_{n,N,M}(\tau)=\sum_{|k|\le M}\!\Bigl(1-\frac{|k|}{M+1}\Bigr)
-//! c_k(\sigma_{n,N})\,e^{i\frac{2\pi}{T}k\tau}
+//! \widehat\sigma^2_{n,N,M}(\tau)=\sum_{|k|\le M}\\!\Bigl(1-\frac{|k|}{M+1}\Bigr)
+//! c_k(\sigma_{n,N})\\,e^{i\frac{2\pi}{T}k\tau}
 //! $$
 //!
 //! ```

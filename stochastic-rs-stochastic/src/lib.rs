@@ -1,6 +1,12 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(
+  docsrs,
+  doc(auto_cfg(hide(metal_backend, accelerate_backend, device_backend)))
+)]
 #![doc = include_str!("../README.md")]
 // Deny, not rustdoc's default warn, so a broken link fails the build.
 #![deny(rustdoc::broken_intra_doc_links)]
+#![warn(missing_docs)]
 #![allow(clippy::type_complexity)]
 #![allow(
   clippy::too_many_arguments,

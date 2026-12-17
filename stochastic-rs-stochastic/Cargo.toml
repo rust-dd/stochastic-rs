@@ -49,4 +49,5 @@ harness = false
 required-features = ["metal"]
 
 [package.metadata.docs.rs]
+features = ["cuda", "metal", "accelerate"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

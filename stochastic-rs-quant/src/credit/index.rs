@@ -2,9 +2,9 @@
 //! name and aggregated by notional weight; the upfront follows the ISDA flat-hazard convention.
 //!
 //! $$
-//! \mathrm{PV}_{\text{prot}} = \sum_i w_i\,\mathrm{PV}^{(i)}_{\text{prot}},\qquad
-//! \mathrm{RPV01} = \sum_i w_i\,\mathrm{RPV01}^{(i)},\qquad
-//! s^\star = \frac{\mathrm{PV}_{\text{prot}}}{\mathrm{RPV01}}
+//! \mathrm{PV}\_{\text{prot}} = \sum\_i w\_i\\,\mathrm{PV}^{(i)}\_{\text{prot}},\qquad
+//! \mathrm{RPV01} = \sum\_i w\_i\\,\mathrm{RPV01}^{(i)},\qquad
+//! s^\star = \frac{\mathrm{PV}\_{\text{prot}}}{\mathrm{RPV01}}
 //! $$
 //!
 //! Reference: O'Kane (2008), "Modelling Single-name and Multi-name Credit Derivatives", Ch. 10–11
@@ -35,7 +35,9 @@ pub struct IndexName {
 /// Index valuation from the protection buyer's side.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IndexValuation {
+  /// Present value of the contingent credit protection payments.
   pub protection_leg_npv: f64,
+  /// Present value of the periodic credit premium payments.
   pub premium_leg_npv: f64,
   /// Present value of a running premium of one on the surviving notional.
   pub risky_annuity: f64,
@@ -48,18 +50,25 @@ pub struct IndexValuation {
 /// Untranched CDS index on a running coupon.
 #[derive(Clone, Debug)]
 pub struct CdsIndex {
+  /// Constituents and their weights in the credit index.
   pub names: Vec<IndexName>,
   /// Running coupon (decimal).
   pub coupon: f64,
+  /// Principal used to scale the cash flows.
   pub notional: f64,
+  /// First day of credit protection.
   pub effective_date: NaiveDate,
+  /// Date on which the final protection period ends.
   pub maturity_date: NaiveDate,
+  /// Interval between consecutive scheduled payments.
   pub frequency: Frequency,
+  /// Convention converting coupon periods into accrual fractions.
   pub day_count: DayCountConvention,
 }
 
 impl CdsIndex {
-  /// Standard quarterly Actual/360 index.
+  /// Quarterly Actual/360 index. Panics unless names are nonempty, weights sum to one within
+  /// `1e-8` and protection starts before maturity.
   pub fn new(
     names: Vec<IndexName>,
     coupon: f64,
@@ -67,15 +76,19 @@ impl CdsIndex {
     effective_date: NaiveDate,
     maturity_date: NaiveDate,
   ) -> Self {
-    assert!(!names.is_empty(), "an index needs at least one name");
+    assert!(
+      !names.is_empty(),
+      "names must satisfy `!names.is_empty()`, got names.len() = 0"
+    );
     let total: f64 = names.iter().map(|n| n.weight).sum();
     assert!(
       (total - 1.0).abs() < 1e-8,
-      "index weights must sum to one (got {total})"
+      "weights must satisfy `(total - 1.0).abs() < 1e-8`, got total = {total:?}"
     );
     assert!(
       effective_date < maturity_date,
-      "effective date must precede maturity"
+      "effective_date must satisfy `effective_date < maturity_date`, got effective_date = \
+       {effective_date:?}, maturity_date = {maturity_date:?}"
     );
     Self {
       names,

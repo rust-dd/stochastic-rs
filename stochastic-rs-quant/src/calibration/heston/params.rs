@@ -85,6 +85,7 @@ impl HestonParams {
       .min_or_nan(feller_sigma_cap(self.kappa, self.theta));
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self

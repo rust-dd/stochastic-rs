@@ -24,6 +24,7 @@ use crate::traits::Fn1D;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian mean-reverting short rate with a drift fitted to the term structure.
 #[derive(Debug, Clone)]
 pub struct HullWhite<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent drift target function θ(t), fitted to the initial
@@ -97,7 +98,7 @@ impl<T: FloatExt, S: SeedExt, B> HullWhite<T, S, B> {
     require!(x0.is_none_or(|v| v.is_finite()), x0);
   }
 
-  /// Replace `theta`.
+  /// The short-rate drift is `theta(t) - alpha * r`.
   pub fn with_theta(mut self, theta: impl Into<Fn1D<T>>) -> Self {
     self.theta = theta.into();
     self

@@ -43,8 +43,8 @@ pub struct CashOrNothingPricer {
 }
 
 impl CashOrNothingPricer {
-  /// Panics for a negative or infinite `sigma` (a negative one flips `d1` into a finite wrong
-  /// price) and an infinite `cash`; a NaN is kept, as an unlinked engine handle must price NaN.
+  /// Panics unless cash is finite or NaN and σ is nonnegative and finite or NaN. NaN propagates from
+  /// an unlinked quote.
   pub fn new(cash: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(
@@ -163,7 +163,7 @@ pub struct AssetOrNothingPricer {
 }
 
 impl AssetOrNothingPricer {
-  /// Panics for a negative or infinite `sigma`; a NaN is kept, as on [`CashOrNothingPricer::new`].
+  /// Panics unless σ is finite and nonnegative or NaN from an unlinked quote.
   pub fn new(sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma }
@@ -260,8 +260,8 @@ pub struct GapPricer {
 }
 
 impl GapPricer {
-  /// Panics for a negative or infinite `sigma` and an infinite `k2`; a NaN is kept, as on
-  /// [`CashOrNothingPricer::new`]. The payoff strike `k2` is a contract term of either sign.
+  /// Panics unless the payoff strike is finite or NaN and σ is finite and nonnegative or NaN. A NaN
+  /// quote propagates to the price.
   pub fn new(k2: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(
@@ -306,7 +306,7 @@ impl ModelPricer for GapPricer {
 /// `tau = 0` it is worth that payoff.
 ///
 /// $$
-/// V = \frac{S}{X_L} e^{(b-r)T}[N(d_1) - N(d_2)]
+/// V = \frac{S}{X_L} e^{(b-r)T}\[N(d_1) - N(d_2)\]
 /// $$
 ///
 /// ```
@@ -328,8 +328,8 @@ pub struct SuperSharePricer {
 }
 
 impl SuperSharePricer {
-  /// Panics for a negative or infinite `sigma` (NaN stays, as on [`CashOrNothingPricer::new`]) and
-  /// unless `x_high` is finite and `> 0`; a band inverted against the query's `k` prices negative.
+  /// Panics unless the upper strike is positive and finite and σ is finite and nonnegative or NaN.
+  /// An inverted band can give a negative price.
   pub fn new(x_high: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(

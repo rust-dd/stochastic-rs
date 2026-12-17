@@ -2,12 +2,12 @@
 //!
 //! $$
 //! Y_N = g(S_N),\qquad
-//! Y_i = \max\left(g(S_i), e^{-r\Delta t}\mathbb{E}^{\mathbb{Q}}[Y_{i+1}\mid\mathcal{F}_i]\right).
+//! Y_i = \max\left(g(S_i), e^{-r\Delta t}\mathbb{E}^{\mathbb{Q}}\[Y_{i+1}\mid\mathcal{F}_i\]\right).
 //! $$
 //!
 //! $$
-//! \mathbb{E}^{\mathbb{Q}}[Y_{i+1}\mid\mathcal{F}_i]
-//! = pY_{i+1}^{u} + (1-p)Y_{i+1}^{d},
+//! \mathbb{E}^{\mathbb{Q}}\[Y\_{i+1}\mid\mathcal{F}\_i\]
+//! = pY\_{i+1}^{u} + (1-p)Y\_{i+1}^{d},
 //! $$
 //! where, in the CRR tree,
 //! $$
@@ -23,10 +23,14 @@ use super::digital::vanilla_payoff;
 use crate::OptionType;
 use crate::traits::ModelPricer;
 
+/// Value with early exercise compared with the corresponding European price.
 #[derive(Debug, Clone)]
 pub struct SnellEnvelopeResult {
+  /// Option value allowing exercise at the permitted stopping times.
   pub price: f64,
+  /// Value of the same payoff with exercise restricted to maturity.
   pub european_price: f64,
+  /// Difference between the exercise-flexible and European prices.
   pub early_exercise_premium: f64,
   /// Exercise boundary as `(time_in_years, critical_stock_price)` pairs.
   pub exercise_boundary: Vec<(f64, f64)>,

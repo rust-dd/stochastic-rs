@@ -1,8 +1,8 @@
 //! Gaussian kernel density estimate with Silverman's rule-of-thumb bandwidth.
 //!
 //! $$
-//! \hat f_h(x)=\frac{1}{nh}\sum_{i=1}^n\phi\!\left(\frac{x-x_i}{h}\right),\qquad
-//! h=0.9\,\min\!\left(\hat\sigma,\frac{\mathrm{IQR}}{1.34}\right)n^{-1/5}
+//! \hat f_h(x)=\frac{1}{nh}\sum_{i=1}^n\phi\\!\left(\frac{x-x_i}{h}\right),\qquad
+//! h=0.9\\,\min\\!\left(\hat\sigma,\frac{\mathrm{IQR}}{1.34}\right)n^{-1/5}
 //! $$
 //!
 //! Reference: Silverman (1986), Density Estimation, §3.4.2, DOI: 10.1201/9781315140919
@@ -60,10 +60,12 @@ impl GaussianKde {
     Self::new(data, bandwidth)
   }
 
+  /// Smoothing scale in the units of the observations.
   pub fn bandwidth(&self) -> f64 {
     self.bandwidth
   }
 
+  /// Kernel density estimate at the query point.
   pub fn evaluate(&self, x: f64) -> f64 {
     let norm = 1.0 / (self.bandwidth * (2.0 * PI).sqrt());
     let sum: f64 = self

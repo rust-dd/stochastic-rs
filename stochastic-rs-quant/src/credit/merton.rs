@@ -2,7 +2,7 @@
 //! geometric Brownian motion paying out `q`, end below the face value `D`.
 //!
 //! $$
-//! d_{1,2}=\frac{\ln(V_0/D)+(r-q\pm\tfrac12\sigma_V^2)\,T}{\sigma_V\sqrt T},\qquad
+//! d_{1,2}=\frac{\ln(V_0/D)+(r-q\pm\tfrac12\sigma_V^2)\\,T}{\sigma_V\sqrt T},\qquad
 //! \mathbb{Q}(V_T<D)=\Phi(-d_2),\qquad
 //! E_0=V_0e^{-qT}\Phi(d_1)-De^{-rT}\Phi(d_2)
 //! $$
@@ -121,8 +121,8 @@ impl MertonStructural {
   /// `tau = 0`.
   ///
   /// $$
-  /// \mathbb{P}(\tau_d\le T)=\Phi(-\mathrm{DD}_{\mathbb{P}}),\qquad
-  /// \mathrm{DD}_{\mathbb{P}}=\frac{\ln(V_0/D)+(\mu-q-\tfrac12\sigma_V^2)T}{\sigma_V\sqrt T}.
+  /// \mathbb{P}(\tau\_d\le T)=\Phi(-\mathrm{DD}\_{\mathbb{P}}),\qquad
+  /// \mathrm{DD}\_{\mathbb{P}}=\frac{\ln(V\_0/D)+(\mu-q-\tfrac12\sigma\_V^2)T}{\sigma\_V\sqrt T}.
   /// $$
   pub fn real_world_default_probability(&self, tau: f64, asset_drift: f64) -> f64 {
     match self.horizon(tau) {
@@ -188,11 +188,11 @@ impl MertonStructural {
     }
   }
 
-  /// Recovery rate $\mathbb{E}^{\mathbb{Q}}[V_T\mid V_T<D]/D$, the tails' ratio taken in
+  /// Recovery rate $\mathbb{E}^{\mathbb{Q}}\[V_T\mid V_T<D\]/D$, the tails' ratio taken in
   /// logarithms; at `tau = 0`, $V_0/D$ in default and NaN out of it.
   ///
   /// $$
-  /// R(T)=\frac{V_0 e^{(r-q)T}\Phi(-d_1)}{D\,\Phi(-d_2)}.
+  /// R(T)=\frac{V_0 e^{(r-q)T}\Phi(-d_1)}{D\\,\Phi(-d_2)}.
   /// $$
   pub fn implied_recovery(&self, tau: f64) -> f64 {
     let cover = self.asset_value / self.debt_face_value;

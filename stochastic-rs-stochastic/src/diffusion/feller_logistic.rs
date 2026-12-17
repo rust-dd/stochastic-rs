@@ -1,7 +1,7 @@
 //! Feller–logistic diffusion: CIR's square-root diffusion under a logistic drift.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)X_t\,dt+\sigma\sqrt{X_t}\,dW_t
+//! dX_t=\kappa(\theta-X_t)X_t\\,dt+\sigma\sqrt{X_t}\\,dW_t
 //! $$
 
 use ndarray::Array1;

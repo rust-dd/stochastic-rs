@@ -1,7 +1,7 @@
 //! A Brownian path pinned at both ends, the Doob h-transform of a Brownian motion.
 //!
 //! $$
-//! dX_s=\frac{x_T-X_s}{T-s}\,ds+\sigma\,dW_s
+//! dX_s=\frac{x_T-X_s}{T-s}\\,ds+\sigma\\,dW_s
 //! $$
 //!
 //! In closed form, as below; `mc::brownian_bridge_qmc` is the QMC construction.

@@ -29,6 +29,7 @@ pub struct BasisSwap<T: RealExt> {
 impl<T: RealExt> BasisSwap<T> {
   /// Build a basis swap from two floating legs.
   // One argument per term of the swap.
+  /// Panics unless each floating leg has at least one accrual period.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     pay_schedule: &Schedule,
@@ -44,11 +45,15 @@ impl<T: RealExt> BasisSwap<T> {
   ) -> Self {
     assert!(
       pay_schedule.adjusted_dates.len() >= 2,
-      "pay schedule must contain at least two dates"
+      "pay_schedule must satisfy `pay_schedule.adjusted_dates.len() >= 2`, got \
+       pay_schedule.adjusted_dates.len() = {}",
+      pay_schedule.adjusted_dates.len()
     );
     assert!(
       receive_schedule.adjusted_dates.len() >= 2,
-      "receive schedule must contain at least two dates"
+      "receive_schedule must satisfy `receive_schedule.adjusted_dates.len() >= 2`, got \
+       receive_schedule.adjusted_dates.len() = {}",
+      receive_schedule.adjusted_dates.len()
     );
 
     let pay_leg = Leg::floating_rate(

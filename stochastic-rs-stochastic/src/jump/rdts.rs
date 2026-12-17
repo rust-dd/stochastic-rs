@@ -30,6 +30,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Rapidly decreasing tempered stable jump process.
 #[derive(Debug, Clone)]
 pub struct Rdts<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Gaussian tempering parameter λ₊ of the positive jumps.

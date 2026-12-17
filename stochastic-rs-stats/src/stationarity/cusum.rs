@@ -9,13 +9,13 @@
 //! $$
 //! W_t = \hat\sigma^{-1} \sum_{j=k+1}^t w_j,\qquad
 //! |W_t| \le a_\alpha \sqrt{T-k} + \frac{2 a_\alpha (t-k)}{\sqrt{T-k}},\qquad
-//! a_\alpha \in \{1.143, 0.948, 0.850\}
+//! a_\alpha \in \\{1.143, 0.948, 0.850\\}
 //! $$
 //!
 //! $$
 //! S_t = \frac{\sum_{j=k+1}^t w_j^2}{\sum_{j=k+1}^T w_j^2},\qquad
 //! \Bigl|S_t - \frac{t-k}{T-k}\Bigr| \le c_\alpha \sqrt{\frac{2}{T-k-2}},\qquad
-//! c_\alpha \in \{1.07275, 0.84717, 0.74346\}
+//! c_\alpha \in \\{1.07275, 0.84717, 0.74346\\}
 //! $$
 //!
 //! CUSUM watches the mean (Table 1), CUSUMQ the variance; `breakpoint` is the first crossing.
@@ -74,7 +74,9 @@ pub struct CusumTest {
   /// Maximum absolute excess of the cumulative path over its boundary —
   /// positive when the path exits the band, non-positive otherwise.
   pub statistic: f64,
+  /// Tail probability under the null hypothesis.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null of parameter constancy is rejected at `alpha`.
   pub rejects_null: bool,

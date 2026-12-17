@@ -12,8 +12,8 @@ pub(super) fn mean_reversion_factor(x: f64) -> f64 {
 
 /// `Var(V)` of `V = (1/τ)∫v dt` from the CIR covariance `Cov(v_s, v_t) = e^{-κ(t-s)} Var(v_s)`:
 /// $$
-/// \mathrm{Var}(V)=\frac{\sigma^2}{\kappa^3\tau^2}\Bigl[(v_0-\theta)\bigl(1-e^{-2x}-2xe^{-x}\bigr)
-/// +\theta\bigl(x-\tfrac32+2e^{-x}-\tfrac12e^{-2x}\bigr)\Bigr],\quad x=\kappa\tau
+/// \mathrm{Var}(V)=\frac{\sigma^2}{\kappa^3\tau^2}\Bigl\[(v_0-\theta)\bigl(1-e^{-2x}-2xe^{-x}\bigr)
+/// +\theta\bigl(x-\tfrac32+2e^{-x}-\tfrac12e^{-2x}\bigr)\Bigr\],\quad x=\kappa\tau
 /// $$
 pub(super) fn realized_variance_variance(params: &HestonParams, tau: f64) -> f64 {
   let HestonParams {

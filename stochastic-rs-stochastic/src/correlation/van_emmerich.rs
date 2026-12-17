@@ -1,7 +1,7 @@
 //! Van Emmerich / Jacobi-type stochastic correlation (Eq. 15).
 //!
 //! $$
-//! d\rho_t = \kappa(\mu - \rho_t)\,dt + \sigma\sqrt{1 - \rho_t^2}\,dW_t
+//! d\rho_t = \kappa(\mu - \rho_t)\\,dt + \sigma\sqrt{1 - \rho_t^2}\\,dW_t
 //! $$
 
 use ndarray::Array1;

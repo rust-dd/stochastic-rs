@@ -1,16 +1,16 @@
 //! Two-step GMM of CIR on its exact transition moments, four conditions for three parameters.
 //!
 //! $$
-//! dX_t = \theta(\mu - X_t)\,dt + \sigma\sqrt{X_t}\,dW_t,\qquad a = e^{-\theta\Delta},\qquad
+//! dX_t = \theta(\mu - X_t)\\,dt + \sigma\sqrt{X_t}\\,dW_t,\qquad a = e^{-\theta\Delta},\qquad
 //! g_t = \bigl(e_t,\ e_t X_t,\ u_t,\ u_t X_t\bigr)^\top
 //! $$
 //!
 //! $$
-//! e_t = X_{t+\Delta} - \mu - (X_t - \mu)\,a,\qquad J = T\,\bar g^\top \hat S^{-1} \bar g
+//! e_t = X_{t+\Delta} - \mu - (X_t - \mu)\\,a,\qquad J = T\\,\bar g^\top \hat S^{-1} \bar g
 //! $$
 //!
 //! $$
-//! u_t = e_t^2 - X_t\,\frac{\sigma^2}{\theta}(a - a^2) - \mu\,\frac{\sigma^2}{2\theta}(1 - a)^2
+//! u_t = e_t^2 - X_t\\,\frac{\sigma^2}{\theta}(a - a^2) - \mu\\,\frac{\sigma^2}{2\theta}(1 - a)^2
 //! $$
 //!
 //! Stage 1 weighs by the identity, on the path over its mean, stage 2 by `Ŝ⁻¹`; `J ~ χ²₁`.
@@ -45,11 +45,15 @@ use crate::traits::FloatExt;
 /// The two-step GMM fit of the CIR process, in [`Cir`]'s names: `theta` the speed, `mu` the level.
 #[derive(Debug, Clone)]
 pub struct GmmCirFit {
+  /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,
+  /// Long-run level of the fitted process.
   pub mu: f64,
+  /// Volatility in units per square root of time.
   pub sigma: f64,
   /// Hansen's over-identification statistic, `χ²₁` under the model.
   pub j_stat: f64,
+  /// Tail probability of the overidentifying restrictions statistic.
   pub j_pvalue: f64,
   /// Iterations of both stages' simplexes, the polishes and the refits at `θ → 0`.
   pub iterations: usize,

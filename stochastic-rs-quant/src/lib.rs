@@ -1,8 +1,9 @@
-//! Pricing, calibration, vol surfaces, curves, instruments, risk, credit and microstructure.
-//! The [module map](https://stochastic.rust-dd.com/docs/quant#sub-areas) is on the website.
+//! [Pricing, calibration and markets](https://stochastic.rust-dd.com/docs/quant#sub-areas).
+//! [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability).
 
-// A broken intra-doc link fails the build instead of warning.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(rustdoc::broken_intra_doc_links)]
+#![warn(missing_docs)]
 
 #[cfg(doctest)]
 mod doctest_fields;

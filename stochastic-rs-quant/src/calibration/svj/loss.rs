@@ -21,13 +21,13 @@ use crate::calibration::stencil::step;
 
 /// Bates/SVJ chf `φ_T(ξ)`, `C` and `D` being Heston's terms plus the jump compensator:
 /// $$
-/// \phi_T(\xi) = \exp\!\bigl[C(\xi,T)+D(\xi,T)\,v_0+i\xi\ln S\bigr]
+/// \phi_T(\xi) = \exp\\!\bigl\[C(\xi,T)+D(\xi,T)\\,v_0+i\xi\ln S\bigr\]
 /// $$
 ///
 /// $$
 /// C_{\mathrm{Bates}} = C_{\mathrm{Heston}} +
-///   T\,\lambda\bigl(e^{i\mu_J\xi-\frac12\sigma_J^2\xi^2}-1\bigr) -
-///   i\xi\,T\,\lambda\bigl(e^{\mu_J+\frac12\sigma_J^2}-1\bigr)
+///   T\\,\lambda\bigl(e^{i\mu_J\xi-\frac12\sigma_J^2\xi^2}-1\bigr) -
+///   i\xi\\,T\\,\lambda\bigl(e^{\mu_J+\frac12\sigma_J^2}-1\bigr)
 /// $$
 ///
 /// Heston's part in Little-Trap form (`g̃ = 1/g`, `e^{−dτ}`), on the principal branch at long `τ`.

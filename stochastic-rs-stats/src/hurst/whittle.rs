@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \hat H = \arg\min_{(H,\nu)} U_n(H,\nu), \quad
-//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\!\left[\log g_{H,\nu}(\lambda)
-//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right]\mathrm d\lambda
+//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\\!\left\[\log g_{H,\nu}(\lambda)
+//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right\]\mathrm d\lambda
 //!       + A^1_{H,\nu}(\psi) + A^2_{H,\nu}(\psi)
 //! $$
 //!
@@ -42,9 +42,13 @@ const RESEATS: usize = 3;
 /// Estimation result from the adapted Whittle estimator.
 #[derive(Clone, Debug)]
 pub struct FukasawaFit {
+  /// Exponent governing the scaling of increments with time.
   pub hurst: f64,
+  /// Estimated scale of the volatility fluctuations.
   pub eta: f64,
+  /// Negative log likelihood at the estimated parameters.
   pub neg_log_lik: f64,
+  /// Number of observations contributing to the estimate.
   pub nobs: usize,
   /// L-BFGS-B stopped on a tolerance inside the fit's box of `H` and `ν = η δ^H`, and no step along
   /// either gains `1e-7` in the objective times its count of frequencies: stationary, not global.

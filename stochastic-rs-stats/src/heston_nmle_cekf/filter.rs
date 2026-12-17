@@ -21,17 +21,23 @@ use step::step_impl;
 /// set, which the filter checks the current coefficients against, not the filtered values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonCekfConsistencyBounds {
+  /// Upper bound on the absolute linearized state transition.
   pub max_abs_state_transition: f64,
+  /// Upper bound on the magnitude of the product of reversion speed and variance level.
   pub max_abs_kappa_theta: f64,
+  /// Upper bound on the magnitude of volatility of variance.
   pub max_abs_sigma: f64,
 }
 
 /// Selects the traditional EKF covariance equations or CEKF corrections.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum HestonCekfCorrection {
+  /// Uses the conventional filter update.
   #[default]
   Traditional,
+  /// Applies the consistency constraints to the filter update.
   Consistent {
+    /// Limits applied during the consistency check.
     bounds: HestonCekfConsistencyBounds,
   },
 }
@@ -40,14 +46,23 @@ pub enum HestonCekfCorrection {
 /// covariance bound finite, positive; `q11, q22 >= 0` with `q11 q22 >= q12²`; a `floor` positive.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonCekfFilterConfig {
+  /// Risk-free rate in the observation equation.
   pub r: f64,
+  /// Time between successive observations, in years.
   pub delta: f64,
+  /// Variance estimate before the first observation.
   pub initial_variance: f64,
+  /// Starting upper bound for the filter error variance.
   pub initial_error_covariance_bound: f64,
+  /// First diagonal element of the noise covariance.
   pub q11: f64,
+  /// Cross term of the noise covariance.
   pub q12: f64,
+  /// Second diagonal element of the noise covariance.
   pub q22: f64,
+  /// Rule for correcting the filter update.
   pub correction: HestonCekfCorrection,
+  /// Treatment of a variance estimate that leaves the admissible region.
   pub positive_state_policy: HestonCekfPositiveStatePolicy,
 }
 
@@ -70,6 +85,7 @@ impl Default for HestonCekfFilterConfig {
 /// State carried between successive CEKF observations.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonCekfState {
+  /// Filtered estimate of the instantaneous variance.
   pub variance: f64,
   /// State-error covariance estimate under `Traditional`; conservative
   /// covariance upper bound under `Consistent`.
@@ -79,32 +95,46 @@ pub struct HestonCekfState {
 /// Auditable intermediate quantities from one CEKF transition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonCekfStepDiagnostics {
+  /// One-step estimate before conditioning on the current observation.
   pub predicted_variance: f64,
+  /// Upper bound on the prediction error before observing the next return.
   pub predicted_error_covariance_bound: f64,
+  /// Observed value minus its one-step prediction.
   pub innovation: f64,
+  /// Variance assigned to the observation residual.
   pub innovation_covariance: f64,
+  /// Weight assigned to the innovation in the state update.
   pub kalman_gain: f64,
+  /// Covariance between the process and observation errors.
   pub process_measurement_cross_covariance: f64,
+  /// Correction to the process noise covariance bound.
   pub delta_q: f64,
+  /// Correction to the posterior error covariance bound.
   pub delta_r: f64,
+  /// Correction applied to the variance after the observation update.
   pub updated_variance_projection: Option<HestonCekfVarianceProjection>,
 }
 
 /// Updated state and diagnostics for one observed log return.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HestonCekfStepResult {
+  /// Filter state after incorporating the observation.
   pub state: HestonCekfState,
+  /// Diagnostics for this filter update.
   pub diagnostics: HestonCekfStepDiagnostics,
 }
 
 /// Fixed-parameter filter output aligned with the input price observations.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HestonCekfFilterResult {
+  /// Filtered variances in observation order.
   pub variance_path: Array1<f64>,
   /// State-error covariance estimate under `Traditional`; conservative
   /// covariance upper-bound path under `Consistent`.
   pub error_covariance_bound_path: Array1<f64>,
+  /// Filter update details in observation order.
   pub step_diagnostics: Vec<HestonCekfStepDiagnostics>,
+  /// Summary of corrections to inadmissible variance estimates.
   pub projection_diagnostics: HestonCekfProjectionDiagnostics,
 }
 

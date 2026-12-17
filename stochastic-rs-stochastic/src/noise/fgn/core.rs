@@ -210,6 +210,7 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
     }
   }
 
+  /// Time in years between consecutive grid points.
   pub fn dt(&self) -> T {
     let step_count = self.out_len.max(1);
     self.t.unwrap_or(T::one()) / T::from_usize_(step_count)

@@ -20,6 +20,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian increments scaled to the process time grid.
 #[derive(Debug, Copy, Clone)]
 pub struct Gn<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Increments drawn, with no leading zero; `dt = t / n`.
@@ -216,6 +217,7 @@ impl<T: FloatExt> PathSampler<T> for GnSampler<T> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Gn<T, S, B> {
+  /// Writes Gaussian increments into caller-provided storage.
   pub fn fill_slice(&self, out: &mut [T]) {
     let len = self.n.min(out.len());
     if len == 0 {

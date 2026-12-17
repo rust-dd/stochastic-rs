@@ -1,7 +1,7 @@
 //! Single-factor log-normal Bergomi; `rough_bergomi::RoughBergomi` is the rough model.
 //!
 //! $$
-//! dS_t=S_t\sqrt{v_t}\,dW_t^1,\quad v_t = v_0^2\,\exp\!\bigl(\nu\,W_t^2 - \tfrac12\nu^2 t\bigr)
+//! dS_t=S_t\sqrt{v_t}\\,dW_t^1,\quad v_t = v_0^2\\,\exp\\!\bigl(\nu\\,W_t^2 - \tfrac12\nu^2 t\bigr)
 //! $$
 //!
 //! Not Bergomi's (2009) one-factor model: `H = ½`, no mean reversion (`κ = 0`), flat `ξ_0 ≡ v_0²`.
@@ -26,6 +26,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Single-factor lognormal forward variance model.
 #[derive(Debug, Clone)]
 pub struct Bergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Vol-of-vol ν scaling the log-variance driver's dispersion.

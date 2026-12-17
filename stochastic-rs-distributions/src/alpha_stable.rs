@@ -1,7 +1,7 @@
 //! Alpha-stable law, drawn by Chambers–Mallows–Stuck with Weron's scale, location and `α = 1` case.
 //!
 //! $$
-//! \varphi_X(u)=\exp\!\left(i\delta u-\gamma^\alpha |u|^\alpha\left[1-i\beta\operatorname{sgn}(u)\omega(u,\alpha)\right]\right)
+//! \varphi_X(u)=\exp\\!\left(i\delta u-\gamma^\alpha |u|^\alpha\left\[1-i\beta\operatorname{sgn}(u)\omega(u,\alpha)\right\]\right)
 //! $$
 //!
 //! Reference: Chambers et al. (1976), 71(354), 340-344, DOI 10.1080/01621459.1976.10480344.

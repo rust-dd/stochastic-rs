@@ -2,8 +2,8 @@
 //! impact and spread estimators. The `κ` below is discrete-time Almgren–Chriss.
 //!
 //! $$
-//! x_k = X\,\frac{\sinh(\kappa(T-t_k))}{\sinh(\kappa T)},\qquad
-//! \kappa = \frac{1}{\tau}\,\mathrm{arccosh}\!\left(
+//! x_k = X\\,\frac{\sinh(\kappa(T-t_k))}{\sinh(\kappa T)},\qquad
+//! \kappa = \frac{1}{\tau}\\,\mathrm{arccosh}\\!\left(
 //!   1 + \frac{\lambda\sigma^2 \tau^2}{2\tilde\eta}\right),
 //! \quad \tilde\eta = \eta - \gamma\tau/2.
 //! $$

@@ -1,8 +1,8 @@
 //! Gaussian quasi-likelihood of `dX = θ(μ − X) dt + σ X^γ dW`, OU's `γ = 0` and CIR's `γ = ½`.
 //!
 //! $$
-//! \ell(\psi) = -\tfrac{1}{2}\sum_{t}\Bigl[\ln\bigl(2\pi\,v(X_t;\psi)\bigr) +
-//! \frac{\bigl(X_{t+\Delta} - m(X_t;\psi)\bigr)^2}{v(X_t;\psi)}\Bigr]
+//! \ell(\psi) = -\tfrac{1}{2}\sum_{t}\Bigl\[\ln\bigl(2\pi\\,v(X_t;\psi)\bigr) +
+//! \frac{\bigl(X_{t+\Delta} - m(X_t;\psi)\bigr)^2}{v(X_t;\psi)}\Bigr\]
 //! $$
 //!
 //! Each transition is a normal with the model's exact conditional mean and variance: OU's law.
@@ -52,9 +52,13 @@ pub enum DiffusionKind {
 /// level.
 #[derive(Debug, Clone)]
 pub struct QmleFit {
+  /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,
+  /// Long-run level of the fitted process.
   pub mu: f64,
+  /// Volatility in units per square root of time.
   pub sigma: f64,
+  /// Diffusion law assumed for the observed series.
   pub kind: DiffusionKind,
   /// The Gaussian quasi-log-likelihood at the fit, for OU the exact one.
   pub log_likelihood: f64,

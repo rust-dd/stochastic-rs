@@ -33,6 +33,7 @@ pub struct VanillaInterestRateSwap<T: RealExt> {
 impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Build a vanilla fixed-versus-floating swap.
   // One argument per term of the swap.
+  /// Panics unless the fixed and floating legs each have at least one accrual period.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     direction: SwaptionDirection,
@@ -47,11 +48,15 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   ) -> Self {
     assert!(
       fixed_schedule.adjusted_dates.len() >= 2,
-      "fixed schedule must contain at least two dates"
+      "fixed_schedule must satisfy `fixed_schedule.adjusted_dates.len() >= 2`, got \
+       fixed_schedule.adjusted_dates.len() = {}",
+      fixed_schedule.adjusted_dates.len()
     );
     assert!(
       float_schedule.adjusted_dates.len() >= 2,
-      "floating schedule must contain at least two dates"
+      "float_schedule must satisfy `float_schedule.adjusted_dates.len() >= 2`, got \
+       float_schedule.adjusted_dates.len() = {}",
+      float_schedule.adjusted_dates.len()
     );
 
     let fixed_leg = Leg::fixed_rate(

@@ -2,10 +2,10 @@
 //! with generator `Q`, its chf of `ln(S_T/F_T)` a matrix exponential (`μₖ = −σₖ²/2`).
 //!
 //! $$
-//! d\ln S_t = (r - q - \tfrac12\sigma_{Z_t}^2)\,dt + \sigma_{Z_t}\,dW_t
+//! d\ln S_t = (r - q - \tfrac12\sigma_{Z_t}^2)\\,dt + \sigma_{Z_t}\\,dW_t
 //! $$
 //! $$
-//! \phi_T(\xi) = \mathbf{e}_{z_0}^\top \exp\!\bigl(T\bigl(Q + \mathrm{diag}(
+//! \phi_T(\xi) = \mathbf{e}_{z_0}^\top \exp\\!\bigl(T\bigl(Q + \mathrm{diag}(
 //! i\xi\mu_k - \tfrac12\sigma_k^2\xi^2)\bigr)\bigr) \mathbf{1}
 //! $$
 //!

@@ -2,11 +2,11 @@
 //!
 //! $$
 //! \frac{RV}{e^{h}} \sim \frac{\chi^2_m}{m},\qquad \ln RV - b_m = h + \varepsilon,\qquad
-//! b_m = \psi(m/2) - \ln(m/2),\qquad \mathrm{Var}(\varepsilon) = \psi'(m/2)
+//! b_m = \psi(m/2) - \ln(m/2),\qquad \mathrm{Var}(\varepsilon) = \psi\'(m/2)
 //! $$
 //!
 //! $$
-//! h_{t+1} = \mu + \phi\,(h_t - \mu) + \eta_{t+1},\qquad \mathrm{Var}(\eta) = q
+//! h_{t+1} = \mu + \phi\\,(h_t - \mu) + \eta_{t+1},\qquad \mathrm{Var}(\eta) = q
 //! $$
 //!
 //! The Kalman quasi-likelihood is Harvey, Ruiz & Shephard's; the covariance is White's `H⁻¹ B H⁻¹`.
@@ -134,11 +134,17 @@ pub struct LogRealizedVarianceQmlDiagnostics {
 /// Structural-bound proximity flags in natural parameter coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LogRealizedVarianceParameterBoundaryFlags {
+  /// Whether the fitted `mu` reached its lower search bound.
   pub mu_at_lower_bound: bool,
+  /// Whether the fitted `mu` reached its upper search bound.
   pub mu_at_upper_bound: bool,
+  /// Whether the fitted `phi` reached its lower search bound.
   pub phi_at_lower_bound: bool,
+  /// Whether the fitted `phi` reached its upper search bound.
   pub phi_at_upper_bound: bool,
+  /// Whether the fitted `q` reached its lower search bound.
   pub q_at_lower_bound: bool,
+  /// Whether the fitted `q` reached its upper search bound.
   pub q_at_upper_bound: bool,
 }
 

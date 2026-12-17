@@ -2,7 +2,7 @@
 //! simplex down its gradient, a third miss is stagnation; a stop passes O'Neill's (1971) AS 47.
 //!
 //! $$
-//! \bar f^{k+1}-\bar f^k<-\alpha\,\lVert D(f:S^k)\rVert^2,\qquad D(f:S)=V^{-T}\delta(f:S)
+//! \bar f^{k+1}-\bar f^k<-\alpha\\,\lVert D(f:S^k)\rVert^2,\qquad D(f:S)=V^{-T}\delta(f:S)
 //! $$
 //!
 //! Reference: Kelley (1999), SIAM J. Optim. 10(1), 43–55

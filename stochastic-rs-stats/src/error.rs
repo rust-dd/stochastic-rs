@@ -7,14 +7,27 @@ use std::fmt;
 #[non_exhaustive]
 pub enum StatsError {
   /// Fewer observations, series or bins than the method needs.
-  InsufficientData { needed: usize, got: usize },
+  InsufficientData {
+    /// Minimum number of observations required by the method.
+    needed: usize,
+    /// Observed size of the supplied input.
+    got: usize,
+  },
   /// Two inputs that must agree in length or shape do not.
-  DimensionMismatch { expected: usize, got: usize },
+  DimensionMismatch {
+    /// Required dimension of the input.
+    expected: usize,
+    /// Observed size of the supplied input.
+    got: usize,
+  },
   /// An observation outside the input's domain: non-finite, or non-positive where positivity is
   /// needed.
   InvalidObservation {
+    /// Position of the invalid observation in the input.
     index: usize,
+    /// Observed value that failed validation.
     value: f64,
+    /// Condition violated by the reported value.
     constraint: &'static str,
   },
   /// The data carry nothing the method can use: a constant series, zero variance, no valid scales.
@@ -22,14 +35,20 @@ pub enum StatsError {
   /// A configuration value outside its range, for estimators built by struct literal and checked
   /// at `estimate`.
   InvalidParameter {
+    /// Parameter that failed validation.
     name: &'static str,
+    /// Observed value that failed validation.
     value: f64,
+    /// Condition violated by the reported value.
     constraint: &'static str,
   },
   /// A regression or linear system without a finite solution.
   Singular(&'static str),
   /// An optimiser or filter that produced no usable value at `stage`.
-  Numerical { stage: &'static str },
+  Numerical {
+    /// Numerical step at which the computation failed.
+    stage: &'static str,
+  },
 }
 
 impl fmt::Display for StatsError {

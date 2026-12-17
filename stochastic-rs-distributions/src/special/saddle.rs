@@ -2,7 +2,7 @@
 //! `H_λ(w) = λ ln w − ½(χ/w + ψw)` at its peak `w*`, so a ratio of two is one divergence:
 //!
 //! $$
-//! N(\lambda, \chi, \psi) = \int_0^\infty w^{\lambda-1}e^{-(\chi/w + \psi w)/2}\,dw
+//! N(\lambda, \chi, \psi) = \int_0^\infty w^{\lambda-1}e^{-(\chi/w + \psi w)/2}\\,dw
 //! = 2(\chi/\psi)^{\lambda/2}K_\lambda(\sqrt{\chi\psi}).
 //! $$
 //!
@@ -403,7 +403,7 @@ pub(crate) fn order_step(lambda: f64, k: f64, (rc, rp): (f64, f64)) -> (f64, f64
 /// `ln N(λ, χ, ψ − 2s) − ln N(λ, χ, ψ)` past `LARGE_ORDER`, from each maximum `λ ln(Q/ψ) − Q + λ`
 /// (`|λ| ln(Q/χ) − Q + |λ|` at `λ < 0`), `Q = |λ| + √(λ² + χψ)`:
 ///
-/// $$\lambda^+\ln(\psi/\psi_s) + |\lambda|\,\mathrm{ln\_1p}(\Delta Q/Q) - \Delta Q.$$
+/// $$\lambda^+\ln(\psi/\psi_s) + |\lambda|\\,\mathrm{ln\\_1p}(\Delta Q/Q) - \Delta Q.$$
 pub(crate) fn ln_shift(lambda: f64, s: f64, (chi, psi, shifted): (f64, f64, f64)) -> f64 {
   // `ln(ψ/ψ_s)` from whichever of `2s` and `ψ_s` is the smaller part of `ψ`, both given exactly.
   let small_step = lambda > 0.0 && 4.0 * s < psi;

@@ -17,6 +17,8 @@ CI.yml
 # Python (helper scripts + venvs are not part of the Rust project)
 *.py
 !benches/compare.py
+!.github/scripts/public_structs.py
+!.github/scripts/test_public_structs.py
 !stochastic-rs-py/python_smoke.py
 !stochastic-rs-py/tests/*.py
 venv/

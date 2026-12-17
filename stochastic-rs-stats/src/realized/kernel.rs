@@ -1,7 +1,7 @@
 //! Realized kernels (Barndorff-Nielsen, Hansen, Lunde, Shephard 2008), robust to market noise.
 //!
 //! $$
-//! K(X) = \gamma_0(X) + \sum_{h=1}^{H} k\!\left(\tfrac{h-1}{H}\right)
+//! K(X) = \gamma_0(X) + \sum_{h=1}^{H} k\\!\left(\tfrac{h-1}{H}\right)
 //! \bigl(\gamma_h(X)+\gamma_{-h}(X)\bigr),\qquad
 //! \gamma_h(X) = \sum_{j=|h|+1}^{n} r_j r_{j-|h|},\qquad k:\[0,1\]\to\[0,1\]
 //! $$
@@ -27,13 +27,13 @@ pub enum KernelType {
   Parzen,
   /// $k(x) = \tfrac{1+\cos(\pi x)}{2}$.
   TukeyHanning,
-  /// Tukey-Hanning$_2$: $k(x) = \sin^2\!\bigl(\tfrac{\pi}{2}(1-x)^2\bigr)$.
+  /// Tukey-Hanning$_2$: $k(x) = \sin^2\\!\bigl(\tfrac{\pi}{2}(1-x)^2\bigr)$.
   TukeyHanning2,
   /// Cubic kernel: $k(x) = 1 - 3x^2 + 2x^3$.
   Cubic,
   /// Quadratic-spectral (Andrews 1991).
   /// $$
-  /// k(x) = \tfrac{25}{12\pi^2 x^2}\!\left(\tfrac{\sin(6\pi x/5)}{6\pi x/5} - \cos(6\pi x/5)\right)
+  /// k(x) = \tfrac{25}{12\pi^2 x^2}\\!\left(\tfrac{\sin(6\pi x/5)}{6\pi x/5} - \cos(6\pi x/5)\right)
   /// $$
   QuadraticSpectral,
 }
@@ -52,7 +52,7 @@ impl Display for KernelType {
 }
 
 impl KernelType {
-  /// Evaluate the kernel weight at $x \in [0, 1]$ (or the full real line for
+  /// Evaluate the kernel weight at $x \in \[0, 1\]$ (or the full real line for
   /// the quadratic-spectral kernel).
   pub fn weight<T: FloatExt>(&self, x: T) -> T {
     match self {
@@ -112,7 +112,7 @@ impl KernelType {
 }
 
 /// Bandwidth of a flat-top realized kernel by Parzen's rule of thumb (BNHLS 2008, Table 4):
-/// $H = c\,n^{3/5}$, $c \approx 3.5134\,\xi^{4/5}$, $\xi^2$ the noise-to-signal ratio.
+/// $H = c\\,n^{3/5}$, $c \approx 3.5134\\,\xi^{4/5}$, $\xi^2$ the noise-to-signal ratio.
 pub fn parzen_default_bandwidth(n: usize, xi: f64) -> usize {
   let nn = n as f64;
   let h = 3.5134_f64 * xi.abs().powf(0.8) * nn.powf(0.6);

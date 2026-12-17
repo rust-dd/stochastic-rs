@@ -1,8 +1,8 @@
 //! CIR2++: two independent CIR factors summed and shifted by a deterministic `φ(t)`.
 //!
 //! $$
-//! r_t=x_t+y_t+\varphi(t),\ dx_t=\kappa_1(\theta_1-x_t)dt+\sigma_1\sqrt{x_t}dW_t^1,\
-//! dy_t=\kappa_2(\theta_2-y_t)dt+\sigma_2\sqrt{y_t}dW_t^2
+//! r\_t=x\_t+y\_t+\varphi(t),\ dx\_t=\kappa\_1(\theta\_1-x\_t)dt+\sigma\_1\sqrt{x\_t}dW\_t^1,\quad
+//! dy\_t=\kappa\_2(\theta\_2-y\_t)dt+\sigma\_2\sqrt{y\_t}dW\_t^2
 //! $$
 //!
 //! The two-factor [`CirPlusPlus`](crate::interest::cir_pp::CirPlusPlus); `φ(t)` fits today's curve.

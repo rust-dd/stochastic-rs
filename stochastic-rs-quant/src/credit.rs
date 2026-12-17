@@ -2,8 +2,8 @@
 //! from a CDS term structure, and rating migration matrices.
 //!
 //! $$
-//! Q(t)=\mathbb{P}(\tau>t)=\exp\!\left(-\int_0^t h(s)\,ds\right),\qquad
-//! \mathrm{PV}_{\text{prot}}=N(1-R)\int_0^T D(u)\,dQ(u)
+//! Q(t)=\mathbb{P}(\tau>t)=\exp\\!\left(-\int_0^t h(s)\\,ds\right),\qquad
+//! \mathrm{PV}_{\text{prot}}=N(1-R)\int_0^T D(u)\\,dQ(u)
 //! $$
 //!
 //! Reference: Merton (1974), Journal of Finance 29(2), DOI 10.1111/j.1540-6261.1974.tb03058.x

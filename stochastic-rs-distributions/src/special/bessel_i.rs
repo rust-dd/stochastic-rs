@@ -192,7 +192,7 @@ fn at_zero(nu: f64) -> f64 {
   }
 }
 
-/// $\Gamma(\nu + 1)$, as $\nu\,\Gamma(\nu)$ for `ν > 0` so `ν + 1` is never rounded.
+/// $\Gamma(\nu + 1)$, as $\nu\\,\Gamma(\nu)$ for `ν > 0` so `ν + 1` is never rounded.
 fn gamma_succ(nu: f64) -> f64 {
   if nu > 0.0 {
     nu * gamma(nu)

@@ -6,7 +6,7 @@ use crate::traits::FloatExt;
 use crate::traits::Fn1D;
 
 /// How an Euler step treats a square-root state `x̃` that leaves the half-line, as the `f`s of
-/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\,\Delta W$$
+/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\\,\Delta W$$
 /// Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -78,9 +78,17 @@ impl VarianceBoundary {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Drift<T> {
+  /// Drift supplied directly in annualized units.
   Mu(T),
+  /// Drift specified directly as a net carry rate.
   CostOfCarry(T),
-  Rates { r: T, r_f: T },
+  /// Drift obtained from the domestic and foreign rates.
+  Rates {
+    /// Risk-free rate used for discounting.
+    r: T,
+    /// Foreign rate entering the FX forward.
+    r_f: T,
+  },
 }
 
 impl<T: FloatExt> Drift<T> {
@@ -107,7 +115,9 @@ impl<T: FloatExt> Drift<T> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Horizon<T> {
+  /// Stop after the specified number of arrivals.
   Events(usize),
+  /// Stop when the next arrival would pass the time horizon.
   Until(T),
 }
 
@@ -128,7 +138,9 @@ impl<T: FloatExt> Horizon<T> {
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum HoLeeDrift<T: FloatExt> {
+  /// Use the same input level across the time grid.
   Constant(T),
+  /// Computes the drift from the initial forward curve and the rate volatility.
   ForwardCurve(Fn1D<T>),
 }
 

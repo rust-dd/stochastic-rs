@@ -186,7 +186,7 @@ impl BsmPricer {
   }
 
   /// Ultima — $\partial^3 V/\partial \sigma^3$,
-  /// $$\mathrm{Vega}\,(d_1^2 d_2^2 - d_1^2 - d_2^2 - d_1 d_2)/\sigma^2.$$
+  /// $$\mathrm{Vega}\\,(d_1^2 d_2^2 - d_1^2 - d_2^2 - d_1 d_2)/\sigma^2.$$
   ///
   /// Reference: Haug (2007), Option Pricing Formulas, 2nd ed., ISBN 978-0-07-138997-6, DvommaDvol
   pub fn ultima(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
@@ -205,7 +205,7 @@ impl BsmPricer {
       * (r - b + b * d1 / (self.sigma * tau.sqrt()) - (d1 * d2 + 1.0) / (2.0 * tau))
   }
 
-  /// Lambda (elasticity) $\Delta\,S/V$ of the given option.
+  /// Lambda (elasticity) $\Delta\\,S/V$ of the given option.
   pub fn lambda(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, option_type: OptionType) -> f64 {
     let price = self.price_option(s, k, r, q, tau, option_type);
     self.delta(s, k, r, q, tau, option_type) * s / price

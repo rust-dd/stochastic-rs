@@ -2,15 +2,15 @@
 //! intrinsic embedding. The correction is eq. (16)'s; the listed MATLAB's `kron` is not Gaussian.
 //!
 //! $$
-//! \operatorname{Cov}(X_s, X_t)=\|s\|^{\alpha}+\|t\|^{\alpha}-\|s-t\|^{\alpha},\qquad \alpha=2H,
-//! \qquad \mathbb E[(X_s-X_t)^2]=2\|s-t\|^{\alpha}\ \text{for}\ \|s-t\|\le 1\ \text{on}\ (0,r]^2
+//! \operatorname{Cov}(X_s, X_t)=\\|s\\|^{\alpha}+\\|t\\|^{\alpha}-\\|s-t\\|^{\alpha},\qquad \alpha=2H,
+//! \qquad \mathbb E\[(X_s-X_t)^2\]=2\\|s-t\\|^{\alpha}\ \text{for}\ \\|s-t\\|\le 1\ \text{on}\ (0,r\]^2
 //! $$
 //!
 //! $$
 //! \operatorname{Cov}(Y_s,Y_t)=\rho(s-t),\quad \rho(h)=\begin{cases}
-//! c_0+c_2\|h\|^2-\|h\|^{\alpha},&\|h\|\le 1\\ \beta\,(r-\|h\|)^3/\|h\|,&1<\|h\|\le r
+//! c_0+c_2\\|h\\|^2-\\|h\\|^{\alpha},&\\|h\\|\le 1\\\\ \beta\\,(r-\\|h\\|)^3/\\|h\\|,&1<\\|h\\|\le r
 //! \end{cases}\quad(\beta=0,\ \alpha\le 1.5),\qquad
-//! X_t=Y_t-Y_{t_1}+\sqrt{2c_2}\,t^\top Z,\quad Z\sim\mathcal N(0,I_2)
+//! X_t=Y_t-Y_{t_1}+\sqrt{2c_2}\\,t^\top Z,\quad Z\sim\mathcal N(0,I_2)
 //! $$
 //!
 //! Reference: Stein (2002), J. Comput. Graph. Statist. 11(3), 587–599, DOI 10.1198/106186002466
@@ -59,6 +59,7 @@ impl<T> std::fmt::Debug for Grid<T> {
   }
 }
 
+/// Isotropic fractional Brownian field constructed by circulant embedding.
 #[derive(Debug, Clone)]
 pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent `H`, `α = 2H` in the covariance; the field is isotropic,

@@ -2,7 +2,7 @@
 //! threshold exceeded with probability at most `1 − α`. PnL samples take `PnlOrLoss::Pnl`.
 //!
 //! $$
-//! \mathrm{VaR}_{\alpha}(L)=\inf\{\ell\in\mathbb{R}:\mathbb{P}(L>\ell)\le 1-\alpha\}.
+//! \mathrm{VaR}_{\alpha}(L)=\inf\\{\ell\in\mathbb{R}:\mathbb{P}(L>\ell)\le 1-\alpha\\}.
 //! $$
 //!
 //! Reference: Jorion (2007), "Value at Risk", 3rd ed., McGraw-Hill, ISBN 978-0-07-146495-6
@@ -79,7 +79,7 @@ pub fn value_at_risk<T: RealExt>(
 /// for a non-finite one, `Numerical` if a moment overflows; panics unless `0 < confidence < 1`.
 ///
 /// $$
-/// \mathrm{VaR}_{\alpha}=-\hat\mu+\hat\sigma\,\Phi^{-1}(\alpha).
+/// \mathrm{VaR}_{\alpha}=-\hat\mu+\hat\sigma\\,\Phi^{-1}(\alpha).
 /// $$
 pub fn gaussian_var<T: RealExt>(
   samples: ArrayView1<T>,

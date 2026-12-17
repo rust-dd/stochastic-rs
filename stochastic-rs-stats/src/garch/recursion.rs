@@ -139,7 +139,7 @@ fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
   }
 }
 
-/// Per-observation $\ell_t = -\tfrac12[\log 2\pi + \log\sigma_t^2 + \varepsilon_t^2/\sigma_t^2]$
+/// Per-observation $\ell_t = -\tfrac12\[\log 2\pi + \log\sigma_t^2 + \varepsilon_t^2/\sigma_t^2\]$
 /// and their sum, which is `-inf` when some variance is not positive and finite.
 pub(super) fn log_likelihood_terms(
   spec: &GarchSpec,

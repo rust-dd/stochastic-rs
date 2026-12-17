@@ -2,7 +2,7 @@
 //! Carlo estimators take it on the sample's own law, its tail mean.
 //!
 //! $$
-//! \mathrm{ES}_{\alpha}(L)=\frac{1}{1-\alpha}\int_{\alpha}^{1}\mathrm{VaR}_{u}(L)\,du
+//! \mathrm{ES}\_{\alpha}(L)=\frac{1}{1-\alpha}\int\_{\alpha}^{1}\mathrm{VaR}\_{u}(L)\\,du
 //! $$
 //!
 //! Reference: Acerbi & Tasche (2002), J. Bank. Financ. 26(7), DOI 10.1016/S0378-4266(02)00283-2
@@ -41,7 +41,7 @@ pub fn expected_shortfall<T: RealExt>(
 /// for a non-finite one, `Numerical` if a moment overflows; panics unless `0 < confidence < 1`.
 ///
 /// $$
-/// \mathrm{ES}_{\alpha}=-\hat\mu+\hat\sigma\,\frac{\phi(\Phi^{-1}(\alpha))}{1-\alpha}.
+/// \mathrm{ES}_{\alpha}=-\hat\mu+\hat\sigma\\,\frac{\phi(\Phi^{-1}(\alpha))}{1-\alpha}.
 /// $$
 pub fn gaussian_es<T: RealExt>(
   samples: ArrayView1<T>,
@@ -57,8 +57,8 @@ pub fn gaussian_es<T: RealExt>(
 /// its sorted losses `L₍₁₎ ≤ … ≤ L₍ₙ₎`; the errors and panic of `historical_var`.
 ///
 /// $$
-/// \mathrm{ES}_\alpha=\frac1w\Big[\sum_{i=n-m+1}^{n}L_{(i)}+(w-m)\,L_{(n-m)}\Big],\qquad
-///   w=n(1-\alpha),\quad m=\min(\lfloor w\rfloor,\,n-1).
+/// \mathrm{ES}\_\alpha=\frac1w\Big\[\sum\_{i=n-m+1}^{n}L\_{(i)}+(w-m)\\,L\_{(n-m)}\Big\],\qquad
+///   w=n(1-\alpha),\quad m=\min(\lfloor w\rfloor,\\,n-1).
 /// $$
 pub fn historical_es<T: RealExt>(
   samples: ArrayView1<T>,

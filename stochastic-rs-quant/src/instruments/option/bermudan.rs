@@ -1,8 +1,8 @@
 //! Bermudan swaption on a short-rate trinomial lattice, the swap reduced to zero-coupon bonds:
 //!
 //! $$
-//! V_{\mathrm{float}}(t)=N\,\bigl[1-P(t,T_N)\bigr],\qquad
-//! V_{\mathrm{fixed}}(t)=N\,K\,\sum_{T_i>t}\delta_i\,P(t,T_i)
+//! V_{\mathrm{float}}(t)=N\\,\bigl\[1-P(t,T_N)\bigr\],\qquad
+//! V_{\mathrm{fixed}}(t)=N\\,K\\,\sum_{T_i>t}\delta_i\\,P(t,T_i)
 //! $$
 //! so `V_swap = V_float ± V_fixed` at every node by backward induction, exercise at chosen levels.
 //! Reference: Hull & White (1994), J. Deriv. 2(1), 7–16, DOI 10.3905/jod.1994.407902
@@ -57,10 +57,12 @@ impl<T: RealExt> BermudanSwaption<T> {
     }
   }
 
+  /// Net present value and number of exercise opportunities on the tree.
   pub fn valuation(&self, tree: &impl BermudanTree<T>) -> BermudanSwaptionValuation<T> {
     tree.bermudan_valuation(self)
   }
 
+  /// Discounted net cash flows from the position holder's perspective.
   pub fn npv(&self, tree: &impl BermudanTree<T>) -> T {
     self.valuation(tree).npv
   }
@@ -88,10 +90,13 @@ impl<T: RealExt> BermudanSwaption<T> {
 /// Calendar form of a Bermudan swaption's exercise and coupon schedule.
 #[derive(Debug, Clone)]
 pub struct BermudanDates<T: RealExt> {
+  /// Date at which the exercise opportunities are valued.
   pub valuation_date: NaiveDate,
   /// Converts each date to a year fraction from `valuation_date`.
   pub day_count: DayCountConvention,
+  /// Permitted early exercise dates in chronological order.
   pub exercise_dates: Vec<NaiveDate>,
+  /// Dates on which the underlying swap exchanges coupons.
   pub coupon_dates: Vec<NaiveDate>,
   /// One accrual factor per coupon date, in the same order.
   pub accrual_factors: Vec<T>,
@@ -100,6 +105,7 @@ pub struct BermudanDates<T: RealExt> {
 /// A lattice a [`BermudanSwaption`] prices on by backward induction; a custom one-factor tree
 /// answers with [`one_factor_valuation`].
 pub trait BermudanTree<T: RealExt> {
+  /// Values the exercise opportunities on the supplied interest-rate model.
   fn bermudan_valuation(&self, swaption: &BermudanSwaption<T>) -> BermudanSwaptionValuation<T>;
 }
 

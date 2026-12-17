@@ -1,5 +1,6 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![doc = include_str!("../README.md")]
-// #![warn(missing_docs)]
+#![warn(missing_docs)]
 
 // Their types appear in the public API; the re-exports name the versions callers must match.
 pub use chrono;

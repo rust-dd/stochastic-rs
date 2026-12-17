@@ -1,7 +1,7 @@
 //! CIR++: a CIR factor plus a deterministic shift `phi`; `phi ≡ 0` is [`Cir`]'s path bit for bit.
 //!
 //! $$
-//! r_t=x_t+\varphi(t),\qquad dx_t=\kappa(\theta-x_t)\,dt+\sigma\sqrt{x_t}\,dW_t
+//! r_t=x_t+\varphi(t),\qquad dx_t=\kappa(\theta-x_t)\\,dt+\sigma\sqrt{x_t}\\,dW_t
 //! $$
 //!
 //! `kappa` is the speed and `theta` the level, where [`Cir`] names them `theta` and `mu`.
@@ -159,7 +159,7 @@ impl<T: FloatExt, S: SeedExt, B> CirPlusPlus<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Applies to the CIR factor before the deterministic short-rate shift.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self

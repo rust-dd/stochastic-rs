@@ -102,6 +102,7 @@ impl RBergomiCalibrator {
 }
 
 impl<S: SeedExt> RBergomiCalibrator<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> RBergomiCalibrator<S2> {
     RBergomiCalibrator {
       s: self.s,
@@ -115,14 +116,17 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -132,6 +136,7 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
     &self.market_slices
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

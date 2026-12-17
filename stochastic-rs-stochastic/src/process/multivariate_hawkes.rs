@@ -1,7 +1,7 @@
 //! D-dimensional self-exciting point process with exponential kernels and cross-excitation.
 //!
 //! $$
-//! \lambda_i(t) = \mu_i + \sum_{j=1}^{D}\sum_{T_k^j < t} \alpha_{ij}\,e^{-\beta_{ij}(t - T_k^j)},
+//! \lambda_i(t) = \mu_i + \sum_{j=1}^{D}\sum_{T_k^j < t} \alpha_{ij}\\,e^{-\beta_{ij}(t - T_k^j)},
 //! \quad i = 1,\dots,D
 //! $$
 //!

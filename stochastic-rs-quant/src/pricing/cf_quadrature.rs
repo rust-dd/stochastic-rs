@@ -226,7 +226,7 @@ mod tests {
   }
 
   /// The poison check must leave an integrand that was never poisoned alone.
-  /// $\int_0^\infty e^{-x}\,dx = 1$.
+  /// $\int_0^\infty e^{-x}\\,dx = 1$.
   #[test]
   fn a_finite_integrand_is_unchanged_by_the_poison_check() {
     let v = integrate_to_convergence(|x: f64| (-x).exp(), 0.0, 1e-10);

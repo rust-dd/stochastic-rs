@@ -1,4 +1,4 @@
-// docs: stats#ewma-riskmetrics-variance
+// docs: stats#ewma--riskmetrics-variance
 //! Backs the EWMA / RiskMetrics example on the stats page.
 
 use ndarray::Array1;

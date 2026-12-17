@@ -1,25 +1,25 @@
 //! Generalized hyperbolic law, a normal mixture over a GIG clock (`α > |β|`, `δ > 0`).
 //!
 //! $$
-//! X = \mu + \beta W + \sqrt{W}\,Z,\qquad
+//! X = \mu + \beta W + \sqrt{W}\\,Z,\qquad
 //! W \sim \mathrm{GIG}(\lambda, \delta^2, \alpha^2 - \beta^2),\ Z \sim \mathcal N(0,1),
 //! $$
 //!
 //! $$
 //! f(x) = \frac{(\alpha^2-\beta^2)^{\lambda/2}}
-//! {\sqrt{2\pi}\,\alpha^{\lambda-1/2}\,\delta^\lambda\,
+//! {\sqrt{2\pi}\\,\alpha^{\lambda-1/2}\\,\delta^\lambda\\,
 //! K_\lambda\bigl(\delta\sqrt{\alpha^2-\beta^2}\bigr)}
 //! \bigl(\delta^2 + (x-\mu)^2\bigr)^{\frac{\lambda - 1/2}{2}}
-//! K_{\lambda-1/2}\!\Bigl(\alpha\sqrt{\delta^2 + (x-\mu)^2}\Bigr)\,e^{\beta(x-\mu)},
+//! K_{\lambda-1/2}\\!\Bigl(\alpha\sqrt{\delta^2 + (x-\mu)^2}\Bigr)\\,e^{\beta(x-\mu)},
 //! $$
 //!
 //! $$
-//! \mathbb E X = \mu + \beta\,\mathbb E W,\quad
-//! \mathrm{Var}\,X = \mathbb E W + \beta^2\mathrm{Var}\,W,\quad
-//! \mu_3 = \beta^3\mu_3(W) + 3\beta\mathrm{Var}\,W,
+//! \mathbb E X = \mu + \beta\\,\mathbb E W,\quad
+//! \mathrm{Var}\\,X = \mathbb E W + \beta^2\mathrm{Var}\\,W,\quad
+//! \mu_3 = \beta^3\mu_3(W) + 3\beta\mathrm{Var}\\,W,
 //! $$
 //! $$
-//! \mu_4 = \beta^4\mu_4(W) + 6\beta^2(\mu_3(W) + \mathbb E W\,\mathrm{Var}\,W) + 3\,\mathbb E W^2.
+//! \mu_4 = \beta^4\mu_4(W) + 6\beta^2(\mu_3(W) + \mathbb E W\\,\mathrm{Var}\\,W) + 3\\,\mathbb E W^2.
 //! $$
 //!
 //! NIG at `λ = −½`, hyperbolic at `λ = 1`, VG as `δ → 0` for `λ > 0`; no closed cdf or quantile.
@@ -80,8 +80,8 @@ pub struct GhState<T: SimdFloatExt, R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdGeneralizedHyperbolic<T> {
-  /// Construct a GH$(\lambda, \alpha, \beta, \delta, \mu)$ over an internal
-  /// GIG$(\lambda, \delta^2, \alpha^2 - \beta^2)$ clock.
+  /// Panics unless all parameters are finite, α > |β|, δ > 0 and the GIG parameters δ² and α² − β²
+  /// are finite and positive.
   pub fn new(lambda: T, alpha: T, beta: T, delta: T, mu: T) -> Self {
     assert!(
       lambda.is_finite(),

@@ -31,17 +31,22 @@ pub trait RealExt:
   + SubAssign
   + 'static
 {
+  /// Converts a count or grid index to the scalar used in arithmetic.
   fn from_usize_(n: usize) -> Self;
   /// Cheap `f64 -> Self` conversion for compile-time-known constants; a
   /// plain `as`-style cast rather than the checked `FromPrimitive` route.
   fn from_f64_fast(v: f64) -> Self;
+  /// Converts a single-precision constant without a checked conversion.
   #[inline(always)]
   fn from_f32_fast(v: f32) -> Self {
     Self::from_f64_fast(v as f64)
   }
 
+  /// Half the circumference of a circle of radius one.
   fn pi() -> Self;
+  /// Angle in radians of one complete turn.
   fn two_pi() -> Self;
+  /// Smallest positive normal value representable by the underlying float.
   fn min_positive_val() -> Self;
   /// The gap from one to the next value: required, since num-traits' default `Float::epsilon` is
   /// `f32`'s whatever the scalar.
@@ -179,8 +184,10 @@ pub trait SimdFloatExt: RealExt + sealed::Sealed {
   #[doc(hidden)]
   fn simd_powf(v: Self::Simd, exp: Self) -> Self::Simd;
 
+  /// Fills the destination with uniform draws from the supplied stream.
   fn fill_uniform<R: Rng + ?Sized>(rng: &mut R, out: &mut [Self]);
 
+  /// Fills a batch of uniform draws with the scalar type's vectorized generator.
   fn fill_uniform_simd<R: SimdRngExt>(rng: &mut R, out: &mut [Self]);
 
   /// `fill_uniform_simd` into uninitialised storage; writes every element and reads none, so a
@@ -188,8 +195,10 @@ pub trait SimdFloatExt: RealExt + sealed::Sealed {
   #[doc(hidden)]
   fn fill_uniform_simd_uninit<R: SimdRngExt>(rng: &mut R, out: &mut [MaybeUninit<Self>]);
 
+  /// Consumes one uniform draw from the supplied random stream.
   fn sample_uniform<R: Rng + ?Sized>(rng: &mut R) -> Self;
 
+  /// Returns one uniform variate from the SIMD stream.
   #[inline(always)]
   fn sample_uniform_simd<R: SimdRngExt>(rng: &mut R) -> Self {
     let mut buf = [Self::zero(); 8];
@@ -240,7 +249,9 @@ pub trait SimdFloatExt: RealExt + sealed::Sealed {
 /// The full simulation-grade float: [`RealExt`] arithmetic, [`SimdFloatExt`] lanes and the batched
 /// normal / fGN scratch every sampler draws through; sealed through `SimdFloatExt`.
 pub trait FloatExt: RealExt + SimdFloatExt {
+  /// Writes centered Gaussian draws with unit variance into the destination.
   fn fill_standard_normal_slice(out: &mut [Self]);
+  /// Writes centered Gaussian draws scaled by the supplied factor.
   #[inline]
   fn fill_standard_normal_scaled_slice(out: &mut [Self], scale: Self) {
     Self::fill_standard_normal_slice(out);
@@ -249,7 +260,9 @@ pub trait FloatExt: RealExt + SimdFloatExt {
     }
   }
 
+  /// Loans the calling thread's complex FFT workspace for the duration of the closure.
   fn with_fgn_complex_scratch<R, F: FnOnce(&mut [Complex<Self>]) -> R>(len: usize, f: F) -> R;
+  /// Allocates Gaussian draws in a one-dimensional array.
   fn normal_array(n: usize, mu: Self, sigma: Self) -> Array1<Self>;
 }
 

@@ -1,4 +1,4 @@
-// docs: quant#dual-curve-bootstrap-ois-discounting-tenor-forecasting
+// docs: quant#dual-curve-bootstrap--ois-discounting-tenor-forecasting
 //! Backs the dual-curve bootstrap example on the quant catalog page.
 
 use ndarray::Array1;

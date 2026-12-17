@@ -2,10 +2,10 @@
 //! `α = b²/d²`.
 //!
 //! $$
-//! \hat\Sigma_{LW} = \alpha\,\mu I + (1-\alpha)\,S,\qquad
+//! \hat\Sigma_{LW} = \alpha\\,\mu I + (1-\alpha)\\,S,\qquad
 //! \mu = \mathrm{tr}(S)/p,\quad
-//! d^2 = \|S - \mu I\|_F^2 / p,\quad
-//! b^2 = \min\!\bigl(d^2,\, \tfrac{1}{p T^2}\sum_t \|X_t X_t^\top - S\|_F^2\bigr)
+//! d^2 = \\|S - \mu I\\|_F^2 / p,\quad
+//! b^2 = \min\\!\bigl(d^2,\\, \tfrac{1}{p T^2}\sum_t \\|X_t X_t^\top - S\\|_F^2\bigr)
 //! $$
 //!
 //! Reference: Ledoit & Wolf (2004), J. Multivariate Anal. 88(2), DOI 10.1016/S0047-259X(03)00096-4
@@ -23,7 +23,7 @@ pub struct LedoitWolfResult<T: RealExt> {
   pub covariance: Array2<T>,
   /// Sample covariance $S$.
   pub sample: Array2<T>,
-  /// Optimal shrinkage intensity $\alpha\in\left[0,1\right]$.
+  /// Optimal shrinkage intensity $\alpha\in\left\[0,1\right\]$.
   pub alpha: T,
   /// Average diagonal $\mu = \mathrm{tr}(S)/p$.
   pub mu: T,

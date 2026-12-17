@@ -55,8 +55,8 @@ pub(crate) fn boxed_stop(
 /// of the Jacobian at unit norm.
 ///
 /// $$
-/// s(\lambda)=-V\,\mathrm{diag}\Big(\frac{\sigma_i}{\sigma_i^2+\lambda}\Big)U^\top r,\qquad
-/// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\,
+/// s(\lambda)=-V\\,\mathrm{diag}\Big(\frac{\sigma_i}{\sigma_i^2+\lambda}\Big)U^\top r,\qquad
+/// \mathrm{pred}(\lambda)=\sum_i(u_i^\top r)^2\\,
 /// \frac{\sigma_i^2(\sigma_i^2+2\lambda)}{(\sigma_i^2+\lambda)^2}
 /// $$
 struct Steps<'a> {

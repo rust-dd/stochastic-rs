@@ -92,8 +92,10 @@ pub struct MomentumScore {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WeightScheme {
+  /// Allocates the same weight to each selected asset.
   #[default]
   Equal,
+  /// Scales the allocation by each selected asset's score.
   ScoreWeighted,
 }
 

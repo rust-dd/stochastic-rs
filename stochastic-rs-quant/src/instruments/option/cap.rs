@@ -1,7 +1,7 @@
 //! Cap, Floor, and Collar instruments priced as sums of caplets/floorlets.
 //!
 //! $$
-//! \mathrm{Cap} = \sum_{i=1}^{n} N_i\,\alpha_i\,P(t,t_i)\,
+//! \mathrm{Cap} = \sum_{i=1}^{n} N_i\\,\alpha_i\\,P(t,t_i)\\,
 //!   \mathrm{BlackCall}(F_i,K,\tau_i,\sigma_i)
 //! $$
 //!

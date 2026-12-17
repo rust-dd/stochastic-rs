@@ -1,7 +1,7 @@
 //! GBM whose volatility follows a continuous-time Markov chain on `M` regimes with generator `Q`.
 //!
 //! $$
-//! dS_t = (r-q)S_t\,dt + \sigma_{Z_t}\,S_t\,dW_t
+//! dS_t = (r-q)S_t\\,dt + \sigma_{Z_t}\\,S_t\\,dW_t
 //! $$
 //!
 //! Source: Kirkby, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>

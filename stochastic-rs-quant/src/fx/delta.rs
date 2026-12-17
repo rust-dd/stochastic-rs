@@ -19,17 +19,17 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FxDeltaConvention {
-  /// Spot delta with no premium adjustment: $\Delta_{\text{spot}} = e^{-r_f\tau}\,\Phi(d_1)$.
+  /// Spot delta with no premium adjustment: $\Delta_{\text{spot}} = e^{-r_f\tau}\\,\Phi(d_1)$.
   /// Standard for short-dated options (≤ 1y) outside JPY pairs.
   Spot,
   /// Forward delta: $\Delta_{\text{fwd}} = \Phi(d_1)$.
   /// Standard for long-dated options.
   Forward,
-  /// Premium-adjusted spot delta $e^{-r_f\tau}\,\frac{K}{F}\,\Phi(d_2)$, for pairs whose premium
+  /// Premium-adjusted spot delta $e^{-r_f\tau}\\,\frac{K}{F}\\,\Phi(d_2)$, for pairs whose premium
   /// is paid in the base currency.
   SpotPremiumAdjusted,
   /// Premium-adjusted forward delta:
-  /// $\Delta_{\text{fwd,pa}} = \frac{K}{F}\,\Phi(d_2)$.
+  /// $\Delta_{\text{fwd,pa}} = \frac{K}{F}\\,\Phi(d_2)$.
   ForwardPremiumAdjusted,
 }
 
@@ -39,11 +39,11 @@ pub enum FxDeltaConvention {
 pub enum AtmConvention {
   /// At-the-money forward: $K = F$.
   Forward,
-  /// Delta-neutral straddle (spot/forward delta): $K = F\,e^{\sigma^2\tau/2}$.
+  /// Delta-neutral straddle (spot/forward delta): $K = F\\,e^{\sigma^2\tau/2}$.
   /// Strike at which $\Delta_{\text{call}}(K) = -\Delta_{\text{put}}(K)$.
   DeltaNeutralStraddle,
   /// Premium-adjusted delta-neutral straddle:
-  /// $K = F\,e^{-\sigma^2\tau/2}$.
+  /// $K = F\\,e^{-\sigma^2\tau/2}$.
   DeltaNeutralStraddlePremiumAdjusted,
 }
 

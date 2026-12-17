@@ -46,6 +46,36 @@ The `stochastic-rs-py` crate is excluded from `cargo test`: it has no Rust
 tests, its pytest suite runs in the `python_smoke` job, and its wheels are
 built and smoke-tested in stage 7.
 
+### When updating Basin
+
+Compare the parent and candidate with the same Rust toolchain, target,
+features and build profile. Keep the two lockfiles and run in both checkouts:
+
+```bash
+cargo test --locked --release -p stochastic-rs-quant --lib \
+  calibration::least_squares::tests::two_pivoted_qr_fits_keep_their_iteration_and_evaluation_counts -- --exact
+cargo test --locked --release -p stochastic-rs-quant --lib vol_surface::sabr_smile::tests
+cargo test --locked --release -p stochastic-rs --test lm_calibration -- --nocapture
+cargo bench --locked -p stochastic-rs --bench calibration --no-run
+```
+
+The SABR benchmark exercises `SabrCalibrator`. Check the seeded smile
+search separately because `SabrSmileCalibrator` builds on Basin's local
+solver. Apply seed changes on top of the updated adapter and compare at the
+same seed first. Rough Heston uses the shared `minimize_in_box` solver.
+
+Check that the first command ran one test. Compare the iteration and evaluation
+counts, convergence flags and RMSEs. For changed stats solvers, also compare
+the fitted likelihoods and stopping reasons on the same inputs. If a trajectory
+moves, explain the cause, record both results under `Numerical changes` in
+`MIGRATION.md` and review the new expectation before changing a pin.
+
+Time the two built `calibration` executables in parent, candidate, candidate,
+parent order. Run each with `--bench --noplot` and a distinct `CRITERION_HOME`.
+For each case report the two means per version, their average and the relative
+change. Repeat noisy results before drawing conclusions. Keep the numerical
+comparison and the timing table with the dependency PR.
+
 ## Stage 2 — version bumps (10 crates)
 
 The workspace has 10 crates that all share a version number. Bump them
@@ -112,9 +142,11 @@ one. The release-notes surface is:
   `docs/V2_4_0_UPDATE.md`) — occasional release-scope planning
   documents, written when a release has a theme worth narrating. Not
   required, and not written for every release.
-- **The GitHub release body** — the human-facing notes, composed at
-  stage 5.5. That is where a Keep-a-Changelog-style summary goes if you
-  want one.
+- **The GitHub release body** — group changes by crate and then by kind.
+  Include additions as well as breaking changes and fixes. Give changes to
+  fitted values, sample paths or stopping rules a `Numerical changes`
+  section with the old and new results. Link to the migration guide for
+  changes that require edits downstream.
 
 There is no `docs/V1_TO_V2.md`; `MIGRATION.md` absorbed that role.
 

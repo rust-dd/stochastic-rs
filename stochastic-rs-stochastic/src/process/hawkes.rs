@@ -1,7 +1,7 @@
 //! Self-exciting point process with exponential kernel (Hawkes, 1971), sampled by Ogata thinning.
 //!
 //! $$
-//! \lambda(t) = \mu + \sum_{t_i < t} \alpha \, e^{-\beta(t - t_i)}
+//! \lambda(t) = \mu + \sum_{t_i < t} \alpha \\, e^{-\beta(t - t_i)}
 //! $$
 //!
 //! Baseline `mu > 0`, excitation `alpha >= 0`, decay `beta > 0`; stationary if `alpha / beta < 1`.

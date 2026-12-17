@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \begin{aligned}
-//! \frac{dS_t}{S_t} &= \mu\,dt + \sigma_t\,dW_t,\\
-//! d\sigma^2_t &= -\lambda\,\sigma^2_t\,dt + dZ_{\lambda t},
+//! \frac{dS_t}{S_t} &= \mu\\,dt + \sigma_t\\,dW_t,\\\\
+//! d\sigma^2_t &= -\lambda\\,\sigma^2_t\\,dt + dZ_{\lambda t},
 //! \end{aligned}
 //! $$
 //!
@@ -13,8 +13,8 @@
 //! N_i \sim \mathrm{Poisson}(\nu \cdot \lambda \cdot \Delta t),\quad
 //! \Delta Z_i = \sum_{j=1}^{N_i} Y_j,\quad
 //! \sigma^2_{t_{i+1}} = e^{-\lambda \Delta t} \sigma^2_{t_i} + \Delta Z_i,\quad
-//! S_{t_{i+1}} = S_{t_i} \exp\!\bigl((\mu - \tfrac{1}{2}\sigma^2_{t_i}) \Delta t +
-//! \sigma_{t_i} \sqrt{\Delta t}\,\varepsilon_i\bigr)
+//! S_{t_{i+1}} = S_{t_i} \exp\\!\bigl((\mu - \tfrac{1}{2}\sigma^2_{t_i}) \Delta t +
+//! \sigma_{t_i} \sqrt{\Delta t}\\,\varepsilon_i\bigr)
 //! $$
 //!
 //! Reference: Barndorff-Nielsen, Shephard (2001), JRSSB 63(2), 167-241, DOI 10.1111/1467-9868.00282

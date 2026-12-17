@@ -2,10 +2,10 @@
 //!
 //! $$
 //! \begin{aligned}
-//! d\log S_t&=\bigl(r_t-\tfrac12 v_t\bigr)dt+\sqrt{v_t}\,dW^x_t\\
-//! dv_t&=\kappa(\theta-v_t)\,dt+\sigma\sqrt{v_t}\,dW^v_t\\
-//! dr_t&=\bigl[\theta_r(t)+u_t-a\,r_t\bigr]dt+\sigma_1\,dW^r_t\\
-//! du_t&=-b\,u_t\,dt+\sigma_2\,dW^u_t,\qquad d\langle W^i,W^j\rangle_t=\rho_{ij}\,dt
+//! d\log S_t&=\bigl(r_t-\tfrac12 v_t\bigr)dt+\sqrt{v_t}\\,dW^x_t\\\\
+//! dv_t&=\kappa(\theta-v_t)\\,dt+\sigma\sqrt{v_t}\\,dW^v_t\\\\
+//! dr_t&=\bigl\[\theta_r(t)+u_t-a\\,r_t\bigr\]dt+\sigma_1\\,dW^r_t\\\\
+//! du_t&=-b\\,u_t\\,dt+\sigma_2\\,dW^u_t,\qquad d\langle W^i,W^j\rangle_t=\rho_{ij}\\,dt
 //! \end{aligned}
 //! $$
 //!
@@ -43,10 +43,15 @@ pub use scheme::HybridScheme;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HestonHullWhite2FPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: Array1<T>,
+  /// Short rate sampled along the path.
   pub r: Array1<T>,
+  /// Second Gaussian rate factor along the path.
   pub u: Array1<T>,
+  /// Running time integral of the short rate along the path.
   pub integrated_rate: Array1<T>,
 }
 
@@ -71,6 +76,7 @@ impl<T: FloatExt> HestonHullWhite2FPaths<T> {
   }
 }
 
+/// Heston price and variance coupled to a two-factor Gaussian short rate.
 #[derive(Debug, Clone)]
 pub struct HestonHullWhite2F<T: FloatExt, Sch: HybridScheme = Euler, S: SeedExt = Unseeded, B = Cpu>
 {
@@ -303,7 +309,7 @@ impl<T: FloatExt, Sch: HybridScheme, S: SeedExt, B> HestonHullWhite2F<T, Sch, S,
     self
   }
 
-  /// Replace `theta_r`.
+  /// Time-dependent term in the short-rate drift `theta_r(t) + u - a * r`.
   pub fn with_theta_r(mut self, theta_r: impl Into<Fn1D<T>>) -> Self {
     self.theta_r = theta_r.into();
     self

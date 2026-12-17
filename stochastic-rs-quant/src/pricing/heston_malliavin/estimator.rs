@@ -28,6 +28,7 @@ pub(super) const OBSERVABLES: usize = 4;
 pub struct HestonModel {
   /// Initial underlying price.
   pub s: f64,
+  /// Model parameters associated with this evaluation.
   pub params: HestonParams,
   /// Continuously compounded risk-free rate.
   pub risk_free_rate: f64,
@@ -75,6 +76,7 @@ impl Default for HestonMalliavinConfig {
 }
 
 impl<S: SeedExt> HestonMalliavinConfig<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinConfig<S2> {
     HestonMalliavinConfig {
       paths: self.paths,
@@ -151,8 +153,8 @@ pub struct HestonMalliavinEstimator<S: SeedExt = Unseeded> {
 }
 
 impl<S: SeedExt> HestonMalliavinEstimator<S> {
-  /// Panics on a `model` outside [`HestonModel`]'s domain, a `config` outside its own, or a pair
-  /// that leaves `rho` less orthogonal variance than `minimum_orthogonal_variance_fraction`.
+  /// Panics unless the model and configuration each meet their constraints and
+  /// `1 − rho² ≥ minimum_orthogonal_variance_fraction`.
   pub fn new(model: HestonModel, config: HestonMalliavinConfig<S>) -> Self {
     assert_model(model);
     assert_config(model, &config);

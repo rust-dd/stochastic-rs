@@ -16,6 +16,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Two Gaussian increment streams with variance dt and correlation ρ.
 #[derive(Debug, Copy, Clone)]
 pub struct Cgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation ρ between the two output Gaussian streams.
@@ -91,6 +92,7 @@ impl<T: FloatExt, S: SeedExt, B> Cgns<T, S, B> {
     }
   }
 
+  /// Time in years between consecutive grid points.
   pub fn dt(&self) -> T {
     self.t.unwrap_or(T::one()) / T::from_usize_(self.n)
   }

@@ -2,7 +2,7 @@
 //! discounted on the funding (OIS) curve.
 //!
 //! $$
-//! \text{NPV} = N\,\big(D(0,T_v)\,(1 + R\,\alpha) - 1\big)
+//! \text{NPV} = N\\,\big(D(0,T_v)\\,(1 + R\\,\alpha) - 1\big)
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §1.4

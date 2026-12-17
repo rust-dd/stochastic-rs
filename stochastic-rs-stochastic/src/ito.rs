@@ -16,14 +16,18 @@ use stochastic_rs_distributions::normal::SimdNormal;
 /// The SDE's `drift(t, x)` and `diffusion(t, x)`, and an optional `jump_term(t, x, dt)`, the jump
 /// increment over a step of `dt`.
 pub struct DiffusionProcessFn {
+  /// Coefficient of the time increment.
   pub drift: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
+  /// Coefficient multiplying the Brownian increment.
   pub diffusion: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
+  /// Jump increment added to the process over the supplied time step.
   pub jump_term: Option<Box<dyn Fn(f64, f64, f64) -> f64 + Send + Sync>>,
 }
 
 /// A 2D function \(\, f(t, x) \), used for Ito's lemma transformations.
 /// * `eval(t, x) -> f64`: Evaluate the function at the point \((t, x)\).
 pub struct Function2D {
+  /// Value of the function at the supplied time and process state.
   pub eval: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
 }
 
@@ -95,7 +99,7 @@ impl ItoCalculator {
   /// Itô's lemma for `f(t, x)`: returns the coefficient of `dt` and the coefficient of `dW_t`.
   ///
   /// $$
-  /// df = \left(f_t + \mu f_x + \tfrac12 \sigma^2 f_{xx}\right)dt + \sigma f_x\,dW_t
+  /// df = \left(f_t + \mu f_x + \tfrac12 \sigma^2 f_{xx}\right)dt + \sigma f_x\\,dW_t
   /// $$
   pub fn ito_transform(&self, t: f64, x: f64) -> ItoResult {
     let mu = (self.process.drift)(t, x);

@@ -56,6 +56,7 @@ impl SabrParams {
     self.rho = self.rho.clamp(-RHO_BOUND, RHO_BOUND);
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self
@@ -103,6 +104,7 @@ pub struct SabrCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from `α = 0.2, β = 1, ρ = 0, ν = 0.8`.
   pub start: Option<SabrParams>,
@@ -124,14 +126,17 @@ impl SabrCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -147,6 +152,7 @@ impl SabrCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

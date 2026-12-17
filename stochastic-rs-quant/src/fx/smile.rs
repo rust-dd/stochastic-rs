@@ -2,8 +2,8 @@
 //! call pivots of the market triplet (ATM, risk reversal, butterfly).
 //!
 //! $$
-//! \sigma_{25C} = \sigma_{ATM} + \sigma_{BF} + \tfrac12\,\sigma_{RR},\qquad
-//! \sigma_{25P} = \sigma_{ATM} + \sigma_{BF} - \tfrac12\,\sigma_{RR}
+//! \sigma_{25C} = \sigma_{ATM} + \sigma_{BF} + \tfrac12\\,\sigma_{RR},\qquad
+//! \sigma_{25P} = \sigma_{ATM} + \sigma_{BF} - \tfrac12\\,\sigma_{RR}
 //! $$
 //!
 //! Reference: Castagna (2010), "FX Options and Smile Risk", Wiley, §3
@@ -20,10 +20,15 @@ use crate::OptionType;
 /// `bf = ½ (σ(25Δ call) + σ(25Δ put)) − σ(ATM)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FxMarketQuotes {
+  /// At-the-money implied volatility in decimal units.
   pub atm: f64,
+  /// Difference between the implied volatilities of the 25-delta wings.
   pub rr_25: f64,
+  /// Butterfly adjustment for the two 25-delta wings.
   pub bf_25: f64,
+  /// Rule mapping the at-the-money quote to a strike.
   pub atm_convention: AtmConvention,
+  /// Definition of the delta used to recover the wing strikes.
   pub delta_convention: FxDeltaConvention,
 }
 
@@ -42,11 +47,17 @@ impl FxMarketQuotes {
 /// Vanna–Volga smile from market quotes pinned at three strikes.
 #[derive(Debug, Clone, Copy)]
 pub struct VannaVolgaSmile {
+  /// Strike of the put wing at the quoted delta.
   pub k_put: f64,
+  /// Strike corresponding to the chosen at-the-money convention.
   pub k_atm: f64,
+  /// Strike of the call wing at the quoted delta.
   pub k_call: f64,
+  /// Implied volatility of the put wing.
   pub vol_put: f64,
+  /// At-the-money implied volatility.
   pub vol_atm: f64,
+  /// Implied volatility of the call wing.
   pub vol_call: f64,
 }
 

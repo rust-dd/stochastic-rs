@@ -23,6 +23,7 @@ pub struct GrangerTest {
   pub statistic: f64,
   /// $p$-value under $\mathcal F_{p, T-2p-1}$.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether $H_0$ (no Granger causality) is rejected at the supplied significance level.
   pub rejects_null: bool,

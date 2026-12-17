@@ -2,7 +2,7 @@
 //! price at the quanto carry `b`, discounted at the domestic rate.
 //!
 //! $$
-//! c = E_p\left[S e^{(b - r)\tau} N(d_1) - K e^{-r\tau} N(d_2)\right],\qquad b = r_f - q - \rho\,\sigma_S\sigma_E
+//! c = E_p\left\[S e^{(b - r)\tau} N(d_1) - K e^{-r\tau} N(d_2)\right\],\qquad b = r_f - q - \rho\\,\sigma_S\sigma_E
 //! $$
 //!
 //! Reference: Reiner (1992), Risk 5(3), 59–63

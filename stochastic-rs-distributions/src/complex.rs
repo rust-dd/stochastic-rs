@@ -20,6 +20,7 @@ use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
 
+/// Complex draws with separate laws for the real and imaginary parts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ComplexDistribution<Re, Im = Re> {
   re: Re,

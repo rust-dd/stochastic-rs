@@ -2,7 +2,7 @@
 //! floating tenor for projected fixings:
 //!
 //! $$
-//! \text{PV}_{\text{float}} = \sum_j D_{\text{OIS}}(t_j)\,\delta_j\,L_{\text{forecast}}(t_{j-1}, t_j)\,N
+//! \text{PV}\_{\text{float}} = \sum\_j D\_{\text{OIS}}(t\_j)\\,\delta\_j\\,L\_{\text{forecast}}(t\_{j-1}, t\_j)\\,N
 //! $$
 //!
 //! Reference: Bianchetti (2009), arXiv:0905.2770
@@ -124,8 +124,8 @@ impl<T: RealExt> MultiCurve<T> {
   /// over a period that runs backwards, and where no period has length.
   ///
   /// $$
-  /// S = \frac{\sum_j D_{\text{OIS}}(t_j)\,\delta_j\,L_{\text{forecast}}(t_{j-1}, t_j)}
-  ///          {\sum_j D_{\text{OIS}}(t_j)\,\delta_j}
+  /// S = \frac{\sum_j D_{\text{OIS}}(t_j)\\,\delta_j\\,L_{\text{forecast}}(t_{j-1}, t_j)}
+  ///          {\sum_j D_{\text{OIS}}(t_j)\\,\delta_j}
   /// $$
   pub fn fair_swap_rate(&self, tenor: RateTenor, schedule: ArrayView1<T>) -> Option<T> {
     let fc = self.forecast(tenor)?;

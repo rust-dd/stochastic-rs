@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Forward and lognormal volatility with correlated innovations.
 #[derive(Debug, Clone)]
 pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Vol-of-vol $\nu$: diffusion coefficient of the volatility state

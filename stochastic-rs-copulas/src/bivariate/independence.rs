@@ -25,6 +25,7 @@ use crate::traits::bivariate::checked_percent_point;
 pub struct Independence;
 
 impl Independence {
+  /// The product copula has no dependence parameter to fit.
   pub fn new() -> Self {
     Self
   }

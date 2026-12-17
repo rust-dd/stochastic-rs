@@ -35,7 +35,7 @@ pub fn roll_spread<T: RealExt>(prices: ArrayView1<T>) -> T {
   T::from_f64_fast(2.0) * (-cov).sqrt()
 }
 
-/// Realised effective spread $\frac{1}{N}\sum_i 2\,|p_i - m_i|$, the round-trip cost, from
+/// Realised effective spread $\frac{1}{N}\sum_i 2\\,|p_i - m_i|$, the round-trip cost, from
 /// trade prices and the mid-quotes prevailing at the same ticks.
 pub fn effective_spread<T: RealExt>(trade_price: ArrayView1<T>, mid: ArrayView1<T>) -> T {
   assert_eq!(
