@@ -3,8 +3,6 @@
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::Array3;
-use ndarray::ArrayView1;
-use ndarray::s;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::normal::SimdNormal;
@@ -17,27 +15,31 @@ use crate::traits::FloatExt;
 pub(super) enum Increments<'a, T: FloatExt> {
   Gaussian {
     normal: &'a mut Seeded<SimdNormal<T>>,
-    draws: Array1<T>,
+    draws: Vec<T>,
     scale: T,
   },
-  Fractional(Array3<T>),
+  Fractional(&'a [T]),
 }
 
 impl<T: FloatExt> Increments<'_, T> {
-  fn next(&mut self, path: usize, step: usize) -> ArrayView1<'_, T> {
+  fn next(&mut self, dim: usize) -> &[T] {
     match self {
       Self::Gaussian {
         normal,
         draws,
         scale,
       } => {
-        normal.fill_slice(draws.as_slice_mut().unwrap());
+        normal.fill_slice(draws);
         for v in draws.iter_mut() {
           *v = *v * *scale;
         }
-        draws.view()
+        draws
       }
-      Self::Fractional(incs) => incs.slice(s![path, step, ..]),
+      Self::Fractional(incs) => {
+        let (row, rest) = incs.split_at(dim);
+        *incs = rest;
+        row
+      }
     }
   }
 }
@@ -64,12 +66,13 @@ where
       SdeMethod::SRK2 | SdeMethod::SRK4 => x0.clone(),
       _ => Array1::zeros(0),
     };
-    for p in 0..n_paths {
+    for mut path in out.outer_iter_mut() {
       x.assign(x0);
       let mut time = t0;
-      out.slice_mut(s![p, 0, ..]).assign(&x);
-      for i in 0..steps {
-        let d_w = increments.next(p, i);
+      let mut rows = path.outer_iter_mut();
+      rows.next().unwrap().assign(&x);
+      for mut output in rows {
+        let d_w = increments.next(dim);
         match method {
           SdeMethod::Euler | SdeMethod::Milstein => {
             let drift = (self.drift)(&x, time);
@@ -91,13 +94,13 @@ where
           SdeMethod::SRK4 => self.srk4(&mut x, &mut stage, time, dt, d_w),
         }
         time += dt;
-        out.slice_mut(s![p, i + 1, ..]).assign(&x);
+        output.assign(&x);
       }
     }
     out
   }
 
-  fn srk2(&self, x: &mut Array1<T>, stage: &mut Array1<T>, time: T, dt: T, d_w: ArrayView1<'_, T>) {
+  fn srk2(&self, x: &mut Array1<T>, stage: &mut Array1<T>, time: T, dt: T, d_w: &[T]) {
     let dim = x.len();
     let half = T::from_f64_fast(0.5);
     let half_dt = half * dt;
@@ -121,7 +124,7 @@ where
     }
   }
 
-  fn srk4(&self, x: &mut Array1<T>, stage: &mut Array1<T>, time: T, dt: T, d_w: ArrayView1<'_, T>) {
+  fn srk4(&self, x: &mut Array1<T>, stage: &mut Array1<T>, time: T, dt: T, d_w: &[T]) {
     let dim = x.len();
     let half = T::from_f64_fast(0.5);
     let half_dt = half * dt;

@@ -234,12 +234,14 @@ fn srk_strong_error_decreases_on_coupled_ou_paths() {
     let mut normal = law.seeded(&seed());
     let mut bridge = law.seeded(&Deterministic::new(123));
     let mut incs = Array3::zeros((paths, steps, 1));
-    let method = if rk4 {
-      SdeMethod::SRK4
-    } else {
-      SdeMethod::SRK2
+    let method = || {
+      if rk4 {
+        SdeMethod::SRK4
+      } else {
+        SdeMethod::SRK2
+      }
     };
-    let gaussian = sde.solve(&x0, 0.0, 1.0, steps, paths, method, &seed());
+    let gaussian = sde.solve(&x0, 0.0, 1.0, steps, paths, method(), &seed());
     // Conditional on ΔW, the OU innovation has coefficient (1−exp(−dt))/dt and
     // independent residual variance (1−exp(−2dt))/2 − dt·coefficient².
     let decay = (-dt).exp();
@@ -257,19 +259,14 @@ fn srk_strong_error_decreases_on_coupled_ou_paths() {
       }
       mse += (gaussian[[p, steps, 0]] - exact).powi(2);
     }
-    let method = if rk4 {
-      SdeMethod::SRK4
-    } else {
-      SdeMethod::SRK2
-    };
     let supplied = sde.integrate(
       &x0,
       0.0,
       dt,
       steps,
       paths,
-      &method,
-      Increments::Fractional(incs),
+      &method(),
+      Increments::Fractional(incs.as_slice().unwrap()),
     );
     assert_eq!(gaussian, supplied);
     (mse / paths as f64).sqrt()
@@ -278,5 +275,49 @@ fn srk_strong_error_decreases_on_coupled_ou_paths() {
     let coarse = error(8, rk4);
     let fine = error(32, rk4);
     assert!(fine < coarse * 0.4, "coarse {coarse}, fine {fine}");
+  }
+}
+
+#[test]
+fn supplied_increments_follow_gaussian_path_step_and_component_order() {
+  use stochastic_rs_distributions::DistributionSampler;
+  use stochastic_rs_distributions::SimdDistribution;
+  use stochastic_rs_distributions::normal::SimdNormal;
+
+  let sde = Sde::new(
+    |x: &Array1<f64>, t| array![x[1] - t, -0.5 * x[0]],
+    |x, t| array![[0.3 + t, x[0]], [x[1], 0.1]],
+    NoiseModel::Gaussian,
+    None,
+  );
+  let x0 = array![0.4, -0.7];
+  let seed = || Deterministic::new(73);
+  let (paths, steps) = (3, 5);
+  let dt = 1.0 / steps as f64;
+  let mut normal = SimdNormal::new(0.0, 1.0).seeded(&seed());
+  let mut incs = vec![0.0; paths * steps * x0.len()];
+  for row in incs.chunks_exact_mut(x0.len()) {
+    normal.fill_slice(row);
+    for draw in row {
+      *draw *= dt.sqrt();
+    }
+  }
+  for method in [
+    SdeMethod::Euler,
+    SdeMethod::Milstein,
+    SdeMethod::SRK2,
+    SdeMethod::SRK4,
+  ] {
+    let supplied = sde.integrate(
+      &x0,
+      0.0,
+      dt,
+      steps,
+      paths,
+      &method,
+      Increments::Fractional(&incs),
+    );
+    let generated = sde.solve(&x0, 0.0, 1.0, steps, paths, method, &seed());
+    assert_eq!(generated, supplied);
   }
 }

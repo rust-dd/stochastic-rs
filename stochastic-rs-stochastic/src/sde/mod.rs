@@ -39,7 +39,6 @@ mod tests;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::Array3;
-use ndarray::ArrayView1;
 use ndarray::s;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::SimdDistribution;
@@ -162,18 +161,19 @@ where
     );
     let dt = (t1 - t0) / T::from_usize_(steps);
     let mut normal;
+    let mut incs;
     let increments = match self.noise {
       NoiseModel::Gaussian => {
         normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
         Increments::Gaussian {
           normal: &mut normal,
-          draws: Array1::zeros(x0.len()),
+          draws: vec![T::zero(); x0.len()],
           scale: dt.sqrt(),
         }
       }
       NoiseModel::Fractional => {
         let dim = x0.len();
-        let mut incs = Array3::zeros((n_paths, steps, dim));
+        incs = Array3::zeros((n_paths, steps, dim));
 
         if let Some(h) = &self.hursts {
           let fgns = (0..dim)
@@ -188,7 +188,7 @@ where
           }
         }
 
-        Increments::Fractional(incs)
+        Increments::Fractional(incs.as_slice().unwrap())
       }
     };
     self.integrate(x0, t0, dt, steps, n_paths, &method, increments)
@@ -201,13 +201,7 @@ where
   ///   \biggl[\sum_{k=1}^{d} b^{k,j_1} \frac{\partial b^{i,j_2}}{\partial x_k}\biggr]
   ///   \cdot I_{(j_1, j_2)}
   /// $$
-  pub(super) fn milstein_correction(
-    &self,
-    x: &Array1<T>,
-    time: T,
-    d_w: ArrayView1<'_, T>,
-    dt: T,
-  ) -> Array1<T> {
+  pub(super) fn milstein_correction(&self, x: &Array1<T>, time: T, d_w: &[T], dt: T) -> Array1<T> {
     let dim = x.len();
     let eps = T::from_f64_fast(1e-7);
     let half = T::from_f64_fast(0.5);
