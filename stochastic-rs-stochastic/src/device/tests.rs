@@ -187,3 +187,52 @@ fn memory_pressure_evicts_only_as_many_idle_slots_as_needed() {
   assert_eq!(lru_slot(&mut cache, |_| false, || Err(oom())), Err(oom()));
   assert!(cache.is_empty());
 }
+
+#[cfg(feature = "cuda")]
+#[test]
+fn fallback_keeps_host_path_order_and_the_following_draw_without_opening_cuda() {
+  use ndarray::Array1;
+  use ndarray::Array2;
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use crate::diffusion::multi_gbm::MultiGbm;
+  use crate::params::Horizon;
+  use crate::process::poisson::Poisson;
+  use crate::traits::PathSampler;
+  use crate::traits::ProcessExt;
+  use crate::traits::process::sample_par_chunked;
+
+  // A random horizon cannot enter the fixed-grid Euler engine, even for one path.
+  let cpu = Poisson::new(4.0_f64, Horizon::Until(2.0), Deterministic::new(31));
+  let p = cpu.clone().with_backend(Cuda::new(usize::MAX));
+  assert!(!p.device_ready());
+  assert_eq!(p.sample(), cpu.sampler().sample());
+  assert_eq!(p.try_sample().unwrap(), cpu.sampler().sample());
+  for m in [0, 1, 67] {
+    assert_eq!(p.sample_par(m), sample_par_chunked(&cpu, m));
+    assert_eq!(p.try_sample_par(m).unwrap(), sample_par_chunked(&cpu, m));
+    assert_eq!(p.sample_map(m, Clone::clone), sample_par_chunked(&cpu, m));
+    assert_eq!(
+      p.sample_map_view(m, |row| row.to_owned()),
+      sample_par_chunked(&cpu, m)
+    );
+  }
+  assert_eq!(p.sample(), cpu.sampler().sample());
+
+  // A projected system must fall back before constructing the four-slot launch.
+  let cpu = MultiGbm::new(
+    Array1::from_elem(5, 0.05_f64),
+    Array1::from_elem(5, 0.2),
+    Array2::eye(5),
+    9,
+    Array1::from_elem(5, 100.0),
+    Some(1.0),
+    Deterministic::new(73),
+  );
+  let p = cpu.clone().with_backend(Cuda::new(usize::MAX));
+  assert!(!p.device_ready());
+  assert_eq!(p.try_sample().unwrap(), cpu.sampler().sample());
+  assert_eq!(p.sample_map(7, Clone::clone), sample_par_chunked(&cpu, 7));
+  assert_eq!(p.try_sample_par(9).unwrap(), sample_par_chunked(&cpu, 9));
+  assert_eq!(p.sample(), cpu.sampler().sample());
+}

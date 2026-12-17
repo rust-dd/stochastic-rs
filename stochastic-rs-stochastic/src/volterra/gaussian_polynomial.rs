@@ -1,7 +1,7 @@
 //! A volatility that is a polynomial of a Gaussian Volterra process; the price leg is not included.
 //!
 //! $$
-//! X_t = \int_0^t K(t-s)\\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
+//! X_t = \int_0^t K(t-s)\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
 //! $$
 //!
 //! An `ExponentialKernel` makes $X$ the quintic model's exact OU process.
@@ -240,9 +240,7 @@ where
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -280,8 +278,10 @@ where
     }
   }
 
-  volterra_sampling!();
+  routed_sampling!(scalar);
 
+  /// What a device runs here: the polynomial fits the kernels'
+  /// coefficient slots.
   fn device_fallback(&self) -> Option<&'static str> {
     if self.coefficients.len() > DEVICE_COEFFICIENTS {
       Some("more coefficients than a launch carries")

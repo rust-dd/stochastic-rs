@@ -135,6 +135,7 @@ pub(crate) use slots::pack_cholesky;
 pub(crate) use slots::series_live;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::series_terms;
+pub(crate) use slots::slots_to_matrix;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::table_terms;
 #[doc(hidden)]

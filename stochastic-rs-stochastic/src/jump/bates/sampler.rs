@@ -40,49 +40,7 @@ where
     }
   }
 
-  /// Through the Euler engine when the device kernels draw the jump-size law; any other law stays
-  /// on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    if self.device_ready() {
-      self.backend.system_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.system_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    if self.device_ready() {
-      self.backend.system_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(system);
 
   /// What a device runs here: no jumps, or sizes under a law the kernels draw at no more than 25
   /// expected a step. Anything else samples on the host.
