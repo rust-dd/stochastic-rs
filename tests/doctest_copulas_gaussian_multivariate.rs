@@ -1,4 +1,4 @@
-// docs: copulas#gaussian-copula-multivariate-sampling
+// docs: copulas#gaussian-copula--multivariate-sampling
 //! Backs the Gaussian multivariate copula example on the copulas page.
 
 use ndarray::array;
