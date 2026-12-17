@@ -196,7 +196,10 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Override the protection-integral granularity. Smaller values approach the
   /// ISDA daily integration; larger values trade accuracy for speed.
   pub fn with_integration_step(mut self, days: i64) -> Self {
-    assert!(days >= 1, "integration step must be at least 1 day");
+    assert!(
+      days >= 1,
+      "days must satisfy `days >= 1`, got days = {days}"
+    );
     self.integration_step_days = days;
     self
   }

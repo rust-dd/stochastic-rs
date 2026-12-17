@@ -48,7 +48,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
     notionals.validate(periods);
     assert!(
       periods > 0,
-      "bond schedule must contain at least one period"
+      "schedule must satisfy `periods > 0`, got periods = {periods}"
     );
 
     let mut leg = Leg::fixed_rate(schedule, notionals.clone(), coupon_rate, coupon_day_count);
@@ -61,7 +61,8 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
       };
       assert!(
         next <= current,
-        "amortizing bond requires a non-increasing outstanding-notional schedule"
+        "notionals[{idx}] must satisfy `next <= current`, got current = {current:?}, next = \
+         {next:?}"
       );
       let principal_payment = current - next;
       if principal_payment.abs() > T::min_positive_val() {

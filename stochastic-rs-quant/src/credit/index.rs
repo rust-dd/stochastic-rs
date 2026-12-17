@@ -67,15 +67,19 @@ impl CdsIndex {
     effective_date: NaiveDate,
     maturity_date: NaiveDate,
   ) -> Self {
-    assert!(!names.is_empty(), "an index needs at least one name");
+    assert!(
+      !names.is_empty(),
+      "names must satisfy `!names.is_empty()`, got names.len() = 0"
+    );
     let total: f64 = names.iter().map(|n| n.weight).sum();
     assert!(
       (total - 1.0).abs() < 1e-8,
-      "index weights must sum to one (got {total})"
+      "weights must satisfy `(total - 1.0).abs() < 1e-8`, got total = {total:?}"
     );
     assert!(
       effective_date < maturity_date,
-      "effective date must precede maturity"
+      "effective_date must satisfy `effective_date < maturity_date`, got effective_date = \
+       {effective_date:?}, maturity_date = {maturity_date:?}"
     );
     Self {
       names,

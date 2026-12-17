@@ -281,14 +281,18 @@ impl<T: FloatExt> MultiHestonPaths<T> {
   /// their arithmetic Euler update keeps the paths out of [`Self::try_malliavin_weights`].
   pub fn from_hestons<S: SeedExt>(hestons: &[Heston<T, Euler, S>]) -> Self {
     let d = hestons.len();
-    assert!(d > 0, "need at least one Heston instance");
+    assert!(d > 0, "hestons must satisfy `d > 0`, got d = {d}");
     let n = hestons[0].n;
 
     let mut prices = Array2::<T>::zeros((d, n));
     let mut vols = Array2::<T>::zeros((d, n));
 
     for (i, h) in hestons.iter().enumerate() {
-      assert_eq!(h.n, n, "all Heston instances must have the same n_steps");
+      assert!(
+        h.n == n,
+        "hestons[{i}] must satisfy `h.n == n`, got h.n = {}, n = {n}",
+        h.n
+      );
       let [s, v] = h.sample();
       for j in 0..n {
         prices[[i, j]] = s[j];

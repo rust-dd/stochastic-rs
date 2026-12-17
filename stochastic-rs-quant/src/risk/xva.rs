@@ -124,8 +124,16 @@ impl ExposureProfile {
   /// copies `epe`, as an expectation has no PFE level.
   pub fn from_expected(times: Vec<f64>, epe: Vec<f64>, ene: Vec<f64>) -> Self {
     assert!(
-      times.len() == epe.len() && times.len() == ene.len(),
-      "one EPE and ENE per date"
+      times.len() == epe.len(),
+      "epe must satisfy `times.len() == epe.len()`, got times.len() = {}, epe.len() = {}",
+      times.len(),
+      epe.len()
+    );
+    assert!(
+      times.len() == ene.len(),
+      "ene must satisfy `times.len() == ene.len()`, got times.len() = {}, ene.len() = {}",
+      times.len(),
+      ene.len()
     );
     let pfe = epe.clone();
     Self {

@@ -50,7 +50,9 @@ impl<T: RealExt> FixedRateBond<T> {
   ) -> Self {
     assert!(
       schedule.adjusted_dates.len() >= 2,
-      "bond schedule must contain at least two dates"
+      "schedule must satisfy `schedule.adjusted_dates.len() >= 2`, got \
+       schedule.adjusted_dates.len() = {}",
+      schedule.adjusted_dates.len()
     );
     let maturity = *schedule.adjusted_dates.last().unwrap();
     let leg = Leg::fixed_rate(

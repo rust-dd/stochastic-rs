@@ -31,11 +31,18 @@ impl<T: RealExt> CallableBondSpec<T> {
   pub fn new(face: T, coupon_rate: T, coupon_times: Vec<T>) -> Self {
     assert!(
       !coupon_times.is_empty(),
-      "a bond needs at least one coupon date"
+      "coupon_times must satisfy `!coupon_times.is_empty()`, got coupon_times.len() = 0"
     );
+    for w in coupon_times.windows(2) {
+      assert!(
+        w[0] < w[1],
+        "coupon_times must satisfy `w[0] < w[1]`, got adjacent times = {w:?}"
+      );
+    }
     assert!(
-      coupon_times.windows(2).all(|w| w[0] < w[1]) && coupon_times[0] > T::zero(),
-      "coupon times must be positive and increasing"
+      coupon_times[0] > T::zero(),
+      "coupon_times must satisfy `coupon_times[0] > T::zero()`, got coupon_times[0] = {:?}",
+      coupon_times[0]
     );
     Self {
       face,

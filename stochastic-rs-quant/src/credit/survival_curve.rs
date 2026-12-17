@@ -118,10 +118,12 @@ impl<T: RealExt> SurvivalCurve<T> {
     hazards: ArrayView1<T>,
     method: HazardInterpolation,
   ) -> Self {
-    assert_eq!(
+    assert!(
+      times.len() == hazards.len(),
+      "hazards must satisfy `times.len() == hazards.len()`, got times.len() = {}, \
+       hazards.len() = {}",
       times.len(),
-      hazards.len(),
-      "times and hazards must have matching lengths"
+      hazards.len()
     );
     let mut survivals = Array1::zeros(times.len());
     let mut cum_log = T::zero();

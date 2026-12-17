@@ -14,10 +14,12 @@ pub struct SsviSurface<T: RealExt> {
 
 impl<T: RealExt> SsviSurface<T> {
   pub fn new(params: SsviParams<T>, thetas: Vec<T>, maturities: Vec<T>) -> Self {
-    assert_eq!(
+    assert!(
+      thetas.len() == maturities.len(),
+      "maturities must satisfy `thetas.len() == maturities.len()`, got thetas.len() = {}, \
+       maturities.len() = {}",
       thetas.len(),
-      maturities.len(),
-      "thetas and maturities must have the same length"
+      maturities.len()
     );
     Self {
       params,

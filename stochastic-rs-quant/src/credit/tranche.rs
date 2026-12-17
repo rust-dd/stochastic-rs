@@ -80,18 +80,33 @@ impl CdoTranche {
     correlation: f64,
   ) -> Self {
     assert!(
-      (0.0..1.0).contains(&attachment) && attachment < detachment && detachment <= 1.0,
-      "need 0 ≤ A < D ≤ 1"
+      (0.0..1.0).contains(&attachment),
+      "attachment must satisfy `(0.0..1.0).contains(&attachment)`, got attachment = {attachment:?}"
+    );
+    assert!(
+      attachment < detachment && detachment <= 1.0,
+      "detachment must satisfy `attachment < detachment && detachment <= 1.0`, got \
+       attachment = {attachment:?}, detachment = {detachment:?}"
     );
     assert!(
       (0.0..1.0).contains(&correlation),
-      "correlation must lie in [0, 1)"
+      "correlation must satisfy `(0.0..1.0).contains(&correlation)`, got correlation = \
+       {correlation:?}"
     );
     assert!(
-      !payment_times.is_empty()
-        && payment_times.windows(2).all(|w| w[0] < w[1])
-        && payment_times[0] > 0.0,
-      "payment times must be positive and increasing"
+      !payment_times.is_empty(),
+      "payment_times must satisfy `!payment_times.is_empty()`, got payment_times.len() = 0"
+    );
+    for w in payment_times.windows(2) {
+      assert!(
+        w[0] < w[1],
+        "payment_times must satisfy `w[0] < w[1]`, got adjacent times = {w:?}"
+      );
+    }
+    assert!(
+      payment_times[0] > 0.0,
+      "payment_times must satisfy `payment_times[0] > 0.0`, got payment_times[0] = {:?}",
+      payment_times[0]
     );
     Self {
       attachment,
