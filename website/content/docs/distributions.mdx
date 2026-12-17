@@ -169,7 +169,7 @@ assert!(x.is_finite() && y.is_finite() && buf.iter().all(|v| v.is_finite()));
 
 For an auto-seeded stream, use `law.seeded(&stochastic_rs::simd_rng::Unseeded)`. To share one seed source across several streams, bind each law to the same `Deterministic` value by reference.
 
-`Seeded::clone` is a snapshot (both copies continue identically), and `s.fork(i)` derives an independent child stream for worker `i`.
+`Seeded::clone` is a snapshot (both copies continue identically), and `stream.fork(i)` derives an independent child stream for worker `i`.
 
 ### Closed-form analytics
 
