@@ -1,4 +1,4 @@
-// docs: quant#quanto-option-fixed-exchange-rate-foreign-equity
+// docs: quant#quanto-option--fixed-exchange-rate-foreign-equity
 //! Backs the quanto example on the quant catalog page.
 
 use stochastic_rs::quant::pricing::bsm::BsmCoc;
