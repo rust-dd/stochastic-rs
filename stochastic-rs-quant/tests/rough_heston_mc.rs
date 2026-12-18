@@ -5,6 +5,7 @@ use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::special::gamma;
+use stochastic_rs_distributions::special::norm_cdf;
 use stochastic_rs_quant::pricing::fourier::RoughHeston;
 use stochastic_rs_quant::pricing::fourier::RoughHestonCf;
 use stochastic_rs_quant::pricing::fourier::RoughHestonParams;
@@ -16,8 +17,6 @@ const STRIKES: [f64; 3] = [0.9, 1.0, 1.1];
 const TAU: f64 = 0.5;
 const PATHS: usize = 40_000;
 
-/// `ν = 0.15` keeps the variance off zero (0.2 % of `RlHeston`'s steps); at 0.3 it sits there 9 %
-/// of them and both simulators' floors price every call high.
 const P: RoughHestonParams = RoughHestonParams {
   v0: 0.04,
   kappa: 1.0,
@@ -28,10 +27,10 @@ const P: RoughHestonParams = RoughHestonParams {
 };
 
 /// Each strike's mean call payoff and its standard error.
-fn estimates(terminal: &[f64]) -> [(f64, f64); 3] {
+fn estimates(terminal: &[f64], deltas: [f64; 3]) -> [(f64, f64); 3] {
   let m = terminal.len() as f64;
-  STRIKES.map(|k| {
-    let payoff = |s: &f64| (s - k).max(0.0);
+  std::array::from_fn(|i| {
+    let payoff = |s: &f64| (s - STRIKES[i]).max(0.0) - deltas[i] * (s - 1.0);
     let mean = terminal.iter().map(payoff).sum::<f64>() / m;
     let square = terminal
       .iter()
@@ -41,11 +40,10 @@ fn estimates(terminal: &[f64]) -> [(f64, f64); 3] {
   })
 }
 
-/// `|MC − chf price| < 4·se + bias` at each strike, `bias` the simulator's stated allowance.
-fn assert_within_error_bars(what: &str, terminal: &[f64], model: &RoughHeston, bias: f64) {
-  for ((mean, se), k) in estimates(terminal).into_iter().zip(STRIKES) {
+fn assert_within_error_bars(what: &str, terminal: &[f64], model: &RoughHeston, deltas: [f64; 3]) {
+  for ((mean, se), k) in estimates(terminal, deltas).into_iter().zip(STRIKES) {
     let want = model.price_call(1.0, k, 0.0, 0.0, TAU);
-    let bound = 4.0 * se + bias;
+    let bound = 4.0 * se;
     assert!(
       (mean - want).abs() < bound,
       "{what} at {k}: {mean} ± {se} vs {want}"
@@ -53,12 +51,10 @@ fn assert_within_error_bars(what: &str, terminal: &[f64], model: &RoughHeston, b
   }
 }
 
-/// A smoke test: `RlHeston`'s lift under-weights the kernel's newest cell, a weak error of the
-/// process (2.6e-4 at `k = 1.1` on 257 points), so 6e-4 is a measured allowance, not a derived one.
+/// The forward has mean one. A fixed Black delta removes its sampling noise at each strike.
 #[test]
 fn rl_heston_paths_price_as_the_adams_characteristic_function() {
   const POINTS: usize = 257;
-  const EULER_BIAS: f64 = 6e-4;
   let model = RoughHeston::new(P, RoughHestonCf::Adams { steps: 100 });
   let seed = Deterministic::new(20_261_123);
   let process = RlHeston::new(
@@ -76,7 +72,9 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
     seed,
   );
   let terminal = process.sample_map(2 * PATHS, |[s, _]| s[POINTS - 1]);
-  assert_within_error_bars("RlHeston", &terminal, &model, EULER_BIAS);
+  let total_vol = (P.theta * TAU).sqrt();
+  let deltas = STRIKES.map(|k| norm_cdf(-k.ln() / total_vol + 0.5 * total_vol));
+  assert_within_error_bars("RlHeston", &terminal, &model, deltas);
 }
 
 /// Abi Jaber's (3.3) and his scheme (C.3)–(C.4) with a log-Euler spot, one path's terminal spot.
@@ -151,5 +149,5 @@ fn the_lifted_scheme_s_paths_price_as_the_lifted_characteristic_function() {
     scheme.terminal(&normals)
   });
   let terminal = terminal.collect::<Vec<_>>();
-  assert_within_error_bars("lifted scheme", &terminal, &model, 0.0);
+  assert_within_error_bars("lifted scheme", &terminal, &model, [0.0; 3]);
 }

@@ -4,6 +4,21 @@ use super::*;
 pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
   let heston = |rho, pow_v| (0.03, 2.0, 0.04, 0.3, rho, pow_v);
   let (mu, kappa, theta, sigma, rho, pow_v) = heston(-0.7, 0.5);
+  let rough = crate::rough::RlHeston::new(
+    0.3_f32,
+    100.0,
+    0.04,
+    2.0,
+    0.04,
+    0.3,
+    -0.6,
+    0.03,
+    N,
+    None,
+    None,
+    Deterministic::new(1),
+  );
+  let lift = rough.lift_spec().unwrap();
   vec![
     SystemProbe {
       spec: EulerSpec::CheyetteLocalVol { kappa: 0.5 },
@@ -204,15 +219,16 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::RiemannLiouvilleHeston {
-        mu: 0.03,
-        kappa: 2.0,
-        theta: 0.04,
-        nu: 0.3,
-        rho: -0.6,
-      },
-      x0: [100.0, 0.04],
-      lift: Some(probe_lift(1.0 / (N - 1) as f32)),
+      spec: rough.euler_spec(),
+      x0: [rough.s0, rough.v0],
+      lift: Some(ProbeLift {
+        decay: lift.decay.to_vec(),
+        weight: lift.weight.to_vec(),
+        drift_scale: lift.drift_scale.to_vec(),
+        db: lift.drift_boundary,
+        fb: lift.diffusion_boundary,
+        x0: lift.x0,
+      }),
       program: None,
     },
     SystemProbe {

@@ -16,10 +16,12 @@ The fixture contains 1,748 cases and 2,476,012 bytes from the Euler kernels in
 `MathMode::Fast` (relaxed math, fast fp32 functions, fast contraction). Its
 `.meta` sibling records revision, metal-oxide version, the artifact's
 `kernels.metallib` hash, GPU, operating system, Xcode/SDK and math mode.
-Classic Metal and Metal 4 produce identical bytes. Fast contraction lets
-the GPU compiler group multiplies and adds from each kernel's structure, so a
-kernel change can move final bits; record a new fixture only after the family
-law and edge tests pass.
+The current recording was replayed on classic Metal. Fast math can change
+the last bits across GPU models and compiler versions. To isolate a kernel
+change, record both revisions on the same device with the same toolchain.
+On the Apple Paravirtual device, the two recordings differed only in the
+13 Riemann–Liouville Heston cases. All 1,735 other cases matched exactly.
+Record a new fixture only after the family law and edge tests pass.
 
 To record a new fixture with all other GPU work stopped:
 
@@ -40,7 +42,7 @@ cargo test -p stochastic-rs-stochastic --features metal --lib --locked \
   euler::family_parity::migration::euler_paths_match_recording -- --ignored --exact --test-threads=1
 ```
 
-Repeat with `METAL_OXIDE_BACKEND=metal4`. These cases exercise the Euler frame
-with Philox-4x32-10 noise. Fractional increment handoff, actual process seed
+On a Metal 4 GPU, repeat with `METAL_OXIDE_BACKEND=metal4`. These cases exercise
+the Euler frame with Philox-4x32-10 noise. Fractional increment handoff, actual process seed
 advancement, all twelve jump laws, and the 512-term live-series correction need
 their dedicated tests.

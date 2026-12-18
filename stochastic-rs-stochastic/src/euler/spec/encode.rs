@@ -596,9 +596,12 @@ impl<T: FloatExt> EulerSpec<T> {
         theta,
         nu,
         rho,
+        cell_mean,
+        correlation,
+        bridge,
       } => (
         Family::RiemannLiouvilleHeston.code(),
-        pad([mu, kappa, theta, nu, rho]),
+        pad([mu, kappa, theta, nu, rho, cell_mean, correlation, bridge]),
       ),
       EulerSpec::RiemannLiouvilleOu { kappa, mu, nu } => {
         (Family::RiemannLiouvilleOu.code(), pad([kappa, mu, nu]))

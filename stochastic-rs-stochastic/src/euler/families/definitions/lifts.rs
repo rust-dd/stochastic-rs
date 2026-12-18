@@ -37,21 +37,36 @@ macro_rules! euler_lifts {
     report { s, b }
     lift { drift (lit(0.0)) diffusion (lit(1.0)) shock (dz) },
 
-  /// Rough Heston: a square-root variance through a rough kernel's Markov lift, its shock
-  /// correlated with the Euler spot's by `rho`. The state holds the raw variance, reported clamped.
-  97 => RiemannLiouvilleHeston { mu, kappa, theta, nu, rho }
-    state (s, v)
-    noise (ds, dq)
+  /// Rough Heston with a hybrid lift and Andersen's QE draw. The third slot carries the
+  /// corrected increment. The exponential branch replaces the cell normal by an independent draw.
+  97 => RiemannLiouvilleHeston { mu, kappa, theta, nu, rho, cell_mean, correlation, bridge }
+    state (s, v, previous)
+    noise (ds, dq, db)
     step {
-      s + mu * s * $dt + s * sqrt(positive(v)) * ds,
-      $lv
+      bind root = sqrt(positive(v));
+      bind dv = rho * ds + sqrt(positive(negate(rho * rho - lit(1.0)))) * dq;
+      bind drift = kappa * (theta - v) * $dt;
+      bind mean = positive($lv + cell_mean * drift);
+      bind z = (correlation * dv + bridge * db) / sqrt($dt);
+      bind sd = pick(less(lit(0.0), mean), nu * root * cell_mean * sqrt($dt) / correlation, lit(0.0));
+      bind ratio = sd / pick(less(lit(0.0), mean), mean, lit(1.0));
+      bind psi = ratio * ratio;
+      bind quadratic = leq(psi, lit(1.5));
+      bind r = pick(quadratic, ratio, lit(0.0));
+      bind a = r * lit(0.5) / (sqrt(negate(r * r * lit(0.5) - lit(1.0))) + lit(1.0));
+      bind b = sqrt(negate(a * a * lit(2.0) - lit(1.0)));
+      bind delta = a * (z * z - lit(1.0)) + (b - lit(1.0)) * z;
+      bind mass = recip(psi + lit(1.0)) * lit(2.0);
+      bind threshold = max(mass, $u);
+      bind tail = pick(less($u, mass), positive(mean * ln(threshold / $u) / threshold), lit(0.0));
+      bind change = pick(quadratic, delta, (tail - mean) / pick(quadratic, lit(1.0), sd) - z);
+      bind adjustment = sqrt($dt) * correlation * change;
+      s + mu * s * $dt + s * root * (ds + rho * adjustment),
+      pick(quadratic, positive(mean + sd * (z + delta)), tail),
+      drift + nu * root * (dv + adjustment)
     }
-    report { s, positive(v) }
-    lift {
-      drift (kappa * (theta - positive(v)))
-      diffusion (nu * sqrt(positive(v)))
-      shock (rho * ds + sqrt(negate(rho * rho - lit(1.0))) * dq)
-    },
+    report { s, v }
+    lift { drift (previous) diffusion (lit(0.0)) shock (lit(0.0)) },
 
   /// A diffusion with additive compound-Poisson jumps, `x + drift dt + sigma dW + J`. Merton, Kou
   /// and the Lévy diffusion step it, differing in the per-step drift (compensated or `gamma dt`).

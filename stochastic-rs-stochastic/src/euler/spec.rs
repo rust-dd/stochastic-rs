@@ -500,14 +500,16 @@ pub enum EulerSpec<T: FloatExt> {
   /// Black-Scholes under Riemann-Liouville fBm in closed form, the
   /// deterministic exponent tabulated as the curve `ct`.
   RiemannLiouvilleBlackScholes { s0: T, sigma: T },
-  /// The rough Heston model: the variance under the launch's Markov lift, the
-  /// spot by Euler, the two shocks correlated by `rho`.
+  /// Rough Heston with hybrid history and a joint quadratic-exponential step.
   RiemannLiouvilleHeston {
     mu: T,
     kappa: T,
     theta: T,
     nu: T,
     rho: T,
+    cell_mean: T,
+    correlation: T,
+    bridge: T,
   },
   /// A diffusion with additive compound-Poisson jumps, the drift handed over
   /// already compensated and multiplied by `dt`.
