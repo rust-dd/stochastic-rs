@@ -1,7 +1,8 @@
 //! The error policy at its edge cases: NaN for an evaluation outside its domain, a named panic for
 //! a broken precondition, never a plausible sentinel.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
+use jiff::civil::date;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::array;
@@ -407,10 +408,6 @@ fn no_quote_is_an_insufficient_data_error() {
   ));
 }
 
-fn date(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
-
 #[test]
 fn a_cds_quote_outside_its_domain_is_an_invalid_quote_at_its_index_not_a_panic() {
   let (now, year_ago) = (date(2026, 6, 20), date(2025, 6, 20));
@@ -469,7 +466,7 @@ fn a_default_recovery_of_one_is_a_precondition() {
   let _ = bootstrap_hazard(valuation, valuation, &quotes, 1.0, &flat_curve(), dcc);
 }
 
-fn vanilla_cds(recovery: f64, effective: NaiveDate, maturity: NaiveDate) -> CreditDefaultSwap<f64> {
+fn vanilla_cds(recovery: f64, effective: Date, maturity: Date) -> CreditDefaultSwap<f64> {
   let (frequency, dcc) = (Frequency::Quarterly, DayCountConvention::Actual360);
   CreditDefaultSwap::vanilla(
     CdsPosition::Buyer,

@@ -1,7 +1,7 @@
 //! Curves and the instruments read off them: tenor-keyed forecast curves, `npv` beside `valuation`,
 //! one bootstrap entry and the flat zero rate below a curve's first pillar.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::Array1;
 use ndarray::array;
 use stochastic_rs_quant::QuantError;
@@ -33,10 +33,6 @@ use stochastic_rs_quant::instruments::ForwardRateAgreement;
 use stochastic_rs_quant::instruments::fra::FraPosition;
 use stochastic_rs_quant::instruments::money_market::DepositValuation;
 use stochastic_rs_quant::instruments::option::cms::hagan_linear_tsr_convexity_adjustment;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat(rate: f64) -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(

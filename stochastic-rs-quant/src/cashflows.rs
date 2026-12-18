@@ -74,7 +74,7 @@ pub trait RateIndex<T: RealExt>: Clone + Send + Sync {
   fn forward_rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: chrono::NaiveDate,
+    valuation_date: jiff::civil::Date,
     discount_day_count: DayCountConvention,
     period: &AccrualPeriod<T>,
   ) -> T;

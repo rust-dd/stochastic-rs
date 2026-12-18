@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -9,8 +9,8 @@ use crate::credit::index::IndexName;
 use crate::credit::tranche::CdoTranche;
 use crate::credit::tranche::PoolName;
 
-fn parse_date(s: &str) -> PyResult<NaiveDate> {
-  NaiveDate::parse_from_str(s, "%Y-%m-%d")
+fn parse_date(s: &str) -> PyResult<Date> {
+  Date::strptime("%Y-%m-%d", s)
     .map_err(|e| PyValueError::new_err(format!("date '{s}' must be YYYY-MM-DD: {e}")))
 }
 

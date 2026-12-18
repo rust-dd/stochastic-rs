@@ -1,6 +1,6 @@
 //! Fixed-rate amortizing bonds on an explicit outstanding-notional schedule.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::accrued_interest_for_deterministic_leg;
 use super::shared::bond_analytics_from_dirty_price;
@@ -102,7 +102,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -110,7 +110,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   }
 
   /// Coupon accrued from the last coupon date to `settlement_date`.
-  pub fn accrued_interest(&self, settlement_date: NaiveDate) -> T {
+  pub fn accrued_interest(&self, settlement_date: Date) -> T {
     accrued_interest_for_deterministic_leg(&self.leg, settlement_date)
   }
 
@@ -118,7 +118,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// curve price is not positive and finite or no yield in the search bracket reproduces it.
   pub fn analytics_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     yield_day_count: DayCountConvention,
@@ -138,7 +138,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// Price using a constant continuously-compounded Z-spread over the discount curve.
   pub fn dirty_price_from_z_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     z_spread: T,
@@ -156,7 +156,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// no spread in the expanded search bracket reproduces it.
   pub fn z_spread_from_dirty_price(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     market_dirty_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),

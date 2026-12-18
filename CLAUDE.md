@@ -24,7 +24,7 @@ The umbrella crate `stochastic-rs` keeps the existing public API
 transparent to users.
 
 The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and
-`chrono` (as `stochastic_rs::ndarray` and so on) because callers build and pass
+`jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass
 their types; use these paths or depend on the same versions. A
 semver-incompatible release of any of these five crates (for a 0.x crate, a
 minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`.

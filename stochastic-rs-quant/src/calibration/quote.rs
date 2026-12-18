@@ -1,6 +1,6 @@
 //! The one vanilla option quote the calibrators and the implied-vol surface take.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::OptionType;
 use crate::QuantError;
@@ -35,8 +35,8 @@ impl OptionQuote {
     strike: f64,
     price: f64,
     option_type: OptionType,
-    eval: NaiveDate,
-    expiry: NaiveDate,
+    eval: Date,
+    expiry: Date,
     dcc: DayCountConvention,
   ) -> Self {
     Self::new(strike, dcc.year_fraction(eval, expiry), price, option_type)
@@ -154,8 +154,8 @@ mod tests {
 
   #[test]
   fn from_dates_reads_the_day_count() {
-    let eval = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-    let expiry = NaiveDate::from_ymd_opt(2026, 7, 3).unwrap();
+    let eval = Date::constant(2026, 1, 2);
+    let expiry = Date::constant(2026, 7, 3);
     let quote = OptionQuote::from_dates(
       100.0,
       4.0,

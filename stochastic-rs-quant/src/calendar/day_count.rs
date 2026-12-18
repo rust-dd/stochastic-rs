@@ -2,8 +2,7 @@
 //!
 //! Reference: ISDA 2006 Definitions, Section 4.16
 
-use chrono::Datelike;
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::holiday::Calendar;
 use super::holiday::HolidayCalendar;
@@ -73,14 +72,14 @@ impl std::fmt::Display for DayCountConvention {
 
 impl DayCountConvention {
   /// Year fraction between two dates; NaN for `ActualActualIcma`, which needs a reference period.
-  pub fn year_fraction<T: RealExt>(&self, d1: NaiveDate, d2: NaiveDate) -> T {
+  pub fn year_fraction<T: RealExt>(&self, d1: Date, d2: Date) -> T {
     match self {
       Self::Actual360 => {
-        let days = (d2 - d1).num_days() as f64;
+        let days = (d2 - d1).get_days() as f64;
         T::from_f64_fast(days / 360.0)
       }
       Self::Actual365Fixed => {
-        let days = (d2 - d1).num_days() as f64;
+        let days = (d2 - d1).get_days() as f64;
         T::from_f64_fast(days / 365.0)
       }
       Self::Thirty360 => {
@@ -102,7 +101,7 @@ impl DayCountConvention {
         T::from_f64_fast(bus / 252.0)
       }
       Self::Actual364 => {
-        let days = (d2 - d1).num_days() as f64;
+        let days = (d2 - d1).get_days() as f64;
         T::from_f64_fast(days / 364.0)
       }
       Self::NoLeap365 => {
@@ -110,7 +109,7 @@ impl DayCountConvention {
         T::from_f64_fast(days / 365.0)
       }
       Self::Actual365Leap => {
-        let days = (d2 - d1).num_days() as f64;
+        let days = (d2 - d1).get_days() as f64;
         let denom = if period_contains_feb29(d1, d2) {
           366.0
         } else {
@@ -125,22 +124,22 @@ impl DayCountConvention {
   /// ICMA year fraction $(d_2 - d_1) / (f\\,(r_2 - r_1))$ of a period inside the reference period
   /// $r_1 \to r_2$ paying $f$ coupons a year; NaN unless `reference_end > reference_start`.
   pub fn year_fraction_icma<T: RealExt>(
-    d1: NaiveDate,
-    d2: NaiveDate,
-    reference_start: NaiveDate,
-    reference_end: NaiveDate,
+    d1: Date,
+    d2: Date,
+    reference_start: Date,
+    reference_end: Date,
     frequency: Frequency,
   ) -> T {
     if reference_end <= reference_start {
       return T::nan();
     }
-    let calc_days = (d2 - d1).num_days() as f64;
-    let ref_days = (reference_end - reference_start).num_days() as f64;
+    let calc_days = (d2 - d1).get_days() as f64;
+    let ref_days = (reference_end - reference_start).get_days() as f64;
     T::from_f64_fast(calc_days / (frequency.periods_per_year() as f64 * ref_days))
   }
 
   /// Compute the day count (numerator) between two dates.
-  pub fn day_count(&self, d1: NaiveDate, d2: NaiveDate) -> i64 {
+  pub fn day_count(&self, d1: Date, d2: Date) -> i64 {
     match self {
       Self::Actual360
       | Self::Actual365Fixed
@@ -148,7 +147,7 @@ impl DayCountConvention {
       | Self::ActualActualAfb
       | Self::Actual364
       | Self::Actual365Leap
-      | Self::ActualActualIcma => (d2 - d1).num_days(),
+      | Self::ActualActualIcma => i64::from((d2 - d1).get_days()),
       Self::Thirty360 => thirty360_usa(d1, d2),
       Self::Thirty360European => thirty360_european(d1, d2),
       Self::Thirty360EuropeanIsda => thirty360_european_isda(d1, d2),
@@ -158,7 +157,7 @@ impl DayCountConvention {
   }
 }
 
-fn thirty360_usa(d1: NaiveDate, d2: NaiveDate) -> i64 {
+fn thirty360_usa(d1: Date, d2: Date) -> i64 {
   let (y1, m1) = (d1.year() as i64, d1.month() as i64);
   let (y2, m2) = (d2.year() as i64, d2.month() as i64);
   let mut dd1 = d1.day() as i64;
@@ -173,7 +172,7 @@ fn thirty360_usa(d1: NaiveDate, d2: NaiveDate) -> i64 {
   360 * (y2 - y1) + 30 * (m2 - m1) + (dd2 - dd1)
 }
 
-fn thirty360_european(d1: NaiveDate, d2: NaiveDate) -> i64 {
+fn thirty360_european(d1: Date, d2: Date) -> i64 {
   let (y1, m1) = (d1.year() as i64, d1.month() as i64);
   let (y2, m2) = (d2.year() as i64, d2.month() as i64);
   let dd1 = (d1.day() as i64).min(30);
@@ -183,7 +182,7 @@ fn thirty360_european(d1: NaiveDate, d2: NaiveDate) -> i64 {
 
 /// 30E/360 ISDA: like 30E/360 but the EOM-Feb (28 or 29) day is treated as 30
 /// for non-terminal dates only. ISDA Definitions 2006 §4.16(h).
-fn thirty360_european_isda(d1: NaiveDate, d2: NaiveDate) -> i64 {
+fn thirty360_european_isda(d1: Date, d2: Date) -> i64 {
   // February's last day becomes 30 as a start only, so a same-day count would be −2 without this.
   if d1 == d2 {
     return 0;
@@ -201,7 +200,7 @@ fn thirty360_european_isda(d1: NaiveDate, d2: NaiveDate) -> i64 {
   }
   // The ISDA twist on 30E/360: February's last day becomes 30 for `d1` only; `d2` keeps its
   // actual day when it is the end date.
-  if d1.month() == 2 && (dd1 == 28 + i64::from(is_leap_year(d1.year()))) {
+  if d1.month() == 2 && (dd1 == 28 + i64::from(d1.in_leap_year())) {
     dd1 = 30;
   }
   360 * (y2 - y1) + 30 * (m2 - m1) + (dd2 - dd1)
@@ -209,7 +208,7 @@ fn thirty360_european_isda(d1: NaiveDate, d2: NaiveDate) -> i64 {
 
 /// Actual/Actual AFB year fraction: 366 if a Feb-29 falls strictly inside
 /// `(d1, d2]`, else 365. AFB Master Agreement (1999) §6.
-fn actual_actual_afb(d1: NaiveDate, d2: NaiveDate) -> f64 {
+fn actual_actual_afb(d1: Date, d2: Date) -> f64 {
   if d1 == d2 {
     return 0.0;
   }
@@ -218,10 +217,10 @@ fn actual_actual_afb(d1: NaiveDate, d2: NaiveDate) -> f64 {
   } else {
     (d2, d1, -1.0)
   };
-  let days = (end - start).num_days() as f64;
+  let days = (end - start).get_days() as f64;
   let mut has_feb29 = false;
   for y in start.year()..=end.year() {
-    if let Some(feb29) = NaiveDate::from_ymd_opt(y, 2, 29)
+    if let Ok(feb29) = Date::new(y, 2, 29)
       && feb29 > start
       && feb29 <= end
     {
@@ -235,14 +234,14 @@ fn actual_actual_afb(d1: NaiveDate, d2: NaiveDate) -> f64 {
 
 /// NL/365 actual day count: actual days between `d1` and `d2`, excluding any
 /// Feb-29 strictly inside the interval.
-fn no_leap_day_count(d1: NaiveDate, d2: NaiveDate) -> i64 {
+fn no_leap_day_count(d1: Date, d2: Date) -> i64 {
   if d1 == d2 {
     return 0;
   }
   let (start, end, sign) = if d1 < d2 { (d1, d2, 1) } else { (d2, d1, -1) };
-  let mut days = (end - start).num_days();
+  let mut days = i64::from((end - start).get_days());
   for y in start.year()..=end.year() {
-    if let Some(feb29) = NaiveDate::from_ymd_opt(y, 2, 29)
+    if let Ok(feb29) = Date::new(y, 2, 29)
       && feb29 > start
       && feb29 <= end
     {
@@ -252,7 +251,7 @@ fn no_leap_day_count(d1: NaiveDate, d2: NaiveDate) -> i64 {
   sign * days
 }
 
-fn actual_actual_isda(d1: NaiveDate, d2: NaiveDate) -> f64 {
+fn actual_actual_isda(d1: Date, d2: Date) -> f64 {
   if d1 == d2 {
     return 0.0;
   }
@@ -260,18 +259,15 @@ fn actual_actual_isda(d1: NaiveDate, d2: NaiveDate) -> f64 {
   let y2 = d2.year();
 
   if y1 == y2 {
-    let days = (d2 - d1).num_days() as f64;
-    let denom = if is_leap_year(y1) { 366.0 } else { 365.0 };
+    let days = (d2 - d1).get_days() as f64;
+    let denom = f64::from(d1.days_in_year());
     return days / denom;
   }
 
-  let end_of_y1 = NaiveDate::from_ymd_opt(y1 + 1, 1, 1).unwrap();
-  let days_first = (end_of_y1 - d1).num_days() as f64;
-  let denom_first = if is_leap_year(y1) { 366.0 } else { 365.0 };
-
-  let start_of_y2 = NaiveDate::from_ymd_opt(y2, 1, 1).unwrap();
-  let days_last = (d2 - start_of_y2).num_days() as f64;
-  let denom_last = if is_leap_year(y2) { 366.0 } else { 365.0 };
+  let days_first = f64::from(d1.days_in_year() - d1.day_of_year() + 1);
+  let denom_first = f64::from(d1.days_in_year());
+  let days_last = f64::from(d2.day_of_year() - 1);
+  let denom_last = f64::from(d2.days_in_year());
 
   let full_years = (y2 - y1 - 1) as f64;
 
@@ -283,19 +279,19 @@ pub use super::date_math::is_leap_year;
 
 /// Day count between `d1` and `d2` under `dcc`: [`DayCountConvention::day_count`] as a free
 /// function.
-pub fn days_between(d1: NaiveDate, d2: NaiveDate, dcc: DayCountConvention) -> i64 {
+pub fn days_between(d1: Date, d2: Date, dcc: DayCountConvention) -> i64 {
   dcc.day_count(d1, d2)
 }
 
 /// True when `d1 < d2` and a February 29 strictly inside `(d1, d2]` exists
 /// in any year traversed by the period. Used by [`DayCountConvention::Actual365Leap`].
-fn period_contains_feb29(d1: NaiveDate, d2: NaiveDate) -> bool {
+fn period_contains_feb29(d1: Date, d2: Date) -> bool {
   if d1 == d2 {
     return false;
   }
   let (start, end) = if d1 < d2 { (d1, d2) } else { (d2, d1) };
   for y in start.year()..=end.year() {
-    if let Some(feb29) = NaiveDate::from_ymd_opt(y, 2, 29)
+    if let Ok(feb29) = Date::new(y, 2, 29)
       && feb29 > start
       && feb29 <= end
     {
@@ -307,7 +303,7 @@ fn period_contains_feb29(d1: NaiveDate, d2: NaiveDate) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use super::*;
 
@@ -315,16 +311,25 @@ mod tests {
   #[test]
   fn thirty360_european_isda_counts_no_days_from_a_date_to_itself() {
     for (year, month, day) in [(2025, 2, 28), (2024, 2, 29), (2025, 3, 31), (2025, 6, 15)] {
-      let date = NaiveDate::from_ymd_opt(year, month, day).unwrap();
+      let date = Date::new(year, month, day).unwrap();
       let isda = DayCountConvention::Thirty360EuropeanIsda;
       assert_eq!(isda.year_fraction::<f64>(date, date), 0.0, "{date}");
     }
   }
 
   #[test]
+  fn isda_can_count_backwards_from_the_last_civil_day() {
+    let start = Date::constant(9998, 12, 31);
+    let isda = DayCountConvention::ActualActualIsda;
+    let fraction = isda.year_fraction::<f64>(Date::MAX, start);
+    assert!((fraction + 1.0).abs() <= f64::EPSILON);
+    assert_eq!(isda.day_count(Date::MAX, start), -365);
+  }
+
+  #[test]
   fn act365_full_year() {
-    let d1 = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+    let d1 = Date::constant(2024, 1, 1);
+    let d2 = Date::constant(2025, 1, 1);
     let yf: f64 = DayCountConvention::Actual365Fixed.year_fraction(d1, d2);
     // 366 days (2024 is a leap year) / 365 = 1.0027397...
     assert!((yf - 366.0 / 365.0).abs() < 1e-12);
@@ -332,8 +337,8 @@ mod tests {
 
   #[test]
   fn act360_full_year() {
-    let d1 = NaiveDate::from_ymd_opt(2023, 1, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+    let d1 = Date::constant(2023, 1, 1);
+    let d2 = Date::constant(2024, 1, 1);
     let yf: f64 = DayCountConvention::Actual360.year_fraction(d1, d2);
     // 365 days / 360
     assert!((yf - 365.0 / 360.0).abs() < 1e-12);
@@ -341,8 +346,8 @@ mod tests {
 
   #[test]
   fn thirty360_full_year() {
-    let d1 = NaiveDate::from_ymd_opt(2023, 1, 15).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
+    let d1 = Date::constant(2023, 1, 15);
+    let d2 = Date::constant(2024, 1, 15);
     let yf: f64 = DayCountConvention::Thirty360.year_fraction(d1, d2);
     assert!((yf - 1.0).abs() < 1e-12);
   }
@@ -363,8 +368,8 @@ mod tests {
 
   #[test]
   fn act365l_period_containing_feb29_uses_366_denominator() {
-    let d1 = NaiveDate::from_ymd_opt(2023, 12, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2024, 12, 1).unwrap();
+    let d1 = Date::constant(2023, 12, 1);
+    let d2 = Date::constant(2024, 12, 1);
     // 366 actual days, Feb 29 2024 inside the period → denom 366.
     let yf: f64 = DayCountConvention::Actual365Leap.year_fraction(d1, d2);
     assert!((yf - 1.0).abs() < 1e-12, "got {yf}");
@@ -372,17 +377,17 @@ mod tests {
 
   #[test]
   fn act365l_period_without_feb29_uses_365_denominator() {
-    let d1 = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap();
-    let actual_days = (d2 - d1).num_days() as f64;
+    let d1 = Date::constant(2025, 2, 1);
+    let d2 = Date::constant(2025, 12, 1);
+    let actual_days = (d2 - d1).get_days() as f64;
     let yf: f64 = DayCountConvention::Actual365Leap.year_fraction(d1, d2);
     assert!((yf - actual_days / 365.0).abs() < 1e-12, "got {yf}");
   }
 
   #[test]
   fn days_between_matches_dcc_day_count() {
-    let d1 = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2024, 4, 15).unwrap();
+    let d1 = Date::constant(2024, 1, 15);
+    let d2 = Date::constant(2024, 4, 15);
     for dcc in [
       DayCountConvention::Actual360,
       DayCountConvention::Actual365Fixed,
@@ -395,8 +400,8 @@ mod tests {
 
   #[test]
   fn act365l_feb28_in_non_leap_year_uses_365_not_366() {
-    let d1 = NaiveDate::from_ymd_opt(2023, 1, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2023, 3, 1).unwrap();
+    let d1 = Date::constant(2023, 1, 1);
+    let d2 = Date::constant(2023, 3, 1);
     // 2023 is not a leap year; period contains Feb 1 through Feb 28 but no
     // Feb 29 → denominator 365.
     let yf: f64 = DayCountConvention::Actual365Leap.year_fraction(d1, d2);
@@ -406,8 +411,8 @@ mod tests {
 
   #[test]
   fn icma_full_coupon_period_is_exact_inverse_of_frequency() {
-    let r1 = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    let r2 = NaiveDate::from_ymd_opt(2024, 7, 15).unwrap();
+    let r1 = Date::constant(2024, 1, 15);
+    let r2 = Date::constant(2024, 7, 15);
     // Calculation = reference, semi-annual ⇒ τ = 1 / (2 · 1) = 0.5 exactly.
     let yf: f64 = DayCountConvention::year_fraction_icma(r1, r2, r1, r2, Frequency::SemiAnnual);
     assert!((yf - 0.5).abs() < 1e-15, "got {yf}");
@@ -415,28 +420,28 @@ mod tests {
 
   #[test]
   fn icma_partial_period_scales_linearly() {
-    let r1 = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-    let r2 = NaiveDate::from_ymd_opt(2024, 7, 1).unwrap();
+    let r1 = Date::constant(2024, 1, 1);
+    let r2 = Date::constant(2024, 7, 1);
     let d1 = r1;
-    let d2 = NaiveDate::from_ymd_opt(2024, 4, 1).unwrap();
+    let d2 = Date::constant(2024, 4, 1);
     // 91 calc days / (2 · 182 ref days) = 91 / 364 = 0.25.
     let yf: f64 = DayCountConvention::year_fraction_icma(d1, d2, r1, r2, Frequency::SemiAnnual);
-    let expected = (d2 - d1).num_days() as f64 / (2.0 * (r2 - r1).num_days() as f64);
+    let expected = (d2 - d1).get_days() as f64 / (2.0 * (r2 - r1).get_days() as f64);
     assert!((yf - expected).abs() < 1e-15, "got {yf}");
   }
 
   #[test]
   fn icma_quarterly_full_period_recovers_quarter_year() {
-    let r1 = NaiveDate::from_ymd_opt(2024, 3, 31).unwrap();
-    let r2 = NaiveDate::from_ymd_opt(2024, 6, 30).unwrap();
+    let r1 = Date::constant(2024, 3, 31);
+    let r2 = Date::constant(2024, 6, 30);
     let yf: f64 = DayCountConvention::year_fraction_icma(r1, r2, r1, r2, Frequency::Quarterly);
     assert!((yf - 0.25).abs() < 1e-15, "got {yf}");
   }
 
   #[test]
   fn icma_without_a_reference_period_is_nan() {
-    let d1 = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+    let d1 = Date::constant(2024, 1, 1);
+    let d2 = Date::constant(2025, 1, 1);
     assert!(
       DayCountConvention::ActualActualIcma
         .year_fraction::<f64>(d1, d2)

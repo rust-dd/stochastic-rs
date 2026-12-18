@@ -28,11 +28,11 @@ viz = ["dep:plotly"]
 
 [dependencies]
 basin = { workspace = true, features = ["ndarray_v0_17"] }
-chrono = { workspace = true }
 faer = { workspace = true }
 faer-ext = { workspace = true }
 gauss-quad = { workspace = true }
 implied-vol = { workspace = true }
+jiff = { workspace = true }
 log = { workspace = true }
 ndarray = { workspace = true }
 ndrustfft = { workspace = true }

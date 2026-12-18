@@ -1,6 +1,6 @@
 //! Query limits: NaN outside a pricer's domain and the payoff at `tau = 0`, never a sentinel.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 use stochastic_rs_quant::CallPut;
 use stochastic_rs_quant::OptionType;
@@ -547,15 +547,11 @@ fn a_rate_helper_at_a_non_finite_maturity_is_an_invalid_quote_at_its_own_index()
   struct Pillar(f64, bool);
 
   impl RateHelper<f64> for Pillar {
-    fn maturity(&self, _: NaiveDate, _: DayCountConvention) -> f64 {
+    fn maturity(&self, _: Date, _: DayCountConvention) -> f64 {
       self.0
     }
 
-    fn to_instrument(
-      &self,
-      _: NaiveDate,
-      _: DayCountConvention,
-    ) -> Option<BootstrapInstrument<f64>> {
+    fn to_instrument(&self, _: Date, _: DayCountConvention) -> Option<BootstrapInstrument<f64>> {
       self.1.then_some(BootstrapInstrument::Deposit {
         maturity: self.0,
         rate: 0.03,
@@ -563,7 +559,7 @@ fn a_rate_helper_at_a_non_finite_maturity_is_an_invalid_quote_at_its_own_index()
     }
   }
 
-  let date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+  let date = Date::constant(2026, 1, 2);
   let (unquoted, short, broken) = (
     Pillar(0.25, false),
     Pillar(0.5, true),

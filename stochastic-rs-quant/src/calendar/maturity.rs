@@ -1,6 +1,6 @@
 //! An instrument's maturity: a year fraction, or a date pair a day count resolves.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::DayCountConvention;
 
@@ -12,9 +12,9 @@ pub enum Maturity {
   /// Year fraction computed from an evaluation and an expiry date.
   Dates {
     /// Date from which the year fraction is measured.
-    eval: NaiveDate,
+    eval: Date,
     /// Last date on which the contract can be exercised.
-    expiry: NaiveDate,
+    expiry: Date,
   },
 }
 

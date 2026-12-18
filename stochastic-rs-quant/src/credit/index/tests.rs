@@ -1,7 +1,7 @@
 //! Index identities: a homogeneous index is its single name, the fair spread
 //! is bracketed by the names', and the ISDA upfront is zero at the coupon.
 
-use chrono::NaiveDate;
+use jiff::civil::date;
 use ndarray::Array1;
 
 use super::*;
@@ -14,10 +14,6 @@ fn discount() -> DiscountCurve<f64> {
     Array1::from_vec(vec![0.03; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   )
-}
-
-fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
 }
 
 #[test]

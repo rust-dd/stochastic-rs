@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use jiff::ToSpan;
+use jiff::civil::Date;
+use jiff::civil::date as d;
 use stochastic_rs_quant::QuantError;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calendar::Frequency;
@@ -49,21 +51,12 @@ const EVERY_METHOD: [InterpolationMethod; 4] = [
   InterpolationMethod::MonotoneConvex,
 ];
 
-fn d(year: i32, month: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(year, month, day).unwrap()
-}
-
 fn quote(rate: f64) -> Handle<dyn Quote<f64>> {
   Handle::new(Arc::new(SimpleQuote::new(rate)) as Arc<dyn Quote<f64>>)
 }
 
 /// The FRA's forward on `curve` read on the ACT/365F axis.
-fn forward(
-  curve: &DiscountCurve<f64>,
-  valuation: NaiveDate,
-  start: NaiveDate,
-  end: NaiveDate,
-) -> f64 {
+fn forward(curve: &DiscountCurve<f64>, valuation: Date, start: Date, end: Date) -> f64 {
   let index = IborIndex::new("EUR-6M", RateTenor::SixMonths, ACT360);
   let fra = ForwardRateAgreement::new(FraPosition::Long, 1.0, 0.03, start, end, ACT360, index);
   fra.valuation(valuation, AXIS, curve).forward_rate
@@ -270,10 +263,10 @@ fn a_futures_helper_starting_after_its_end_is_a_precondition() {
 /// `(D(t_s) − D(t_n)) / Σ αᵢ·D(tᵢ)`, the par rate of the swap from `start` to `maturity` on its
 /// unadjusted schedule, `df` the discount factor at a date.
 fn par_rate(
-  (start, maturity): (NaiveDate, NaiveDate),
+  (start, maturity): (Date, Date),
   frequency: Frequency,
   day_count: DayCountConvention,
-  df: impl Fn(NaiveDate) -> f64,
+  df: impl Fn(Date) -> f64,
 ) -> f64 {
   let dates = ScheduleBuilder::new(start, maturity)
     .frequency(frequency)
@@ -288,7 +281,7 @@ fn par_rate(
 
 fn fixed_leg(
   helper: &dyn RateHelper<f64>,
-  valuation: NaiveDate,
+  valuation: Date,
   axis: DayCountConvention,
 ) -> (Vec<f64>, Vec<f64>) {
   match helper.to_instrument(valuation, axis) {
@@ -307,7 +300,7 @@ fn fixed_leg(
 fn a_t2_swap_helper_starts_both_legs_at_settlement() {
   let valuation = d(2025, 1, 1);
   let (spot, end) = (d(2025, 1, 3), d(2025, 7, 3));
-  let known = |date: NaiveDate| (-0.03 * AXIS.year_fraction::<f64>(valuation, date)).exp();
+  let known = |date: Date| (-0.03 * AXIS.year_fraction::<f64>(valuation, date)).exp();
   let deposit_rate = (known(spot) / known(end) - 1.0) / ACT360.year_fraction::<f64>(spot, end);
   let deposit = DepositRateHelper::new(quote(deposit_rate), spot, end, ACT360);
   let swaps = [2, 5, 10].map(|years| {
@@ -432,7 +425,7 @@ fn a_swap_helper_settling_at_its_maturity_is_a_precondition() {
 #[test]
 fn helpers_starting_on_the_valuation_date_build_their_spot_instruments_curve() {
   let valuation = d(2025, 1, 1);
-  let m = |months| valuation + chrono::Months::new(months);
+  let m = |months: i32| valuation + months.months();
   let t = |date| AXIS.year_fraction::<f64>(valuation, date);
   let deposit = DepositRateHelper::new(quote(0.03), valuation, m(1), ACT360);
   let fras = [(1, 6, 0.032), (6, 12, 0.035)];

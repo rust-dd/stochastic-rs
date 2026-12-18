@@ -9,7 +9,7 @@
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §1.5
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §3
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::calendar::DayCountConvention;
 use crate::cashflows::CurveProvider;
@@ -45,12 +45,12 @@ pub struct ForwardRateAgreement<T: RealExt, I: RateIndex<T>> {
   /// Strike rate.
   pub strike: T,
   /// Start of the reference period (value date).
-  pub start: NaiveDate,
+  pub start: Date,
   /// End of the reference period.
-  pub end: NaiveDate,
+  pub end: Date,
   /// Payment date. Equal to `start` for FRA-discounted (ISDA) settlement,
   /// or `end` for non-discounted settlement.
-  pub payment: NaiveDate,
+  pub payment: Date,
   /// Day-count convention of the accrual factor $\alpha$; the forward accrues on the index's.
   pub day_count: DayCountConvention,
   /// Floating index producing the forecast rate.
@@ -78,8 +78,8 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
     position: FraPosition,
     notional: T,
     strike: T,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
     day_count: DayCountConvention,
     index: I,
   ) -> Self {
@@ -100,8 +100,8 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
     position: FraPosition,
     notional: T,
     strike: T,
-    start: NaiveDate,
-    end: NaiveDate,
+    start: Date,
+    end: Date,
     day_count: DayCountConvention,
     index: I,
   ) -> Self {
@@ -121,7 +121,7 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
   /// its start, its fixing being past.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> FraValuation<T> {
@@ -160,7 +160,7 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -172,7 +172,7 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
   /// Fair strike making the contract zero-NPV.
   pub fn par_rate(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -205,9 +205,9 @@ mod tests {
   #[test]
   fn zero_npv_at_par_rate() {
     let curve = flat_curve(0.03, 5.0);
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 2).unwrap();
-    let start = NaiveDate::from_ymd_opt(2025, 4, 2).unwrap();
-    let end = NaiveDate::from_ymd_opt(2025, 7, 2).unwrap();
+    let val_date = Date::constant(2025, 1, 2);
+    let start = Date::constant(2025, 4, 2);
+    let end = Date::constant(2025, 7, 2);
     let index = IborIndex::<f64>::new(
       "USD-LIBOR-3M",
       RateTenor::ThreeMonths,
@@ -244,9 +244,9 @@ mod tests {
   #[test]
   fn long_and_short_have_opposite_npv() {
     let curve = flat_curve(0.03, 5.0);
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 2).unwrap();
-    let start = NaiveDate::from_ymd_opt(2025, 4, 2).unwrap();
-    let end = NaiveDate::from_ymd_opt(2025, 7, 2).unwrap();
+    let val_date = Date::constant(2025, 1, 2);
+    let start = Date::constant(2025, 4, 2);
+    let end = Date::constant(2025, 7, 2);
     let index = IborIndex::<f64>::new(
       "USD-LIBOR-3M",
       RateTenor::ThreeMonths,

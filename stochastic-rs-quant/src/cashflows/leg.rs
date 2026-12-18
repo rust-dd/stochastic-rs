@@ -1,6 +1,6 @@
 //! Helpers that build fixed and floating coupon legs from a schedule.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::coupon::Cashflow;
 use super::coupon::CmsCoupon;
@@ -114,7 +114,7 @@ impl<T: RealExt> Leg<T> {
   }
 
   /// Append a notional redemption or any other deterministic payment.
-  pub fn with_redemption(mut self, payment_date: NaiveDate, amount: T) -> Self {
+  pub fn with_redemption(mut self, payment_date: Date, amount: T) -> Self {
     self.cashflows.push(Cashflow::Simple(SimpleCashflow {
       payment_date,
       amount,

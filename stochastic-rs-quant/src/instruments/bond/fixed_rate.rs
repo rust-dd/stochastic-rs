@@ -1,6 +1,6 @@
 //! Bullet fixed-rate bonds on a deterministic coupon leg.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::accrued_interest_for_deterministic_leg;
 use super::shared::bond_analytics_from_dirty_price;
@@ -78,7 +78,7 @@ impl<T: RealExt> FixedRateBond<T> {
   }
 
   /// Bond maturity date.
-  pub fn maturity_date(&self) -> NaiveDate {
+  pub fn maturity_date(&self) -> Date {
     self
       .leg
       .cashflows()
@@ -95,7 +95,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -103,14 +103,14 @@ impl<T: RealExt> FixedRateBond<T> {
   }
 
   /// Coupon accrued from the last coupon date to `settlement_date`.
-  pub fn accrued_interest(&self, settlement_date: NaiveDate) -> T {
+  pub fn accrued_interest(&self, settlement_date: Date) -> T {
     accrued_interest_for_deterministic_leg(&self.leg, settlement_date)
   }
 
   /// Dirty price under a yield-to-maturity assumption.
   pub fn dirty_price_from_yield(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -127,7 +127,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// Clean price under a yield-to-maturity assumption.
   pub fn clean_price_from_yield(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -144,7 +144,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// or no yield in the expanded search bracket reproduces it.
   pub fn yield_to_maturity_from_dirty_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     dirty_price: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -162,7 +162,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// is not positive and finite or no yield in the expanded search bracket reproduces it.
   pub fn yield_to_maturity_from_clean_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     clean_price: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -179,7 +179,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// finite (a matured bond, a yield outside the compounding's domain).
   pub fn macaulay_duration(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -197,7 +197,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// `yield_to_maturity` is not positive and finite.
   pub fn modified_duration(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -215,7 +215,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// not positive and finite.
   pub fn convexity(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -233,7 +233,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// curve price is not positive and finite or no yield in the search bracket reproduces it.
   pub fn analytics_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     yield_day_count: DayCountConvention,
@@ -254,7 +254,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// the dirty price is not positive and finite or no yield in the search bracket reproduces it.
   pub fn analytics_from_clean_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     clean_price: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -273,7 +273,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// Price using a constant continuously-compounded Z-spread over the discount curve.
   pub fn dirty_price_from_z_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     z_spread: T,
@@ -291,7 +291,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// no spread in the expanded search bracket reproduces it.
   pub fn z_spread_from_dirty_price(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     market_dirty_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -310,7 +310,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// not positive and finite or no spread in the expanded search bracket reproduces it.
   pub fn z_spread_from_clean_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     market_clean_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -326,7 +326,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// Price using a constant OAS and an externally supplied embedded option value.
   pub fn dirty_price_from_option_adjusted_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     oas: T,
@@ -340,7 +340,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// not positive and finite or no spread in the bracket reproduces it net of the option value.
   pub fn option_adjusted_spread_from_dirty_price(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     market_dirty_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -360,7 +360,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// is not positive and finite or no spread in the bracket reproduces it net of the option value.
   pub fn option_adjusted_spread_from_clean_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     market_clean_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -379,7 +379,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// when no coupon remains (a zero annuity).
   pub fn asset_swap_spread_from_dirty_price(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     market_dirty_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -400,7 +400,7 @@ impl<T: RealExt> FixedRateBond<T> {
   /// when no coupon remains (a zero annuity).
   pub fn asset_swap_spread_from_clean_price(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     market_clean_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),

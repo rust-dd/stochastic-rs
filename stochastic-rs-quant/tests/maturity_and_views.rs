@@ -1,6 +1,6 @@
 //! One maturity per instrument, and read-only array inputs taken as views.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use stochastic_rs_quant::OptionType;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calendar::Maturity;
@@ -13,10 +13,6 @@ use stochastic_rs_quant::pricing::heston_adi::HestonAdiPricer;
 use stochastic_rs_quant::traits::PricingEngine;
 use stochastic_rs_quant::traits::PricingResult;
 use stochastic_rs_quant::traits::TimeExt;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 /// 2026-01-01 → 2026-10-01 is 273 days.
 #[test]

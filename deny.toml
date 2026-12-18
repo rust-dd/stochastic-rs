@@ -7,7 +7,6 @@ version = 2
 ignore = [
   { id = "RUSTSEC-2024-0436", reason = "paste is an unmaintained proc macro reached through gemm 0.19, by faer (every build) and candle; drop when gemm drops it" },
   { id = "RUSTSEC-2026-0374", reason = "basic-toml is an unmaintained proc-macro dependency of plotly's askama (viz, and the umbrella's dev-dependencies); drop when askama drops it" },
-  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained but is the umbrella's public date type; drop when the date type is replaced" },
   { id = "RUSTSEC-2026-0367", reason = "no code here opens a zip archive; zip comes in through candle-core and ndarray-npy; drop when both depend on a fixed zip" },
   { id = "RUSTSEC-2026-0368", reason = "same as RUSTSEC-2026-0367, extract is never called" },
   { id = "RUSTSEC-2026-0369", reason = "same as RUSTSEC-2026-0367, extract is never called" },

@@ -1,6 +1,6 @@
 //! Same-currency basis swaps, one floating leg against another.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::floating_leg_spread_annuity;
 use super::types::BasisSwapValuation;
@@ -83,7 +83,7 @@ impl<T: RealExt> BasisSwap<T> {
   /// observed rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BasisSwapValuation<T> {
@@ -124,7 +124,7 @@ impl<T: RealExt> BasisSwap<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {

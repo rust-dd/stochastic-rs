@@ -5,7 +5,7 @@
 use std::fmt::Display;
 use std::str::FromStr;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 
 use super::CurveProvider;
@@ -20,11 +20,11 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 pub struct AccrualPeriod<T: RealExt> {
   /// Coupon accrual start.
-  pub accrual_start: NaiveDate,
+  pub accrual_start: Date,
   /// Coupon accrual end.
-  pub accrual_end: NaiveDate,
+  pub accrual_end: Date,
   /// Date the coupon is paid, which may lag `accrual_end`.
-  pub payment_date: NaiveDate,
+  pub payment_date: Date,
   /// Day count convention used for accrual.
   pub day_count: DayCountConvention,
   /// Precomputed accrual factor.
@@ -34,9 +34,9 @@ pub struct AccrualPeriod<T: RealExt> {
 impl<T: RealExt> AccrualPeriod<T> {
   /// Build an accrual period and compute the year fraction immediately.
   pub fn new(
-    accrual_start: NaiveDate,
-    accrual_end: NaiveDate,
-    payment_date: NaiveDate,
+    accrual_start: Date,
+    accrual_end: Date,
+    payment_date: Date,
     day_count: DayCountConvention,
   ) -> Self {
     Self {
@@ -49,7 +49,7 @@ impl<T: RealExt> AccrualPeriod<T> {
   }
 
   /// Year fraction from valuation date to the payment date.
-  pub fn payment_time_from(&self, valuation_date: NaiveDate, day_count: DayCountConvention) -> T {
+  pub fn payment_time_from(&self, valuation_date: Date, day_count: DayCountConvention) -> T {
     if self.payment_date <= valuation_date {
       T::zero()
     } else {
@@ -58,7 +58,7 @@ impl<T: RealExt> AccrualPeriod<T> {
   }
 
   /// Accrued factor up to `as_of`.
-  pub fn accrued_factor(&self, as_of: NaiveDate) -> T {
+  pub fn accrued_factor(&self, as_of: Date) -> T {
     if as_of <= self.accrual_start || as_of >= self.accrual_end {
       return T::zero();
     }
@@ -212,7 +212,7 @@ impl<T: RealExt> RateIndex<T> for IborIndex<T> {
   fn forward_rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     period: &AccrualPeriod<T>,
   ) -> T {
@@ -227,7 +227,7 @@ fn simple_forward<T: RealExt>(
   curves: &(impl CurveProvider<T> + ?Sized),
   tenor: RateTenor,
   day_count: DayCountConvention,
-  (valuation_date, axis): (NaiveDate, DayCountConvention),
+  (valuation_date, axis): (Date, DayCountConvention),
   period: &AccrualPeriod<T>,
 ) -> T {
   let curve = curves
@@ -235,7 +235,7 @@ fn simple_forward<T: RealExt>(
     .unwrap_or_else(|| curves.discount_curve());
   let accrual: T = day_count.year_fraction(period.accrual_start, period.accrual_end);
   if accrual > T::zero() {
-    let read = |date: NaiveDate| curve.discount_factor(axis.year_fraction(valuation_date, date));
+    let read = |date: Date| curve.discount_factor(axis.year_fraction(valuation_date, date));
     (read(period.accrual_start) / read(period.accrual_end) - T::one()) / accrual
   } else {
     T::nan()
@@ -274,7 +274,7 @@ impl<T: RealExt> RateIndex<T> for OvernightIndex<T> {
   fn forward_rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     period: &AccrualPeriod<T>,
   ) -> T {
@@ -320,7 +320,7 @@ impl<T: RealExt> RateIndex<T> for FloatingIndex<T> {
   fn forward_rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     period: &AccrualPeriod<T>,
   ) -> T {
@@ -379,16 +379,15 @@ impl<T: RealExt> RateIndex<T> for CmsIndex<T> {
   fn forward_rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     period: &AccrualPeriod<T>,
   ) -> T {
     let curve = curves
       .forecast_curve(self.tenor)
       .unwrap_or_else(|| curves.discount_curve());
-    let read = |date: NaiveDate| {
-      curve.discount_factor(discount_day_count.year_fraction(valuation_date, date))
-    };
+    let read =
+      |date: Date| curve.discount_factor(discount_day_count.year_fraction(valuation_date, date));
     let swap_end = add_months(
       period.accrual_start,
       self.swap_tenor_months,
@@ -428,10 +427,10 @@ fn linear_profile<T: RealExt>(periods: usize, start: T, end: T) -> Array1<T> {
 /// Unadjusted coupon-period grid `[effective, ..., termination]` on anniversaries, with no
 /// end-of-month rule.
 fn generate_unadjusted_schedule(
-  effective: NaiveDate,
-  termination: NaiveDate,
+  effective: Date,
+  termination: Date,
   period_months: i32,
-) -> Vec<NaiveDate> {
+) -> Vec<Date> {
   let mut dates = vec![effective];
   let mut i = 1_i32;
   loop {

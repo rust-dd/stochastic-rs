@@ -7,7 +7,7 @@
 //!
 //! Reference: Hull (2021), "Options, Futures, and Other Derivatives", 11th ed., §29.2
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::caplet::caplet_price;
 use super::types::CapFloorValuation;
@@ -42,7 +42,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
   /// rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -62,7 +62,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
   /// Present value of the cap.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -94,7 +94,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
   /// rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -114,7 +114,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
   /// Present value of the floor.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -143,7 +143,7 @@ impl<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> Collar<T, VC, V
   /// Valuation summary (long cap minus long floor); NaN as the cap's and the floor's are.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -161,7 +161,7 @@ impl<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> Collar<T, VC, V
   /// Net present value of the collar.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -179,7 +179,7 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
   strike: T,
   vol: &V,
   kind: InterestRateOptionKind,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   expiry_day_count: DayCountConvention,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),

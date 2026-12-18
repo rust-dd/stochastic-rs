@@ -1,7 +1,8 @@
 //! Cap, floor and collar comparison tests: a cap NPV equals the sum of its caplets, and cap minus
 //! floor equals the intrinsic value of the forward swap (Black-76 put-call parity in caplet form).
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -20,10 +21,6 @@ use stochastic_rs::quant::instruments::Collar;
 use stochastic_rs::quant::instruments::Floor;
 
 const TOL: f64 = 1e-10;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
   let times = array![0.0, max_t / 4.0, max_t / 2.0, 3.0 * max_t / 4.0, max_t];
@@ -44,8 +41,8 @@ fn approx(a: f64, b: f64, tol: f64) {
 }
 
 fn floating_leg(
-  valuation: NaiveDate,
-  end: NaiveDate,
+  valuation: Date,
+  end: Date,
   notional: f64,
   day_count: DayCountConvention,
 ) -> Leg<f64> {

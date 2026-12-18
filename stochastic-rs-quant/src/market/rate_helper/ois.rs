@@ -3,7 +3,8 @@
 //!
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §3
 
-use chrono::NaiveDate;
+use jiff::ToSpan;
+use jiff::civil::Date;
 
 use super::RateHelper;
 use super::fixed_leg;
@@ -25,9 +26,9 @@ pub struct OisRateHelper<T: RealExt> {
   /// Quote handle producing the par OIS rate.
   pub rate_quote: Handle<dyn Quote<T>>,
   /// Settlement (effective) date of the swap.
-  pub settlement_date: NaiveDate,
+  pub settlement_date: Date,
   /// Maturity date of the swap.
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Overnight index: supplies the accrual day count and the payment
   /// calendar.
   pub index: NamedOvernightIndex<T>,
@@ -42,8 +43,8 @@ impl<T: RealExt> OisRateHelper<T> {
   /// unless `settlement_date < maturity_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
-    settlement_date: NaiveDate,
-    maturity_date: NaiveDate,
+    settlement_date: Date,
+    maturity_date: Date,
     index: NamedOvernightIndex<T>,
   ) -> Self {
     assert!(
@@ -76,23 +77,17 @@ impl<T: RealExt> OisRateHelper<T> {
   /// Whether the fixed leg pays once, at maturity: a tenor of twelve months or less is
   /// zero-coupon.
   pub fn is_single_payment(&self) -> bool {
-    match self
-      .settlement_date
-      .checked_add_months(chrono::Months::new(12))
-    {
-      Some(one_year) => self.maturity_date <= one_year,
-      None => false,
-    }
+    self.maturity_date <= self.settlement_date.saturating_add(12.months())
   }
 
   /// Adjusted fixed-leg payment dates without settlement: the maturity alone for a zero-coupon
   /// tenor, otherwise the backward-generated schedule on the index calendar.
-  pub fn payment_dates(&self) -> Vec<NaiveDate> {
+  pub fn payment_dates(&self) -> Vec<Date> {
     self.leg().1
   }
 
   /// The adjusted settlement date, where both legs start, and [`Self::payment_dates`].
-  fn leg(&self) -> (NaiveDate, Vec<NaiveDate>) {
+  fn leg(&self) -> (Date, Vec<Date>) {
     let schedule = ScheduleBuilder::new(self.settlement_date, self.maturity_date)
       .frequency(self.fixed_frequency)
       .calendar(self.index.calendar.clone())
@@ -108,7 +103,7 @@ impl<T: RealExt> OisRateHelper<T> {
 }
 
 impl<T: RealExt> RateHelper<T> for OisRateHelper<T> {
-  fn maturity(&self, valuation_date: NaiveDate, axis: DayCountConvention) -> T {
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
     let last = self.payment_dates().last().copied();
     last.map_or_else(T::nan, |date| axis.year_fraction(valuation_date, date))
   }
@@ -116,7 +111,7 @@ impl<T: RealExt> RateHelper<T> for OisRateHelper<T> {
   /// The fixed leg accrues on the index's day count, its times on `axis`.
   fn to_instrument(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     axis: DayCountConvention,
   ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
@@ -130,7 +125,8 @@ impl<T: RealExt> RateHelper<T> for OisRateHelper<T> {
 mod tests {
   use std::sync::Arc;
 
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
+  use jiff::civil::date;
 
   use super::*;
   use crate::curves::BootstrapSpec;
@@ -143,8 +139,15 @@ mod tests {
     Handle::new(Arc::new(SimpleQuote::<f64>::new(rate)) as Arc<dyn Quote<f64>>)
   }
 
-  fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, d).expect("valid date")
+  #[test]
+  fn a_short_tenor_in_the_last_civil_year_pays_once() {
+    let helper = OisRateHelper::new(
+      handle(0.04),
+      date(9999, 1, 5),
+      Date::MAX,
+      overnight::sofr::<f64>(),
+    );
+    assert!(helper.is_single_payment());
   }
 
   #[test]
@@ -200,7 +203,7 @@ mod tests {
     let settle = date(2026, 1, 5);
     let df = |t: f64| (-0.03 * t).exp();
     let mut instruments = Vec::new();
-    for years in [1_i32, 2, 3, 4, 5] {
+    for years in [1, 2, 3, 4, 5] {
       let maturity = date(2026 + years, 1, 5);
       let probe = OisRateHelper::new(handle(0.0), settle, maturity, overnight::sofr::<f64>());
       let dc = probe.index.index.day_count;
@@ -240,9 +243,9 @@ mod tests {
   fn an_ois_helper_settling_after_the_valuation_date_recovers_its_generating_curve() {
     let (valuation, settle) = (date(2026, 1, 2), date(2026, 1, 6));
     let axis = DayCountConvention::Actual365Fixed;
-    let df = |day: NaiveDate| (-0.03 * axis.year_fraction::<f64>(valuation, day)).exp();
+    let df = |day: Date| (-0.03 * axis.year_fraction::<f64>(valuation, day)).exp();
     let mut instruments = Vec::new();
-    for years in [1_i32, 2, 3, 5] {
+    for years in [1, 2, 3, 5] {
       let maturity = date(2026 + years, 1, 6);
       let probe = OisRateHelper::new(handle(0.0), settle, maturity, overnight::sofr::<f64>());
       let day_count = probe.index.index.day_count;
