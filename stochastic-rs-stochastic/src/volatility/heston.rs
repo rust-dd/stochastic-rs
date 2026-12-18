@@ -248,7 +248,7 @@ impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B> Heston<T, Sch, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the spot and variance draws without changing their correlation `rho`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

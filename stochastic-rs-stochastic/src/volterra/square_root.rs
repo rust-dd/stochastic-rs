@@ -168,7 +168,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the variance shocks while keeping the kernel and time grid.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;

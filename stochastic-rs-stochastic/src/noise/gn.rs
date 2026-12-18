@@ -69,7 +69,7 @@ impl<T: FloatExt, S: SeedExt, B> Gn<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the Brownian increments without changing their variance `t / n`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

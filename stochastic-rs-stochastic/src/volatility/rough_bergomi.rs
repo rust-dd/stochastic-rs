@@ -188,7 +188,7 @@ impl<T: FloatExt, S: SeedExt, B> RoughBergomi<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the hybrid scheme without changing the Hurst exponent or the time grid.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

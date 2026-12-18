@@ -71,7 +71,7 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 ### Construction and results
 
 - `BsmCalibrator`, `SabrCalibrator`, `SvjCalibrator`, `DoubleHestonCalibrator`, `HkdeCalibrator`, `CgmysvCalibrator` and `HscmCalibrator` take the same four arguments as Heston. `LevyCalibrator` takes `model_type` first. `OptionQuote::new(strike, tau, price, option_type)` replaces the Rust `MarketSlice` and `MarketOption` inputs. Python retains `MarketSlice`.
-- Supply a finite positive spot and finite rates. An empty quote list fails calibration with `InsufficientData`. `InvalidQuote { index }` identifies an unusable strike, maturity or price.
+- Supply a finite positive spot and finite rates. An empty quote list fails calibration with `InsufficientData`. `InvalidQuote { index, .. }` identifies an unusable strike, maturity or price.
 - Replace `Calibrator::InitialGuess` with the fitted parameter type. Where available, use `with_start(params)` or pass the start to `new`. Move Heston's `mle_s`, `mle_v` and `mle_r` inputs to `with_mle_seed(HestonMleSeed { … })`.
 - Replace individual solver setters with `with_options(CalibrationOptions::default().with_max_iterations(200))`. The options also cover tolerance, patience, history, loss metrics and regularization. A nondefault option unsupported by a fit returns `QuantError::Unsupported`. `SabrSmileCalibrator` keeps its basin-hopping settings.
 - Replace model-specific result types with `Calibrated<Params, D>` and handle `QuantError`. Read `params`, `loss`, `converged`, `iterations`, `message`, `max_error`, `history` and `diagnostics` on the result. The default diagnostics type is `()`. The SABR smile, Heston SLV and rough Heston fits provide additional diagnostics.

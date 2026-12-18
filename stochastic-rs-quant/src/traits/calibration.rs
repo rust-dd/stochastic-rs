@@ -47,7 +47,7 @@ pub trait CalibrationResult {
   /// Root-mean-square pricing error on the calibration grid.
   fn rmse(&self) -> f64;
 
-  /// Whether the underlying optimiser reported convergence.
+  /// Whether the calibrator accepted the fit. A solver stop alone can leave this false.
   fn converged(&self) -> bool;
 
   /// Parameters held by this model or returned by the fit.
@@ -63,7 +63,7 @@ pub trait CalibrationResult {
     None
   }
 
-  /// Why the optimiser stopped; `None` when the calibrator does not surface it.
+  /// Reason for the final fit verdict, or `None` if the calibrator supplies none.
   fn message(&self) -> Option<&str> {
     None
   }

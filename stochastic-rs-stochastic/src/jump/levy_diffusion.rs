@@ -118,7 +118,7 @@ where
     self
   }
 
-  /// Replace the jump-size law.
+  /// Change the distribution of each jump size while keeping the Poisson intensity `lambda`.
   pub fn with_jump_law(mut self, law: D) -> Self {
     self.jumps.law = law;
     self

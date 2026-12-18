@@ -279,7 +279,7 @@ impl<T: FloatExt, S: SeedExt, B> Hkde<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the spot and variance simulation, including the double-exponential jumps.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

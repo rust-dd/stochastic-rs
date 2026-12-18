@@ -252,7 +252,7 @@ impl<T: FloatExt, S: SeedExt, B> FbatesSvj<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the rough variance and log-price simulation, including its jumps.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
