@@ -14,17 +14,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The 1.89 floor, per feature set: a dependency or a new std API that needs a newer compiler
-  # shows in the leg that pulls it in.
   msrv:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         check:
-          - "--workspace --no-default-features --all-targets"
+          - "--workspace --exclude stochastic-rs-ai --no-default-features --all-targets"
           - "-p stochastic-rs --all-targets"
-          - "-p stochastic-rs --features ai"
           - "-p stochastic-rs --features viz"
           - "-p stochastic-rs --features unstable-dual-stream-rng"
           - "-p stochastic-rs-stochastic --features cuda"
@@ -33,6 +30,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89.0
       - name: Cargo check (MSRV, ${{ matrix.check }})
         run: cargo check ${{ matrix.check }} --locked
+
+  # Restore 1.89 on x86-64 when Candle ships huggingface/candle#4097.
+  msrv_ai:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rust: "1.94.0"
+          - os: macos-15
+            rust: "1.89.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - name: Check the AI crate and its umbrella feature
+        run: |
+          cargo check -p stochastic-rs-ai --no-default-features --all-targets --locked
+          cargo check -p stochastic-rs --features ai --locked
 
   # Every sub-crate compiles on its own with no default features, which catches a broken
   # inter-crate boundary before the umbrella jobs see it.
@@ -104,8 +122,7 @@ jobs:
       - name: Cargo check (stochastic-rs-py, features=ai)
         run: cargo check -p stochastic-rs-py --features ai --locked
 
-  # The one macOS job: the Apple back-ends compile only there, so it checks that they keep
-  # compiling, without running the GPU.
+  # The Apple backends compile only on macOS.
   check_macos_backends:
     runs-on: macos-15
     timeout-minutes: 30
