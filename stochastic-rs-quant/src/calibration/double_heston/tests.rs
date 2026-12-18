@@ -470,3 +470,17 @@ fn a_nan_or_infinite_raw_coordinate_prices_nan_rows() {
     }
   }
 }
+
+#[test]
+fn trace_default_calibration() {
+  let fit = DoubleHestonCalibrator::new(100., 0.05, 0., heston_ref_quotes())
+    .with_options(CalibrationOptions::default().with_record_history(true))
+    .calibrate(None)
+    .unwrap();
+  for (i, row) in fit.history.iter().enumerate() {
+    if i < 10 || i % 25 == 0 || i + 1 == fit.history.len() {
+      println!("TRACE {i} {:.10e} {:?}", row.loss.get(LossMetric::Rmse), row.params);
+    }
+  }
+  println!("STOP {:?} {:?} {:.10e}", fit.iterations, fit.message, fit.loss.get(LossMetric::Rmse));
+}
