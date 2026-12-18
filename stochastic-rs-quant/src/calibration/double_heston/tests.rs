@@ -283,6 +283,31 @@ fn the_jacobian_is_the_slope_of_the_residuals_across_the_box() {
   }
 }
 
+#[test]
+fn only_a_sparse_default_fit_without_a_pull_limits_restarts() {
+  use crate::calibration::Regularization;
+  let mut cal = DoubleHestonCalibrator::new(100.0, 0.05, 0.0, heston_ref_quotes());
+  let (default, bound) = cal.start_and_restart_bound(None);
+  assert_eq!(bound, Some(0.1));
+  assert_eq!(cal.start_and_restart_bound(Some(START)), (START, None));
+  let explicit = cal.clone().with_start(default);
+  assert_eq!(explicit.start_and_restart_bound(None), (default, None));
+  assert_eq!(explicit.start_and_restart_bound(Some(START)), (START, None));
+
+  let mut pull = Regularization::uniform(vec![0.0; 10], 0.0);
+  cal.options.regularization = Some(pull.clone());
+  assert_eq!(cal.start_and_restart_bound(None), (default, bound));
+  pull.weights[0] = 1.0;
+  cal.options.regularization = Some(pull);
+  assert_eq!(cal.start_and_restart_bound(None), (default, None));
+
+  cal.options.regularization = None;
+  cal
+    .quotes
+    .push(OptionQuote::new(125.0, 1.0, 1.25, OptionType::Call));
+  assert_eq!(cal.start_and_restart_bound(None), (default, None));
+}
+
 /// The first factor's `ρ` meets its lower bound while the cost still falls across it: the fit
 /// goes on along the bound.
 #[test]
@@ -346,6 +371,8 @@ fn the_default_fit_is_not_improved_tenfold_by_a_restart() {
     "{first:e} ({:?}), {second:e} from it",
     fit.message
   );
+  // A poor fit on both runs would also pass the restart check. The quotes have six decimals.
+  assert!(first < 1e-6, "first fit RMSE {first:e}");
 }
 
 /// Each factor has its own slots: the second's `ρ` reflected at its bound, and its `κ` at the top.
