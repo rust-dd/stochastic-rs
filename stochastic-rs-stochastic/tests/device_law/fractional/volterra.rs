@@ -1,11 +1,14 @@
 use ndarray::Array1;
 use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::special::gamma;
+use stochastic_rs_stochastic::euler::EulerBackend;
 use stochastic_rs_stochastic::rough::kernel::RlKernel;
 use stochastic_rs_stochastic::rough::rl_bs::RlBlackScholes;
 use stochastic_rs_stochastic::rough::rl_fbm::RlFbm;
 use stochastic_rs_stochastic::rough::rl_fou::RlFou;
 use stochastic_rs_stochastic::rough::rl_heston::RlHeston;
+use stochastic_rs_stochastic::traits::FloatExt;
 use stochastic_rs_stochastic::volterra::Volterra;
 use stochastic_rs_stochastic::volterra::VolterraKernelSpec;
 use stochastic_rs_stochastic::volterra::gaussian_polynomial::GaussianPolynomialVolatility;
@@ -136,26 +139,29 @@ fn rl_black_scholes_agrees_with_the_cpu_law() {
   agrees(sd(&h), sd(&d), 0.06, "RL-Black-Scholes log-return spread");
 }
 
+fn rough_heston(nu: f32) -> RlHeston<f32, Deterministic> {
+  RlHeston::new(
+    0.3,
+    100.0,
+    0.04,
+    2.0,
+    0.04,
+    nu,
+    -0.6,
+    0.03,
+    N,
+    Some(1.0),
+    None,
+    Deterministic::new(43),
+  )
+}
+
 /// The rough Heston puts the lift on the variance. Its terminal mean pins `kappa` and `theta`,
 /// its spread `nu` and the roughness, and the spot/variance correlation pins `rho`.
 #[test]
 fn rl_heston_agrees_with_the_cpu_law() {
-  let build = || {
-    RlHeston::<f32, _>::new(
-      0.3,
-      100.0,
-      0.04,
-      2.0,
-      0.04,
-      0.3,
-      -0.6,
-      0.03,
-      N,
-      Some(1.0),
-      None,
-      Deterministic::new(43),
-    )
-  };
+  let build = || rough_heston(0.3);
+  assert!(build().on::<Device>().device_ready());
   const PATHS: usize = 3 * M;
   let device = build().on::<Device>().sample_par(PATHS);
   let host = build().sample_par(PATHS);
@@ -218,6 +224,128 @@ fn rl_heston_agrees_with_the_cpu_law() {
     (hc - dc).abs() < 0.05,
     "rough Heston spot/variance correlation: host {hc}, device {dc}"
   );
+}
+
+#[test]
+fn rl_heston_matches_the_bridge_covariance_and_integrated_variance() {
+  rl_heston_moments::<f32>();
+  #[cfg(feature = "cuda")]
+  rl_heston_moments::<f64>();
+}
+
+fn rl_heston_moments<T: FloatExt>()
+where
+  Device: EulerBackend<T>,
+{
+  let real = T::from_f64_fast;
+  for (n, nu) in [(2, 0.3), (257, 0.15)] {
+    let process = RlHeston::new(
+      real(0.1),
+      real(1.0),
+      real(0.04),
+      real(1.0),
+      real(0.04),
+      real(nu),
+      real(-0.7),
+      real(0.0),
+      n,
+      Some(real(0.5)),
+      None,
+      Deterministic::new(521),
+    )
+    .on::<Device>();
+    assert!(process.device_ready());
+    let dt = 0.5 / (n - 1) as f64;
+    let sd = nu * 0.2 * dt.powf(0.1) / (0.2_f64.sqrt() * gamma(0.6));
+    let samples = process.sample_map(32_768, |[s, v]| {
+      let x = (s[1].to_f64().unwrap() - 1.0) / (0.04 * dt).sqrt();
+      let y = (v[1].to_f64().unwrap() - 0.04) / sd;
+      let value = if n == 2 {
+        f64::from(v[1] == T::zero())
+      } else {
+        // The squared resolvent integral in rl_heston::moments gives this standard deviation.
+        let total = v.iter().map(|x| x.to_f64().unwrap()).sum::<f64>();
+        let integral = dt * (total - 0.5 * (v[0] + v[n - 1]).to_f64().unwrap());
+        ((integral - 0.02) / 0.007_340_544_085_154_685).powi(2)
+      };
+      [x, y, x * x, y * y, x * y, value]
+    });
+    let corr = -0.7 * 0.2_f64.sqrt() / 0.6;
+    let last = if n == 2 {
+      1.0 - 2.0 / (1.0 + (sd / 0.04).powi(2))
+    } else {
+      1.0
+    };
+    for (j, want) in [0.0, 0.0, 1.0, 1.0, corr, last].into_iter().enumerate() {
+      let m = samples.len() as f64;
+      let got = samples.iter().map(|row| row[j]).sum::<f64>() / m;
+      let ss = samples
+        .iter()
+        .map(|row| (row[j] - got).powi(2))
+        .sum::<f64>();
+      let se = (ss / (m * (m - 1.0))).sqrt();
+      assert!(
+        (got - want).abs() < 5.0 * se,
+        "n={n} moment {j}: {got} ± {se} vs {want}"
+      );
+    }
+  }
+}
+
+#[test]
+fn rl_heston_chunks_keep_the_global_path_and_seed() {
+  let build = |seed| {
+    let mut p = rough_heston(0.3);
+    p.seed = Deterministic::new(seed);
+    p
+  };
+  let paths = build(13).on::<Device>().try_sample_par(35).unwrap();
+  let budget = 7 * 2 * N * size_of::<f32>();
+  let chunked = build(13).with_backend(Device::default().with_batch_budget(budget));
+  assert!(chunked.device_ready());
+  assert_eq!(paths, chunked.try_sample_par(35).unwrap());
+  assert_ne!(paths, chunked.try_sample_par(35).unwrap());
+  assert_ne!(paths, build(14).on::<Device>().sample_par(35));
+}
+
+#[test]
+fn direct_rough_heston_calls_check_the_cached_grid_before_drawing() {
+  for nu in [0.0, 0.3] {
+    let mut host = rough_heston(nu);
+    let mut device = rough_heston(nu).on::<Device>();
+    host.n += 1;
+    device.n += 1;
+    assert!(device.device_fallback().is_some());
+    let backend = &device.backend;
+    assert_eq!(backend.try_system_sample(&device).unwrap(), host.sample());
+    assert_eq!(
+      backend.try_system_paths(&device, 67).unwrap(),
+      host.sample_par(67)
+    );
+    assert_eq!(
+      backend
+        .try_system_paths_map(&device, 67, |[s, _]| s[N - 1])
+        .unwrap(),
+      host.sample_map(67, |[s, _]| s[N - 1])
+    );
+  }
+}
+
+#[test]
+fn deterministic_rough_heston_variance_stays_on_device() {
+  let mut host = rough_heston(0.0);
+  host.theta = 0.08;
+  let device = host.clone().on::<Device>();
+  assert!(device.device_ready());
+  let [_, expected] = host.sample();
+  let [_, actual] = device.sample();
+  for (x, y) in actual.iter().zip(&expected) {
+    assert!((x - y).abs() < 64.0 * f32::EPSILON, "variance {x} vs {y}");
+  }
+  let host = host.sample_map(3 * M, |[s, _]| s.clone());
+  let device = device.sample_map(3 * M, |[s, _]| s.clone());
+  means_agree(&host, &device, "rough Heston terminal spot");
+  spreads_agree(&host, &device, "rough Heston terminal spot");
 }
 
 /// The general Volterra process: the lift branch is fBm under the Markov lift, and a kernel

@@ -1,5 +1,5 @@
-//! The four `Rl*` processes' `Deterministic::new(42)` paths against bits captured before the lift
-//! went through `VolterraKernel`, whose reassociated arithmetic moves them by up to 512 ULP.
+//! Seeded paths for the hybrid rough Heston and the other three Riemann–Liouville lifts.
+//! The kernel sums can move by up to 512 ULP when their arithmetic is reassociated.
 
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::Deterministic;

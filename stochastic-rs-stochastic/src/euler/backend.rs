@@ -361,6 +361,9 @@ macro_rules! kernel_euler_backend {
       &self,
       process: &P,
     ) -> Result<P::Output, DeviceError> {
+      if !process.device_ready() {
+        return Ok(process.host_sample());
+      }
       let seed = process.device_seed();
       let planes = <Self as EulerKernel<$scalar>>::euler_system_kernel(self, process, 0, 1, seed)?;
       Ok(P::Output::from(system_row::<$scalar, D>(&planes, 0)))
@@ -371,6 +374,9 @@ macro_rules! kernel_euler_backend {
       process: &P,
       m: usize,
     ) -> Result<Vec<P::Output>, DeviceError> {
+      if !process.device_ready() {
+        return Ok(sample_par_chunked(process, m));
+      }
       let seed = process.device_seed();
       let planes = <Self as EulerKernel<$scalar>>::euler_system_batch(self, process, m, seed)?;
       Ok(
@@ -387,6 +393,9 @@ macro_rules! kernel_euler_backend {
       f: impl Fn(&P::Output) -> R + Sync,
     ) -> Result<Vec<R>, DeviceError> {
       use rayon::prelude::*;
+      if !process.device_ready() {
+        return Ok(sample_map_chunked(process, m, f));
+      }
       let seed = process.device_seed();
       check_path_index(m)?;
       let (_, rows) = system_rows(self, process);

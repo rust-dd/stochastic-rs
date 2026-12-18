@@ -5,7 +5,8 @@
 //!          + \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} g(X_s)\\,dW_s
 //! $$
 //!
-//! Gauss–Laguerre where Ma & Wu (2021) use Gauss–Legendre: `N' ≈ log N` factors, no stored history.
+//! The Gaussian lifts use Gauss–Laguerre quadrature. [`RlHeston`] averages older cells on a
+//! log-rate grid. Both use about $\log N$ factors without storing the full history.
 //!
 //! $$
 //! \Gamma(1/2-H)\\, t^{H-1/2} \approx \sum_{l=1}^{N\'} w_l\\, e^{-x_l t},
