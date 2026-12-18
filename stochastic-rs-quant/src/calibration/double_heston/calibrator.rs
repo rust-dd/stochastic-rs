@@ -18,8 +18,8 @@ pub struct DoubleHestonCalibrator {
   pub(super) q: f64,
   /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
-  /// `None` starts from a fast factor (0.02, 3, 0.02, 0.3, −0.6) and a slow one
-  /// (0.02, 0.5, 0.02, 0.15, −0.3), projected.
+  /// `None` starts both factors at `v0 = θ = 0.02` and `σ² / (2κθ) = 0.75`.
+  /// The fast factor uses `(κ, ρ) = (3, −0.6)` and the slow one `(0.5, −0.3)`.
   pub start: Option<DoubleHestonParams>,
   /// Levenberg–Marquardt knobs; `regularization` pulls the first factor's `(v0, κ, θ, σ, ρ)`, then
   /// the second's.
@@ -72,23 +72,19 @@ impl DoubleHestonCalibrator {
   }
 
   pub(super) fn fallback_params() -> DoubleHestonParams {
+    // At the slow factor's cap, repeated changes of the active bounds can exhaust the budget.
+    let theta = 0.02;
+    let factor = |kappa: f64, rho| HestonParams {
+      v0: theta,
+      kappa,
+      theta,
+      sigma: (0.75 * (2.0 * kappa * theta)).sqrt(),
+      rho,
+    };
     DoubleHestonParams {
-      first: HestonParams {
-        v0: 0.02,
-        kappa: 3.0,
-        theta: 0.02,
-        sigma: 0.3,
-        rho: -0.6,
-      },
-      second: HestonParams {
-        v0: 0.02,
-        kappa: 0.5,
-        theta: 0.02,
-        sigma: 0.15,
-        rho: -0.3,
-      },
+      first: factor(3.0, -0.6),
+      second: factor(0.5, -0.3),
     }
-    .projected()
   }
 }
 
