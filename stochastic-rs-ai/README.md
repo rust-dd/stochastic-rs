@@ -43,10 +43,9 @@ repository, not in the crates.io package. The Heston set is indexed by inverse m
 
 ## Requirements
 
-Rust 1.89 or newer. On Apple Silicon (or any aarch64 target with the `fp16` target
-feature) Rust 1.94 or newer: candle 0.11.0 uses the NEON fp16 intrinsics that stabilised
-in 1.94. A candle release that carries
-[huggingface/candle#3845](https://github.com/huggingface/candle/pull/3845) lifts this.
+Use Rust 1.94 or newer on x86-64. Candle 0.11.1 calls `__cpuid_count` outside an
+`unsafe` block, which older compilers reject. The [upstream fix](https://github.com/huggingface/candle/pull/4097)
+is pending release. Other targets, including Apple Silicon, require Rust 1.89 or newer.
 
 ## Usage
 

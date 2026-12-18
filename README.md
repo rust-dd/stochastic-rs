@@ -41,7 +41,7 @@ One workspace, one umbrella crate (`stochastic-rs`) that re-exports the sub-crat
 
 ## Installation
 
-The Rust crates require Rust 1.89 or newer. The `ai` feature requires Rust 1.94 or newer on Apple Silicon and other AArch64 targets with `fp16` enabled.
+The Rust crates require Rust 1.89 or newer. On x86-64, building `stochastic-rs-ai` or enabling the `ai` feature requires Rust 1.94 or newer.
 
 ```toml
 [dependencies]

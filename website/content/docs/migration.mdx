@@ -105,7 +105,9 @@ Replace `nalgebra::DVector<f64>` with `ndarray::Array1<f64>` for parameter conve
 
 For Levenberg–Marquardt, `patience` sets a budget of `patience × (n + 1)` residual evaluations for `n` parameters. Evaluation counts can differ between solvers. The fit checks the accepted point independently of the solver's stop reason. A non-flat fit can still converge after a budget stop if the accepted point reprices the quotes within tolerance. A failed start can return `QuantError::Optimizer`.
 
-The workspace declares Rust 1.89 in `rust-version`. Check the [AI toolchain requirement](/docs/stability#7-rust-toolchain) on AArch64. Cargo's edition-2024 resolver uses this minimum when selecting dependencies, which can favour older compatible releases during a fresh resolution.
+The workspace declares Rust 1.89 in `rust-version`. Cargo's edition-2024 resolver uses this minimum when selecting dependencies, which can favour older compatible releases during a fresh resolution.
+
+On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolchain), including `cargo check --workspace`. To check the rest of the workspace with Rust 1.89, run `cargo check --workspace --exclude stochastic-rs-ai --no-default-features`. Apple Silicon now supports AI builds with Rust 1.89.
 
 ## Statistical estimators
 
