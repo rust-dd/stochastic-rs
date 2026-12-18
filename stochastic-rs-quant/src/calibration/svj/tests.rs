@@ -226,7 +226,7 @@ fn test_svj_calibrate() {
 }
 
 /// Each column within 2e-2 of `‖D‖` on the box and 1e-2 beside a bound, or within what its
-/// residuals' rounding explains: Heston's `κθ/σ²` terms cancel to `1e-9` at σ ≈ 0.01.
+/// residuals' measured rounding explains.
 #[test]
 fn the_jacobian_is_the_slope_of_the_residuals_across_the_box() {
   use super::loss::SvjProblem;

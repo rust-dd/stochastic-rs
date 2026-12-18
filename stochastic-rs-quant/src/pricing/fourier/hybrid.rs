@@ -298,6 +298,14 @@ impl BatesFourier {
   pub fn params(&self) -> SvjParams {
     self.params
   }
+}
+
+impl SvjParams {
+  /// Log characteristic function of ln(S/F), also for unvalidated calibration trials.
+  pub(crate) fn log_chf(&self, t: f64, xi: Complex64) -> Complex64 {
+    let (c, d) = factor_cd(&self.heston(), t, xi);
+    c + d * self.v0 + t * self.jumps().compensated_jump_exponent(xi)
+  }
 
   fn heston(&self) -> HestonParams {
     let SvjParams {
@@ -307,7 +315,7 @@ impl BatesFourier {
       sigma,
       rho,
       ..
-    } = self.params;
+    } = *self;
     HestonParams {
       v0,
       kappa,
@@ -321,23 +329,20 @@ impl BatesFourier {
   fn jumps(&self) -> MertonJdFourier {
     MertonJdFourier {
       sigma: 0.0,
-      lambda: self.params.lambda,
-      mu_j: self.params.mu_j,
-      sigma_j: self.params.sigma_j,
+      lambda: self.lambda,
+      mu_j: self.mu_j,
+      sigma_j: self.sigma_j,
     }
   }
 }
 
 impl FourierModelExt for BatesFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let (c_heston, d_heston) = factor_cd(&self.heston(), t, xi);
-    let jumps = self.jumps();
-    let drift = Complex64::i() * xi * jumps.compensator() * t;
-    (c_heston + d_heston * self.params.v0 + drift + jumps.jump_exponent(xi) * t).exp()
+    self.params.log_chf(t, xi).exp()
   }
 
   /// The Heston factor and the compensated jumps are independent, so their cumulants add.
   fn cumulants(&self, t: f64) -> Cumulants {
-    heston_cumulants(&self.heston(), t).plus(self.jumps().cumulants(t))
+    heston_cumulants(&self.params.heston(), t).plus(self.params.jumps().cumulants(t))
   }
 }
