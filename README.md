@@ -41,7 +41,7 @@ One workspace, one umbrella crate (`stochastic-rs`) that re-exports the sub-crat
 
 ## Installation
 
-The Rust crates require Rust 1.89 or newer; on Apple Silicon the `ai` feature needs Rust 1.94 or newer.
+The Rust crates require Rust 1.89 or newer. The `ai` feature requires Rust 1.94 or newer on Apple Silicon and other AArch64 targets with `fp16` enabled.
 
 ```toml
 [dependencies]
@@ -60,7 +60,7 @@ The wheels (Linux, macOS, Windows) are CPU-only and carry everything except the 
 
 ## API stability
 
-The [proposed stability policy](https://stochastic.rust-dd.com/docs/stability) covers the public Rust and Python APIs, toolchain support and numerical changes. For an exact CPU replay, keep the build, target, floating-point type, input parameters, seed state, call order and path count fixed, and use deterministic callbacks. A compatible upgrade can change a seeded path or the last digits of a fit.
+The [stability policy](https://stochastic.rust-dd.com/docs/stability) covers the public Rust and Python APIs, toolchain support and numerical changes. For an exact replay of built-in process paths, use `Deterministic` on `Cpu` with the same build, target, floating-point type, inputs, seed state, call order and path count. Any callbacks must also be deterministic. A compatible upgrade can change a seeded path or the last digits of a fit.
 
 ### Public dependencies
 

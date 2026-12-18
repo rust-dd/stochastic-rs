@@ -5,9 +5,9 @@ category: reference
 crate: stochastic-rs
 ---
 
-This page proposes the compatibility rules for stable 3.x releases. Release candidates can still change.
+These compatibility rules apply to stable 3.x releases. Release candidates can still change.
 
-To replay a simulation, keep the exact build, model inputs, seed, call order, path count and backend together. To upgrade an application, check the [migration guide](/docs/migration) for API changes and the release notes for numerical changes.
+To replay a simulation, record the exact build and target, backend, floating-point type, model inputs, initial seed state, call order and path count. To upgrade an application, check the [migration guide](/docs/migration) for API changes and the release notes for numerical changes.
 
 ## 1. Release versions
 
@@ -21,17 +21,19 @@ New pricers, calibrators and optional capabilities can arrive in a minor release
 
 ## 3. Experimental and internal interfaces
 
-Items marked `#[doc(hidden)]`, private modules, internal SIMD representations and the Rust plumbing behind the `python` features can change between releases. The `ai` feature, `stochastic-rs-ai`, its model files and `unstable-dual-stream-rng` are experimental. See [feature flags](/docs/concepts/feature-flags).
+Items marked `#[doc(hidden)]`, private modules, internal SIMD representations and the Rust adapters behind the `python` features, including `CallableDist`, can change between releases. The `ai` and `ai-metal` features, `stochastic-rs-ai`, its model files and `unstable-dual-stream-rng` are experimental. See [feature flags](/docs/concepts/feature-flags).
 
 ## 4. Device backends
 
-The documented backend handles, selection methods, capability checks and error types form the public interface. Use `probe()` to check a device and `device_ready()` to check a process. A process can gain a device implementation in a minor release.
+The public interface covers the documented handles, bounds such as `EulerBackend<T>`, backend selection with `on` and `with_backend`, capability checks and device errors. Use `probe()` to check the device and `device_ready()` to check whether the process configuration can run there. Handle launch failures through `try_sample` or `try_sample_par`. A process can gain a device implementation in a minor release.
 
 Kernel names, launch geometry, internal buffers, cache layout and private backend traits can change. See [backend selection](/docs/concepts/backends) and [device support](/docs/concepts/gpu-support).
 
 ## 5. Construction and pattern matching
 
-Use a type's documented constructor and `with_*` methods where provided. For a `#[non_exhaustive]` struct, use `..` when destructuring. For a `#[non_exhaustive]` enum, include a wildcard arm. New fields or variants on those types can arrive in a minor release. Adding a variant to an exhaustive enum such as `OptionType` is a breaking change.
+Prefer a documented constructor, factory or builder when one is available. If all fields are public and the struct is exhaustive, downstream code can use a struct literal. Adding a field would break that code and requires a major release.
+
+For a `#[non_exhaustive]` struct, construct it through its public API and use `..` when destructuring. For a `#[non_exhaustive]` enum, include a wildcard arm. A minor release can add fields to these structs and variants to these enums. Adding a variant to an exhaustive enum such as `OptionType` requires a major release.
 
 ## 6. Public dependencies
 
@@ -39,11 +41,13 @@ Use the umbrella's re-exports when passing values across the API boundary, for e
 
 ## 7. Rust toolchain
 
-The minimum supported Rust version is 1.89. The experimental AI feature on Apple Silicon requires Rust 1.94. An increase to the supported minimum belongs in a minor or major release and is announced in the release notes.
+The minimum supported Rust version is 1.89. The experimental `ai` feature requires Rust 1.94 on Apple Silicon and other AArch64 targets with `fp16` enabled. An increase to the supported minimum belongs in a minor or major release and is announced in the release notes.
 
 ## 8. Replaying a simulation
 
-For the built-in samplers with `Deterministic` on `Cpu`, the same build, target, floating-point type, parameters, initial seed state, calls and path count give the same bits across Rayon pool sizes. A second call advances the stream. Cloning a seeded process snapshots its current position. Changing the sampler, RNG engine, build or architecture can change the bits. Callbacks must also be deterministic. A Python jump-size callback that uses its own RNG must seed that generator separately.
+For built-in processes with `Deterministic` on `Cpu`, changing the Rayon pool size preserves the bits of each path in `sample_par(m)` and `sample_map(m, f)`. Keep the build, target, floating-point type, parameters, initial seed state, call order and path count `m` fixed. Callbacks must also be deterministic. A Python jump-size callback that uses its own RNG must seed that generator separately.
+
+Drawing again advances the stream. Cloning a seeded process snapshots its current position. To reproduce the first call, start from the original seed. Changing the sampler, RNG engine, build or architecture can change the bits. In particular, switching a distribution from `SimdRng` to `SimdRngDual` selects a different stream.
 
 CUDA and Metal derive their draws from the process seed. For a replay, also pin the device, driver and runtime. Even then, bitwise identity is outside the GPU guarantee. Compare results across devices or against CPU by distribution. Accelerate keeps seed consumption deterministic, but the floating-point FFT can vary even on one machine. See [seeding](/docs/concepts/seeding) and [backend reproducibility](/docs/concepts/backends#reproducibility-per-backend).
 
@@ -55,7 +59,7 @@ The release notes describe material changes under **Numerical changes**. When up
 
 ## 10. Failure modes
 
-A documented panic, an error return, a missing capability and an undefined numerical value have different meanings. Changing the documented channel for the same valid call is breaking. Match error types and variants instead of parsing messages. Panic text and diagnostic wording may change.
+A documented panic, an error return, a missing capability and an undefined numerical value have different meanings. Changing how a call reports a documented failure is breaking. For example, replacing a documented `NaN` with a panic or a `Result` requires a major release. Match error types and variants instead of parsing messages. Panic text and diagnostic wording may change.
 
 ## 11. Deprecation
 

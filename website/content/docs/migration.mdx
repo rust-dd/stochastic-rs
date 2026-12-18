@@ -7,7 +7,7 @@ Start with the call that fails to compile. The examples below use the umbrella c
 
 ## Processes and backends
 
-Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Add `backend: Cpu` to a public struct literal such as `Ou`. Use `Gbm::new` for GBM because it caches derived values in private fields.
+Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Add `backend: Cpu` to a public struct literal such as `Ou`. Use `Gbm::new` for GBM because it caches derived values in private fields. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching) before relying on struct literals.
 
 - In `Gbm::new`, replace `Some(x0)` with the positive initial value `x0`. Replace `None` with `1.0` to keep the previous default. Supply `s0` and `v0` explicitly in `Heston::new`.
 - For CIR and Euler Heston, replace `use_sym` with `VarianceBoundary`. Map `true` to `Reflect` and `false` or an omitted value to `Absorption` to keep the previous boundary rule. The new default, `FullTruncation`, can carry a negative state internally while reporting zero. Paths can change after a step crosses zero.
@@ -15,11 +15,17 @@ Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cp
 | Task | Migration |
 | --- | --- |
 | Accept a generic GBM for sampling | Use `Gbm<T, S, B>` with `T: FloatExt`, `S: SeedExt` and `B: EulerBackend<T>`. Other families use `HostBackend`, `FgnBackend<T>` or `SheetBackend<T>`. |
-| Select a GPU | Enable `cuda` or `metal` and call `.on::<Cuda>()` or `.on::<Metal>()`. Use `.with_backend(Cuda::new(1))` for device 1. CubeCL, Vulkan and WebGPU support has ended. |
+| Select a GPU | Replace `cuda-native` with `cuda`. Use `Cuda` and `Metal` in place of `CudaNative` and `MetalNative`. Enable the matching `cuda` or `metal` feature and call `.on::<Cuda>()` or `.on::<Metal>()`. Use `.with_backend(Cuda::new(1))` for device 1. CubeCL, Vulkan and WebGPU support has ended. |
 | Check for host fallback | Import `ProcessExt`. For a selected device, `device_fallback()` explains why a configuration must run on the host. `device_ready()` checks configuration support. Use `Backend::probe` to check device availability. |
 | Handle device errors | Import `ProcessExt` for `try_sample()` and `try_sample_par(m)`. They return a `Result` with `DeviceError` on failure. Where provided, `try_sample_matrix` remains an inherent method. |
 
-[Backend selection](/docs/concepts/gpu-support) also covers Apple's `accelerate` feature and the processes supported by each backend.
+[Backend selection](/docs/concepts/gpu-support) also covers Apple's `accelerate` feature and the processes supported by each backend. The backend traits and `ProcessExt` are sealed. Use them as bounds on generic functions. Downstream crates cannot implement them directly.
+
+### Process names and inputs
+
+- Replace `Tgarch` with `stochastic_rs::stochastic::autoregressive::gjr_garch::GjrGarch`.
+- Import `MarkovLift` from `stochastic_rs::stochastic::rough` and construct it with `MarkovLift::new(kernel, dt)`. For a Gaussian Volterra process, pass a `volterra::VolterraKernelSpec<T>` to `Volterra::new(kernel, n, t, seed)`. The name `VolterraKernel` now refers to a trait.
+- `Cir`, `Fcir` and `Heston2D` accept parameters below the Feller threshold. If your application requires the Feller condition, check `2 * theta * mu >= sigma * sigma` for the CIR processes or `2 * kappa * theta >= sigma * sigma` for each Heston variance factor.
 
 ## Distributions and seeded streams
 
@@ -28,6 +34,8 @@ Move the seed out of the distribution constructor. For a normal law, replace `Si
 For a scalar draw with your own RNG, import `stochastic_rs::rand::distr::Distribution`. For [closed-form queries](/docs/concepts/distribution-ext), rename `inv_cdf` to `quantile` and handle `Option` results. A missing formula gives `None`. Use `mu()` and `sigma()` to read the normal law's parameters directly.
 
 <RustExample path="tests/doctest_distributions_normal.rs" />
+
+`SimdGeometric::new(p)` requires finite `0 < p <= 1`. A draw counts trials **including** the first success. For a count of preceding failures, subtract one. At `p = 1` every draw is one.
 
 ## Pricing without `PricerExt`
 
@@ -38,6 +46,9 @@ Keep the parameters on the pricer. Pass spot, strike, rate, dividend yield and t
 | `HestonPricer::builder(…).tau(tau).build()` | `HestonPricer::new(params)` with `pricing::heston::HestonParams`. Use `.with_vol_risk_premium(lambda)` for a nonzero premium. |
 | `calculate_price()` | `price_call(s, k, r, q, tau)` for a call, or `price_put(s, k, r, q, tau)` for a put. |
 | `let (call, put) = p.calculate_call_put()` | `let CallPut { call, put } = p.price_call_put(s, k, r, q, tau)` on Heston, Merton 1976, Heston stochastic correlation and GBM Malliavin pricers. |
+| `BSMPricer` and `AsianPricer` | Construct `BsmPricer::new(sigma, carry)` with a `BsmCoc` convention or `AsianPricer::new(sigma)`. Use `ModelPricer` on both. |
+| Digital options | Use `ModelPricer` on `CashOrNothingPricer`, `AssetOrNothingPricer`, `GapPricer` and `SuperSharePricer`. |
+| Zero-coupon bonds | Import `stochastic_rs::traits::ShortRatePricer` for `zero_coupon_price(r0, tau)` and `zero_yield(r0, tau)` on the Vasicek, CIR and Hull–White bond models. |
 | `SabrModel` and `HscmModel` | `SabrPricer` and `HestonStochCorrPricer` respectively. |
 | Kirk spread pricing | Use `spread_call`, `spread_put` or `spread_call_put` with `(f1, f2, x, r, tau)`. The last returns `CallPut`. |
 
@@ -88,24 +99,39 @@ Replace `nalgebra::DVector<f64>` with `ndarray::Array1<f64>` for parameter conve
 
 For Levenberg–Marquardt, `patience` sets a budget of `patience × (n + 1)` residual evaluations for `n` parameters. Evaluation counts can differ between solvers. The fit checks the accepted point independently of the solver's stop reason. A non-flat fit can still converge after a budget stop if the accepted point reprices the quotes within tolerance. A failed start can return `QuantError::Optimizer`.
 
-The workspace requires Rust 1.89 and declares it in `rust-version`. Cargo's edition-2024 resolver uses this minimum when selecting dependencies, which can favour older compatible releases during a fresh resolution.
+The workspace declares Rust 1.89 in `rust-version`. Check the [AI toolchain requirement](/docs/stability#7-rust-toolchain) on AArch64. Cargo's edition-2024 resolver uses this minimum when selecting dependencies, which can favour older compatible releases during a fresh resolution.
+
+## Statistical estimators
+
+| Previous API | Replacement under `stochastic_rs::stats` |
+| --- | --- |
+| `MleResult` and `sample_size` | Use `mle::MleFit` and `nobs`. Check `converged` and `message` before using `params`. The fit keeps the best point even when it fails to converge. |
+| `econometrics::changepoint::CusumResult` | Use `ChangepointCusumResult` for the control chart and its alarms. |
+| `stationarity::cusum::CusumResult` | Use `CusumTest` for the hypothesis test. Read `rejects_null` in place of `null_rejected`. |
+| `garch_fit`, `gev_fit` and `gpd_fit` | Use `fit_garch`, `fit_gev` and `fit_gpd` and handle `Result`. Invalid data can return `StatsError`. |
+| `gaussian_kde::GaussianKDE` | Import `kde::GaussianKde`. Pass a sample view to the estimator. |
 
 ## Copulas
 
 - Select `BivariateFamily::Bb1` or `BivariateFamily::Bb7` for the BB families. Import `BivariateExt` or `MultivariateExt` for the corresponding operations.
 - Pass a matrix view, for example `copula.pdf(x.view())`. Use one observation per row. Both traits take `ArrayView2<f64>` for `fit`, `pdf`, `log_pdf` and `cdf`. For sampling, pass the count and a seed reference to `sample(n, &seed)`.
 - Handle `CopulaError`. When a fit requires pseudo-observations strictly inside the unit interval, `MarginalOnBoundary { row, column, value }` identifies a zero or one. `MarginalOutOfRange` covers values outside the unit interval.
+- `Frank::new(0.0)` now represents independence. For a Student t copula use `TCopula::try_new(rho, nu)` to handle a rejected correlation or degrees of freedom. The endpoints `rho = -1` and `rho = 1` are invalid.
 - `Clayton::partial_derivative` now evaluates the conditional distribution (the h-function). Earlier versions returned zero for every input.
 
 ## Exhaustive matches
 
 Add a wildcard arm to downstream matches on `#[non_exhaustive]` types, including `BivariateFamily`, `CopulaError`, `HazardInterpolation` and `DayCountConvention`. `OptionType`, `OptionStyle` and `Moneyness` remain exhaustive.
 
-## Parameter asserts name the parameter and its value
+## Parameter checks and panic messages
 
-Constructors that rejected a bad parameter with a bare `assert!` now panic with a message of the form ``sigma must satisfy `sigma > 0.0`, got sigma = -0.2``. If a test pinned the old message through `#[should_panic(expected = …)]`, update the string. `Heston::qe()` checks `HestonPow::Sqrt`, `kappa > 0`, `sigma > 0` and a positive `s0` when it switches the scheme, and again when the scheme runs, since the fields stay public. The error convention (invalid parameter → panic; not computable → documented `NaN`; data-dependent failure → `Result`) is in [design philosophy](/docs/concepts/design-philosophy#error-convention).
+Tests that match an entire panic message can fail after an upgrade. Where the predicate is unchanged, check the rejected input or the error type. For example, the callable bond check now reports the adjacent coupon times that fail the strict ordering check. The wording can change again under the [failure policy](/docs/stability#10-failure-modes).
+
+`Heston::qe()` checks `HestonPow::Sqrt`, `kappa > 0`, `sigma > 0` and a positive `s0` when it switches the scheme. It checks them again when the scheme runs because the fields stay public. See [error conventions](/docs/concepts/design-philosophy#error-convention).
 
 ## Sampling results that change for a given seed
+
+For a fixed build and target, a CPU replay requires the same floating-point type, inputs, initial seed state, call order and path count. With `Deterministic` and deterministic callbacks, changing the Rayon pool size preserves the paths in `sample_par(m)` and `sample_map(m, f)`. Replacing one batch with repeated calls can consume a different sequence. See [replaying a simulation](/docs/stability#8-replaying-a-simulation).
 
 - `RoughBergomi` uses the Bennedsen–Lunde–Pakkanen hybrid scheme (κ = 1). It approximates the covariance on a finite grid. Compare statistics as you refine the grid and update any tests that pin the old Cholesky paths.
 - Device kernels for `Fbm` and `Fgn` use their own random stream. Compare distributions across devices. A fixed seed does not guarantee identical CPU and GPU paths.
@@ -114,10 +140,16 @@ Constructors that rejected a bad parameter with a bare `assert!` now panic with 
 
 The implementations of `erf`, `erfc`, `norm_cdf` and `ndtri` in `stochastic_rs_distributions::special` have changed. For example, `norm_cdf(-10)` is approximately `7.6e-24` where the previous tail calculation gave zero. Check prices, Greeks and implied volatilities against independent reference values with a tolerance appropriate to each quantity.
 
+### Wishart exponential moments
+
+`Wishart::laplace_transform(&v, t)` computes the expectation of `exp(Tr(v X_t))`. Pass a finite symmetric matrix of the process dimension and a finite nonnegative time. Check for `NaN` on invalid input and positive infinity when the moment diverges.
+
+For example, take `x0 = a = v = I₂`, `b = 0`, `alpha = 2` and `t = 1`. The old determinant check returned about `0.13533528` even though the moment diverges in both directions. The result is now `+∞`. This correction leaves sampled paths unchanged.
+
 ## Prelude and hub
 
-- `MultivariateExt` joined the prelude.
-- `Instrument`, `InstrumentExt`, `PricingEngine`, `PricingResult` and `GreeksExt` left the prelude; import them from `stochastic_rs::traits::*`.
+- `MultivariateExt` joined the prelude. `PathSampler` left both the prelude and the trait hub. Use `ProcessExt` for sampling.
+- `Instrument`, `InstrumentExt`, `PricingEngine`, `PricingResult` and `GreeksExt` left the prelude. Import them from `stochastic_rs::traits::*`.
 - The `openblas` and `nalgebra` features were removed in the move to `faer`. Multivariate copulas work without an extra feature.
 
 ## Python
