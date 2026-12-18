@@ -319,7 +319,7 @@ impl<P: LeastSquaresProblem> Jacobian for &Objective<P> {
 
 /// Runs basin with the calibrators' existing relative tolerances and residual budget.
 pub fn minimize<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> (P, LmReport) {
-  drive(problem, options, None)
+  drive(problem, options, None, None)
 }
 
 /// [`minimize`] for a problem whose map folds or clamps at a box: a coordinate whose step reaches
@@ -329,13 +329,25 @@ pub(crate) fn minimize_in_box<P: LeastSquaresProblem>(
   options: LmOptions,
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
 ) -> (P, LmReport) {
-  drive(problem, options, Some(Box::new(rooms)))
+  minimize_in_box_with_restart_bound(problem, options, rooms, None)
+}
+
+/// As [`minimize_in_box`], with an optional initial trust radius factor for repeated
+/// changes of the active set. Each new solve still uses the remaining budget.
+pub(super) fn minimize_in_box_with_restart_bound<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+  restart_bound: Option<f64>,
+) -> (P, LmReport) {
+  drive(problem, options, Some(Box::new(rooms)), restart_bound)
 }
 
 fn drive<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: Option<Rooms>,
+  restart_bound: Option<f64>,
 ) -> (P, LmReport) {
   let initial = problem.params();
   let max_iter = options.iteration_cap(initial.len());
@@ -374,24 +386,33 @@ fn drive<P: LeastSquaresProblem>(
       },
     );
   }
-  let solver = || {
-    LevenbergMarquardt::<Array1<f64>, Array2<f64>>::new()
+  let dimension = initial.len();
+  let mut restarts = 0;
+  let solve = |from, budget, max_iter, opens: bool| {
+    let lm = LevenbergMarquardt::<Array1<f64>, Array2<f64>>::new()
       .with_damping(LmDamping::TrustRegion)
       .with_absolute_gradient_infinity_tolerance(None)
       .with_gradient_orthogonality_tolerance(gradient_tolerance)
       .with_relative_model_reduction_tolerance(tolerance)
-      .with_relative_trust_radius_tolerance(tolerance)
-  };
-  let solve = |from, budget, max_iter, opens| match options.pivoted_qr {
-    true => run(
-      &objective,
-      solver().with_pivoted_qr(),
-      from,
-      budget,
-      max_iter,
-      opens,
-    ),
-    false => run(&objective, solver(), from, budget, max_iter, opens),
+      .with_relative_trust_radius_tolerance(tolerance);
+    // More set changes than coordinates means some coordinate has already switched twice.
+    restarts += usize::from(!opens);
+    let lm = match restart_bound {
+      Some(factor) if restarts > dimension => lm.with_initial_step_bound(factor),
+      _ => lm,
+    };
+    if options.pivoted_qr {
+      run(
+        &objective,
+        lm.with_pivoted_qr(),
+        from,
+        budget,
+        max_iter,
+        opens,
+      )
+    } else {
+      run(&objective, lm, from, budget, max_iter, opens)
+    }
   };
   let Run {
     best,

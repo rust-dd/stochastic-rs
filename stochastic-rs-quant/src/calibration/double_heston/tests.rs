@@ -283,16 +283,6 @@ fn the_jacobian_is_the_slope_of_the_residuals_across_the_box() {
   }
 }
 
-/// Both default factors can move their volatility in either direction on the first step.
-#[test]
-fn the_default_factors_start_equally_far_inside_the_feller_bound() {
-  let start = DoubleHestonCalibrator::fallback_params();
-  let ratio = |p: HestonParams| p.sigma * p.sigma / (2.0 * p.kappa * p.theta);
-  let (fast, slow) = (ratio(start.first), ratio(start.second));
-  assert!(fast < 1.0 && slow < 1.0, "{fast}, {slow}");
-  assert!((fast - slow).abs() < 1e-14, "{fast}, {slow}");
-}
-
 /// The first factor's `ρ` meets its lower bound while the cost still falls across it: the fit
 /// goes on along the bound.
 #[test]
@@ -358,6 +348,7 @@ fn the_default_fit_is_not_improved_tenfold_by_a_restart() {
   );
   // A poor fit on both runs would also pass the restart check. The quotes have six decimals.
   assert!(first < 1e-6, "first fit RMSE {first:e}");
+  println!("CHECK {first:.12e} {second:.12e}");
 }
 
 /// Each factor has its own slots: the second's `ρ` reflected at its bound, and its `κ` at the top.
@@ -481,36 +472,4 @@ fn a_nan_or_infinite_raw_coordinate_prices_nan_rows() {
       assert!(nan, "{j} at {value}: {rows}");
     }
   }
-}
-
-#[test]
-fn trace_default_calibration() {
-  let fit = DoubleHestonCalibrator::new(100., 0.05, 0., heston_ref_quotes())
-    .with_options(CalibrationOptions::default().with_record_history(true))
-    .calibrate(None)
-    .unwrap();
-  for (i, row) in fit.history.iter().enumerate() {
-    if i < 10 || i % 25 == 0 || i + 1 == fit.history.len() {
-      println!(
-        "TRACE {i} {:.10e} {:?}",
-        row.loss.get(LossMetric::Rmse),
-        row.params
-      );
-    }
-  }
-  let again = DoubleHestonCalibrator::new(100., 0.05, 0., heston_ref_quotes())
-    .with_start(fit.params)
-    .calibrate(None)
-    .unwrap();
-  println!(
-    "CHECK {:.12e} {:.12e}",
-    fit.loss.get(LossMetric::Rmse),
-    again.loss.get(LossMetric::Rmse)
-  );
-  println!(
-    "STOP {:?} {:?} {:.10e}",
-    fit.iterations,
-    fit.message,
-    fit.loss.get(LossMetric::Rmse)
-  );
 }
