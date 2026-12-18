@@ -3300,13 +3300,13 @@
   "files": {
     "msl": "18099c4ffaeaf79ce8720b25063a68ca575c9ae1e9a9e32458b10c9036151fea",
     "oxide_ir": "6c3563fc2ea0a93d5ce7e7ff12b2ffd68512d2943da3481f3751661225f2d9c5",
-    "rustc_args": "9e17f6d114813ab034b158ddc21a0bc10dd565fc4428e58793d17233f889bd6c",
+    "rustc_args": "789d95dfa0b6e0da527cffd51ede1db6099081a0654a5ce7cce196ec51d23e83",
     "ir": "156db5f8e8bc255d010b51359e6ea9d2505f513f911078524b84c7559f99b4a2",
     "metallib": "835625a1c6002474fcc4dd52fd1e4fc3568cd3f838517a75d697da909df1b85e"
   },
   "build": {
-    "fingerprint": "fc29e75214403b4da5bdb145c3f464b3c4c99bf666041df7d7545eec0e54378b",
-    "compiler": "d8fea3d79b2d2b83ff4c419bc149e4b2d25de8674e1e92046faf1d3367a69f34",
+    "fingerprint": "b831b1123f5bda12926bf95af94da33c2825772db8377453a78d0ed42ef11dfa",
+    "compiler": "4348fd85b672f6cc5b45c86eeb28c80f52d83bbdd7f1e64fddd34ef6a808762d",
     "rustc": "rustc 1.101.0-nightly (db8f076d2 2026-10-03)\nbinary: rustc\ncommit-hash: db8f076d2619ce2585b0380dda06e8da25a40da4\ncommit-date: 2026-10-03\nhost: aarch64-apple-darwin\nrelease: 1.101.0-nightly\nLLVM version: 23.1.1",
     "metal": "Apple metal version 32023.922 (metalfe-32023.922.4)",
     "sdk": "27.2",
