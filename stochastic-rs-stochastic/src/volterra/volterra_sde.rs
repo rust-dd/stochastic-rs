@@ -158,7 +158,7 @@ where
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the driving noise while keeping the kernel, drift and diffusion coefficients.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

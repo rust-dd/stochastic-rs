@@ -4,7 +4,7 @@
 //! W^H_t = \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2}\\,dW_s,\qquad H\in(0, 1/2)
 //! $$
 //!
-//! The kernel is $N\' \approx \log n$ exponentials, stepped by a [`MarkovLift`] built once in `new`.
+//! The kernel is $N\' \approx \log n$ exponentials. `new` builds the [`MarkovLift`] once.
 //!
 //! Reference: Bilokon & Wong (2026), doi:10.1017/jpr.2025.10071.
 

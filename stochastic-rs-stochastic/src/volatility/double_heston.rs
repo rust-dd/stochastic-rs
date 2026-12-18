@@ -321,7 +321,7 @@ impl<T: FloatExt, S: SeedExt, B> DoubleHeston<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the draws for both variance factors and their correlated spot shocks.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

@@ -20,11 +20,11 @@ pub struct Calibrated<P, D = ()> {
   pub params: P,
   /// Error measures at the reported parameters.
   pub loss: CalibrationLossScore,
-  /// Whether the solver satisfied its stopping criterion.
+  /// Whether the calibrator accepted the fit after checking the solver result.
   pub converged: bool,
   /// Number of iterations completed, when reported by the solver.
   pub iterations: Option<usize>,
-  /// Solver's explanation of its stopping condition, when supplied.
+  /// Reason for the calibrator's final verdict, when available.
   pub message: Option<String>,
   /// Worst absolute repricing error over the quotes; `None` when the calibrator has no quote grid.
   pub max_error: Option<f64>,
@@ -77,7 +77,7 @@ impl<P, D> Calibrated<P, D> {
     self
   }
 
-  /// Attaches the solver's explanation of its termination.
+  /// Records why the calibrator accepted or rejected the fit.
   pub fn with_message(mut self, message: impl Into<String>) -> Self {
     self.message = Some(message.into());
     self

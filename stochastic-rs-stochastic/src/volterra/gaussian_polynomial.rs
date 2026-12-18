@@ -136,7 +136,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the driving Gaussian process while keeping the volatility polynomial.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;

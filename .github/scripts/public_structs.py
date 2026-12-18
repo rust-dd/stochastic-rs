@@ -1,7 +1,8 @@
 """List public structs with at least one field and no private fields.
 
 Run from the root with a fresh target directory to avoid mixing revisions.
-The following shell commands include optional public device and surrogate types.
+Run on Apple Silicon macOS to include the Metal types. Other targets omit them
+even with the metal feature enabled. These commands also include CUDA and surrogate types.
 
   export CARGO_TARGET_DIR="$(mktemp -d)"
   report_crate() {
