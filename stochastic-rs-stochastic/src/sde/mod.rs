@@ -32,22 +32,19 @@
 //! assert_eq!(paths.shape(), [100, 1001, 1]);
 //! ```
 
-mod fractional;
-mod gaussian;
+mod steps;
 #[cfg(test)]
 mod tests;
 
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::Array3;
-use ndarray::ArrayView1;
 use ndarray::s;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
+use self::steps::Increments;
 use super::noise::fgn::Fgn;
 use crate::device::Cpu;
 use crate::device::FgnBackend;
@@ -164,19 +161,20 @@ where
       "t1 must satisfy `t1 > t0 && (t1 - t0).is_finite()`, got t0 = {t0:?}, t1 = {t1:?}"
     );
     let dt = (t1 - t0) / T::from_usize_(steps);
-    match self.noise {
+    let mut normal;
+    let mut incs;
+    let increments = match self.noise {
       NoiseModel::Gaussian => {
-        let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
-        match method {
-          SdeMethod::Euler => self.solve_euler_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::Milstein => self.solve_milstein_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::SRK2 => self.solve_srk2_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::SRK4 => self.solve_srk4_gauss(x0, t0, steps, dt, n_paths, &mut normal),
+        normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
+        Increments::Gaussian {
+          normal: &mut normal,
+          draws: vec![T::zero(); x0.len()],
+          scale: dt.sqrt(),
         }
       }
       NoiseModel::Fractional => {
         let dim = x0.len();
-        let mut incs = Array3::zeros((n_paths, steps, dim));
+        incs = Array3::zeros((n_paths, steps, dim));
 
         if let Some(h) = &self.hursts {
           let fgns = (0..dim)
@@ -191,27 +189,10 @@ where
           }
         }
 
-        match method {
-          SdeMethod::Euler => self.solve_euler_fractional(x0, t0, dt, &incs),
-          SdeMethod::Milstein => self.solve_milstein_fractional(x0, t0, dt, &incs),
-          SdeMethod::SRK2 => self.solve_srk2_fractional(x0, t0, dt, &incs),
-          SdeMethod::SRK4 => self.solve_srk4_fractional(x0, t0, dt, &incs),
-        }
+        Increments::Fractional(incs.as_slice().unwrap())
       }
-    }
-  }
-
-  /// Fills `out` with i.i.d. $\mathcal{N}(0, \Delta t)$ Brownian increments, one per dimension.
-  pub(super) fn fill_gauss_increment(
-    &self,
-    out: &mut [T],
-    sqrt_dt: T,
-    normal: &mut Seeded<SimdNormal<T>>,
-  ) {
-    normal.fill_slice(out);
-    for x in out.iter_mut() {
-      *x = *x * sqrt_dt;
-    }
+    };
+    self.integrate(x0, t0, dt, steps, n_paths, &method, increments)
   }
 
   /// The Milstein correction of component $i$, with forward differences at
@@ -221,13 +202,7 @@ where
   ///   \biggl\[\sum_{k=1}^{d} b^{k,j_1} \frac{\partial b^{i,j_2}}{\partial x_k}\biggr\]
   ///   \cdot I_{(j_1, j_2)}
   /// $$
-  pub(super) fn milstein_correction(
-    &self,
-    x: &Array1<T>,
-    time: T,
-    d_w: ArrayView1<'_, T>,
-    dt: T,
-  ) -> Array1<T> {
+  pub(super) fn milstein_correction(&self, x: &Array1<T>, time: T, d_w: &[T], dt: T) -> Array1<T> {
     let dim = x.len();
     let eps = T::from_f64_fast(1e-7);
     let half = T::from_f64_fast(0.5);

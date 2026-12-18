@@ -1,12 +1,14 @@
 //! Linear algebra the multi-factor processes share: Cholesky factors, correlation checks, `expm`.
 
 mod expm;
+pub(crate) mod kernels;
 mod pivoted_cholesky;
 
 pub(crate) use expm::expm;
 pub(crate) use expm::invert_matrix;
 use ndarray::Array2;
 pub(crate) use pivoted_cholesky::extended_cholesky;
+pub(crate) use pivoted_cholesky::factor_in_place;
 pub(crate) use pivoted_cholesky::solve_lower;
 pub(crate) use pivoted_cholesky::swap_symmetric;
 

@@ -75,10 +75,21 @@ fn instantaneous_forward(curve: &DiscountCurve<f64>, t: f64) -> f64 {
   }
 }
 
-impl ShortRatePricer for HullWhite {
-  /// Reads $P^M(0, t+\tau)$ from `curve` when it is set and from `p0_at_maturity` otherwise;
-  /// panics unless `tau ≥ 0` and, without a curve, `tau == pinned_tau`.
-  fn zero_coupon_price(&self, r0: f64, tau: f64) -> f64 {
+/// The rate-independent terms of a zero-coupon price at one evaluation date and maturity.
+pub(crate) struct BondCoefficients {
+  discount_ratio: f64,
+  exponent_at_zero: f64,
+  b: f64,
+}
+
+impl BondCoefficients {
+  pub(crate) fn price(&self, rate: f64) -> f64 {
+    self.discount_ratio * (self.exponent_at_zero - self.b * rate).exp()
+  }
+}
+
+impl HullWhite {
+  pub(crate) fn coefficients(&self, tau: f64) -> BondCoefficients {
     assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
     let a = self.alpha;
     let sigma = self.sigma;
@@ -100,12 +111,21 @@ impl ShortRatePricer for HullWhite {
     // B(t,T) = (1 - e^{-a τ}) / a
     let b = (1.0 - (-a * tau).exp()) / a;
 
-    // Exponent: B·f^M(0,t) - σ²/(4a)·(1-e^{-2at})·B² - B·r(t)
-    let exponent = b * self.f0_at_t
-      - (sigma * sigma) / (4.0 * a) * (1.0 - (-2.0 * a * t).exp()) * b * b
-      - b * r0;
+    let exponent_at_zero =
+      b * self.f0_at_t - (sigma * sigma) / (4.0 * a) * (1.0 - (-2.0 * a * t).exp()) * b * b;
+    BondCoefficients {
+      discount_ratio: p0_at_maturity / self.p0_at_t,
+      exponent_at_zero,
+      b,
+    }
+  }
+}
 
-    p0_at_maturity / self.p0_at_t * exponent.exp()
+impl ShortRatePricer for HullWhite {
+  /// Reads $P^M(0, t+\tau)$ from `curve` when it is set and from `p0_at_maturity` otherwise;
+  /// panics unless `tau ≥ 0` and, without a curve, `tau == pinned_tau`.
+  fn zero_coupon_price(&self, r0: f64, tau: f64) -> f64 {
+    self.coefficients(tau).price(r0)
   }
 }
 

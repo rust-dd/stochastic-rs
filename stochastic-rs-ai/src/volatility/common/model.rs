@@ -7,9 +7,7 @@ use anyhow::anyhow;
 use anyhow::bail;
 use candle_core::DType;
 use candle_core::Device;
-use candle_core::IndexOp;
 use candle_core::Tensor;
-use candle_core::Var;
 use candle_nn::AdamW;
 use candle_nn::Module;
 use candle_nn::Optimizer;
@@ -105,16 +103,25 @@ impl StochVolNn {
 
     let (train_idx, test_idx) =
       train_test_split_indices(params.nrows(), config.test_ratio, config.random_seed);
-    let x_train = params.select(Axis(0), &train_idx);
-    let y_train = surfaces.select(Axis(0), &train_idx);
-    let x_test = params.select(Axis(0), &test_idx);
-    let y_test = surfaces.select(Axis(0), &test_idx);
-
-    let x_train_scaled = self.param_scaler.scale_array2(&x_train)?;
-    let x_test_scaled = self.param_scaler.scale_array2(&x_test)?;
-    let output_scaler = StandardScaler::fit(&y_train)?;
-    let y_train_scaled = output_scaler.transform(&y_train)?;
-    let y_test_scaled = output_scaler.transform(&y_test)?;
+    let n_train = train_idx.len();
+    let inputs = |rows: &[usize]| {
+      let x = self
+        .param_scaler
+        .scale_array2(&params.select(Axis(0), rows))?;
+      array2_to_tensor(&x, &self.device)
+    };
+    let x_train = inputs(&train_idx)?;
+    let x_test = inputs(&test_idx)?;
+    let (output_scaler, y_train) = {
+      let train = surfaces.select(Axis(0), &train_idx);
+      let scaler = StandardScaler::fit(&train)?;
+      let y = array2_to_tensor(&scaler.transform(&train)?, &self.device)?;
+      (scaler, y)
+    };
+    let y_test = array2_to_tensor(
+      &output_scaler.transform(&surfaces.select(Axis(0), &test_idx))?,
+      &self.device,
+    )?;
     self.output_scaler = Some(output_scaler);
 
     let optimizer_params = ParamsAdamW {
@@ -127,30 +134,28 @@ impl StochVolNn {
     let mut opt = AdamW::new(self.varmap.all_vars(), optimizer_params)?;
 
     let mut report = TrainReport { epochs: Vec::new() };
-    let mut order: Vec<usize> = (0..x_train_scaled.nrows()).collect();
+    let mut order = (0..n_train as i64).collect::<Vec<_>>();
     let mut rng = SimdRng::from_seed(config.random_seed ^ 0xABCD_1234_EF98_7654);
 
     for epoch in 1..=config.epochs {
-      if config.shuffle {
+      // The permutation evolves in place across epochs. Only its indices cross the device boundary.
+      let permutation = if config.shuffle {
         order.shuffle(&mut rng);
-      }
-
-      for start in (0..x_train_scaled.nrows()).step_by(config.batch_size) {
-        let end = (start + config.batch_size).min(x_train_scaled.nrows());
-        let batch_idx = &order[start..end];
-
-        let xb = x_train_scaled.select(Axis(0), batch_idx);
-        let yb = y_train_scaled.select(Axis(0), batch_idx);
-        let xb = array2_to_tensor(&xb, &self.device)?;
-        let yb = array2_to_tensor(&yb, &self.device)?;
+        Some(Tensor::from_slice(&order, n_train, &self.device)?)
+      } else {
+        None
+      };
+      for start in (0..n_train).step_by(config.batch_size) {
+        let len = config.batch_size.min(n_train - start);
+        let (xb, yb) = batch_rows(&x_train, &y_train, permutation.as_ref(), start, len)?;
 
         let pred = self.model.forward(&xb)?;
         let rmse = candle_nn::loss::mse(&pred, &yb)?.sqrt()?;
         opt.backward_step(&rmse)?;
       }
 
-      let train_rmse = model_rmse(&self.model, &x_train_scaled, &y_train_scaled, &self.device)?;
-      let val_rmse = model_rmse(&self.model, &x_test_scaled, &y_test_scaled, &self.device)?;
+      let train_rmse = model_rmse(&self.model, &x_train, &y_train)?;
+      let val_rmse = model_rmse(&self.model, &x_test, &y_test)?;
       report.epochs.push(EpochMetrics {
         epoch,
         train_rmse,
@@ -180,32 +185,27 @@ impl StochVolNn {
     Ok(arr.row(0).to_vec())
   }
 
-  /// Surface and Jacobian `∂F̃_k/∂θ_j` (rows grid points, columns parameters), one backward pass
-  /// per grid point, in parameter and implied-volatility units.
+  /// Surface and Jacobian `∂F̃_k/∂θ_j` in parameter and implied-volatility units, with one row per
+  /// grid point and one column per parameter.
   pub fn predict_surface_with_jacobian(&self, params: &[f32]) -> Result<(Vec<f32>, Array2<f32>)> {
     let scaler = self
       .output_scaler
       .as_ref()
       .ok_or_else(|| anyhow!("model is not trained or loaded (missing output scaler)"))?;
     let scaled = self.param_scaler.scale_vector(params)?;
-    let x = Var::from_slice(&scaled, (1, self.spec.input_dim()), &self.device)?;
-    let y = self.model.forward(x.as_tensor())?;
+    let x = Tensor::from_slice(&scaled, (1, self.spec.input_dim()), &self.device)?;
+    let (y, raw) = self.model.forward_with_jacobian(&x)?;
     let y_scaled = Array2::from_shape_vec(
       (1, self.spec.output_dim()),
-      y.to_vec2::<f32>()?.into_iter().flatten().collect(),
+      y.flatten_all()?.to_vec1::<f32>()?,
     )?;
     let surface = scaler.inverse_transform(&y_scaled)?.row(0).to_vec();
-    let mut jacobian = Array2::<f32>::zeros((self.spec.output_dim(), self.spec.input_dim()));
-    for k in 0..self.spec.output_dim() {
-      let grads = y.i((0, k))?.backward()?;
-      let g = grads
-        .get(x.as_tensor())
-        .ok_or_else(|| anyhow!("the network output does not depend on its input"))?
-        .flatten_all()?
-        .to_vec1::<f32>()?;
-      for j in 0..self.spec.input_dim() {
-        jacobian[(k, j)] = g[j] * scaler.std[k] / self.param_scaler.half_range(j);
-      }
+    let mut jacobian = Array2::from_shape_vec(
+      (self.spec.output_dim(), self.spec.input_dim()),
+      raw.flatten_all()?.to_vec1::<f32>()?,
+    )?;
+    for ((k, j), g) in jacobian.indexed_iter_mut() {
+      *g = *g * scaler.std[k] / self.param_scaler.half_range(j);
     }
     Ok((surface, jacobian))
   }
@@ -336,5 +336,20 @@ impl StochVolNn {
   }
 }
 
-#[cfg(all(test, feature = "quant"))]
+fn batch_rows(
+  x: &Tensor,
+  y: &Tensor,
+  permutation: Option<&Tensor>,
+  start: usize,
+  len: usize,
+) -> Result<(Tensor, Tensor)> {
+  if let Some(indices) = permutation {
+    let batch = indices.narrow(0, start, len)?;
+    Ok((x.index_select(&batch, 0)?, y.index_select(&batch, 0)?))
+  } else {
+    Ok((x.narrow(0, start, len)?, y.narrow(0, start, len)?))
+  }
+}
+
+#[cfg(test)]
 mod tests;

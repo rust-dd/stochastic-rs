@@ -4,6 +4,7 @@ use super::*;
 use crate::normal::SimdNormal;
 use crate::tests::assert_ecf_matches;
 use crate::tests::assert_mean_within;
+use crate::tests::assert_quantile_ranks;
 use crate::tests::scalar_draws;
 use crate::tests::scalar_ks_best_p;
 use crate::traits::DistributionExt;
@@ -123,4 +124,17 @@ fn totally_skewed_mgf_is_finite_on_the_light_side() {
     5.0,
     "E e^(-X)",
   );
+}
+
+/// Gil-Pelaez inversion of the S₁ characteristic function with SciPy quad, centring at
+/// β tan(πα/2) off α = 1 to resolve the jump in location before inverting the cdf.
+#[test]
+fn quantile_ranks_across_unit_index() {
+  for (alpha, q) in [
+    (0.99999, [31829.44083827, 31831.21210934, 31835.99509874]),
+    (1.0, [-1.547776679, 0.223492106, 5.006386933]),
+    (1.00001, [-31832.53639142, -31830.76512493, -31825.98232467]),
+  ] {
+    assert_quantile_ranks(SimdAlphaStable::new(alpha, 0.5, 1.0, 0.0), q);
+  }
 }

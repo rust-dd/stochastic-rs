@@ -1,11 +1,24 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use metal_oxide::{Argument, Buffer, Dim3, DynamicLaunchConfig, Operation, Pipeline, sequence};
+use metal_oxide::Argument;
+use metal_oxide::Buffer;
+use metal_oxide::Dim3;
+use metal_oxide::DynamicLaunchConfig;
+use metal_oxide::Operation;
+use metal_oxide::Pipeline;
+use metal_oxide::sequence;
 
-use super::{Launch, Result, build_bit_reverse_table, launch_len, plan, twiddle_table};
+use super::Launch;
+use super::Result;
+use super::build_bit_reverse_table;
+use super::launch_len;
+use super::plan;
+use super::twiddle_table;
 use crate::device::DeviceError;
-use crate::device::metal::{self, Context as DeviceContext, device_error};
+use crate::device::metal::Context as DeviceContext;
+use crate::device::metal::device_error;
+use crate::device::metal::{self};
 
 pub(super) struct Context {
   pub(super) common: Rc<DeviceContext>,
@@ -317,3 +330,6 @@ impl Context {
     .map_err(device_error)
   }
 }
+
+#[cfg(test)]
+mod tests;

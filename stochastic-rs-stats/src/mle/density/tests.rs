@@ -12,6 +12,33 @@ fn ou(theta: f64, mu: f64, sigma: f64) -> Ou<f64, Deterministic> {
   Ou::new(theta, mu, sigma, 2, None, None, Deterministic::new(0))
 }
 
+#[test]
+fn log_steps_reuse_only_identical_positive_variances() {
+  let dt = 0.0125;
+  for model in [
+    &ou(0.7, 0.1, 0.23) as &dyn DiffusionModel,
+    &cir(1.2, 0.3, 0.5),
+  ] {
+    let mut step = DensityApprox::Euler.log_steps(model, dt);
+    for (i, x) in [0.2, 0.2, 0.5, 0.0, 0.5, 0.500000000000001, 0.2]
+      .into_iter()
+      .enumerate()
+    {
+      let t = i as f64 * dt;
+      let y = 0.17 * i as f64;
+      let (mean, var) = DensityApprox::moments_euler(model, x, t, dt);
+      let got = step(x, y, t);
+      if var > 0.0 {
+        let z = (y - mean) / var.sqrt();
+        let want = -0.5 * z * z - 0.5 * (2.0 * PI * var).ln();
+        assert_eq!(got.to_bits(), want.to_bits());
+      } else {
+        assert!(got.is_nan());
+      }
+    }
+  }
+}
+
 /// The mean and variance of `sde::dcKessler` as its source writes them (`R/dcApprox.R:37-39`).
 fn dc_kessler(model: &dyn DiffusionModel, x0: f64, dt: f64) -> (f64, f64) {
   let (mu, mu1, mu2) = (

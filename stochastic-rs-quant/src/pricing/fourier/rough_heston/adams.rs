@@ -82,23 +82,51 @@ impl Adams {
     let mut f = Vec::with_capacity(self.steps + 1);
     h.push(S::ZERO);
     f.push(moment);
-    for k in 0..self.steps {
-      let history = (1..=k).fold(f[0] * self.first[k], |sum, j| {
-        sum + f[j] * self.second_difference[k - j]
-      });
-      let next = match corrector {
-        Corrector::Solved => riccati.implicit(moment, z, c, history * c),
-        #[cfg(test)]
-        Corrector::Predicted => {
-          let rectangle =
-            |m: usize| ((m + 1) as f64).powf(self.alpha) - (m as f64).powf(self.alpha);
-          let predictor = (0..=k).fold(S::ZERO, |sum, j| sum + f[j] * rectangle(k - j));
-          let predicted = predictor * (c * (self.alpha + 1.0));
-          (history + riccati.rhs(moment, z, predicted)) * c
+    // Each lane accumulates a different future time, in the same order as the scalar history.
+    const WIDTH: usize = 8;
+    let weights = self
+      .second_difference
+      .as_slice()
+      .expect("contiguous weights");
+    for start in (0..self.steps).step_by(WIDTH) {
+      let count = (self.steps - start).min(WIDTH);
+      let mut sums = [S::ZERO; WIDTH];
+      for (i, sum) in sums[..count].iter_mut().enumerate() {
+        *sum = f[0] * self.first[start + i];
+      }
+      if count == WIDTH {
+        for (&value, w) in f[1..]
+          .iter()
+          .zip(weights[..start + WIDTH - 1].windows(WIDTH).rev())
+        {
+          for i in 0..WIDTH {
+            sums[i] = sums[i] + value * w[i];
+          }
         }
-      };
-      h.push(next);
-      f.push(riccati.rhs(moment, z, next));
+      } else {
+        for (i, sum) in sums[..count].iter_mut().enumerate() {
+          for j in 1..=start {
+            *sum = *sum + f[j] * weights[start + i - j];
+          }
+        }
+      }
+      for (i, &sum) in sums[..count].iter().enumerate() {
+        let k = start + i;
+        let history = (start + 1..=k).fold(sum, |acc, j| acc + f[j] * weights[k - j]);
+        let next = match corrector {
+          Corrector::Solved => riccati.implicit(moment, z, c, history * c),
+          #[cfg(test)]
+          Corrector::Predicted => {
+            let rectangle =
+              |m: usize| ((m + 1) as f64).powf(self.alpha) - (m as f64).powf(self.alpha);
+            let predictor = (0..=k).fold(S::ZERO, |sum, j| sum + f[j] * rectangle(k - j));
+            let predicted = predictor * (c * (self.alpha + 1.0));
+            (history + riccati.rhs(moment, z, predicted)) * c
+          }
+        };
+        h.push(next);
+        f.push(riccati.rhs(moment, z, next));
+      }
     }
     h
   }

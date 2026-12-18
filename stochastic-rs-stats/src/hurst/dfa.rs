@@ -11,6 +11,8 @@
 //! Reference: Peng et al. (1994), Phys. Rev. E 49(2), 1685–1689, DOI: 10.1103/PhysRevE.49.1685
 //! Reference: Kantelhardt et al. (2001), Physica A 295, 441–454, DOI: 10.1016/S0378-4371(01)00144-3
 
+use ndarray::Array1;
+use ndarray::Array2;
 use ndarray::ArrayView1;
 
 use super::HurstDiagnostic;
@@ -120,22 +122,16 @@ impl<T: FloatExt> HurstEstimator<T> for Dfa {
 
     let xs = to_f64_vec::<T>(x);
     reject_constant(&xs, "constant series")?;
-    let (xs, units) = about_mean(xs);
+    let (mut profile, units) = about_mean(xs);
     let in_units = units[0].ln() + units[1].ln();
-    let mean: f64 = xs.iter().sum::<f64>() / xs.len() as f64;
-
-    // Integrate (or skip integration when the caller already did so).
-    let profile: Vec<f64> = if self.assume_integrated {
-      xs.clone()
-    } else {
-      let mut p = Vec::with_capacity(xs.len());
-      let mut acc = 0.0_f64;
-      for &v in &xs {
-        acc += v - mean;
-        p.push(acc);
+    if !self.assume_integrated {
+      let mean = profile.iter().sum::<f64>() / profile.len() as f64;
+      let mut acc = 0.0;
+      for v in &mut profile {
+        acc += *v - mean;
+        *v = acc;
       }
-      p
-    };
+    }
 
     let stride_for = |s: usize| -> usize {
       if self.overlap_pct <= 0.0 {
@@ -154,16 +150,16 @@ impl<T: FloatExt> HurstEstimator<T> for Dfa {
         continue;
       }
       let n_segments = (profile.len() - s) / stride + 1;
-      if n_segments == 0 {
+      let Some(mut detrend) = Detrend::new(s, self.order) else {
         continue;
-      }
+      };
 
       let mut f2_acc = 0.0_f64;
       let mut count = 0usize;
       for seg_idx in 0..n_segments {
         let start = seg_idx * stride;
         let segment = &profile[start..start + s];
-        if let Some(rss) = detrend_rss(segment, self.order) {
+        if let Some(rss) = detrend.rss(segment) {
           f2_acc += rss / s as f64;
           count += 1;
         }
@@ -215,92 +211,98 @@ impl<T: FloatExt> HurstEstimator<T> for Dfa {
   }
 }
 
-/// Residual sum of squares of `segment` about its least-squares polynomial of degree `order`, by
-/// the Vandermonde normal equations.
-fn detrend_rss(segment: &[f64], order: usize) -> Option<f64> {
-  let n = segment.len();
-  if n < order + 2 {
-    return None;
-  }
-  let m = order + 1;
-
-  // Build normal equations A·c = b where A_{jk} = Σ t^{j+k}, b_j = Σ y · t^j.
-  let mut a = vec![0.0_f64; m * m];
-  let mut b = vec![0.0_f64; m];
-  for (i, &y) in segment.iter().enumerate() {
-    let t = i as f64;
-    let mut pow_jk = 1.0_f64;
-    let mut pow_row = vec![0.0_f64; 2 * m - 1];
-    for entry in pow_row.iter_mut() {
-      *entry = pow_jk;
-      pow_jk *= t;
-    }
-    for j in 0..m {
-      for k in 0..m {
-        a[j * m + k] += pow_row[j + k];
-      }
-      b[j] += y * pow_row[j];
-    }
-  }
-  let coeffs = solve_symmetric(&mut a, &mut b, m)?;
-
-  let mut rss = 0.0_f64;
-  for (i, y) in segment.iter().enumerate() {
-    let t = i as f64;
-    let mut fit = 0.0_f64;
-    let mut t_pow = 1.0_f64;
-    for c in &coeffs {
-      fit += *c * t_pow;
-      t_pow *= t;
-    }
-    let r = *y - fit;
-    rss += r * r;
-  }
-  if rss.is_finite() { Some(rss) } else { None }
+// Each window length has one Vandermonde system. Replay its row operations on each
+// right-hand side to preserve the rounding of the pivoted Gauss-Jordan solve.
+struct Detrend {
+  swaps: Vec<usize>,
+  steps: Array2<f64>,
+  coefficients: Array1<f64>,
 }
 
-/// Gauss-Jordan solve of `A·x = b` with `A` symmetric positive-definite
-/// (or at least non-singular).  Returns the solution in place of `b`.
-fn solve_symmetric(a: &mut [f64], b: &mut [f64], n: usize) -> Option<Vec<f64>> {
-  for i in 0..n {
-    let mut pivot_row = i;
-    let mut pivot_val = a[i * n + i].abs();
-    for k in (i + 1)..n {
-      let v = a[k * n + i].abs();
-      if v > pivot_val {
-        pivot_val = v;
-        pivot_row = k;
+impl Detrend {
+  fn new(len: usize, order: usize) -> Option<Self> {
+    let n = order + 1;
+    let mut moments = Array1::<f64>::zeros(2 * n - 1);
+    for t in 0..len {
+      let mut power = 1.0;
+      for moment in &mut moments {
+        *moment += power;
+        power *= t as f64;
       }
     }
-    if pivot_val < 1e-12 {
-      return None;
-    }
-    if pivot_row != i {
+    let mut a = Array2::from_shape_fn((n, n), |(j, k)| moments[j + k]);
+    let mut swaps = Vec::with_capacity(n);
+    let mut steps = Array2::zeros((n, n));
+    for i in 0..n {
+      let mut row = i;
+      for k in i + 1..n {
+        if a[[k, i]].abs() > a[[row, i]].abs() {
+          row = k;
+        }
+      }
+      let pivot = a[[row, i]];
+      if pivot.abs() < 1e-12 {
+        return None;
+      }
+      swaps.push(row);
+      steps[[i, i]] = pivot;
       for j in 0..n {
-        a.swap(i * n + j, pivot_row * n + j);
+        a.swap((i, j), (row, j));
+        a[[i, j]] /= pivot;
       }
-      b.swap(i, pivot_row);
+      for k in 0..n {
+        if k != i {
+          let factor = a[[k, i]];
+          steps[[i, k]] = factor;
+          if factor != 0.0 {
+            for j in 0..n {
+              a[[k, j]] -= factor * a[[i, j]];
+            }
+          }
+        }
+      }
     }
-    let pivot = a[i * n + i];
-    for j in 0..n {
-      a[i * n + j] /= pivot;
-    }
-    b[i] /= pivot;
-    for k in 0..n {
-      if k == i {
-        continue;
-      }
-      let factor = a[k * n + i];
-      if factor == 0.0 {
-        continue;
-      }
-      for j in 0..n {
-        a[k * n + j] -= factor * a[i * n + j];
-      }
-      b[k] -= factor * b[i];
-    }
+    Some(Self {
+      swaps,
+      steps,
+      coefficients: Array1::zeros(n),
+    })
   }
-  Some(b.to_vec())
+
+  fn rss(&mut self, segment: &[f64]) -> Option<f64> {
+    let b = self.coefficients.as_slice_mut().unwrap();
+    b.fill(0.0);
+    for (t, &y) in segment.iter().enumerate() {
+      let mut power = 1.0;
+      for c in b.iter_mut() {
+        *c += y * power;
+        power *= t as f64;
+      }
+    }
+    for (i, &row) in self.swaps.iter().enumerate() {
+      b.swap(i, row);
+      b[i] /= self.steps[[i, i]];
+      for k in 0..b.len() {
+        let factor = self.steps[[i, k]];
+        if k != i && factor != 0.0 {
+          b[k] -= factor * b[i];
+        }
+      }
+    }
+
+    let mut rss = 0.0;
+    for (t, &y) in segment.iter().enumerate() {
+      let mut fit = 0.0;
+      let mut power = 1.0;
+      for &c in b.iter() {
+        fit += c * power;
+        power *= t as f64;
+      }
+      let r = y - fit;
+      rss += r * r;
+    }
+    rss.is_finite().then_some(rss)
+  }
 }
 
 #[cfg(test)]
@@ -362,7 +364,7 @@ mod tests {
   #[test]
   fn detrend_constant_segment_zero_rss() {
     let seg = vec![3.0_f64; 16];
-    let rss = detrend_rss(&seg, 1).unwrap();
+    let rss = Detrend::new(seg.len(), 1).unwrap().rss(&seg).unwrap();
     assert!(
       rss.abs() < 1e-10,
       "constant detrend should leave 0 rss, got {rss}"
@@ -372,7 +374,7 @@ mod tests {
   #[test]
   fn detrend_linear_segment_zero_rss() {
     let seg: Vec<f64> = (0..16).map(|i| 2.0 + 0.5 * i as f64).collect();
-    let rss = detrend_rss(&seg, 1).unwrap();
+    let rss = Detrend::new(seg.len(), 1).unwrap().rss(&seg).unwrap();
     assert!(
       rss.abs() < 1e-10,
       "linear detrend should leave 0 rss, got {rss}"
@@ -401,5 +403,20 @@ mod tests {
         ..
       })
     ));
+  }
+
+  #[test]
+  fn reused_factors_remove_the_polynomial_from_each_new_segment() {
+    // The fourth difference is orthogonal to every polynomial through degree three.
+    let mut detrend = Detrend::new(17, 3).unwrap();
+    for amplitude in [1.0, 0.0, -0.5, 2.0] {
+      let segment = Array1::from_shape_fn(17, |i| {
+        let t = i as f64;
+        let noise = [1.0, -4.0, 6.0, -4.0, 1.0].get(i).copied().unwrap_or(0.0);
+        4.0 - t + 0.75 * t * t + 0.125 * t * t * t + amplitude * noise
+      });
+      let rss = detrend.rss(segment.as_slice().unwrap()).unwrap();
+      assert!((rss - 70.0 * amplitude * amplitude).abs() < 1e-10);
+    }
   }
 }

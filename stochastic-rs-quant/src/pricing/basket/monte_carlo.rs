@@ -15,7 +15,7 @@ use crate::OptionType;
 use crate::QuantError;
 use crate::error::check_grid_shape;
 use crate::pricing::mc_stats::off_domain;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_draws;
 use crate::pricing::mc_stats::pathless;
 use crate::pricing::rainbow::assert_volatilities;
 use crate::traits::RealExt;
@@ -153,47 +153,44 @@ impl<S: SeedExt> McBasketPricer<S> {
     let l: Array2<f64> = spd_cholesky_lower(self.rho.view()).expect(
       "correlation matrix must be positive definite — call try_price() to handle this gracefully",
     );
-    let drifts: Vec<f64> = (0..n_assets)
-      .map(|i| (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau)
-      .collect();
-    let vols: Vec<f64> = (0..n_assets).map(|i| self.sigma[i] * tau.sqrt()).collect();
+    let drifts = Array1::from_shape_fn(n_assets, |i| {
+      (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau
+    });
+    let vols = self.sigma.mapv(|v| v * tau.sqrt());
     let phi = match option_type {
       OptionType::Call => 1.0,
       OptionType::Put => -1.0,
     };
     let n_paths = self.n_paths;
 
-    let mut all_z = vec![0.0_f64; n_paths * n_assets];
-    let seed = self.seed.clone();
-    SimdNormal::<f64>::new(0.0, 1.0)
-      .seeded(&seed)
-      .fill_slice(&mut all_z);
-
-    let payoff_of = |p: usize| -> f64 {
-      let z = &all_z[p * n_assets..(p + 1) * n_assets];
-      let mut zc = vec![0.0_f64; n_assets];
-      for i in 0..n_assets {
+    let mut normal = SimdNormal::new(0.0, 1.0).seeded(&self.seed.clone());
+    let payoff = |z: &[f64]| {
+      let prices = (0..n_assets).map(|i| {
         let mut acc = 0.0;
         for j in 0..=i {
           acc += l[[i, j]] * z[j];
         }
-        zc[i] = acc;
-      }
-      let s_t: Vec<f64> = (0..n_assets)
-        .map(|i| s[i] * (drifts[i] + vols[i] * zc[i]).exp())
-        .collect();
+        s[i] * (drifts[i] + vols[i] * acc).exp()
+      });
       let basket = match self.avg_type {
-        BasketAverageType::Arithmetic => {
-          (0..n_assets).map(|i| self.weights[i] * s_t[i]).sum::<f64>()
-        }
-        BasketAverageType::Geometric => {
-          let log_g = (self.weights.iter().zip(&s_t)).fold(0.0, |sum, (w, s)| sum + w * s.ln());
-          log_g.exp()
-        }
+        BasketAverageType::Arithmetic => prices.enumerate().map(|(i, x)| self.weights[i] * x).sum(),
+        BasketAverageType::Geometric => self
+          .weights
+          .iter()
+          .zip(prices)
+          .fold(0.0, |sum, (w, x)| sum + w * x.ln())
+          .exp(),
       };
       (phi * (basket - k)).max_or_nan(0.0)
     };
-    par_estimate(n_paths, (-r * tau).exp(), payoff_of)
+    par_estimate_draws(
+      n_paths,
+      n_assets,
+      32,
+      (-r * tau).exp(),
+      |out| normal.fill_slice(out),
+      payoff,
+    )
   }
 
   /// Price the basket call at one query point.

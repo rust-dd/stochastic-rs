@@ -103,13 +103,22 @@ impl ExposureProfile {
     let mut epe = Vec::with_capacity(times.len());
     let mut ene = Vec::with_capacity(times.len());
     let mut pfe = Vec::with_capacity(times.len());
+    let rank = ((mtm.nrows() - 1) as f64 * quantile).round() as usize;
+    let mut positive = Vec::with_capacity(mtm.nrows());
     for col in mtm.columns() {
-      let mut positive = col.iter().map(|v| v.max(0.0)).collect::<Vec<_>>();
-      epe.push(positive.iter().sum::<f64>() / paths);
-      ene.push(col.iter().map(|v| (-v).max(0.0)).sum::<f64>() / paths);
-      positive.sort_by(RealExt::nan_last);
-      let rank = ((positive.len() - 1) as f64 * quantile).round() as usize;
-      pfe.push(positive[rank]);
+      positive.clear();
+      let mut pos = 0.0;
+      let mut neg = 0.0;
+      for &v in col {
+        let exposure = v.max(0.0);
+        positive.push(exposure);
+        pos += exposure;
+        neg += (-v).max(0.0);
+      }
+      epe.push(pos / paths);
+      ene.push(neg / paths);
+      let (_, selected, _) = positive.select_nth_unstable_by(rank, RealExt::nan_last);
+      pfe.push(*selected);
     }
     Ok(Self {
       times,

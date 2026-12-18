@@ -1,0 +1,33 @@
+name: Metal
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  fft:
+    if: github.event.label.name == 'metal'
+    # The checked-in AIR targets macOS 27, even though its manifest requests 15.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      METAL_OXIDE_ARTIFACTS: locked
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Identify the Apple GPU
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()?.name ?? "no Metal device")'
+      - name: Compare paired Metal FFTs with the CPU reference
+        run: |
+          set -o pipefail
+          cargo test --locked -p stochastic-rs-stochastic --features metal --lib -- \
+            noise::fgn::metal:: --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/fft.log"
+          grep -Fq 'fallback=false shared memory' "$RUNNER_TEMP/fft.log"
+          grep -Fq 'size=32769 first=1' "$RUNNER_TEMP/fft.log"

@@ -102,12 +102,15 @@ pub(super) fn evaluate<T: FloatExt>(
     // two large, almost equal terms for large negative v.
     let rhs = initial.dot(&vl);
     let mut sum = 0.0;
+    let mut y = Vec::<f64>::with_capacity(d);
     for (j, column) in rhs.columns().into_iter().enumerate() {
-      let y = solve_lower(l.view(), &column.to_vec());
+      y.clear();
+      y.extend(column.iter().copied());
+      solve_lower(l.view(), &mut y);
       sum += inverse
         .row(j)
         .iter()
-        .zip(y)
+        .zip(&y)
         .map(|(x, y)| x * y)
         .sum::<f64>();
     }

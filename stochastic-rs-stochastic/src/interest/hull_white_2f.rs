@@ -252,7 +252,9 @@ impl<T: FloatExt, S: SeedExt> HullWhite2FSampler<'_, T, S> {
       return;
     }
     let dt = self.dt;
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut x[1..], &mut u[1..]);
 
     x[0] = self.x0;
     u[0] = T::zero();
@@ -260,9 +262,9 @@ impl<T: FloatExt, S: SeedExt> HullWhite2FSampler<'_, T, S> {
     for i in 1..self.n {
       x[i] = x[i - 1]
         + (self.theta.call(T::from_usize_(i) * dt) + u[i - 1] - self.a * x[i - 1]) * dt
-        + self.sigma1 * cgn1[i - 1];
+        + self.sigma1 * x[i];
 
-      u[i] = u[i - 1] - self.b * u[i - 1] * dt + self.sigma2 * cgn2[i - 1];
+      u[i] = u[i - 1] - self.b * u[i - 1] * dt + self.sigma2 * u[i];
     }
   }
 }

@@ -15,6 +15,7 @@ use ndarray::ArrayView2;
 use ndarray::Axis;
 use ndarray::stack;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::uniform::SimdUniform;
@@ -66,21 +67,63 @@ impl EmpiricalCopula2D {
       });
     }
     check_unit(x)?;
-    let n = self.pseudo.nrows() as f64;
-    Ok(
-      x.rows()
-        .into_iter()
-        .map(|q| {
-          let below = self
-            .pseudo
-            .rows()
-            .into_iter()
-            .filter(|p| p[0] <= q[0] && p[1] <= q[1])
-            .count();
-          below as f64 / n
-        })
-        .collect(),
-    )
+    let data = self
+      .pseudo
+      .as_slice()
+      .expect("contiguous pseudo-observations")
+      .as_chunks::<2>()
+      .0;
+    Ok(Self::cdf_pairs(data, x))
+  }
+
+  pub(crate) fn cdf_pairs(data: &[[f64; 2]], x: ArrayView2<f64>) -> Array1<f64> {
+    let n = data.len();
+    // Small batches are cheaper to scan than to sort and index.
+    if n < 128 || x.nrows() < 256 {
+      return Array1::from_iter(x.rows().into_iter().map(|q| {
+        let (u, v) = (q[0], q[1]);
+        let count = data
+          .iter()
+          .map(|p| usize::from((p[0] <= u) & (p[1] <= v)))
+          .sum::<usize>();
+        count as f64 / n as f64
+      }));
+    }
+    Self::sweep_cdf(data, x)
+  }
+
+  // Sweep in ascending u. The Fenwick tree counts v ranks among points already to the left.
+  fn sweep_cdf(data: &[[f64; 2]], x: ArrayView2<f64>) -> Array1<f64> {
+    let mut points = data.to_vec();
+    points.sort_unstable_by(|a, b| a[0].nan_last(&b[0]));
+    let mut levels = data.iter().map(|p| p[1]).collect::<Vec<_>>();
+    levels.sort_unstable_by(RealExt::nan_last);
+    levels.dedup();
+    let mut order = (0..x.nrows()).collect::<Vec<_>>();
+    order.sort_unstable_by(|&i, &j| x[(i, 0)].nan_last(&x[(j, 0)]));
+
+    let mut tree = vec![0usize; levels.len() + 1];
+    let mut result = Array1::zeros(x.nrows());
+    let mut next = 0;
+    for i in order {
+      while next < points.len() && points[next][0] <= x[(i, 0)] {
+        let mut j = 1 + levels.partition_point(|&v| v < points[next][1]);
+        while j < tree.len() {
+          tree[j] += 1;
+          j += j & j.wrapping_neg();
+        }
+        next += 1;
+      }
+      // Include ties on both axes, including queries exactly on a mean rank.
+      let mut j = levels.partition_point(|&v| v <= x[(i, 1)]);
+      let mut count = 0;
+      while j > 0 {
+        count += tree[j];
+        j &= j - 1;
+      }
+      result[i] = count as f64 / data.len() as f64;
+    }
+    result
   }
 
   /// Bootstrap of `n` observed pairs with replacement, drawn from `seed`.
@@ -107,6 +150,38 @@ mod tests {
   use stochastic_rs_core::simd_rng::Unseeded;
 
   use super::*;
+
+  #[test]
+  fn batch_cdf_matches_closed_rectangle_counts_on_strided_queries() {
+    for n in [1, 32, 257, 1024] {
+      let x = Array1::from_shape_fn(n, |i| ((i * 13 + 19) % 47) as f64);
+      let y = Array1::from_shape_fn(n, |i| ((i * 71 + 1) % 101) as f64);
+      let model = EmpiricalCopula2D::new(x.view(), y.view()).unwrap();
+      let data = model.rank_data();
+      let mut queries = Array2::from_shape_fn((2, 519), |(j, i)| {
+        let rank = data[((i * 97 + j) % n, j)];
+        match (i + j) % 7 {
+          0 => 0.0,
+          1 => 1.0,
+          2 => rank.next_down(),
+          3 => rank.next_up(),
+          _ => rank,
+        }
+      });
+      queries.swap_axes(0, 1);
+      let q = queries.slice(ndarray::s![..;-1, ..]);
+      let want = Array1::from_iter(q.rows().into_iter().map(|row| {
+        let count = data
+          .rows()
+          .into_iter()
+          .filter(|r| r[0] <= row[0] && r[1] <= row[1])
+          .count();
+        count as f64 / n as f64
+      }));
+      assert_eq!(model.cdf(q).unwrap(), want);
+      assert!(model.cdf(q.slice(ndarray::s![..0, ..])).unwrap().is_empty());
+    }
+  }
 
   /// Pseudo-observations `k/(n+1)` (`gof::pseudo_observations`), the empirical copula on them, and
   /// a seeded bootstrap.

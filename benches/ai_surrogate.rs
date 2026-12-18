@@ -6,6 +6,7 @@ use criterion::criterion_group;
 use criterion::criterion_main;
 use ndarray::Array2;
 use stochastic_rs::ai::Device;
+use stochastic_rs::ai::calibration::SurrogateCalibrator;
 use stochastic_rs::ai::volatility::common::StochVolModelSpec;
 use stochastic_rs::ai::volatility::common::StochVolNn;
 use stochastic_rs::ai::volatility::common::TrainConfig;
@@ -57,6 +58,32 @@ fn bench_ai_surrogate(c: &mut Criterion) {
       |nn| black_box(nn.train(&params, &surfaces, &cfg).unwrap()),
       BatchSize::PerIteration,
     )
+  });
+  let sequential = TrainConfig {
+    shuffle: false,
+    ..cfg.clone()
+  };
+  group.bench_function("train_epoch/rows_2048_no_shuffle", |b| {
+    b.iter_batched_ref(
+      || StochVolNn::new(spec(), &device, 1).unwrap(),
+      |nn| black_box(nn.train(&params, &surfaces, &sequential).unwrap()),
+      BatchSize::PerIteration,
+    )
+  });
+  let target = [0.35, 0.55, 0.6, 0.4, 0.65]
+    .into_iter()
+    .enumerate()
+    .map(|(j, q)| heston::PARAM_LB[j] + q * (heston::PARAM_UB[j] - heston::PARAM_LB[j]))
+    .collect::<Vec<_>>();
+  let market = trained
+    .predict_surface(&target)
+    .unwrap()
+    .into_iter()
+    .map(f64::from)
+    .collect();
+  let calibration = SurrogateCalibrator::new(&trained, market).unwrap();
+  group.bench_function("calibration", |b| {
+    b.iter(|| black_box(calibration.run(None).unwrap()))
   });
   group.bench_function("jacobian", |b| {
     b.iter(|| black_box(trained.predict_surface_with_jacobian(&theta).unwrap()))

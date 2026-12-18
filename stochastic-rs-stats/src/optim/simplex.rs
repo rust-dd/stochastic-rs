@@ -87,9 +87,8 @@ impl SimplexStandardDeviation {
       Spread::Absolute(tolerance) => tolerance,
     };
     let contracted = extents(state.vertices())
-      .iter()
       .zip(self.steps.iter())
-      .all(|(extent, step)| *extent <= FACTORIAL_STEP * step);
+      .all(|(extent, step)| extent <= FACTORIAL_STEP * step);
     match sample_standard_deviation(state.costs()) {
       Some(sd) => (sd < threshold && contracted).then(|| ApplicationStop::new(SPREAD_SMALL)),
       // Undefined spread must not silently disable the stopping rule.
@@ -99,15 +98,13 @@ impl SimplexStandardDeviation {
 }
 
 /// The largest distance of a vertex from the first along each axis.
-fn extents(vertices: &[Vec<f64>]) -> Vec<f64> {
-  let distance = |axis: usize| {
+fn extents(vertices: &[Vec<f64>]) -> impl Iterator<Item = f64> {
+  let distance = move |axis: usize| {
     vertices
       .iter()
       .map(move |v| (v[axis] - vertices[0][axis]).abs())
   };
-  (0..vertices[0].len())
-    .map(|axis| f64::max_or_nan_fold(distance(axis)))
-    .collect()
+  (0..vertices[0].len()).map(move |axis| f64::max_or_nan_fold(distance(axis)))
 }
 
 pub fn sample_standard_deviation(values: &[f64]) -> Option<f64> {
@@ -167,19 +164,21 @@ pub struct SimplexRun {
 
 /// Kelley's simplex gradient `V⁻ᵀδ` of a sorted simplex, with the edge lengths `‖xⱼ − x₁‖`;
 /// `None` when the edges are linearly dependent.
-fn simplex_gradient(vertices: &[Vec<f64>], costs: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
-  let n = vertices.len() - 1;
-  let mut rows = (1..=n)
-    .map(|j| {
-      let edge = vertices[j]
-        .iter()
-        .zip(&vertices[0])
-        .map(|(x, best)| x - best);
-      edge.chain([costs[j] - costs[0]]).collect::<Vec<_>>()
-    })
-    .collect::<Vec<_>>();
-  let norm = |row: &Vec<f64>| row[..n].iter().map(|v| v * v).sum::<f64>().sqrt();
-  let edges = rows.iter().map(norm).collect::<Vec<_>>();
+fn simplex_gradient(
+  vertices: &[Vec<f64>],
+  costs: &[f64],
+  rows: &mut [Vec<f64>],
+  gradient: &mut [f64],
+  edges: &mut [f64],
+) -> Option<()> {
+  let n = rows.len();
+  for (j, row) in rows.iter_mut().enumerate() {
+    for (i, value) in row[..n].iter_mut().enumerate() {
+      *value = vertices[j + 1][i] - vertices[0][i];
+    }
+    row[n] = costs[j + 1] - costs[0];
+    edges[j] = row[..n].iter().map(|v| v * v).sum::<f64>().sqrt();
+  }
   for column in 0..n {
     let pivot = (column..n).max_by(|&a, &b| {
       let (a, b) = (rows[a][column].abs(), rows[b][column].abs());
@@ -198,17 +197,13 @@ fn simplex_gradient(vertices: &[Vec<f64>], costs: &[f64]) -> Option<(Vec<f64>, V
       reduced.for_each(|(value, pivot)| *value -= factor * pivot);
     }
   }
-  let mut gradient = vec![0.0; n];
   for row in (0..n).rev() {
     let tail = (row + 1..n)
       .map(|k| rows[row][k] * gradient[k])
       .sum::<f64>();
     gradient[row] = (rows[row][n] - tail) / rows[row][row];
   }
-  gradient
-    .iter()
-    .all(|g| g.is_finite())
-    .then_some((gradient, edges))
+  gradient.iter().all(|g| g.is_finite()).then_some(())
 }
 
 /// Kelley's oriented restart (3.5): the best vertex and one step of half the shortest edge along
@@ -236,14 +231,15 @@ where
   P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>,
 {
   let mut moved = false;
+  let mut probe = best.to_vec();
   for (axis, step) in steps.iter().enumerate() {
     for side in [FACTORIAL_STEP * step, -FACTORIAL_STEP * step] {
-      let mut probe = best.to_vec();
-      probe[axis] += side;
+      probe[axis] = best[axis] + side;
       let Ok(beside) = problem.cost(&probe);
       if beside < cost {
         return Factorial::Lower(probe);
       }
+      probe[axis] = best[axis];
       moved |= beside != cost;
     }
   }
@@ -305,7 +301,7 @@ where
     "simplex must contain at least two vertices"
   );
   let mut trail = Vec::new();
-  let steps = extents(&simplex);
+  let steps = extents(&simplex).collect::<Vec<_>>();
   let Some(criterion) = SimplexStandardDeviation::within(spread, steps.clone()) else {
     let best = simplex[0].clone();
     trail.extend(record.then(|| best.clone()));
@@ -317,6 +313,9 @@ where
       trail,
     };
   };
+  let mut workspace = None;
+  let mut vertices = Vec::new();
+  let mut costs = Vec::new();
   let mut simplex = simplex;
   let (mut iterations, mut restarts) = (0, 0);
   let mut alpha = None;
@@ -335,8 +334,11 @@ where
       if record {
         trail.push(stepper.state().param().clone());
       }
-      let vertices = stepper.state().vertices().to_vec();
-      let costs = stepper.state().costs().to_vec();
+      // The step mutates basin's simplex. Reuse the pre-step snapshot across restarts.
+      if iterations < max_iters {
+        stepper.state().vertices().clone_into(&mut vertices);
+        stepper.state().costs().clone_into(&mut costs);
+      }
       let outcome = stepper.step().expect("calibration objective is infallible");
       let state = stepper.state();
       if let StepOutcome::Stopped(report) = outcome {
@@ -365,7 +367,11 @@ where
         break 'run (stop, best);
       }
       iterations += 1;
-      let Some((gradient, edges)) = simplex_gradient(&vertices, &costs) else {
+      let (rows, gradient, edges) = workspace.get_or_insert_with(|| {
+        let n = vertices.len() - 1;
+        (vec![vec![0.0; n + 1]; n], vec![0.0; n], vec![0.0; n])
+      });
+      let Some(()) = simplex_gradient(&vertices, &costs, rows, gradient, edges) else {
         trail.extend(record.then(|| state.param().clone()));
         break 'run (SimplexStop::Collapsed, state.param().clone());
       };
@@ -386,7 +392,7 @@ where
           trail.extend(record.then(|| state.param().clone()));
           break 'run (SimplexStop::Stagnated, state.param().clone());
         }
-        simplex = oriented_restart(&vertices, &gradient, &edges);
+        simplex = oriented_restart(&vertices, gradient, edges);
         continue 'run;
       }
     }

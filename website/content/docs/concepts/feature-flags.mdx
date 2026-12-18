@@ -15,13 +15,19 @@ Cargo features in this workspace are **opt-in**. The default build links no GPU,
 | `ai`              | umbrella                    | `stochastic-rs-ai`, `candle-core`    | Experimental: NN volatility surrogates, outside the stability promise |
 | `cuda`            | `-stochastic`               | `cudarc` + cuFFT + NVRTC             | NVIDIA GPU: the fGN / fBM pipeline (cuFFT) and the Euler engine kernels every other process runs on (`Cuda` backend, `f32` or `f64`) |
 | `metal`           | `-stochastic`               | `metal-oxide`                        | Apple GPU: the fGN / fBM pipeline and the Euler engine (`Metal` backend, `f32`); Apple Silicon with macOS 15 or newer, inert on other targets |
-| `accelerate`      | `-stochastic`               | Apple vDSP (system framework)        | macOS CPU FFT for fGN / fBM (`Accelerate` backend, a host device for every process); macOS only, inert on other targets |
+| `accelerate`      | `-stochastic`, `-distributions` | Apple Accelerate (vDSP, vForce, BLAS) | macOS FFTs for fGN / fBM, bulk LogNormal, Pareto and Weibull draws, and SME or BLAS for large Wishart matrices |
 | `ai-metal`        | umbrella                    | `candle-core/metal`                  | Experimental: candle's Metal back-end for surrogate training (`ai::device::best_available`); for CUDA, enable `candle-core/cuda` in your own manifest |
 | `ai`, `metal`, `cuda`, `accelerate` | `-py` | the sub-crate features above | Source builds of the Python module (`maturin develop --features …`): the surrogates and `calibrate_surrogate`, and the device back-ends behind the process classes' `device=`; none of them is in the published wheels |
 | `viz`             | umbrella → `-quant`, `-ai`  | `plotly`                             | HTML plots: the SABR smile calibrator's plots, and the surrogate fit plots when `ai` is on too (`viz` alone does not pull in `ai`) |
 | `unstable-dual-stream-rng` | `-core`, `-distributions`   | none (additive)                      | ~2–6 % faster bulk Normal fills on Apple Silicon (Exp at parity); outside the stability promise — see [seeding](/docs/concepts/seeding#unstable-dual-stream-rng-feature) |
 
 The device features select a sampling backend with `.on::<B>()` — see [Backends](/docs/concepts/backends).
+
+On macOS, enabling `accelerate` also selects the distribution kernels automatically.
+For Wishart matrices of dimension 64 or larger, supported Apple silicon uses
+SME for full tiles and BLAS for other shapes. On x86-64, Wishart selects
+AVX-512F or AVX2 with FMA automatically, independently of this feature.
+These kernels consume the same random draws. Floating-point rounding can differ.
 
 ## Propagation
 

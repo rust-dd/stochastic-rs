@@ -16,16 +16,13 @@
 //! Reference: Haug (2007), Option Pricing Formulas, 2nd ed., ISBN 978-0-07-138997-6
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::RealExt;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::special::norm_cdf;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 use crate::pricing::exotic::CliquetOption;
 use crate::pricing::exotic::assert_sigma;
-use crate::pricing::mc_stats::par_estimate;
+use crate::pricing::mc_stats::par_estimate_normals;
 
 /// Closed-form cliquet on `M` equal sub-periods under Black-Scholes: each period's forward-start
 /// `min(max(R_i, f_l), c_l)` has one value by scaling invariance, so the price is `M` times it.
@@ -154,19 +151,18 @@ impl<S: SeedExt> McCliquetPricer<S> {
     let f_g = global_floor.unwrap_or(f64::NEG_INFINITY);
     let c_g = global_cap.unwrap_or(f64::INFINITY);
 
-    let mut all_z = vec![0.0_f64; self.n_paths * m];
-    let seed = self.seed.clone();
-    SimdNormal::<f64>::new(0.0, 1.0)
-      .seeded(&seed)
-      .fill_slice(&mut all_z);
-
-    let payoff_of = |p: usize| -> f64 {
-      let returns = all_z[p * m..(p + 1) * m]
-        .iter()
-        .map(|&z| (drift + vol * z).exp_m1().max_or_nan(f_l).min_or_nan(c_l));
-      returns.sum::<f64>().min_or_nan(c_g).max_or_nan(f_g)
-    };
-    par_estimate(self.n_paths, notional * (-r * tau).exp(), payoff_of)
+    par_estimate_normals(
+      self.n_paths,
+      m,
+      notional * (-r * tau).exp(),
+      &self.seed,
+      |path| {
+        let returns = path
+          .iter()
+          .map(|&z| (drift + vol * z).exp_m1().max_or_nan(f_l).min_or_nan(c_l));
+        returns.sum::<f64>().min_or_nan(c_g).max_or_nan(f_g)
+      },
+    )
   }
 }
 

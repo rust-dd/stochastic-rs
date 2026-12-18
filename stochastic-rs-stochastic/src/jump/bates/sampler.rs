@@ -40,49 +40,7 @@ where
     }
   }
 
-  /// Through the Euler engine when the device kernels draw the jump-size law; any other law stays
-  /// on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    if self.device_ready() {
-      self.backend.system_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.system_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    if self.device_ready() {
-      self.backend.system_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(system);
 
   /// What a device runs here: no jumps, or sizes under a law the kernels draw at no more than 25
   /// expected a step. Anything else samples on the host.
@@ -134,7 +92,9 @@ where
       return;
     }
     let dt = self.dt;
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut s[1..], &mut v[1..]);
     s[0] = self.s0;
     v[0] = self.v0;
     let mut carried = v[0];
@@ -144,10 +104,9 @@ where
         for i in 1..self.n {
           let v_prev = self.boundary.observed(carried);
           let half_v = T::from_f64_fast(0.5) * v_prev;
-          let log_step =
-            (self.drift_c - half_v) * dt + v_prev.sqrt() * cgn1[i - 1] + jumps.next_sum();
+          let log_step = (self.drift_c - half_v) * dt + v_prev.sqrt() * s[i] + jumps.next_sum();
           s[i] = s[i - 1] * log_step.exp();
-          carried = self.variance_step(carried, v_prev, cgn2[i - 1]);
+          carried = self.variance_step(carried, v_prev, v[i]);
           v[i] = self.boundary.observed(carried);
         }
       }
@@ -163,9 +122,9 @@ where
           let v_prev = self.boundary.observed(carried);
           s[i] = s[i - 1]
             + self.drift_c * s[i - 1] * dt
-            + s[i - 1] * v_prev.sqrt() * cgn1[i - 1]
+            + s[i - 1] * v_prev.sqrt() * s[i]
             + s[i - 1] * jumps[i];
-          carried = self.variance_step(carried, v_prev, cgn2[i - 1]);
+          carried = self.variance_step(carried, v_prev, v[i]);
           v[i] = self.boundary.observed(carried);
         }
       }

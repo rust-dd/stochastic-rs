@@ -77,10 +77,9 @@ impl LiftedCf {
   }
 
   /// `ψⁱ ← (ψⁱ + Δ·forcing)/(1 + xᵢΔ)`: (C.2)'s step, implicit in each mean reversion.
-  pub(super) fn advance<S: RiccatiScalar>(&self, psi: &mut [S], dt: f64, forcing: S) {
-    let step = forcing * dt;
-    for (value, x) in psi.iter_mut().zip(&self.reversions) {
-      *value = (*value + step) * (1.0 + x * dt).recip();
+  pub(super) fn advance<S: RiccatiScalar>(psi: &mut [S], step: S, decay: &Array1<f64>) {
+    for (value, &factor) in psi.iter_mut().zip(decay) {
+      *value = (*value + step) * factor;
     }
   }
 
@@ -95,7 +94,8 @@ impl LiftedCf {
     let mut curve = Vec::with_capacity(steps + 1);
     curve.push(self.params.v0);
     for _ in 0..steps {
-      integral = &integral * &decay + &gain;
+      integral *= &decay;
+      integral += &gain;
       curve.push(self.params.v0 + level * self.weights.dot(&integral));
     }
     curve
@@ -109,7 +109,10 @@ impl LiftedCf {
     let steps = self.steps;
     let dt = t / steps as f64;
     let curve = self.input_curve(dt, steps);
-    let damped = &self.weights / &self.reversions.mapv(|x| 1.0 + x * dt);
+    let mut decay = self.reversions.mapv(|x| 1.0 + x * dt);
+    let damped = &self.weights / &decay;
+    let load = damped.sum() * dt;
+    decay.mapv_inplace(f64::recip);
     let total = |psi: &[S], weights: &Array1<f64>| {
       let factors = psi.iter().zip(weights);
       factors.fold(S::ZERO, |sum, (&value, &c)| sum + value * c)
@@ -120,10 +123,10 @@ impl LiftedCf {
     for k in 1..=steps {
       if matches!(forcing, Forcing::Solved) {
         let known = total(&psi, &damped);
-        let next = self.riccati.implicit(moment, z, damped.sum() * dt, known);
+        let next = self.riccati.implicit(moment, z, load, known);
         force = self.riccati.rhs(moment, z, next);
       }
-      self.advance(&mut psi, dt, force);
+      Self::advance(&mut psi, force * dt, &decay);
       #[cfg(test)]
       if matches!(forcing, Forcing::Explicit) {
         force = self.riccati.rhs(moment, z, total(&psi, &self.weights));

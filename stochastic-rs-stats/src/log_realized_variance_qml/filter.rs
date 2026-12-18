@@ -49,6 +49,52 @@ pub(super) fn filter_centered_log_observations(
   measurement_variance: f64,
   parameters: LogRealizedVarianceParameters,
 ) -> Result<LogRealizedVarianceFilterResult, StatsError> {
+  let mut filtered_log_variance_path = Vec::with_capacity(observations.len());
+  let mut filtered_state_covariance_path = Vec::with_capacity(observations.len());
+  let mut innovation_path = Vec::with_capacity(observations.len());
+  let mut log_likelihood_contribution_path = Vec::with_capacity(observations.len());
+  let (log_likelihood, innovation_rmse) = filter(
+    observations,
+    measurement_variance,
+    parameters,
+    |mean, covariance, innovation, contribution| {
+      filtered_log_variance_path.push(mean);
+      filtered_state_covariance_path.push(covariance);
+      innovation_path.push(innovation);
+      log_likelihood_contribution_path.push(contribution);
+    },
+  )?;
+  Ok(LogRealizedVarianceFilterResult {
+    filtered_log_variance_path,
+    filtered_state_covariance_path,
+    innovation_path,
+    log_likelihood_contribution_path,
+    innovation_rmse,
+    log_likelihood,
+  })
+}
+
+pub(super) fn log_likelihood(
+  observations: &[f64],
+  measurement_variance: f64,
+  parameters: LogRealizedVarianceParameters,
+) -> Result<f64, StatsError> {
+  filter(
+    observations,
+    measurement_variance,
+    parameters,
+    |_, _, _, _| {},
+  )
+  .map(|(value, _)| value)
+}
+
+// Even likelihood-only calls validate the innovation RMSE so they reject the same candidates.
+pub(super) fn filter(
+  observations: &[f64],
+  measurement_variance: f64,
+  parameters: LogRealizedVarianceParameters,
+  mut observe: impl FnMut(f64, f64, f64, f64),
+) -> Result<(f64, f64), StatsError> {
   if !(parameters_admissible(parameters)
     && measurement_variance.is_finite()
     && measurement_variance > 0.0)
@@ -60,10 +106,6 @@ pub(super) fn filter_centered_log_observations(
     return Err(StatsError::Numerical { stage: "filter" });
   }
 
-  let mut filtered_log_variance_path = Vec::with_capacity(observations.len());
-  let mut filtered_state_covariance_path = Vec::with_capacity(observations.len());
-  let mut innovation_path = Vec::with_capacity(observations.len());
-  let mut log_likelihood_contribution_path = Vec::with_capacity(observations.len());
   let mut predicted_mean = parameters.mu;
   let mut predicted_covariance = stationary_covariance;
   let mut squared_innovations = 0.0;
@@ -86,14 +128,11 @@ pub(super) fn filter_centered_log_observations(
         stage: "filter update",
       });
     }
-    filtered_log_variance_path.push(filtered_mean);
-    filtered_state_covariance_path.push(filtered_covariance);
-    innovation_path.push(innovation);
     squared_innovations += innovation * innovation;
     let contribution = -0.5
       * ((2.0 * PI * innovation_variance).ln() + innovation * innovation / innovation_variance);
     log_likelihood += contribution;
-    log_likelihood_contribution_path.push(contribution);
+    observe(filtered_mean, filtered_covariance, innovation, contribution);
 
     predicted_mean = parameters.mu + parameters.phi * (filtered_mean - parameters.mu);
     predicted_covariance = parameters.phi * parameters.phi * filtered_covariance + parameters.q;
@@ -104,12 +143,5 @@ pub(super) fn filter_centered_log_observations(
       stage: "likelihood accumulation",
     });
   }
-  Ok(LogRealizedVarianceFilterResult {
-    filtered_log_variance_path,
-    filtered_state_covariance_path,
-    innovation_path,
-    log_likelihood_contribution_path,
-    innovation_rmse,
-    log_likelihood,
-  })
+  Ok((log_likelihood, innovation_rmse))
 }

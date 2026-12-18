@@ -34,7 +34,7 @@ impl KernelProfile {
 /// specialised launch is measured against, on the device at `ordinal` with `block` threads.
 pub fn kernel_profile(ordinal: usize, real: &'static str, block: u32) -> Result<KernelProfile> {
   let shape = Shape::new(super::families::Family::GeometricBrownian, false, false);
-  let Launcher { context, func, .. } = ensure_kernels(ordinal, shape, real)?;
+  let Launcher { streams, func, .. } = ensure_kernels(ordinal, shape, real)?;
   let attr = |what: &str, v: std::result::Result<i32, DriverError>| -> Result<i32> {
     v.map_err(|e| driver_error(what, e))
   };
@@ -49,7 +49,7 @@ pub fn kernel_profile(ordinal: usize, real: &'static str, block: u32) -> Result<
     block,
     threads_per_multiprocessor: attr(
       "max_threads_per_multiprocessor",
-      context.attribute(
+      streams[0].context().attribute(
         cudarc::driver::sys::CUdevice_attribute::CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_MULTIPROCESSOR,
       ),
     )?,

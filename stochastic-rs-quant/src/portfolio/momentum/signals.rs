@@ -40,7 +40,6 @@ pub fn decile_analysis(scores: &[MomentumScore]) -> Vec<DecileBucket> {
   let mut sorted = scores
     .iter()
     .filter(|s| s.momentum_score.is_finite())
-    .cloned()
     .collect::<Vec<_>>();
   if sorted.is_empty() {
     return Vec::new();
@@ -60,27 +59,24 @@ pub fn decile_analysis(scores: &[MomentumScore]) -> Vec<DecileBucket> {
     let slice = &sorted[offset..offset + size];
     offset += size;
 
-    let tickers: Vec<String> = slice.iter().map(|s| s.ticker.clone()).collect();
-    let avg_ret = mean(&slice.iter().map(|s| s.predicted_return).collect::<Vec<_>>());
-    let avg_vol = mean(&slice.iter().map(|s| s.predicted_vol).collect::<Vec<_>>());
-    let avg_score = mean(&slice.iter().map(|s| s.momentum_score).collect::<Vec<_>>());
+    let mut tickers = Vec::with_capacity(size);
+    // Match the negative-zero identity of Iterator::sum for signed-zero inputs.
+    let (mut ret, mut vol, mut score) = (-0.0, -0.0, -0.0);
+    for s in slice {
+      tickers.push(s.ticker.clone());
+      ret += s.predicted_return;
+      vol += s.predicted_vol;
+      score += s.momentum_score;
+    }
 
     buckets.push(DecileBucket {
       decile: d + 1,
       tickers,
-      avg_predicted_return: avg_ret,
-      avg_predicted_vol: avg_vol,
-      avg_momentum_score: avg_score,
+      avg_predicted_return: ret / size as f64,
+      avg_predicted_vol: vol / size as f64,
+      avg_momentum_score: score / size as f64,
     });
   }
 
   buckets
-}
-
-fn mean(xs: &[f64]) -> f64 {
-  if xs.is_empty() {
-    0.0
-  } else {
-    xs.iter().sum::<f64>() / xs.len() as f64
-  }
 }

@@ -440,6 +440,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       boundary: self.boundary,
       cgns1: self.cgns1,
       cgns2: self.cgns2,
+      second_spot: Array1::zeros(self.n - 1),
       seed: self.seed.derive(),
     }
   }
@@ -490,6 +491,7 @@ pub struct DoubleHestonSampler<T: FloatExt, S: SeedExt> {
   boundary: VarianceBoundary,
   cgns1: Cgns<T>,
   cgns2: Cgns<T>,
+  second_spot: Array1<T>,
   seed: S,
 }
 
@@ -499,8 +501,11 @@ impl<T: FloatExt, S: SeedExt> DoubleHestonSampler<T, S> {
       return;
     }
     let dt = self.dt;
-    let [ds1, dv1n] = &self.cgns1.sample_impl(&self.seed);
-    let [ds2, dv2n] = &self.cgns2.sample_impl(&self.seed);
+    self
+      .cgns1
+      .fill_increments(&self.seed, &mut s[1..], &mut v1[1..]);
+    let ds2 = self.second_spot.as_slice_mut().unwrap();
+    self.cgns2.fill_increments(&self.seed, ds2, &mut v2[1..]);
 
     s[0] = self.s0;
     v1[0] = self.v1_0;
@@ -513,27 +518,13 @@ impl<T: FloatExt, S: SeedExt> DoubleHestonSampler<T, S> {
 
       // Stock increment receives two independent (across factors) variance shocks.
       let ds = self.mu * s[i - 1] * dt
-        + s[i - 1] * v1_prev.sqrt() * ds1[i - 1]
+        + s[i - 1] * v1_prev.sqrt() * s[i]
         + s[i - 1] * v2_prev.sqrt() * ds2[i - 1];
       s[i] = s[i - 1] + ds;
 
       let b = self.boundary;
-      carried1 = b.square_root_step(
-        carried1,
-        self.kappa1,
-        self.theta1,
-        self.sigma1,
-        dt,
-        dv1n[i - 1],
-      );
-      carried2 = b.square_root_step(
-        carried2,
-        self.kappa2,
-        self.theta2,
-        self.sigma2,
-        dt,
-        dv2n[i - 1],
-      );
+      carried1 = b.square_root_step(carried1, self.kappa1, self.theta1, self.sigma1, dt, v1[i]);
+      carried2 = b.square_root_step(carried2, self.kappa2, self.theta2, self.sigma2, dt, v2[i]);
       v1[i] = b.observed(carried1);
       v2[i] = b.observed(carried2);
     }

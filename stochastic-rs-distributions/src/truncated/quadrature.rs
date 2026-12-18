@@ -14,6 +14,7 @@ use panels::GL64_X;
 use panels::Panel;
 use panels::panels;
 pub(super) use panels::span;
+pub(super) use quantile::interpolate;
 pub(super) use reflect::Reflected;
 use sum::Sum;
 pub(super) use sum::Terms;

@@ -4,6 +4,9 @@
 mod backend;
 
 #[macro_use]
+mod sampling;
+
+#[macro_use]
 mod require;
 
 #[cfg(device_backend)]

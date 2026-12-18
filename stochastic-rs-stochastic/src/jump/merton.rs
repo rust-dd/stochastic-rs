@@ -17,6 +17,7 @@ use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
+use stochastic_rs_distributions::poisson::SimdPoisson;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
@@ -295,9 +296,7 @@ where
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -330,70 +329,16 @@ where
       n: self.n,
       sigma: self.sigma,
       x0: self.x0.unwrap_or(T::zero()),
-      dt,
       drift_dt,
       jump_distribution: &self.jumps.law,
-      lambda: self.lambda,
+      counts: crate::process::cpoisson::grid_counts(self.lambda, dt),
+      jumps: Array1::zeros(0),
       jump_seed: self.jumps.seed.derive(),
       normal: SimdNormal::<T>::new(T::zero(), dt.sqrt()).seeded(&self.seed),
     }
   }
 
-  /// Through the Euler engine when the device kernels draw the jump-size law; any other law stays
-  /// on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_sample(&self.backend, self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map_view(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths(&self.backend, self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_sample(&self.backend, self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_euler_paths(&self.backend, self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(scalar);
 
   /// What a device runs here: no jumps, or sizes under a law the kernels draw at no more than 25
   /// expected a step. Anything else samples on the host.
@@ -421,10 +366,10 @@ where
   n: usize,
   sigma: T,
   x0: T,
-  dt: T,
   drift_dt: T,
   jump_distribution: &'a D,
-  lambda: T,
+  counts: Option<SimdPoisson<u32>>,
+  jumps: Array1<T>,
   jump_seed: S,
   normal: Seeded<SimdNormal<T>>,
 }
@@ -439,22 +384,23 @@ where
       return;
     }
 
-    let jump_increments = crate::process::cpoisson::grid_increments(
-      self.jump_distribution,
-      self.lambda,
-      &self.jump_seed,
-      out.len(),
-      self.dt,
-    );
-    let mut gn = Array1::<T>::zeros(out.len() - 1);
-    if let Some(gn_slice) = gn.as_slice_mut() {
-      self.normal.fill_slice(gn_slice);
-    }
-
     out[0] = self.x0;
-
-    for i in 1..out.len() {
-      out[i] = out[i - 1] + self.drift_dt + self.sigma * gn[i - 1] + jump_increments[i];
+    let tail = &mut out[1..];
+    if self.jumps.len() != tail.len() {
+      self.jumps = Array1::zeros(tail.len());
+    }
+    let jumps = self.jumps.as_slice_mut().unwrap();
+    crate::process::cpoisson::fill_grid_increments(
+      self.jump_distribution,
+      self.counts.as_ref(),
+      &self.jump_seed,
+      jumps,
+    );
+    self.normal.fill_slice(tail);
+    let mut prev = self.x0;
+    for (x, &jump) in tail.iter_mut().zip(jumps.iter()) {
+      *x = prev + self.drift_dt + self.sigma * *x + jump;
+      prev = *x;
     }
   }
 }

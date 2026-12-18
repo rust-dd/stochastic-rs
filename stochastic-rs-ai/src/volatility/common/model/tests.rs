@@ -28,6 +28,7 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
   std::env::temp_dir().join(format!("stochastic_rs_model_{tag}_{}", std::process::id()))
 }
 
+#[cfg(feature = "quant")]
 #[test]
 fn surface_bridge_pairs_each_strike_with_its_own_column() -> Result<()> {
   let nn = trained()?;
@@ -49,6 +50,7 @@ fn surface_bridge_pairs_each_strike_with_its_own_column() -> Result<()> {
   Ok(())
 }
 
+#[cfg(feature = "quant")]
 #[test]
 fn a_wrong_forward_count_or_spot_is_an_error() -> Result<()> {
   let nn = trained()?;
@@ -110,6 +112,7 @@ fn a_format_1_directory_is_rejected_with_a_retrain_message() -> Result<()> {
   Ok(())
 }
 
+#[cfg(feature = "quant")]
 #[test]
 fn a_hand_built_bad_grid_or_an_overflowing_spot_is_an_error_not_a_panic() -> Result<()> {
   let mut nn = trained()?;
@@ -129,5 +132,72 @@ fn a_hand_built_bad_grid_or_an_overflowing_spot_is_an_error_not_a_panic() -> Res
     nn.predict_implied_vol_surface(&params, 100.0, &[1.0; N_T])
       .is_err()
   );
+  Ok(())
+}
+
+#[test]
+fn resident_batches_replay_the_ndarray_permutation_including_the_tail() -> Result<()> {
+  let x = Array2::from_shape_fn((17, 3), |(i, j)| (i * 3 + j) as f32);
+  let y = Array2::from_shape_fn((17, 5), |(i, j)| (i * 5 + j) as f32);
+  let xt = array2_to_tensor(&x, &Device::Cpu)?;
+  let yt = array2_to_tensor(&y, &Device::Cpu)?;
+  let mut reference = (0..17usize).collect::<Vec<_>>();
+  let mut order = (0..17i64).collect::<Vec<_>>();
+  let mut rng = SimdRng::from_seed(73);
+  let mut original = SimdRng::from_seed(73);
+  for shuffle in [false, true, true, true] {
+    let permutation = if shuffle {
+      reference.shuffle(&mut original);
+      order.shuffle(&mut rng);
+      Some(Tensor::from_slice(&order, order.len(), &Device::Cpu)?)
+    } else {
+      None
+    };
+    for (batch, rows) in reference.chunks(6).enumerate() {
+      let (xb, yb) = batch_rows(&xt, &yt, permutation.as_ref(), batch * 6, rows.len())?;
+      for (actual, source) in [(xb, &x), (yb, &y)] {
+        let expected = source.select(Axis(0), rows);
+        assert_eq!(
+          actual.flatten_all()?.to_vec1::<f32>()?,
+          expected.as_slice().unwrap()
+        );
+      }
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn shared_elu_slopes_match_each_quotes_backward_gradient() -> Result<()> {
+  use candle_core::IndexOp;
+  use candle_core::Var;
+
+  for (inputs, width, quotes) in [(2, 8, 10), (5, 30, 88)] {
+    let spec = StochVolModelSpec::new(
+      "gradient",
+      width,
+      vec![0.0; inputs],
+      vec![1.0; inputs],
+      (1..=quotes).map(|k| k as f64).collect(),
+      vec![1.0],
+    )?;
+    let nn = StochVolNn::new(spec, &Device::Cpu, 7)?;
+    for level in [-0.75_f32, 0.0, 0.5] {
+      let x = Var::from_slice(&vec![level; inputs], (1, inputs), &Device::Cpu)?;
+      let output = nn.model.forward(x.as_tensor())?;
+      let (y, jacobian) = nn.model.forward_with_jacobian(x.as_tensor())?;
+      assert_eq!(y.to_vec2::<f32>()?, output.to_vec2::<f32>()?);
+      let rows = jacobian.to_vec2::<f32>()?;
+      for (k, row) in rows.iter().enumerate() {
+        let grads = output.i((0, k))?.backward()?;
+        let expected = grads
+          .get(x.as_tensor())
+          .unwrap()
+          .flatten_all()?
+          .to_vec1::<f32>()?;
+        assert_eq!(*row, expected, "quote {k}, input {level}");
+      }
+    }
+  }
   Ok(())
 }

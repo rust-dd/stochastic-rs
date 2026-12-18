@@ -1,6 +1,8 @@
 //! The Carr–Madan FFT pricer.
 
+use std::cell::RefCell;
 use std::f64::consts::PI;
+use std::rc::Rc;
 
 use ndarray::Array1;
 use ndrustfft::FftHandler;
@@ -12,6 +14,83 @@ use crate::OptionType;
 use crate::pricing::digital::expired;
 use crate::pricing::digital::in_log_domain;
 use crate::pricing::digital::vanilla_payoff;
+
+struct Frequencies {
+  alpha: u64,
+  eta: u64,
+  nodes: Vec<(Complex64, Complex64, f64)>,
+}
+
+thread_local! {
+  static GRID: RefCell<Option<Rc<Frequencies>>> = const { RefCell::new(None) };
+  static FFT: RefCell<Option<(usize,FftHandler<f64>)>> = const { RefCell::new(None) };
+}
+
+/// Only the last ordinary-sized grid stays resident on each pricing thread.
+pub(super) const MAX_CACHED_POINTS: usize = 1 << 16;
+
+pub(super) fn spectrum(
+  model: &impl FourierModelExt,
+  (n, alpha, eta): (usize, f64, f64),
+  b: f64,
+  ln_f: f64,
+  disc: f64,
+  t: f64,
+) -> Array1<Complex64> {
+  let build = || {
+    let nodes = (0..n)
+      .map(|j| {
+        let v = eta * j as f64;
+        let xi = Complex64::new(v, -(alpha + 1.0));
+        let denom = Complex64::new(alpha * alpha + alpha - v * v, (2.0 * alpha + 1.0) * v);
+        (xi, denom, if j == 0 { 0.5 * eta } else { eta })
+      })
+      .collect();
+    Rc::new(Frequencies {
+      alpha: alpha.to_bits(),
+      eta: eta.to_bits(),
+      nodes,
+    })
+  };
+  let grid = if n > MAX_CACHED_POINTS {
+    build()
+  } else {
+    GRID.with_borrow_mut(|slot| {
+      if let Some(grid) = slot
+        .as_ref()
+        .filter(|g| g.alpha == alpha.to_bits() && g.eta == eta.to_bits() && g.nodes.len() == n)
+      {
+        return Rc::clone(grid);
+      }
+      let grid = build();
+      *slot = Some(Rc::clone(&grid));
+      grid
+    })
+  };
+  // Release the cache borrow before entering a user-supplied characteristic function.
+  let i = Complex64::i();
+  Array1::from_iter(grid.nodes.iter().map(|&(xi, denom, weight)| {
+    let phi = model.chf(t, xi) * (i * xi * ln_f).exp();
+    let psi = disc * phi / denom;
+    (-i * xi.re * b).exp() * psi * weight
+  }))
+}
+
+fn transform(input: &Array1<Complex64>) -> Array1<Complex64> {
+  let n = input.len();
+  let mut output = Array1::zeros(n);
+  if n > MAX_CACHED_POINTS {
+    ndfft(input, &mut output, &FftHandler::<f64>::new(n), 0);
+  } else {
+    FFT.with_borrow_mut(|slot| {
+      if slot.as_ref().is_none_or(|(len, _)| *len != n) {
+        *slot = Some((n, FftHandler::<f64>::new(n)));
+      }
+      ndfft(input, &mut output, &slot.as_ref().unwrap().1, 0);
+    });
+  }
+  output
+}
 
 /// Floors quadrature or FFT round-off below zero at zero and lets a NaN through, which
 /// `f64::max` would turn into a plausible `0.0`.
@@ -174,31 +253,9 @@ impl CarrMadanPricer {
       return surface;
     }
 
-    let i_unit = Complex64::i();
     let ln_f = s.ln() + (r - q) * t;
-    let disc = (-r * t).exp();
-
-    let mut input = Array1::<Complex64>::zeros(n);
-
-    for j in 0..n {
-      let v_j = eta * j as f64;
-
-      let weight = if j == 0 { 0.5 * eta } else { eta };
-
-      let xi = Complex64::new(v_j, -(alpha + 1.0));
-      let phi = model.chf(t, xi) * (i_unit * xi * ln_f).exp();
-
-      let denom = Complex64::new(alpha * alpha + alpha - v_j * v_j, (2.0 * alpha + 1.0) * v_j);
-
-      let psi = disc * phi / denom;
-
-      // `e^{−iv_j k_u} = e^{−iv_j b}e^{−2πiju/N}`; only at `b = −Nλ/2` do both signs give `(−1)^j`.
-      input[j] = (-i_unit * v_j * b).exp() * psi * weight;
-    }
-
-    let handler = FftHandler::<f64>::new(n);
-    let mut output = Array1::<Complex64>::zeros(n);
-    ndfft(&input, &mut output, &handler, 0);
+    let input = spectrum(model, (n, alpha, eta), b, ln_f, (-r * t).exp(), t);
+    let output = transform(&input);
 
     let mut log_strikes = Array1::<f64>::zeros(n);
     let mut prices = Array1::<f64>::zeros(n);
@@ -292,6 +349,29 @@ mod tests {
 
   fn bsm() -> BsmFourier {
     BsmFourier { sigma: 0.15 }
+  }
+
+  #[test]
+  fn a_nested_price_can_replace_the_grid_during_a_characteristic_function_call() {
+    struct Nested;
+    impl FourierModelExt for Nested {
+      fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
+        if xi.re == 0.0 {
+          let other = CarrMadanPricer::new(512, 1.25);
+          let _ = other.price_call_surface(&bsm(), 110.0, 0.04, 0.01, 2.0);
+        }
+        bsm().chf(t, xi)
+      }
+
+      fn cumulants(&self, t: f64) -> Cumulants {
+        bsm().cumulants(t)
+      }
+    }
+
+    let pricer = CarrMadanPricer::new(1024, 1.5);
+    let reference = pricer.price_call_surface(&bsm(), 100.0, 0.05, 0.0, 1.0);
+    let nested = pricer.price_call_surface(&Nested, 100.0, 0.05, 0.0, 1.0);
+    assert_eq!(reference, nested);
   }
 
   /// A NaN strike prices NaN rather than falling through the grid bracket.

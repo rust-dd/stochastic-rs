@@ -118,27 +118,24 @@ pub fn pelt<T: FloatExt>(
     prefix[i + 1] = prefix[i] + v;
     prefix_sq[i + 1] = prefix_sq[i] + v * v;
   }
-  let segment_cost = |a: usize, b: usize| -> f64 {
-    if b <= a {
-      return 0.0;
-    }
-    let len = (b - a) as f64;
-    let s = prefix[b] - prefix[a];
-    let s2 = prefix_sq[b] - prefix_sq[a];
-    s2 - s * s / len
-  };
   let mut f = vec![f64::INFINITY; n + 1];
   let mut prev = vec![0_usize; n + 1];
   f[0] = -penalty;
-  let mut candidates: Vec<usize> = vec![0];
+  let mut candidates = Vec::new();
   for end in min_size..=n {
+    // Admit a start only once its segment is long enough. The first segment starts at zero.
+    let start = end - min_size;
+    if start == 0 || start >= min_size {
+      candidates.push((start, 0.0));
+    }
     let mut best = f64::INFINITY;
     let mut arg = 0usize;
-    for &start in &candidates {
-      if end < start + min_size {
-        continue;
-      }
-      let cost = f[start] + segment_cost(start, end) + penalty;
+    for (start, unpenalised) in &mut candidates {
+      let start = *start;
+      let s = prefix[end] - prefix[start];
+      let s2 = prefix_sq[end] - prefix_sq[start];
+      *unpenalised = f[start] + (s2 - s * s / (end - start) as f64);
+      let cost = *unpenalised + penalty;
       if cost < best {
         best = cost;
         arg = start;
@@ -146,18 +143,7 @@ pub fn pelt<T: FloatExt>(
     }
     f[end] = best;
     prev[end] = arg;
-    let mut next_candidates = Vec::with_capacity(candidates.len() + 1);
-    for &start in &candidates {
-      if end < start + min_size {
-        next_candidates.push(start);
-        continue;
-      }
-      if f[start] + segment_cost(start, end) <= f[end] {
-        next_candidates.push(start);
-      }
-    }
-    next_candidates.push(end);
-    candidates = next_candidates;
+    candidates.retain(|&(_, cost)| cost <= best);
   }
   let mut cps = Vec::new();
   let mut current = n;
@@ -240,5 +226,21 @@ mod tests {
       cusum(Array1::<f64>::from_elem(50, 1.5).view(), 0.5, 4.0).unwrap_err(),
       StatsError::DegenerateData("constant series")
     );
+  }
+
+  #[test]
+  fn pelt_preserves_ties_and_the_minimum_segment_length() {
+    let data = ndarray::array![0.0, 0.0, 4.0, 4.0, 0.0, 0.0];
+    let split = pelt(data.view(), 1.0, 2).unwrap();
+    assert_eq!(split.changepoints, [2, 4]);
+    assert!((split.cost - 2.0).abs() < 1e-13);
+    let joined = pelt(data.view(), 1.0, 3).unwrap();
+    assert!(joined.changepoints.is_empty());
+    assert!((joined.cost - 64.0 / 3.0).abs() < 1e-13);
+    let constant = Array1::from_elem(32, 1.0_f64);
+    let tied = pelt(constant.view(), 0.0, 1).unwrap();
+    assert!(tied.changepoints.is_empty());
+    assert_eq!(tied.cost, 0.0);
+    assert_eq!(pelt(constant.view(), 1.0, 33).unwrap().cost, f64::INFINITY);
   }
 }

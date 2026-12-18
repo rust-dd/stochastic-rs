@@ -64,29 +64,32 @@ impl<T: FloatExt, S: SeedExt, B> Cgns<T, S, B> {
   /// Core sampling — monomorphised per seed strategy, zero runtime branching.
   #[inline]
   pub(crate) fn sample_impl<S2: SeedExt>(&self, seed: &S2) -> [Array1<T>; 2] {
-    let mut gn1 = Array1::<T>::zeros(self.n);
-    let mut z = Array1::<T>::zeros(self.n);
+    let mut out = std::array::from_fn(|_| Array1::zeros(self.n));
+    let [first, second] = &mut out;
+    self.fill_increments(
+      seed,
+      first.as_slice_mut().unwrap(),
+      second.as_slice_mut().unwrap(),
+    );
+    out
+  }
+
+  #[inline]
+  pub(crate) fn fill_increments<S2: SeedExt>(&self, seed: &S2, first: &mut [T], second: &mut [T]) {
+    assert_eq!(first.len(), self.n);
+    assert_eq!(second.len(), self.n);
     if self.n == 0 {
-      return [gn1, z];
+      return;
     }
-
-    let sqrt_dt = (self.t.unwrap_or(T::one()) / T::from_usize_(self.n)).sqrt();
-    let gn1_slice = gn1.as_slice_mut().expect("Cgns noise 1 must be contiguous");
-    let z_slice = z.as_slice_mut().expect("Cgns noise 2 must be contiguous");
-    let mut n1 =
-      stochastic_rs_distributions::normal::SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-    let mut n2 =
-      stochastic_rs_distributions::normal::SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-    n1.fill_slice(gn1_slice);
-    n2.fill_slice(z_slice);
+    let law = stochastic_rs_distributions::normal::SimdNormal::new(T::zero(), self.dt().sqrt());
+    let mut n1 = law.seeded(seed);
+    let mut n2 = law.seeded(seed);
+    n1.fill_slice(first);
+    n2.fill_slice(second);
     let c = (T::one() - self.rho.powi(2)).sqrt();
-    let mut gn2 = Array1::zeros(self.n);
-
-    for i in 0..self.n {
-      gn2[i] = self.rho * gn1[i] + c * z[i];
+    for (&x, y) in first.iter().zip(second) {
+      *y = self.rho * x + c * *y;
     }
-
-    [gn1, gn2]
   }
 
   /// Time in years between consecutive grid points.
@@ -194,14 +197,6 @@ pub struct CgnsSampler<T: FloatExt, S: SeedExt> {
   cgns: Cgns<T, S>,
 }
 
-impl<T: FloatExt, S: SeedExt> CgnsSampler<T, S> {
-  fn fill_paths(&mut self, gn1_out: &mut [T], gn2_out: &mut [T]) {
-    let [gn1, gn2] = self.cgns.sample_impl(&self.cgns.seed);
-    gn1_out.copy_from_slice(gn1.as_slice().expect("Cgns noise 1 must be contiguous"));
-    gn2_out.copy_from_slice(gn2.as_slice().expect("Cgns noise 2 must be contiguous"));
-  }
-}
-
 impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for CgnsSampler<T, S> {}
 
 impl<T: FloatExt, S: SeedExt> PathSampler<T> for CgnsSampler<T, S> {
@@ -211,7 +206,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for CgnsSampler<T, S> {
     let [a, b] = out;
     let gn1 = a.as_slice_mut().expect("Cgns output must be contiguous");
     let gn2 = b.as_slice_mut().expect("Cgns output must be contiguous");
-    self.fill_paths(gn1, gn2);
+    self.cgns.fill_increments(&self.cgns.seed, gn1, gn2);
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -228,6 +223,39 @@ py_process_2x1d!(PyCgns, Cgns,
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn caller_owned_pairs_keep_within_factor_and_cross_factor_correlations() {
+    use stochastic_rs_core::simd_rng::Deterministic;
+
+    let n = 65_536;
+    let seed = Deterministic::new(73);
+    let mut draws = std::array::from_fn::<_, 4, _>(|_| Array1::<f64>::zeros(n));
+    for ([first, second], rho) in draws.as_chunks_mut::<2>().0.iter_mut().zip([-0.7, 0.3]) {
+      let model = Cgns::new(rho, n, Some(n as f64), Unseeded);
+      let expected = model.sample_impl(&seed.clone());
+      model.fill_increments(
+        &seed,
+        first.as_slice_mut().unwrap(),
+        second.as_slice_mut().unwrap(),
+      );
+      assert_eq!(first, &expected[0]);
+      assert_eq!(second, &expected[1]);
+    }
+    for (i, x) in draws.iter().enumerate() {
+      for (j, y) in draws.iter().enumerate().skip(i + 1) {
+        let target = match (i, j) {
+          (0, 1) => -0.7,
+          (2, 3) => 0.3,
+          _ => 0.0,
+        };
+        let x = x - x.mean().unwrap();
+        let y = y - y.mean().unwrap();
+        let corr = x.dot(&y) / (x.dot(&x) * y.dot(&y)).sqrt();
+        assert!((corr - target).abs() < 0.025, "pair {i}/{j}: {corr}");
+      }
+    }
+  }
 
   #[test]
   #[should_panic(

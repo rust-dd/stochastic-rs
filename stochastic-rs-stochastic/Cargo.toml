@@ -16,7 +16,7 @@ categories = ["mathematics", "simulation", "science"]
 default = []
 cuda = ["dep:cudarc", "cudarc/cufft", "dep:parking_lot"]
 metal = ["dep:metal-oxide"]
-accelerate = []
+accelerate = ["stochastic-rs-distributions/accelerate"]
 python = ["dep:pyo3", "dep:numpy", "stochastic-rs-core/python", "stochastic-rs-distributions/python"]
 
 [dependencies]

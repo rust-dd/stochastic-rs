@@ -1,7 +1,8 @@
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 
-use super::{pool::with_f32_rows, *};
+use super::pool::with_f32_rows;
+use super::*;
 
 struct Chunk {
   first: usize,
@@ -14,25 +15,6 @@ pub(crate) fn index_rows(rows: usize, streams: usize, n: usize) -> usize {
     streams.saturating_mul(2).saturating_mul(n),
     u32::MAX as usize,
   )
-}
-
-fn chunks(fgn_n: usize, out_size: usize, m: usize, device: &crate::device::Metal) -> Vec<Chunk> {
-  let budget = device
-    .batch_budget
-    .min(crate::device::metal::working_set(device.ordinal));
-  let rows = index_rows(
-    crate::device::chunk_rows(budget, 2 * fgn_n + out_size, 4),
-    1,
-    fgn_n,
-  );
-  let mut first = 0;
-  let mut out = Vec::new();
-  while first < m {
-    let len = rows.min(m - first);
-    out.push(Chunk { first, len });
-    first += len;
-  }
-  out
 }
 
 impl<S: SeedExt, B> Fgn<f32, S, B> {
@@ -87,8 +69,13 @@ impl<S: SeedExt, B> Fgn<f32, S, B> {
     let (n, offset) = (self.padded_n, self.offset);
     let out_size = n - offset;
     let eigs = self.sqrt_eigenvalues();
-    let key = crate::euler::philox::key(seed_src.next_seed());
-    for chunk in chunks(n, out_size, m, device) {
+    let key = crate::device::noise::philox::key(seed_src.next_seed());
+    let budget = device
+      .batch_budget
+      .min(crate::device::metal::working_set(device.ordinal));
+    let rows = index_rows(crate::device::chunk_rows(budget, 2 * n + out_size, 4), 1, n);
+    crate::device::over_chunks(m, rows, |first, len| {
+      let chunk = Chunk { first, len };
       let launch = Launch {
         sqrt_eigs: eigs,
         n,
@@ -100,9 +87,8 @@ impl<S: SeedExt, B> Fgn<f32, S, B> {
         first_cell: (chunk.first * 2 * n) as u64,
         ordinal: device.ordinal,
       };
-      with_f32_rows(launch, |rows| consume(&chunk, rows))?;
-    }
-    Ok(())
+      with_f32_rows(launch, |rows| consume(&chunk, rows))
+    })
   }
 }
 

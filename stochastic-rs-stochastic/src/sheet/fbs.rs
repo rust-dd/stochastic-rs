@@ -24,6 +24,7 @@ use ndarray::Array2;
 use ndarray::s;
 use ndrustfft::FftHandler;
 use ndrustfft::ndfft;
+use ndrustfft::ndfft_inplace;
 use num_complex::Complex;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -32,7 +33,6 @@ use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::device::SheetBackend;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
@@ -42,6 +42,22 @@ use crate::traits::ProcessExt;
 pub(crate) mod cuda;
 #[cfg(metal_backend)]
 pub(crate) mod metal;
+
+struct Grid<T> {
+  rows: FftHandler<T>,
+  cols: FftHandler<T>,
+  tx: Array1<T>,
+  ty: Array1<T>,
+}
+
+impl<T> std::fmt::Debug for Grid<T> {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    f.debug_struct("Grid")
+      .field("rows", &self.ty.len())
+      .field("cols", &self.tx.len())
+      .finish_non_exhaustive()
+  }
+}
 
 /// Isotropic fractional Brownian field constructed by circulant embedding.
 #[derive(Debug, Clone)]
@@ -64,6 +80,7 @@ pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Square roots of the circulant embedding's `2(rows − 1) × 2(cols − 1)` eigenvalues, which
   /// scale every sample's complex noise; computed once, uploaded once per device configuration.
   pub(crate) lam: Arc<Array2<T>>,
+  grid: Arc<Grid<T>>,
   /// The intrinsic embedding's `c₂` at this Hurst exponent and cutoff: the linear term
   /// `√(2c₂) (t₁ Z₁ + t₂ Z₂)` restores the `c₂‖s − t‖²` the embedding took out of the variogram.
   pub(crate) c2: T,
@@ -88,7 +105,7 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
       cols >= 2,
       "cols must satisfy `cols >= 2`, got cols = {cols:?}"
     );
-    let (lam, c2) = Self::embedding(hurst, rows, cols, r);
+    let (lam, c2, grid) = Self::embedding(hurst, rows, cols, r);
     Self {
       backend: Cpu,
       hurst,
@@ -97,6 +114,7 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
       r,
       seed,
       lam: Arc::new(lam),
+      grid: Arc::new(grid),
       c2,
     }
   }
@@ -115,7 +133,7 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
 
   /// The square roots of the positive eigenvalues of the `2(m − 1) × 2(n − 1)` circulant that
   /// mirrors the covariance block against the first grid point, with the embedding's `c₂`.
-  fn embedding(hurst: T, m: usize, n: usize, r: T) -> (Array2<T>, T) {
+  fn embedding(hurst: T, m: usize, n: usize, r: T) -> (Array2<T>, T, Grid<T>) {
     let alpha = T::from_usize_(2) * hurst;
 
     let tx = Array1::linspace(r / T::from_usize_(n), r, n);
@@ -158,7 +176,16 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
 
     let lam = fft_freq.mapv(|c| (c.re / scale).max(T::zero()).sqrt());
     let (_, _, c2) = Self::rho((T::zero(), T::zero()), (T::zero(), T::zero()), r, alpha);
-    (lam, c2)
+    (
+      lam,
+      c2,
+      Grid {
+        rows: fft_handler0,
+        cols: fft_handler1,
+        tx,
+        ty,
+      },
+    )
   }
 }
 
@@ -166,13 +193,11 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> Fbs<T, S, B> {
   /// One sheet from this process's own sampler, the seed advanced as [`ProcessExt::sample`]
   /// advances it: the host devices' output, and a device build's off the powers of two.
   pub(crate) fn host_sheet(&self) -> Array2<T> {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] Fbs<T, S> { hurst, rows, cols, r, seed, lam, c2 } via sheet);
+backend_switch!([T: FloatExt, S: SeedExt] Fbs<T, S> { hurst, rows, cols, r, seed, lam, grid, c2 } via sheet);
 
 impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> crate::traits::Sealed for Fbs<T, S, B> {}
 
@@ -188,64 +213,14 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
   fn sampler(&self) -> FbsSampler<T, S> {
     FbsSampler {
       lam: Arc::clone(&self.lam),
-      c2: self.c2,
-      m: self.rows,
-      n: self.cols,
-      r: self.r,
+      scale: (T::from_usize_(2) * self.c2).sqrt(),
+      grid: Arc::clone(&self.grid),
+      work: None,
       seed: self.seed.derive(),
     }
   }
 
-  /// Through the backend's sheet pipeline when both embedding sides are powers of two; any other
-  /// grid samples on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array2<T> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheet(self)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      self.host_sheet()
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheets_map(self, m, f)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.device_ready() {
-      self
-        .backend
-        .try_sheets(self, m)
-        .unwrap_or_else(crate::device::device_panic)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array2<T>, DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sheet(self)
-    } else {
-      Ok(self.host_sheet())
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sheets(self, m)
-    } else {
-      Ok(crate::traits::process::sample_par_chunked(self, m))
-    }
-  }
+  routed_sampling!(sheet);
 
   /// What a device runs here: both embedding sides, `2(rows − 1)` and `2(cols − 1)`, powers of
   /// two, as the kernels' radix-2 transforms take; any other grid samples on the host.
@@ -261,60 +236,44 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
 #[derive(Debug)]
 pub struct FbsSampler<T: FloatExt, S: SeedExt> {
   lam: Arc<Array2<T>>,
-  c2: T,
-  m: usize,
-  n: usize,
-  r: T,
+  scale: T,
+  grid: Arc<Grid<T>>,
+  work: Option<Workspace<T>>,
   seed: S,
 }
 
+#[derive(Debug)]
+struct Workspace<T> {
+  values: Array2<Complex<T>>,
+  column: Array1<Complex<T>>,
+}
+
 impl<T: FloatExt, S: SeedExt> FbsSampler<T, S> {
-  fn sample_inner(&mut self) -> Array2<T> {
-    let (m, n, r) = (self.m, self.n, self.r);
-    let (big_m, big_n) = self.lam.dim();
-
-    let fft_handler0 = FftHandler::<T>::new(big_m);
-    let fft_handler1 = FftHandler::<T>::new(big_n);
-
-    let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
-    let z = Array2::from_shape_fn((big_m, big_n), |_| {
-      Complex::new(normal.sample(), normal.sample())
+  fn fill(&mut self, field: &mut Array2<T>) {
+    // All chunks are constructed before Rayon runs. Allocate a grid only for active chunks.
+    let Workspace { values, column } = self.work.get_or_insert_with(|| Workspace {
+      values: Array2::zeros(self.lam.dim()),
+      column: Array1::zeros(self.lam.nrows()),
     });
-
-    let prod = self.lam.mapv(|v| Complex::new(v, T::zero())) * z;
-    let mut fft_tmp2 = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&prod, &mut fft_tmp2, &fft_handler0, 0);
-    let mut result = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&fft_tmp2, &mut result, &fft_handler1, 1);
-
-    let mut field = Array2::<T>::zeros((m, n));
-    for i in 0..m {
-      for j in 0..n {
-        field[[i, j]] = result[[i, j]].re;
-      }
+    let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
+    for (z, &lambda) in values.iter_mut().zip(self.lam.iter()) {
+      *z = Complex::new(lambda, T::zero()) * Complex::new(normal.sample(), normal.sample());
     }
-
-    let shift = field[[0, 0]];
-    field.mapv_inplace(|v| v - shift);
-
-    // Stein's correction: the random linear function √(2c₂) (t₁ Z₁ + t₂ Z₂),
-    // whose increments carry exactly the c₂‖s − t‖² the embedding took out.
-    let mut normal_scalar = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
-    let mut z_buf = [T::zero(); 2];
-    normal_scalar.fill_slice(&mut z_buf);
-    let z1 = z_buf[0];
-    let z2 = z_buf[1];
-
-    let tx = Array1::linspace(r / T::from_usize_(n), r, n);
-    let ty = Array1::linspace(r / T::from_usize_(m), r, m);
-    let scale = (T::from_usize_(2) * self.c2).sqrt();
-    for i in 0..m {
-      for j in 0..n {
-        field[[i, j]] += scale * (ty[i] * z1 + tx[j] * z2);
-      }
+    for mut lane in values.columns_mut() {
+      column.assign(&lane);
+      ndfft_inplace(column, &self.grid.rows, 0);
+      lane.assign(column);
     }
+    ndfft_inplace(values, &self.grid.cols, 1);
 
-    field
+    let shift = values[[0, 0]].re;
+    let mut correction = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
+    let mut z = [T::zero(); 2];
+    correction.fill_slice(&mut z);
+    for ((i, j), x) in field.indexed_iter_mut() {
+      *x = (values[[i, j]].re - shift)
+        + self.scale * (self.grid.ty[i] * z[0] + self.grid.tx[j] * z[1]);
+    }
   }
 }
 
@@ -324,11 +283,17 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FbsSampler<T, S> {
   type Output = Array2<T>;
 
   fn sample_into(&mut self, out: &mut Array2<T>) {
-    *out = self.sample_inner();
+    let shape = (self.grid.ty.len(), self.grid.tx.len());
+    if out.dim() != shape {
+      *out = Array2::zeros(shape);
+    }
+    self.fill(out);
   }
 
   fn sample(&mut self) -> Array2<T> {
-    self.sample_inner()
+    let mut out = Array2::zeros((self.grid.ty.len(), self.grid.tx.len()));
+    self.fill(&mut out);
+    out
   }
 }
 
@@ -422,6 +387,39 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  fn repeated<T: FloatExt>() {
+    for (m, n) in [(2, 2), (9, 5), (10, 12)] {
+      let make = || {
+        Fbs::new(
+          T::from_f64_fast(0.7),
+          m,
+          n,
+          T::one(),
+          Deterministic::new(311),
+        )
+      };
+      let process = make();
+      let mut sampler = process.sampler();
+      let reference = make();
+      let mut fresh = reference.sampler();
+      let mut field = Array2::<T>::zeros((n, m)).reversed_axes();
+      let ptr = field.as_ptr();
+      for _ in 0..3 {
+        field.fill(T::nan());
+        sampler.sample_into(&mut field);
+        assert_eq!(field, fresh.sample());
+        assert_eq!(field.as_ptr(), ptr);
+        assert!(Arc::ptr_eq(&process.grid, &sampler.grid));
+      }
+    }
+  }
+
+  #[test]
+  fn repeated_fields_overwrite_strided_outputs_in_seed_order() {
+    repeated::<f32>();
+    repeated::<f64>();
+  }
 
   #[test]
   fn the_grid_setters_rebuild_the_embedding() {

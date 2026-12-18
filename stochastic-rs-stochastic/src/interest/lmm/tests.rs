@@ -1,9 +1,95 @@
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::*;
 
 fn flat_tenor(m: usize, dt: f64) -> Array1<f64> {
   Array1::from_iter((0..=m).map(|i| i as f64 * dt))
+}
+
+fn check_drift<T: FloatExt>(correlated: bool) {
+  let f = T::from_f64_fast;
+  let m = 5;
+  let mut model = Lmm::new(
+    Array1::from_iter([0.0, 0.125, 0.4, 0.5, 0.875, 1.0].map(f)),
+    Array1::from_iter([0.05, 0.04, 0.06, 0.035, 0.025].map(f)),
+    Array1::from_iter([0.21, 0.35, 0.0, 0.18, 0.24].map(f)),
+    17,
+    None,
+    Deterministic::new(73),
+  );
+  if correlated {
+    let mut rho = Array2::from_elem((m, m), f(0.45));
+    rho.diag_mut().fill(T::one());
+    model = model.with_correlation(rho);
+  }
+  let seed = model.seed.clone().derive();
+  let mut sampler = model.sampler();
+  let mut path = Array2::from_elem((m, model.n), T::nan());
+  let dt = model.dt();
+  for _ in 0..3 {
+    sampler.sample_into(&mut path);
+    let eps = SimdNormal::<T>::new(T::zero(), T::one())
+      .seeded(&seed)
+      .sample_matrix(m, model.n - 1);
+    let z = model
+      .chol
+      .as_ref()
+      .map_or_else(|| eps.clone(), |l| l.dot(&eps));
+    assert_eq!(path.column(0), model.l0);
+    for k in 0..model.n - 1 {
+      let t = T::from_usize_(k) * dt;
+      for i in 0..m {
+        let rate = path[(i, k)];
+        let sigma = model.sigma[i];
+        if model.tenor[i] <= t || sigma == T::zero() {
+          assert_eq!(path[(i, k + 1)], rate);
+          continue;
+        }
+        let mut drift = T::zero();
+        for j in 0..=i {
+          if model.tenor[j] <= t {
+            continue;
+          }
+          let rho = match &model.chol {
+            Some(l) => (0..=j).map(|p| l[(i, p)] * l[(j, p)]).sum::<T>(),
+            None if i == j => T::one(),
+            None => T::zero(),
+          };
+          let d = model.tenor[j + 1] - model.tenor[j];
+          let prev = path[(j, k)];
+          drift += d * rho * model.sigma[j] * prev / (T::one() + d * prev);
+        }
+        let inc = (sigma * drift - f(0.5) * sigma * sigma) * dt + sigma * dt.sqrt() * z[(i, k)];
+        let want = rate * inc.exp();
+        assert!((path[(i, k + 1)] - want).abs() <= f(4.0) * T::machine_epsilon() * want);
+      }
+    }
+  }
+}
+
+#[test]
+fn repeated_paths_follow_the_spot_drift_until_reset() {
+  for correlated in [false, true] {
+    check_drift::<f32>(correlated);
+    check_drift::<f64>(correlated);
+  }
+}
+
+#[test]
+fn shared_grid_preserves_chunk_order_and_the_next_seed() {
+  let model = steep_correlated(0.3, 73);
+  let reference = model.clone();
+  let paths = model.sample_par(65);
+  let mut expected = Vec::new();
+  for len in crate::traits::process::chunk_lens(65, crate::traits::process::chunk_count(65)) {
+    let mut sampler = reference.sampler();
+    expected.extend((0..len).map(|_| sampler.sample()));
+  }
+  assert_eq!(paths, expected);
+  assert_eq!(model.sample(), reference.sample());
 }
 
 #[test]

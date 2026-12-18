@@ -11,6 +11,10 @@
 //! Reference: Abi Jaber & El Euch (2019), SIAM J. Fin. Math. 10(2), 309–349, DOI 10.1137/18M1170236
 //!
 
+mod grid;
+
+use std::sync::Arc;
+
 use ndarray::Array1;
 #[cfg(feature = "python")]
 use stochastic_rs_core::simd_rng::Deterministic;
@@ -18,11 +22,14 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::special::gamma;
 
+use self::grid::Grid;
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::chunk_count;
+use crate::traits::process::chunk_lens;
 
 /// Heston variance driven by fractional Gaussian noise.
 #[derive(Debug, Clone)]
@@ -231,9 +238,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -251,78 +256,21 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   where
     Self: 's;
 
-  /// Derives `self.seed` into the sampler, which drives `cgns` through `sample_impl`, so every
-  /// draw of the path follows the seed.
   fn sampler(&self) -> FhestonSampler<T, S> {
-    let n_steps = self.n.saturating_sub(1);
-    let dt = if n_steps > 0 {
-      self.t.unwrap_or(T::one()) / T::from_usize_(n_steps)
-    } else {
-      T::zero()
-    };
-    // `cgns` keeps its unread `Unseeded` seed: the sampler drives it through
-    // `sample_impl(&self.seed)`, as `Bates` drives its own.
-    FhestonSampler {
-      n: self.n,
-      hurst: self.hurst,
-      theta: self.theta,
-      kappa: self.kappa,
-      nu: self.nu,
-      c1: self.c1.unwrap_or(T::one()),
-      c2: self.c2.unwrap_or(T::one()),
-      mu: self.mu,
-      s0: self.s0,
-      v0_sq: self.v0.powi(2),
-      dt,
-      g: gamma(self.hurst.to_f64().unwrap() - 0.5),
-      cgns: Cgns::new(self.rho, n_steps, self.t, Unseeded),
-      seed: self.seed.derive(),
-    }
+    FhestonSampler::new(self, Arc::new(Grid::new(self)))
   }
 
-  /// Through the Euler engine when the grid fits the kernels' per-path history; a longer grid
-  /// stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    if self.device_ready() {
-      self.backend.system_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
+  fn chunked_samplers(&self, m: usize) -> Vec<(FhestonSampler<T, S>, usize)> {
+    if m == 0 {
+      return Vec::new();
     }
+    let grid = Arc::new(Grid::new(self));
+    chunk_lens(m, chunk_count(m))
+      .map(|len| (FhestonSampler::new(self, Arc::clone(&grid)), len))
+      .collect()
   }
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.system_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    if self.device_ready() {
-      self.backend.system_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_system_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(system);
 
   /// What a device runs here: the grid fits the kernels'
   /// per-path history. A longer grid samples on the host.
@@ -338,9 +286,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 #[derive(Debug)]
 pub struct FhestonSampler<T: FloatExt, S: SeedExt> {
   n: usize,
-  hurst: T,
-  theta: T,
-  kappa: T,
+  grid: Arc<Grid<T>>,
+  factor: Option<Array1<T>>,
   nu: T,
   c1: T,
   c2: T,
@@ -354,50 +301,51 @@ pub struct FhestonSampler<T: FloatExt, S: SeedExt> {
 }
 
 impl<T: FloatExt, S: SeedExt> FhestonSampler<T, S> {
+  fn new<B>(model: &Fheston<T, S, B>, grid: Arc<Grid<T>>) -> Self {
+    Self {
+      n: model.n,
+      grid,
+      factor: None,
+      nu: model.nu,
+      c1: model.c1.unwrap_or(T::one()),
+      c2: model.c2.unwrap_or(T::one()),
+      mu: model.mu,
+      s0: model.s0,
+      v0_sq: model.v0.powi(2),
+      dt: model.dt(),
+      g: gamma(model.hurst.to_f64().unwrap() - 0.5),
+      cgns: Cgns::new(model.rho, model.n.saturating_sub(1), model.t, Unseeded),
+      seed: model.seed.derive(),
+    }
+  }
+
   fn fill_paths(&mut self, s: &mut [T], v2: &mut [T]) {
     if self.n == 0 {
       return;
     }
-    let dt = self.dt;
-
-    let [gn_vol, gn_price] = self.cgns.sample_impl(&self.seed);
-
-    let mut yt = Array1::<T>::zeros(self.n);
-    let mut zt = Array1::<T>::zeros(self.n);
-    let mut sigma_tilde2 = Array1::<T>::zeros(self.n);
-
-    let v0_sq = self.v0_sq;
-    let mu = self.mu;
-
-    yt[0] = v0_sq;
-    zt[0] = T::zero();
-    sigma_tilde2[0] = v0_sq;
-    v2[0] = v0_sq;
-    s[0] = self.s0;
-    let g = self.g;
-    let half = T::from_f64_fast(0.5);
-
+    let s = &mut s[..self.n];
+    let v2 = &mut v2[..self.n];
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut v2[1..], &mut s[1..]);
+    let z = self.factor.get_or_insert_with(|| Array1::zeros(self.n));
+    let z = z.as_slice_mut().unwrap();
+    let mut local = self.v0_sq;
     for i in 1..self.n {
-      let t_i = dt * T::from_usize_(i);
-      yt[i] = self.theta + (yt[i - 1] - self.theta) * (-self.kappa * dt).exp();
-      zt[i] = zt[i - 1] * (-self.kappa * dt).exp()
-        + sigma_tilde2[i - 1].max(T::zero()).sqrt() * gn_vol[i - 1];
+      z[i] = z[i - 1] * self.grid.decay + local.max(T::zero()).sqrt() * v2[i];
+      local = self.grid.mean[i] + self.nu * z[i];
+    }
 
-      sigma_tilde2[i] = yt[i] + self.nu * zt[i];
-
-      let integral = (0..i)
-        .map(|j| {
-          let tj = T::from_usize_(j) * dt;
-          ((t_i - tj).powf(self.hurst - half) * zt[j]) * dt
-        })
-        .sum::<T>();
-
-      v2[i] =
-        yt[i] + self.c1 * self.nu * zt[i] + self.c2 * self.nu * integral / T::from_f64_fast(g);
-
-      // Price path: gn_price is already rho-correlated with gn_vol via Cgns
+    self.grid.integrate(z, v2);
+    v2[0] = self.v0_sq;
+    s[0] = self.s0;
+    let half = T::from_f64_fast(0.5);
+    for i in 1..self.n {
+      v2[i] = self.grid.mean[i]
+        + self.c1 * self.nu * z[i]
+        + self.c2 * self.nu * v2[i] / T::from_f64_fast(self.g);
       let vi = v2[i - 1].max(T::zero());
-      let log_inc = (mu - half * vi) * dt + vi.sqrt() * gn_price[i - 1];
+      let log_inc = (self.mu - half * vi) * self.dt + vi.sqrt() * s[i];
       s[i] = s[i - 1] * log_inc.exp();
     }
   }
@@ -567,3 +515,6 @@ impl PyRoughHeston {
     })
   }
 }
+
+#[cfg(test)]
+mod tests;

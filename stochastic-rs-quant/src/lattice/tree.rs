@@ -86,14 +86,13 @@ impl<T: RealExt> BinomialTree<T> {
     );
 
     let mut values = terminal_values;
+    // In ascending order, both children are still on the untouched part of the level.
     for level in (0..self.up_probabilities.len()).rev() {
-      let mut step_values = Array1::zeros(level + 1);
       for node in 0..=level {
         let p = self.up_probabilities[level][node];
         let expected = p * values[node + 1] + (T::one() - p) * values[node];
-        step_values[node] = discount(level, node, self.states[level][node]) * expected;
+        values[node] = discount(level, node, self.states[level][node]) * expected;
       }
-      values = step_values;
     }
     values[0]
   }
@@ -193,9 +192,10 @@ impl<T: RealExt> TrinomialTree<T> {
     );
 
     let mut values = terminal_values;
+    // Branch centres can move backwards, so keep the previous level intact.
+    let mut step_values = Array1::zeros(values.len());
     for level in (0..self.branches.len()).rev() {
       let width = self.states[level].len();
-      let mut step_values = Array1::zeros(width);
       for node in 0..width {
         let branch = self.branches[level][node];
         let expected = branch.down_probability * values[branch.center_index - 1]
@@ -203,7 +203,7 @@ impl<T: RealExt> TrinomialTree<T> {
           + branch.up_probability * values[branch.center_index + 1];
         step_values[node] = discount(level, node, self.states[level][node]) * expected;
       }
-      values = step_values;
+      std::mem::swap(&mut values, &mut step_values);
     }
     values[0]
   }

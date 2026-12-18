@@ -331,7 +331,9 @@ pub fn calibrate_leverage_fokker_planck(
   let mut times = rows.iter().map(|(t, _)| *t).collect::<Vec<_>>();
   let mut values = Array2::<f64>::zeros((rows.len(), mesh.m1()));
   for (k, (_, row)) in rows.iter().enumerate() {
-    values.row_mut(k).assign(&Array1::from_vec(row.clone()));
+    values
+      .row_mut(k)
+      .assign(&ndarray::ArrayView1::from(row.as_slice()));
   }
   if rows.len() > 1 && !deterministic {
     let first_full_step = if method.damping { 2 } else { 1 };
@@ -420,6 +422,12 @@ fn march(
 
   let mut p = mesh.dirac();
   let mut p_next = vec![0.0; mesh.len()];
+  let mut prev = Level::new(mesh, carry, rho, xi, &first_row, attainable);
+  let mut next = Level::new(mesh, carry, rho, xi, &first_row, attainable);
+  let mut row = vec![0.0; mesh.m1()];
+  let mut sums = vec![(0.0, 0.0); mesh.m1()];
+  let record = !matches!(source, Source::Fixed(_));
+  let spots = mesh.x.iter().map(|x| x.exp()).collect::<Vec<_>>();
   let mut rows = vec![(0.0, first_row)];
   let mut density = FokkerPlanckDensity {
     log_spots: Array1::from_vec(mesh.x.clone()),
@@ -432,100 +440,61 @@ fn march(
 
   for &(from, to, damping) in &substeps {
     let dt = to - from;
-    let lev_prev = rows.last().expect("a row per level").1.clone();
-    let mut prev = Level::new(mesh, carry, rho, xi, &lev_prev, attainable);
-    let lev_next = match &mut source {
-      Source::Fixed(f) => {
-        let row = mesh
-          .x
-          .iter()
-          .map(|x| f.call(to, x.exp()))
-          .collect::<Vec<_>>();
-        let mut next = Level::new(mesh, carry, rho, xi, &row, attainable);
-        step(
-          mesh,
-          &along_v,
-          &mut prev,
-          &mut next,
-          dt,
-          method.theta,
-          damping,
-          &p,
-          &mut p_next,
-          &mut buffers,
-        )?;
-        row
-      }
-      Source::Deterministic {
-        local_vol,
-        kappa,
-        theta,
-        v0,
-      } => {
-        let variance = *theta + (*v0 - *theta) * (-*kappa * to).exp();
-        let sqrt_v = variance.max(CONDITIONAL_VARIANCE_FLOOR).sqrt();
-        let row = mesh
-          .x
-          .iter()
-          .map(|x| clamp_leverage(local_vol.eval(to, x.exp()) / sqrt_v))
-          .collect::<Vec<_>>();
-        let mut next = Level::new(mesh, carry, rho, xi, &row, attainable);
-        step(
-          mesh,
-          &along_v,
-          &mut prev,
-          &mut next,
-          dt,
-          method.theta,
-          damping,
-          &p,
-          &mut p_next,
-          &mut buffers,
-        )?;
-        row
-      }
-      Source::Calibrated {
-        local_vol,
-        previous,
-      } => {
-        let mut guess = p.clone();
-        let mut row = Vec::new();
-        for _ in 0..method.inner_iterations {
-          let conditional = mesh
-            .conditional_variance(&guess, MASS_THRESHOLD)
-            .into_iter()
-            .zip(previous.iter())
-            .map(|(e, fallback)| e.unwrap_or(*fallback))
-            .collect::<Vec<_>>();
-          row = mesh
-            .x
-            .iter()
-            .zip(&conditional)
-            .map(|(x, e)| {
-              clamp_leverage(local_vol.eval(to, x.exp()) / e.max(CONDITIONAL_VARIANCE_FLOOR).sqrt())
-            })
-            .collect();
-          let mut next = Level::new(mesh, carry, rho, xi, &row, attainable);
-          step(
-            mesh,
-            &along_v,
-            &mut prev,
-            &mut next,
-            dt,
-            method.theta,
-            damping,
-            &p,
-            &mut p_next,
-            &mut buffers,
-          )?;
-          guess.copy_from_slice(&p_next);
-          *previous = conditional;
-        }
-        row
-      }
+    let iterations = if matches!(source, Source::Calibrated { .. }) {
+      method.inner_iterations
+    } else {
+      1
     };
+    for iteration in 0..iterations {
+      match &mut source {
+        Source::Fixed(f) => {
+          for (slot, &s) in row.iter_mut().zip(&spots) {
+            *slot = f.call(to, s);
+          }
+        }
+        Source::Deterministic {
+          local_vol,
+          kappa,
+          theta,
+          v0,
+        } => {
+          let variance = *theta + (*v0 - *theta) * (-*kappa * to).exp();
+          let sqrt_v = variance.max(CONDITIONAL_VARIANCE_FLOOR).sqrt();
+          for (slot, &s) in row.iter_mut().zip(&spots) {
+            *slot = clamp_leverage(local_vol.eval(to, s) / sqrt_v);
+          }
+        }
+        Source::Calibrated {
+          local_vol,
+          previous,
+        } => {
+          let guess = if iteration == 0 { &p } else { &p_next };
+          mesh.conditional_variance(guess, MASS_THRESHOLD, &mut sums, previous);
+          for ((slot, &s), &e) in row.iter_mut().zip(&spots).zip(previous.iter()) {
+            *slot =
+              clamp_leverage(local_vol.eval(to, s) / e.max(CONDITIONAL_VARIANCE_FLOOR).sqrt());
+          }
+        }
+      }
+      next.update(carry, &row);
+      step(
+        mesh,
+        &along_v,
+        &mut prev,
+        &mut next,
+        dt,
+        method.theta,
+        damping,
+        &p,
+        &mut p_next,
+        &mut buffers,
+      )?;
+    }
     std::mem::swap(&mut p, &mut p_next);
-    rows.push((to, lev_next));
+    std::mem::swap(&mut prev, &mut next);
+    if record {
+      rows.push((to, row.clone()));
+    }
     if next_snapshot < snapshot_maturities.len() && to == snapshot_maturities[next_snapshot] {
       density.marginals.push(Array1::from_vec(mesh.marginal(&p)));
       density.mass.push(mesh.mass(&p));

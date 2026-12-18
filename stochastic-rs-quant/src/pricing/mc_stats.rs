@@ -1,6 +1,10 @@
 //! Shared standard-error arithmetic for the bespoke Monte Carlo pricers.
 
 use rayon::prelude::*;
+use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 /// Paths per chunk, a constant rather than the thread count, so the bits ignore the pool.
@@ -8,22 +12,109 @@ const CHUNK: usize = 256;
 
 /// The estimate of `n` payoffs: chunks summed in parallel and folded in order, so one seed gives
 /// one value on any pool; `scale` (a discount, a notional) multiplies both moments.
-pub(crate) fn par_estimate(
+#[cfg(test)]
+fn par_estimate(
   n: usize,
   scale: f64,
   payoff: impl Fn(usize) -> f64 + Sync + Send,
 ) -> McEstimate<f64> {
-  // −0.0 is the identity of `+`, so a single chunk sums as `Iterator::sum` does.
+  par_estimate_with(n, scale, || (), |_, i| payoff(i))
+}
+
+pub(crate) fn par_estimate_with<W>(
+  n: usize,
+  scale: f64,
+  init: impl Fn() -> W + Sync,
+  payoff: impl Fn(&mut W, usize) -> f64 + Sync,
+) -> McEstimate<f64> {
+  let sums = moments(n, (-0.0, -0.0), init, payoff);
+  estimate(n, scale, sums)
+}
+
+fn moments<W>(
+  n: usize,
+  start: (f64, f64),
+  init: impl Fn() -> W + Sync,
+  payoff: impl Fn(&mut W, usize) -> f64 + Sync,
+) -> (f64, f64) {
   let add = |(sum, sum_sq): (f64, f64), (s, q): (f64, f64)| (sum + s, sum_sq + q);
-  let moments = (0..n.div_ceil(CHUNK))
+  let partials = (0..n.div_ceil(CHUNK))
     .into_par_iter()
     .map(|chunk| {
+      let mut work = init();
       (chunk * CHUNK..n.min((chunk + 1) * CHUNK))
-        .map(&payoff)
+        .map(|i| payoff(&mut work, i))
         .fold((-0.0, -0.0), |acc, y| add(acc, (y, y * y)))
     })
-    .collect::<Vec<(f64, f64)>>();
-  let (sum, sum_sq) = moments.into_iter().fold((-0.0, -0.0), add);
+    .collect::<Vec<_>>();
+  partials.into_iter().fold(start, add)
+}
+
+#[inline]
+pub(crate) fn par_estimate_normals(
+  n: usize,
+  dim: usize,
+  scale: f64,
+  seed: &impl SeedExt,
+  payoff: impl Fn(&[f64]) -> f64 + Sync,
+) -> McEstimate<f64> {
+  let mut normal = SimdNormal::new(0.0, 1.0).seeded(&seed.clone());
+  // Target 2 MiB of normals, retaining at least one full chunk on wide paths.
+  let chunks = ((1 << 18) / dim.max(1) / CHUNK).max(1);
+  par_estimate_draws(n, dim, chunks, scale, |out| normal.fill_slice(out), payoff)
+}
+
+/// Draw in stream order and parallelise payoffs. Only the last batch may end inside a chunk.
+#[inline]
+pub(crate) fn par_estimate_draws(
+  n: usize,
+  dim: usize,
+  chunks: usize,
+  scale: f64,
+  mut fill: impl FnMut(&mut [f64]) + Send,
+  payoff: impl Fn(&[f64]) -> f64 + Sync,
+) -> McEstimate<f64> {
+  let overlap = chunks >= 2 && n >= CHUNK * (chunks + 1) && rayon::current_num_threads() > 1;
+  let batch = CHUNK * if overlap { chunks / 2 } else { chunks.max(1) };
+  // A short final normal fill switches to scalar draws. Keep it with the preceding batch.
+  let take = |left| if left < batch + CHUNK { left } else { batch };
+  let reduce = |count, sums, block: &[f64]| {
+    moments(
+      count,
+      sums,
+      || (),
+      |_, i| payoff(&block[i * dim..(i + 1) * dim]),
+    )
+  };
+  let mut draws = ndarray::Array1::zeros(n.min(batch + CHUNK - 1) * dim);
+  let mut spare = overlap.then(|| ndarray::Array1::zeros(draws.len()));
+  let mut count = take(n);
+  let mut sums = (-0.0, -0.0);
+  let mut left = n - count;
+  if count > 0 {
+    fill(&mut draws.as_slice_mut().unwrap()[..count * dim]);
+  }
+  while left > 0 {
+    let next = take(left);
+    if let Some(spare) = &mut spare {
+      // Only the producer touches the RNG. The consumer folds one complete batch at a time.
+      let (_, done) = rayon::join(
+        || fill(&mut spare.as_slice_mut().unwrap()[..next * dim]),
+        || reduce(count, sums, draws.as_slice().unwrap()),
+      );
+      sums = done;
+      std::mem::swap(&mut draws, spare);
+    } else {
+      sums = reduce(count, sums, draws.as_slice().unwrap());
+      fill(&mut draws.as_slice_mut().unwrap()[..next * dim]);
+    }
+    left -= next;
+    count = next;
+  }
+  estimate(n, scale, reduce(count, sums, draws.as_slice().unwrap()))
+}
+
+fn estimate(n: usize, scale: f64, (sum, sum_sq): (f64, f64)) -> McEstimate<f64> {
   McEstimate {
     mean: scale * sum / n as f64,
     std_err: scale.abs() * std_err_from_sums(sum, sum_sq, n),
@@ -63,7 +154,59 @@ pub(crate) fn std_err_from_sums(sum: f64, sum_sq: f64, n: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
   use super::*;
+
+  #[test]
+  fn batched_normals_match_one_fill_including_the_next_draw() {
+    let stream = || SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(4));
+    let payoff = |row: &[f64]| row.iter().sum::<f64>().max(0.0);
+    for dim in [1, 2, 3, 8, 63] {
+      for n in [0, 1, 15, 257, 8191, 8192, 8193, 8447, 8448, 16387] {
+        let (mut full, mut split) = (stream(), stream());
+        let mut draws = ndarray::Array1::zeros(n * dim);
+        full.fill_slice(draws.as_slice_mut().unwrap());
+        let z = draws.as_slice().unwrap();
+        let want = par_estimate(n, 0.98, |i| payoff(&z[i * dim..(i + 1) * dim]));
+        let got = par_estimate_draws(n, dim, 32, 0.98, |out| split.fill_slice(out), payoff);
+        let bits = |e: McEstimate<f64>| (e.mean.to_bits(), e.std_err.to_bits(), e.n_samples);
+        assert_eq!(bits(got), bits(want), "{n} paths × {dim} assets");
+        assert_eq!(split.sample(), full.sample(), "{n} paths × {dim} assets");
+      }
+    }
+  }
+
+  #[test]
+  fn overlapping_odd_batches_match_a_single_worker_at_partial_chunk_boundaries() {
+    let run = |threads| {
+      rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .build()
+        .unwrap()
+        .install(|| {
+          let mut rng = SimdNormal::new(0.0, 1.0).seeded(&Deterministic::new(91));
+          [1, 3, 5, 12].map(|chunks| {
+            [2049, 4095, 4096, 4097].map(|n| {
+              let estimate = par_estimate_draws(
+                n,
+                65,
+                chunks,
+                1.0,
+                |z| rng.fill_slice(z),
+                |row| row.iter().sum(),
+              );
+              (
+                estimate.mean.to_bits(),
+                estimate.std_err.to_bits(),
+                rng.sample().to_bits(),
+              )
+            })
+          })
+        })
+    };
+    assert_eq!(run(1), run(4));
+  }
 
   /// Cross-checked against the two-pass definition on the same data.
   #[test]

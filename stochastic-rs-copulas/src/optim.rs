@@ -106,113 +106,64 @@ pub(crate) fn localmin(
 /// `max_iter` iterations or once the simplex spread falls below `tolerance`.
 pub(crate) fn nelder_mead(
   f: impl Fn(&[f64]) -> f64,
-  start: &[f64],
-  steps: &[f64],
+  start: &[f64; 2],
+  steps: &[f64; 2],
   max_iter: usize,
   tolerance: f64,
-) -> Vec<f64> {
-  let n = start.len();
-  assert_eq!(steps.len(), n, "one initial step per coordinate");
-  let mut simplex: Vec<Vec<f64>> = (0..=n)
-    .map(|i| {
-      let mut v = start.to_vec();
-      if i > 0 {
-        v[i - 1] += steps[i - 1];
-      }
-      v
-    })
-    .collect();
-  let mut values: Vec<f64> = simplex.iter().map(|v| f(v)).collect();
-  let (alpha, gamma, rho, sigma) = (1.0, 2.0, 0.5, 0.5);
+) -> [f64; 2] {
+  let vertex = |x: [f64; 2]| (x, f(&x));
+  let mut simplex = [
+    vertex(*start),
+    vertex([start[0] + steps[0], start[1]]),
+    vertex([start[0], start[1] + steps[1]]),
+  ];
   for _ in 0..max_iter {
-    let mut order: Vec<usize> = (0..=n).collect();
-    order.sort_by(|&a, &b| {
-      values[a]
-        .partial_cmp(&values[b])
-        .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let simplex_sorted: Vec<Vec<f64>> = order.iter().map(|&i| simplex[i].clone()).collect();
-    let values_sorted: Vec<f64> = order.iter().map(|&i| values[i]).collect();
-    simplex = simplex_sorted;
-    values = values_sorted;
-    let spread = simplex[1..]
+    // Stable ordering selects the same worst point when two costs tie.
+    simplex.sort_by(|a, b| a.1.nan_last(&b.1));
+    let [(best, low), (middle, mid), (worst, high)] = simplex;
+    let spread = [middle, worst]
       .iter()
-      .map(|v| {
-        v.iter()
-          .zip(&simplex[0])
-          .map(|(a, b)| (a - b).abs())
-          .fold(0.0, f64::max_or_nan)
-      })
+      .flat_map(|point| point.iter().zip(&best))
+      .map(|(x, b)| (x - b).abs())
       .fold(0.0, f64::max_or_nan);
-    if spread < tolerance && (values[n] - values[0]).abs() < tolerance {
+    if spread < tolerance && (high - low).abs() < tolerance {
       break;
     }
-    let centroid: Vec<f64> = (0..n)
-      .map(|j| simplex[..n].iter().map(|v| v[j]).sum::<f64>() / n as f64)
-      .collect();
-    let worst = simplex[n].clone();
-    let reflect: Vec<f64> = centroid
-      .iter()
-      .zip(&worst)
-      .map(|(c, w)| c + alpha * (c - w))
-      .collect();
-    let f_reflect = f(&reflect);
-    if f_reflect < values[0] {
-      let expand: Vec<f64> = centroid
-        .iter()
-        .zip(&reflect)
-        .map(|(c, r)| c + gamma * (r - c))
-        .collect();
-      let f_expand = f(&expand);
-      if f_expand < f_reflect {
-        simplex[n] = expand;
-        values[n] = f_expand;
+    let center = [(best[0] + middle[0]) / 2.0, (best[1] + middle[1]) / 2.0];
+    let towards = |p: [f64; 2], scale: f64| {
+      vertex(std::array::from_fn(|i| {
+        center[i] + scale * (p[i] - center[i])
+      }))
+    };
+    let reflect = vertex(std::array::from_fn(|i| center[i] + (center[i] - worst[i])));
+    if reflect.1 < low {
+      let expand = towards(reflect.0, 2.0);
+      simplex[2] = if expand.1 < reflect.1 {
+        expand
       } else {
-        simplex[n] = reflect;
-        values[n] = f_reflect;
-      }
-    } else if f_reflect < values[n - 1] {
-      simplex[n] = reflect;
-      values[n] = f_reflect;
-    } else {
-      let contract: Vec<f64> = if f_reflect < values[n] {
-        centroid
-          .iter()
-          .zip(&reflect)
-          .map(|(c, r)| c + rho * (r - c))
-          .collect()
-      } else {
-        centroid
-          .iter()
-          .zip(&worst)
-          .map(|(c, w)| c + rho * (w - c))
-          .collect()
+        reflect
       };
-      let f_contract = f(&contract);
-      if f_contract < values[n].min(f_reflect) {
-        simplex[n] = contract;
-        values[n] = f_contract;
+    } else if reflect.1 < mid {
+      simplex[2] = reflect;
+    } else {
+      let contract = towards(if reflect.1 < high { reflect.0 } else { worst }, 0.5);
+      if contract.1 < high.min(reflect.1) {
+        simplex[2] = contract;
       } else {
-        let best = simplex[0].clone();
-        for i in 1..=n {
-          simplex[i] = simplex[i]
-            .iter()
-            .zip(&best)
-            .map(|(x, b)| b + sigma * (x - b))
-            .collect();
-          values[i] = f(&simplex[i]);
+        for (point, cost) in &mut simplex[1..] {
+          for i in 0..2 {
+            point[i] = best[i] + 0.5 * (point[i] - best[i]);
+          }
+          *cost = f(point);
         }
       }
     }
   }
-  let best = (0..=n)
-    .min_by(|&a, &b| {
-      values[a]
-        .partial_cmp(&values[b])
-        .unwrap_or(std::cmp::Ordering::Equal)
-    })
-    .expect("non-empty simplex");
-  simplex[best].clone()
+  simplex
+    .into_iter()
+    .min_by(|a, b| a.1.nan_last(&b.1))
+    .unwrap()
+    .0
 }
 
 #[cfg(test)]
@@ -298,6 +249,29 @@ mod tests {
     assert!(
       (best[0] - 1.0).abs() < 1e-4 && (best[1] - 1.0).abs() < 1e-4,
       "{best:?}"
+    );
+  }
+
+  #[test]
+  fn equal_costs_preserve_vertex_order_and_shrink_evaluations() {
+    let calls = std::cell::RefCell::new(Vec::new());
+    let objective = |x: &[f64]| {
+      calls.borrow_mut().push([x[0], x[1]]);
+      1.0
+    };
+    let best = nelder_mead(objective, &[0.0, 0.0], &[2.0, 4.0], 1, 1e-10);
+    assert_eq!(best, [0.0, 0.0]);
+    assert_eq!(
+      *calls.borrow(),
+      [
+        [0.0, 0.0],
+        [2.0, 0.0],
+        [0.0, 4.0],
+        [2.0, -4.0],
+        [0.5, 2.0],
+        [1.0, 0.0],
+        [0.0, 2.0]
+      ]
     );
   }
 }

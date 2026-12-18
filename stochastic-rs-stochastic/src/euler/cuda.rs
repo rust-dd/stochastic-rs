@@ -21,13 +21,16 @@ use super::philox;
 use crate::device::Cuda;
 use crate::device::DeviceError;
 use crate::device::DeviceInfo;
-use crate::noise::fgn::cuda::PinnedHost;
+use crate::device::cuda::DeviceCache;
+use crate::device::cuda::PinnedHost;
+use crate::device::cuda::driver_error;
 use crate::traits::FloatExt;
 
 mod launch;
 mod pipeline;
 mod profile;
 
+use launch::Inputs;
 use launch::device_paths;
 use pipeline::pipelined_paths;
 pub use profile::KernelProfile;
@@ -37,13 +40,17 @@ type Result<T> = std::result::Result<T, DeviceError>;
 
 /// Which cached output buffer a precision uses, for the two the kernels are rendered in:
 /// `cudarc`'s slices are typed, so the cache is one array per precision, not one of bytes.
-trait CachedOut: DeviceRepr + ValidAsZeroBits + Copy {
+trait CachedOut: FloatExt + DeviceRepr + ValidAsZeroBits {
+  const REAL: &'static str;
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<Self>>; 2];
 
   fn staging(kernels: &mut Kernels) -> &mut [Option<PinnedHost<Self>>; 2];
 }
 
 impl CachedOut for f32 {
+  const REAL: &'static str = "float";
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<f32>>; 2] {
     &mut kernels.out_f32
   }
@@ -54,6 +61,8 @@ impl CachedOut for f32 {
 }
 
 impl CachedOut for f64 {
+  const REAL: &'static str = "double";
+
   fn slots(kernels: &mut Kernels) -> &mut [Option<CudaSlice<f64>>; 2] {
     &mut kernels.out_f64
   }
@@ -96,30 +105,12 @@ fn take_staging<R: CachedOut>(
   slot: usize,
   len: usize,
 ) -> Result<PinnedHost<R>> {
-  match R::staging(kernels)[slot].take() {
-    Some(buffer) if buffer.len() >= len => Ok(buffer),
-    // Freed before the larger one is pinned, for the reason `take_output`
-    // gives: page-locked memory is the scarcer of the two.
-    held => {
-      drop(held);
-      PinnedHost::<R>::alloc(len)
-    }
-  }
+  PinnedHost::take(&mut R::staging(kernels)[slot], len)
 }
 
 /// Puts the host landing buffer back for the next call to grow into.
 fn return_staging<R: CachedOut>(kernels: &mut Kernels, slot: usize, buffer: PinnedHost<R>) {
   R::staging(kernels)[slot] = Some(buffer);
-}
-
-/// A driver failure as a [`DeviceError`], with out-of-memory kept apart: the engine's batch loop
-/// retries it with a smaller chunk, while every other code is the same however the batch is cut.
-fn driver_error(what: &str, e: DriverError) -> DeviceError {
-  if e.0 == cudarc::driver::sys::CUresult::CUDA_ERROR_OUT_OF_MEMORY {
-    DeviceError::OutOfMemory(format!("{what}: {e}"))
-  } else {
-    DeviceError::Launch(format!("{what}: {e}"))
-  }
 }
 
 /// Threads per block. A path's whole state lives in registers and local memory, so register
@@ -170,7 +161,6 @@ fn kernel_source(real: &'static str, shape: Shape) -> String {
 }
 
 struct Kernels {
-  ordinal: usize,
   context: Arc<CudaContext>,
   stream: Arc<CudaStream>,
   /// Second stream of the batch pipeline: chunk `k + 1` computes on one
@@ -191,46 +181,23 @@ struct Kernels {
   functions: HashMap<(Shape, &'static str), CudaFunction>,
 }
 
-/// SAFETY: the raw driver handles inside are reached only through this mutex, and each chunk's
-/// drain synchronises the two streams before its slot is reused.
-unsafe impl Send for Kernels {}
+static KERNELS: DeviceCache<Mutex<Kernels>> = DeviceCache::new();
 
-static KERNELS: Mutex<Option<Kernels>> = Mutex::new(None);
-
-/// Drops the engine's kernels, output buffers and pinned staging cached for `ordinal`.
 pub(crate) fn release(ordinal: usize) {
-  let mut kernels = KERNELS.lock();
-  if kernels.as_ref().is_some_and(|k| k.ordinal == ordinal) {
-    *kernels = None;
-  }
+  KERNELS.release(ordinal);
 }
 
 #[cfg(test)]
-pub(crate) fn cached_context() -> Option<std::sync::Weak<CudaContext>> {
-  KERNELS.lock().as_ref().map(|k| Arc::downgrade(&k.context))
+pub(crate) fn cached_context(ordinal: usize) -> Option<std::sync::Weak<CudaContext>> {
+  KERNELS
+    .cached(ordinal)
+    .map(|k| Arc::downgrade(&k.lock().context))
 }
 
-/// What a launch of one compiled shape needs, cloned under the lock that compiled it.
 struct Launcher {
-  context: Arc<CudaContext>,
+  cache: Arc<Mutex<Kernels>>,
   streams: [Arc<CudaStream>; 2],
   func: CudaFunction,
-}
-
-/// The cache that compiled `context`'s launch, or the error a release or rebind on another thread
-/// leaves behind: a launch never takes buffers from, or returns them to, another context's cache.
-fn lender<'a>(
-  kernels: &'a mut Option<Kernels>,
-  context: &Arc<CudaContext>,
-) -> Result<&'a mut Kernels> {
-  kernels
-    .as_mut()
-    .filter(|k| Arc::ptr_eq(&k.context, context))
-    .ok_or_else(|| {
-      DeviceError::Launch(
-        "the kernel cache was released or rebound to another device mid-launch".into(),
-      )
-    })
 }
 
 /// The CUDA device at `ordinal`, or why it cannot be used.
@@ -251,11 +218,12 @@ pub(crate) fn probe(ordinal: usize) -> Result<DeviceInfo> {
 /// Opens the device at `ordinal` if it is not already open, compiles the kernel for `shape` at
 /// `real` if that one is not already built, and hands back what a launch of it needs.
 fn ensure_kernels(ordinal: usize, shape: Shape, real: &'static str) -> Result<Launcher> {
-  let mut guard = KERNELS.lock();
-  let kernels = match &mut *guard {
-    Some(kernels) if kernels.ordinal == ordinal => kernels,
-    slot => slot.insert(open(ordinal)?),
-  };
+  let cache = KERNELS.get(ordinal, |d| open(d).map(Mutex::new))?;
+  let kernels = &mut *cache.lock();
+  kernels
+    .context
+    .bind_to_thread()
+    .map_err(|e| driver_error("Euler context", e))?;
   let func = match kernels.functions.entry((shape, real)) {
     std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
     std::collections::hash_map::Entry::Vacant(entry) => {
@@ -273,7 +241,7 @@ fn ensure_kernels(ordinal: usize, shape: Shape, real: &'static str) -> Result<La
     }
   };
   Ok(Launcher {
-    context: kernels.context.clone(),
+    cache: Arc::clone(&cache),
     streams: [kernels.stream.clone(), kernels.stream_b.clone()],
     func,
   })
@@ -290,7 +258,6 @@ fn open(ordinal: usize) -> Result<Kernels> {
     .new_stream()
     .map_err(|e| DeviceError::Launch(format!("stream: {e}")))?;
   Ok(Kernels {
-    ordinal,
     context: stream.context().clone(),
     stream,
     stream_b,
@@ -310,35 +277,7 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array2<T>> {
-    device_paths(
-      self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      process.grid_points(),
-      process.time_step(),
-      first,
-      m,
-      seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
-      // A family may step more components than the process reports, so the
-      // first plane is taken by the count the launch actually wrote.
-      |data, _| {
-        Array2::from_shape_vec(
-          (m, process.grid_points()),
-          data[..m * process.grid_points()].to_vec(),
-        )
-        .expect("the kernel writes m * n values in its first plane")
-      },
-    )
+    self.euler_kernel_lend(process, first, m, seed, |rows| rows.to_owned())
   }
 
   /// The launch's rows lent to `f`, not copied out: `f` reads the page-locked landing buffer, so
@@ -352,25 +291,19 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     f: impl FnOnce(ndarray::ArrayView2<T>) -> O,
   ) -> Result<O> {
     let n = process.grid_points();
+    // An empty batch has no kernel limits. In particular, do not encode its history grid.
+    if m == 0 || n == 0 {
+      return Ok(f(
+        ndarray::ArrayView2::from_shape((m, n), &[]).expect("empty Euler batch")
+      ));
+    }
     device_paths(
       self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      n,
-      process.time_step(),
+      Inputs::from_process(process, seed),
+      process.fgn_spec(),
       first,
       m,
       seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
       |data, _| {
         f(ndarray::ArrayView2::from_shape((m, n), &data[..m * n])
           .expect("the kernel writes m * n values in its first plane"))
@@ -387,32 +320,24 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array3<T>> {
-    let spec = process.euler_spec();
-    super::check_arity(&spec, D);
-    let slots = process.initial_state();
+    let n = process.grid_points();
+    if m == 0 || n == 0 {
+      let spec = process.euler_spec();
+      super::check_arity(&spec, D);
+      let family = families::Family::from_code(spec.encode().0).expect("a declared family");
+      return Ok(Array3::zeros((family.components(), m, n)));
+    }
     device_paths(
       self.ordinal,
-      spec,
-      slots,
-      process.grid_points(),
-      process.time_step(),
+      Inputs::from_system(process, seed),
+      process.fgn_spec(),
       first,
       m,
       seed,
-      process.fgn_spec(),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
       // `check_arity` lets a family step more components than the process returns, so the array
       // is shaped by what the launch wrote, not by `D`.
       |data, planes| {
-        Array3::from_shape_vec((planes, m, process.grid_points()), data.to_vec())
+        Array3::from_shape_vec((planes, m, n), data.to_vec())
           .expect("the kernel returns components * m * n values")
       },
     )
@@ -449,6 +374,9 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
   ) -> Result<Array2<T>> {
     super::check_path_index(m)?;
     let n = process.grid_points();
+    if m == 0 || n == 0 {
+      return Ok(Array2::zeros((m, n)));
+    }
     let rows = super::launch_rows(self, n, process.euler_spec(), n, process.fgn_spec());
     if m <= rows {
       return self.euler_kernel(process, 0, m, seed);
@@ -468,25 +396,7 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
       })?;
       return Ok(out);
     }
-    let planes = pipelined_paths(
-      self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      n,
-      process.time_step(),
-      m,
-      rows,
-      seed,
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      None,
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
-    )?;
+    let planes = pipelined_paths(self.ordinal, Inputs::from_process(process, seed), m, rows)?;
     Ok(planes.index_axis_move(ndarray::Axis(0), 0))
   }
 }

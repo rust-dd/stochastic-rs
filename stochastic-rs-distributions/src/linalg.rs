@@ -1,6 +1,10 @@
 //! `ndarray`-view linear algebra on faer for the sibling crates; outside the stability promise.
 //! SPD and eigenvalue functions read the lower triangle; symmetry and finiteness are the caller's.
 
+#[cfg(all(feature = "accelerate", target_os = "macos", target_arch = "aarch64"))]
+pub mod sme;
+pub(crate) mod triangular;
+
 use faer::Side;
 use faer::linalg::solvers::ColPivQr;
 use faer::linalg::solvers::DenseSolveCore;
@@ -17,13 +21,43 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use ndarray::ArrayView2;
 
+/// Column-pivoted QR with a reusable right-hand side for fits on the same design.
+pub struct LeastSquares {
+  qr: ColPivQr<f64>,
+  rhs: faer::Mat<f64>,
+}
+
+impl LeastSquares {
+  /// Factor a design for which the observations outnumber or equal the columns.
+  pub fn new(a: ArrayView2<f64>) -> Self {
+    Self {
+      qr: ColPivQr::new(a.into_faer()),
+      rhs: faer::Mat::zeros(a.nrows(), 1),
+    }
+  }
+
+  /// Coefficients until the next solve. Panics if the response length differs from the row count.
+  pub fn solve(&mut self, y: ArrayView1<f64>) -> ArrayView1<'_, f64> {
+    assert_eq!(y.len(), self.rhs.nrows(), "one response per design row");
+    for (i, &v) in y.iter().enumerate() {
+      self.rhs[(i, 0)] = v;
+    }
+    // Multiple right-hand sides can change faer's reduction order.
+    self
+      .qr
+      .solve_lstsq_in_place_with_conj(faer::Conj::No, self.rhs.as_mut());
+    self
+      .rhs
+      .as_ref()
+      .into_ndarray()
+      .slice_move(ndarray::s![..self.qr.R().ncols(), 0])
+  }
+}
+
 /// Least-squares solution of `a x = y` through a column-pivoted QR; panics unless
 /// `a.nrows() >= a.ncols()` and `y.len() == a.nrows()`.
 pub fn lstsq(a: ArrayView2<f64>, y: ArrayView1<f64>) -> Array1<f64> {
-  let qr = ColPivQr::new(a.into_faer());
-  let mut rhs = faer::Mat::from_fn(y.len(), 1, |i, _| y[i]);
-  qr.solve_lstsq_in_place_with_conj(faer::Conj::No, rhs.as_mut());
-  Array1::from_iter((0..a.ncols()).map(|j| rhs[(j, 0)]))
+  LeastSquares::new(a).solve(y).to_owned()
 }
 
 /// LU solve of `a x = b`; `None` for a non-finite solution, a pivoted LU's singularity signal;
@@ -49,14 +83,8 @@ pub fn inverse(a: ArrayView2<f64>) -> Option<Array2<f64>> {
 /// panics if `a` is not square.
 pub fn spd_cholesky_lower(a: ArrayView2<f64>) -> Option<Array2<f64>> {
   let llt = Llt::new(a.into_faer(), Side::Lower).ok()?;
-  let mut l = llt.L().into_ndarray().to_owned();
-  let n = l.nrows();
-  for i in 0..n {
-    for j in (i + 1)..n {
-      l[[i, j]] = 0.0;
-    }
-  }
-  Some(l)
+  // Llt already clears the strict upper triangle before exposing L.
+  Some(llt.L().into_ndarray().to_owned())
 }
 
 /// Lower Cholesky factor (strict upper triangle zeroed) and inverse from one factorization, or the
@@ -64,13 +92,7 @@ pub fn spd_cholesky_lower(a: ArrayView2<f64>) -> Option<Array2<f64>> {
 pub fn spd_factors(a: ArrayView2<f64>) -> Result<(Array2<f64>, Array2<f64>), usize> {
   let llt =
     Llt::new(a.into_faer(), Side::Lower).map_err(|LltError::NonPositivePivot { index }| index)?;
-  let mut l = llt.L().into_ndarray().to_owned();
-  let n = l.nrows();
-  for i in 0..n {
-    for j in (i + 1)..n {
-      l[[i, j]] = 0.0;
-    }
-  }
+  let l = llt.L().into_ndarray().to_owned();
   let inverse = llt.inverse().as_ref().into_ndarray().to_owned();
   Ok((l, inverse))
 }
@@ -105,8 +127,38 @@ pub fn symmetric_eigen(a: ArrayView2<f64>) -> Option<(Array1<f64>, Array2<f64>)>
 #[cfg(test)]
 mod tests {
   use ndarray::array;
+  use ndarray::s;
 
   use super::*;
+
+  #[test]
+  fn cholesky_uses_only_the_lower_triangle_on_strided_inputs() {
+    for n in [1usize, 3, 8, 17, 64, 65] {
+      let a = Array2::from_shape_fn((n, n), |(i, j)| match i.cmp(&j) {
+        std::cmp::Ordering::Less => f64::NAN,
+        std::cmp::Ordering::Equal => 4.0 + i as f64,
+        std::cmp::Ordering::Greater => 0.125,
+      });
+      let mut transposed = Array2::zeros((n, n));
+      transposed.view_mut().reversed_axes().assign(&a);
+      let mut padded = Array2::from_elem((2 * n, 3 * n), f64::NAN);
+      padded.slice_mut(s![..;-2, ..;3]).assign(&a);
+      let (expected, inverse) = spd_factors(a.view()).unwrap();
+      for input in [a.view(), transposed.t(), padded.slice(s![..;-2, ..;3])] {
+        let l = spd_cholesky_lower(input).unwrap();
+        let (joint, inv) = spd_factors(input).unwrap();
+        assert_eq!(l, expected);
+        assert_eq!(joint, expected);
+        assert_eq!(inv, inverse);
+        for ((i, j), &x) in l.indexed_iter() {
+          if i < j {
+            assert_eq!(x.to_bits(), 0);
+            assert_eq!(joint[[i, j]].to_bits(), 0);
+          }
+        }
+      }
+    }
+  }
 
   #[test]
   fn lstsq_recovers_exact_coefficients() {
@@ -207,6 +259,21 @@ mod tests {
       for j in 0..3 {
         let want = if i == j { 1.0 } else { 0.0 };
         assert!((gram[[i, j]] - want).abs() < 1e-12);
+      }
+    }
+  }
+
+  #[test]
+  fn repeated_qr_solves_match_single_responses_on_strided_inputs() {
+    let a = Array2::from_shape_fn((6, 73), |(j, i)| ((i * i + i * j + j) as f64).cos());
+    let ys = Array2::from_shape_fn((73, 7), |(i, j)| ((i + j * j) as f64).sin());
+    let mut qr = LeastSquares::new(a.t());
+    for y in ys.columns() {
+      let single = ColPivQr::new(a.t().into_faer());
+      let mut rhs = faer::Mat::from_fn(y.len(), 1, |i, _| y[i]);
+      single.solve_lstsq_in_place_with_conj(faer::Conj::No, rhs.as_mut());
+      for (j, &v) in qr.solve(y).iter().enumerate() {
+        assert_eq!(v.to_bits(), rhs[(j, 0)].to_bits());
       }
     }
   }

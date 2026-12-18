@@ -280,3 +280,120 @@ fn the_calibrator_holds_its_slices_in_maturity_order() {
     .collect::<Vec<f64>>();
   assert_eq!(taus, [0.25, 0.5, 1.0]);
 }
+
+/// A single leg with its own signed history and direct curve lookups.
+fn reference_terminal(
+  params: &RBergomiParams,
+  engine: &simulation::MsoeEngine,
+  seed: u64,
+  sign: f64,
+) -> f64 {
+  use stochastic_rs_distributions::SimdDistribution;
+  use stochastic_rs_distributions::normal::SimdNormal;
+
+  let stream = Deterministic::new(seed);
+  let mut normal = SimdNormal::new(0.0, 1.0).seeded(&stream);
+  let mut history = ndarray::Array1::<f64>::zeros(engine.terms());
+  let mut z = ndarray::Array1::zeros(engine.dim());
+  let mut xi = ndarray::Array1::zeros(engine.dim());
+  let mut spot = 100.0;
+  let mut variance = params.xi0.value(0.0);
+  let orth = (1.0 - params.rho * params.rho).sqrt();
+  for (i, &moment) in engine.second_moment.iter().enumerate() {
+    for v in &mut z {
+      *v = normal.sample();
+    }
+    engine.transform(z.as_slice().unwrap(), xi.as_slice_mut().unwrap());
+    let perp = normal.sample() * engine.dt.sqrt();
+    let shock = params.rho * (sign * xi[0]) + orth * (sign * perp);
+    spot *= ((0.03 - 0.01 - 0.5 * variance) * engine.dt + variance.sqrt() * shock).exp();
+    let mut past = 0.0;
+    for (k, &y) in history.iter().enumerate() {
+      past += engine.weights[k] * y;
+    }
+    let driver = sign * xi[engine.dim() - 1] + (2.0 * params.hurst).sqrt() * past;
+    let forward = params.xi0.value((i + 1) as f64 * engine.dt);
+    variance =
+      (forward * (params.eta * driver - 0.5 * params.eta * params.eta * moment).exp()).max(XI0_MIN);
+    for (k, y) in history.iter_mut().enumerate() {
+      *y = engine.decay[k] * (*y + sign * xi[k + 1]);
+    }
+  }
+  spot
+}
+
+#[test]
+fn mirrored_paths_replay_each_signed_history_and_keep_common_random_numbers() {
+  use stochastic_rs_core::simd_rng::SeedExt;
+
+  for (steps, terms, xi0) in [
+    (2, 2, RBergomiXi0::Constant(0.04)),
+    (
+      16,
+      5,
+      RBergomiXi0::PiecewiseConstant {
+        maturities: vec![0.0, 0.25, 0.5, 1.0],
+        values: vec![0.04, 0.08, 0.015],
+      },
+    ),
+    (
+      37,
+      12,
+      RBergomiXi0::NelsonSiegel {
+        beta0: 0.035,
+        beta1: -0.02,
+        beta2: 0.03,
+        tau: 0.2,
+      },
+    ),
+  ] {
+    let params = RBergomiParams {
+      rho: -0.72,
+      eta: 1.5,
+      hurst: 0.12,
+      xi0,
+    };
+    let engine = simulation::MsoeEngine::new(params.hurst, 1.0 / steps as f64, 1.0, steps, terms);
+    let stream = Deterministic::new(73);
+    let singles = stream.clone();
+    let pairs = stream.clone();
+    let pool = |n| {
+      rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .build()
+        .unwrap()
+    };
+    let one = pool(1);
+    let many = pool(4);
+    for _ in 0..2 {
+      let seed = stream.next_seed();
+      let paths = one.install(|| {
+        simulate_rbergomi_terminal_samples(
+          &params, 100.0, 0.03, 0.01, 1.0, 131, steps, terms, &singles,
+        )
+      });
+      let mirrored = many.install(|| {
+        simulate_rbergomi_antithetic_pairs(
+          &params,
+          (100.0, 0.03, 0.01, 1.0),
+          131,
+          steps,
+          terms,
+          &pairs,
+        )
+      });
+      for (i, (&spot, &[up, down])) in paths.iter().zip(&mirrored).enumerate() {
+        let path_seed = seed.wrapping_add(0xD134_2543_DE82_EF95_u64.wrapping_mul(i as u64 + 1));
+        assert_eq!(spot.to_bits(), up.to_bits());
+        for (sign, actual) in [(1.0, up), (-1.0, down)] {
+          let expected = reference_terminal(&params, &engine, path_seed, sign);
+          assert_eq!(
+            actual.to_bits(),
+            expected.to_bits(),
+            "i={i} sign={sign} steps={steps}"
+          );
+        }
+      }
+    }
+  }
+}

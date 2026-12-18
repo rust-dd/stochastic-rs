@@ -1,6 +1,10 @@
 //! Benchmarks for the `stats::filtering` module.
 
+use std::hint::black_box;
+
+use criterion::BenchmarkId;
 use criterion::Criterion;
+use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use ndarray::Array1;
@@ -10,10 +14,14 @@ use rand::distr::Distribution;
 use stochastic_rs::distributions::normal::SimdNormal;
 use stochastic_rs::simd_rng::SimdRng;
 use stochastic_rs::stats::filtering::ParticleFilter;
+use stochastic_rs::stats::filtering::ResamplingScheme;
 use stochastic_rs::stats::filtering::UkfState;
 use stochastic_rs::stats::filtering::UkfTuning;
+use stochastic_rs::stats::filtering::particle::gaussian_random_walk_transition;
 use stochastic_rs::stats::filtering::random_walk_metropolis;
 use stochastic_rs::stats::filtering::unscented_kalman_step;
+use stochastic_rs::stats::log_realized_variance_qml::LogRealizedVarianceQmlConfig;
+use stochastic_rs::stats::log_realized_variance_qml::fit_log_realized_variance_qml;
 
 fn bench_particle(c: &mut Criterion) {
   c.bench_function("particle_filter_n500_step", |b| {
@@ -32,14 +40,66 @@ fn bench_particle(c: &mut Criterion) {
   });
 }
 
+fn bench_resampling(c: &mut Criterion) {
+  let mut group = c.benchmark_group("particle_filter_step");
+  let y = ndarray::array![0.1];
+  for n in [500, 4096] {
+    group.throughput(Throughput::Elements(n as u64));
+    for scheme in [
+      ResamplingScheme::Systematic,
+      ResamplingScheme::Stratified,
+      ResamplingScheme::Multinomial,
+    ] {
+      let mut filter = ParticleFilter::new(
+        n,
+        |_| Array1::zeros(2),
+        gaussian_random_walk_transition(ndarray::array![0.9, 0.5]),
+        |x, y| -2.0 * (x[0] + x[1] - y[0]).powi(2),
+        99,
+      );
+      filter.resampling = scheme;
+      filter.effective_threshold = n as f64 + 1.0;
+      group.bench_function(BenchmarkId::new(scheme.to_string(), n), |b| {
+        b.iter(|| black_box(filter.step(y.view())));
+      });
+    }
+  }
+  group.finish();
+}
+
+fn bench_log_rv(c: &mut Criterion) {
+  let rv = Array1::from_shape_fn(512, |i| (-4.0 + (i as f64 * 0.107).sin()).exp());
+  let cfg = LogRealizedVarianceQmlConfig::default();
+  c.bench_function("log_rv_qml_512", |b| {
+    b.iter(|| black_box(fit_log_realized_variance_qml(rv.view(), cfg).unwrap()));
+  });
+}
+
 fn bench_mcmc(c: &mut Criterion) {
   let init = Array1::from(vec![0.0_f64]);
   let scale = Array1::from(vec![1.0_f64]);
   let log_target = |x: ArrayView1<f64>| -0.5 * x[0] * x[0];
   c.bench_function("metropolis_5k_after_burn1k", |b| {
     b.iter(|| {
-      std::hint::black_box(
+      black_box(
         random_walk_metropolis(init.view(), log_target, scale.view(), 5_000, 1_000, 17).unwrap(),
+      )
+    });
+  });
+  let start = Array1::zeros(32);
+  let scales = Array1::from_elem(32, 0.3);
+  c.bench_function("metropolis_1k_dim32", |b| {
+    b.iter(|| {
+      black_box(
+        random_walk_metropolis(
+          start.view(),
+          |x| -0.5 * x.dot(&x),
+          scales.view(),
+          1024,
+          128,
+          17,
+        )
+        .unwrap(),
       )
     });
   });
@@ -71,5 +131,12 @@ fn bench_ukf(c: &mut Criterion) {
   });
 }
 
-criterion_group!(benches, bench_particle, bench_mcmc, bench_ukf);
+criterion_group!(
+  benches,
+  bench_particle,
+  bench_resampling,
+  bench_mcmc,
+  bench_log_rv,
+  bench_ukf
+);
 criterion_main!(benches);

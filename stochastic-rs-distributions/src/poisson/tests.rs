@@ -6,13 +6,37 @@ use super::Sampler;
 use super::SimdPoisson;
 use super::count_once;
 use super::table_index;
+use super::table_indices;
 use super::walk_count;
+use super::zero_cutoff;
 use super::zero_first_index;
 use crate::source::uniform53;
 use crate::tests::scalar_chi_square_best_p;
 use crate::traits::DistributionExt;
 use crate::traits::DistributionSampler;
 use crate::traits::SimdDistribution;
+
+#[test]
+fn batched_search_matches_scalar_inversion_at_every_cdf_step() {
+  for lambda in [0.011, 0.5, 4.0, 64.0, 750.0, 999.99] {
+    let table = SimdPoisson::<u32>::build_cdf(lambda);
+    for &p in &table {
+      let u = [p.next_down(), p, p.next_up(), 1.0 - p];
+      assert_eq!(table_indices(&table, u), u.map(|v| table_index(&table, v)));
+    }
+    let dist = SimdPoisson::<u32>::new(lambda);
+    let mut a = dist.seeded(&Deterministic::new(73));
+    let mut b = a.clone();
+    for len in [0, 1, 2, 3, 4, 5, 15, 16, 17, 257] {
+      let samples = a.sample_n(len);
+      for &x in &samples {
+        let u = uniform53(rand::Rng::next_u64(&mut b.state_mut().rng));
+        assert_eq!(u64::from(x), table_index(&table, u));
+      }
+    }
+    assert_eq!(a.sample(), b.sample());
+  }
+}
 
 /// Hörmann (1993) above the table: the chi-square against the cdf on the central ±3√λ, scalar and
 /// seeded paths.
@@ -311,16 +335,27 @@ const GATE_RATES: [f64; 12] = [
 
 #[test]
 fn zero_first_is_the_table_inversion() {
-  for lambda in GATE_RATES {
+  for lambda in GATE_RATES
+    .into_iter()
+    .chain([f64::from_bits(1), 1e-20, 1e-12])
+  {
     let table = SimdPoisson::<u64>::build_cdf(lambda);
-    let p0 = table[0];
-    let edges = [p0.next_down(), p0, p0.next_up(), 0.0, uniform53(1 << 11)];
-    let sweep = (0..1u32 << 16).map(|i| f64::from(i) / f64::from(1u32 << 16));
-    for u in edges.into_iter().chain(sweep) {
+    let cutoff = zero_cutoff(table[0]);
+    let boundary = cutoff.min((1u64 << 53) - 1) << 11;
+    let edges = [
+      0,
+      boundary.saturating_sub(1),
+      boundary,
+      boundary | 2047,
+      boundary.saturating_add(2048),
+      u64::MAX,
+    ];
+    let sweep = (0..1u64 << 16).map(|i| i << 48);
+    for bits in edges.into_iter().chain(sweep) {
       assert_eq!(
-        zero_first_index(&table, u),
-        table_index(&table, u),
-        "λ = {lambda}, u = {u}"
+        zero_first_index(&table, cutoff, bits),
+        table_index(&table, uniform53(bits)),
+        "λ = {lambda}, bits = {bits}"
       );
     }
   }
@@ -332,7 +367,7 @@ fn the_gate_takes_the_shortcut_only_where_it_measured_faster() {
   for lambda in GATE_RATES {
     let zero_first = matches!(
       SimdPoisson::<u64>::new(lambda).sampler,
-      Sampler::ZeroFirst(_)
+      Sampler::ZeroFirst { .. }
     );
     assert_eq!(zero_first, lambda <= 0.01, "λ = {lambda}");
   }
@@ -344,7 +379,10 @@ fn the_gate_takes_the_shortcut_only_where_it_measured_faster() {
 fn zero_first_draws_the_plain_tables_streams() {
   for lambda in [2.0 / 1023.0, 0.005, 0.01] {
     let law = SimdPoisson::<u64>::new(lambda);
-    assert!(matches!(law.sampler, Sampler::ZeroFirst(_)), "λ = {lambda}");
+    assert!(
+      matches!(law.sampler, Sampler::ZeroFirst { .. }),
+      "λ = {lambda}"
+    );
     let twin = SimdPoisson {
       sampler: Sampler::Table(SimdPoisson::<u64>::build_cdf(lambda)),
       ..law.clone()

@@ -217,9 +217,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -246,6 +244,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     CgmySampler {
       n: self.n,
       j: self.j,
+      scratch: None,
       c: self.c,
       lambda_plus: self.lambda_plus,
       lambda_minus: self.lambda_minus,
@@ -261,61 +260,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine when the grid fits the kernels' per-path series cells; a longer
-  /// grid stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      self.backend.euler_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map_view(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      self.backend.euler_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_euler_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(scalar);
 
   /// What a device runs here: the grid fits the kernels'
   /// per-path series cells. A longer grid samples on the host.
@@ -332,6 +277,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 pub struct CgmySampler<T: FloatExt, S: SeedExt> {
   n: usize,
   j: usize,
+  scratch: Option<SeriesScratch<T>>,
   c: T,
   lambda_plus: T,
   lambda_minus: T,
@@ -346,6 +292,15 @@ pub struct CgmySampler<T: FloatExt, S: SeedExt> {
   normal: Seeded<SimdNormal<T>>,
 }
 
+#[derive(Debug)]
+struct SeriesScratch<T> {
+  u: Array1<T>,
+  arrivals: Array1<T>,
+  tau: Array1<T>,
+  jumps: Array1<T>,
+  order: Vec<usize>,
+}
+
 impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
   fn fill_path(&mut self, out: &mut [T]) {
     if out.is_empty() {
@@ -356,53 +311,59 @@ impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
     let dt = self.dt;
     let c = self.c;
 
-    let n_terms = self.j;
-    let size = n_terms + 1; // index 0 reserved (Γ0=0)
-
-    // U_j ~ Unif(0,1)
-    let mut u = Array1::<T>::zeros(size);
+    // Index zero is the origin. Both uniform fills and the exponential stream include its draw.
+    let size = self.j + 1;
+    let SeriesScratch {
+      u,
+      arrivals,
+      tau,
+      jumps,
+      order,
+    } = self.scratch.get_or_insert_with(|| SeriesScratch {
+      u: Array1::zeros(size),
+      arrivals: Array1::zeros(size),
+      tau: Array1::zeros(size),
+      jumps: Array1::zeros(size),
+      order: (1..size).collect(),
+    });
     self.uniform.fill_slice(u.as_slice_mut().unwrap());
-    // E_j ~ Exp(1)
-    let e = Array1::from_shape_fn(size, |_| self.exp.sample());
-
-    // P_j = Γ_j (PPP/Gamma arrival times), P[0]=0, P[1]=Γ_1, ...
-    let arrivals = Poisson::new(T::one(), Horizon::Events(n_terms), self.seed.derive()).sample();
-    let (drift, variance) = self.remainder.rates(arrivals[n_terms].to_f64().unwrap());
+    for x in jumps.iter_mut() {
+      *x = self.exp.sample();
+    }
+    Poisson::new(T::one(), Horizon::Events(self.j), self.seed.derive())
+      .sampler()
+      .sample_into(arrivals);
+    let (drift, variance) = self.remainder.rates(arrivals[self.j].to_f64().unwrap());
     let drift = T::from_f64_fast(drift);
     let spread = T::from_f64_fast(variance.sqrt());
 
-    // τ_j ~ Unif(0,T)
-    let mut tau_raw = Array1::<T>::zeros(size);
-    self.uniform.fill_slice(tau_raw.as_slice_mut().unwrap());
-    let tau = tau_raw * t_max;
-
-    let mut jump_size = Array1::<T>::zeros(size);
-
+    let tau = tau.as_slice_mut().unwrap();
+    self.uniform.fill_slice(tau);
+    let u = u.as_slice().unwrap();
+    let jumps = jumps.as_slice_mut().unwrap();
+    let arrivals = arrivals.as_slice().unwrap();
+    let divisor = T::from_usize_(2) * c * t_max;
     for j in 1..size {
+      tau[j] = tau[j] * t_max;
+      order[j - 1] = j;
       let v_j = if self.uniform.sample() < T::from_f64_fast(0.5) {
         self.lambda_plus
       } else {
         -self.lambda_minus
       };
 
-      let divisor = T::from_usize_(2) * c * t_max; // <-- 2C appears here
-      let numerator = self.alpha * arrivals[j];
-
-      let term1 = (numerator / divisor).powf(-T::one() / self.alpha);
-      let term2 = e[j] * u[j].powf(T::one() / self.alpha) / v_j.abs();
-
-      jump_size[j] = term1.min(term2) * (v_j / v_j.abs());
+      let term1 = (self.alpha * arrivals[j] / divisor).powf(-T::one() / self.alpha);
+      let term2 = jumps[j] * u[j].powf(T::one() / self.alpha) / v_j.abs();
+      jumps[j] = term1.min(term2) * (v_j / v_j.abs());
     }
 
-    // sort indices by tau
-    let mut idx = (1..size).collect::<Vec<usize>>();
-    idx.sort_by(|&a, &b| {
-      tau[a]
-        .to_f64()
-        .unwrap()
-        .partial_cmp(&tau[b].to_f64().unwrap())
-        .unwrap()
-    });
+    // Ties must sum in series order even when the previous path left a different permutation.
+    order.sort_unstable_by(|&a, &b| tau[a].nan_last(&tau[b]));
+    for ties in order.chunk_by_mut(|&a, &b| tau[a] == tau[b]) {
+      if ties.len() > 1 {
+        ties.sort_unstable();
+      }
+    }
 
     out[0] = self.x0;
 
@@ -413,8 +374,8 @@ impl<T: FloatExt, S: SeedExt> CgmySampler<T, S> {
     for i in 1..out.len() {
       let t_i = T::from_usize_(i) * dt;
 
-      while k < idx.len() && tau[idx[k]] <= t_i {
-        cum_jumps += jump_size[idx[k]];
+      while k < order.len() && tau[order[k]] <= t_i {
+        cum_jumps += jumps[order[k]];
         k += 1;
       }
 
@@ -444,3 +405,45 @@ py_process_1d!(PyCgmy, Cgmy,
   params: (c: f64, lambda_plus: f64, lambda_minus: f64, alpha: f64, n: usize, j: usize, x0: Option<f64>, t: Option<f64>),
   device
 );
+
+#[cfg(test)]
+mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+  use crate::traits::RealExt;
+
+  #[test]
+  fn repeated_truncations_keep_all_jumps_in_stable_time_order() {
+    for terms in [2, 64, 8192] {
+      let model = Cgmy::new(
+        0.5_f32,
+        5.0,
+        7.0,
+        1.2,
+        17,
+        terms,
+        Some(1.0),
+        Some(1.25),
+        Deterministic::new(73),
+      );
+      let mut sampler = model.sampler();
+      let mut normal = sampler.normal.clone();
+      let mut path = Array1::zeros(17);
+      for _ in 0..4 {
+        sampler.sample_into(&mut path);
+        let work = sampler.scratch.as_ref().unwrap();
+        let mut order = (1..=terms).collect::<Vec<_>>();
+        order.sort_by(|&a, &b| work.tau[a].nan_last(&work.tau[b]));
+        assert_eq!(work.order, order);
+        assert_eq!(work.arrivals.len(), terms + 1);
+        assert_eq!(work.arrivals[0], 0.0);
+        let (drift, variance) = sampler.remainder.rates(work.arrivals[terms] as f64);
+        let jumps = order.iter().fold(0.0, |sum, &i| sum + work.jumps[i]);
+        let gauss = (1..17).fold(0.0, |sum, _| sum + normal.sample());
+        let expected = 1.0 + jumps + drift as f32 * 1.25 + variance.sqrt() as f32 * gauss;
+        assert_eq!(path[16], expected);
+      }
+    }
+  }
+}

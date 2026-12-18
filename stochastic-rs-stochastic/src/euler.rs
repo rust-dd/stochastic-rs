@@ -66,7 +66,7 @@ pub(crate) mod kernel;
 #[doc(hidden)]
 pub mod metal;
 #[doc(hidden)]
-pub mod philox;
+pub use crate::device::noise::philox;
 
 #[cfg(test)]
 mod family_parity;
@@ -106,8 +106,6 @@ pub(crate) use slots::CORRELATED_STREAMS;
 #[doc(hidden)]
 pub use slots::CURVE_SLOTS;
 #[doc(hidden)]
-pub use slots::FgnSpec;
-#[doc(hidden)]
 pub use slots::HISTORY_SLOTS;
 #[doc(hidden)]
 pub use slots::LIFT_SLOTS;
@@ -137,10 +135,14 @@ pub(crate) use slots::pack_cholesky;
 pub(crate) use slots::series_live;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::series_terms;
+pub(crate) use slots::slots_to_matrix;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::table_terms;
 #[doc(hidden)]
 pub use spec::EulerSpec;
+
+#[doc(hidden)]
+pub use crate::device::noise::FgnSpec;
 
 #[cfg(feature = "python")]
 #[doc(hidden)]

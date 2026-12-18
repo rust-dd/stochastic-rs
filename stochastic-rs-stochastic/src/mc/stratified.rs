@@ -13,28 +13,35 @@ use ndarray::Array1;
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::special::ndtri;
 use stochastic_rs_distributions::uniform::SimdUniform;
 
 use super::McEstimate;
+use super::Welford;
 use super::estimate_from_samples;
 use crate::traits::FloatExt;
 
 /// `n` standard normals, `Φ⁻¹` of one uniform from `seed` in each of `n` equal strata of `[0, 1]`.
 pub fn stratified_normals_1d<T: FloatExt, S: SeedExt>(n: usize, seed: &S) -> Array1<T> {
-  strata(&mut SimdUniform::<f64>::new(0.0, 1.0).seeded(seed), n)
+  let mut uniform = SimdUniform::<f64>::new(0.0, 1.0).seeded(seed);
+  let u = uniform.sample_n(n);
+  Array1::from_iter(strata(u.as_slice().expect("contiguous uniforms")))
 }
 
-/// Draws in `f64` whatever `T` is: in `f32`, `k + u` would keep only 7 bits of `u` at `k = 10⁵`.
-fn strata<T: FloatExt>(uniform: &mut Seeded<SimdUniform<f64>>, n: usize) -> Array1<T> {
-  let n_f = n as f64;
-  let u = uniform.sample_n(n);
-  Array1::from_iter(u.iter().enumerate().map(|(k, &u)| {
-    let u_strat = (k as f64 + u) / n_f;
-    T::from_f64_fast(ndtri(u_strat.clamp(1e-10, 1.0 - 1e-10)))
-  }))
+/// Use `f64` for `k + u` since `f32` would retain only seven bits of `u` at k = 10⁵.
+fn strata<T: FloatExt>(values: &[f64]) -> impl Iterator<Item = T> + '_ {
+  let n = values.len() as f64;
+  values
+    .iter()
+    .enumerate()
+    .map(move |(k, &u)| stratum(k, u, n))
+}
+
+#[inline]
+fn stratum<T: FloatExt>(k: usize, u: f64, n: f64) -> T {
+  let p = (k as f64 + u) / n;
+  T::from_f64_fast(ndtri(p.clamp(1e-10, 1.0 - 1e-10)))
 }
 
 /// `(n_samples, dim)` stratified standard normals, each column stratified on its own, all from one
@@ -46,8 +53,13 @@ pub fn stratified_normals<T: FloatExt, S: SeedExt>(
 ) -> Array2<T> {
   let mut uniform = SimdUniform::<f64>::new(0.0, 1.0).seeded(seed);
   let mut out = Array2::<T>::zeros((n_samples, dim));
+  let mut scratch = Array1::zeros(n_samples);
+  let values = scratch.as_slice_mut().expect("contiguous uniforms");
   for mut col in out.columns_mut() {
-    col.assign(&strata::<T>(&mut uniform, n_samples));
+    uniform.fill_slice(values);
+    for (dst, z) in col.iter_mut().zip(strata::<T>(values)) {
+      *dst = z;
+    }
   }
   out
 }
@@ -59,9 +71,70 @@ where
   F: Fn(&Array1<T>) -> T,
   S: SeedExt,
 {
+  if n_paths >= 1024 && dim > 0 {
+    return estimate_blocks(n_paths, dim, payoff, seed);
+  }
   let samples = stratified_normals::<T, S>(n_paths, dim, seed);
 
-  estimate_from_samples((0..n_paths).map(|i| payoff(&samples.row(i).to_owned())))
+  let mut draw = Array1::zeros(dim);
+  estimate_from_samples(samples.rows().into_iter().map(|row| {
+    draw.assign(&row);
+    payoff(&draw)
+  }))
+}
+
+fn estimate_blocks<T: FloatExt, S: SeedExt>(
+  n: usize,
+  dim: usize,
+  payoff: impl Fn(&Array1<T>) -> T,
+  seed: &S,
+) -> McEstimate<T> {
+  const BLOCK: usize = 128;
+  // All interior boundaries are SIMD-aligned. Keep the last 128..255 draws on the bulk path.
+  let blocks = (0..n / BLOCK).map(|i| {
+    let start = i * BLOCK;
+    let left = n - start;
+    (start, if left < 2 * BLOCK { left } else { BLOCK })
+  });
+  let mut stream = SimdUniform::<f64>::unit().seeded(seed);
+  let mut uniforms = [0.0; 2 * BLOCK];
+  let mut draw = Array1::zeros(dim);
+  let mut acc = Welford::default();
+  if dim == 1 {
+    for (start, len) in blocks {
+      stream.fill_slice(&mut uniforms[..len]);
+      for (i, &u) in uniforms[..len].iter().enumerate() {
+        draw[0] = stratum(start + i, u, n as f64);
+        acc.push(payoff(&draw));
+      }
+    }
+    return McEstimate::from(&acc);
+  }
+
+  // Snapshot each column's start in the original single stream before visiting rows by block.
+  let mut columns = Vec::with_capacity(dim);
+  for j in 0..dim {
+    columns.push(stream.clone());
+    if j + 1 < dim {
+      for (_, len) in blocks.clone() {
+        stream.fill_slice(&mut uniforms[..len]);
+      }
+    }
+  }
+  let mut tile = Array2::zeros((2 * BLOCK, dim));
+  for (start, len) in blocks {
+    for (stream, mut col) in columns.iter_mut().zip(tile.columns_mut()) {
+      stream.fill_slice(&mut uniforms[..len]);
+      for (i, (dst, &u)) in col.iter_mut().zip(&uniforms[..len]).enumerate() {
+        *dst = stratum(start + i, u, n as f64);
+      }
+    }
+    for row in tile.rows().into_iter().take(len) {
+      draw.assign(&row);
+      acc.push(payoff(&draw));
+    }
+  }
+  McEstimate::from(&acc)
 }
 
 #[cfg(test)]
@@ -96,5 +169,37 @@ mod tests {
       "Stratified mean {:.4} far from expected {expected:.4}",
       strat.mean
     );
+  }
+
+  fn check_blocks<T: FloatExt>() {
+    for dim in [1, 5] {
+      for n in [1023, 1024, 1025, 1039, 1040, 1151, 1152, 8195] {
+        let a = Deterministic::new(407);
+        let b = a.clone();
+        let matrix = stratified_normals::<T, _>(n, dim, &a);
+        let index = std::cell::Cell::new(0);
+        let result = estimate(
+          n,
+          dim,
+          |draw: &Array1<T>| {
+            let i = index.get();
+            assert_eq!(draw.view(), matrix.row(i));
+            index.set(i + 1);
+            draw[0] + draw[dim - 1]
+          },
+          &b,
+        );
+        let reference = estimate_from_samples(matrix.rows().into_iter().map(|z| z[0] + z[dim - 1]));
+        assert_eq!(index.get(), n);
+        assert_eq!(result, reference);
+        assert_eq!(a.next_seed(), b.next_seed());
+      }
+    }
+  }
+
+  #[test]
+  fn blocked_draws_match_every_stratum_and_column_in_order() {
+    check_blocks::<f32>();
+    check_blocks::<f64>();
   }
 }

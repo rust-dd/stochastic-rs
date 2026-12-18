@@ -3,8 +3,14 @@ use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_stats::goodness_of_fit::kolmogorov_smirnov::KolmogorovSmirnovConfig;
 use stochastic_rs_stats::goodness_of_fit::kolmogorov_smirnov::kolmogorov_smirnov_test;
+use wide::i32x8;
 
 use super::SimdNormal;
+use super::ZigFill;
+use super::nfix;
+use super::zig_batch8;
+use super::zig_tables;
+use crate::SimdFloatExt;
 use crate::tests::scalar_ks_best_p;
 use crate::traits::DistributionExt as _;
 use crate::traits::DistributionSampler;
@@ -12,6 +18,53 @@ use crate::traits::SimdDistribution;
 use crate::traits::SimdKernel;
 
 const SEEDS: [u64; 3] = [2718, 999, 42];
+
+fn check_rejection_order<T: SimdFloatExt>() {
+  let tables = zig_tables();
+  let mu = T::from_f64_fast(-0.3);
+  let sigma = T::from_f64_fast(1.7);
+  let fill = ZigFill {
+    tables,
+    mu,
+    sigma,
+    mu_simd: T::splat(mu),
+    sigma_simd: T::splat(sigma),
+  };
+  for mask in 0..=255 {
+    let hz = std::array::from_fn(|i| {
+      if mask & (1 << i) == 0 {
+        12_345_678 + i as i32 * 128
+      } else if i % 2 == 0 {
+        i32::MIN
+      } else {
+        i32::MAX
+      }
+    });
+    let mut actual = SimdRng::from_seed(73);
+    let mut reference = actual.clone();
+    let mut out = [T::nan(); 8];
+    // SAFETY: zig_batch8 writes every lane and reads none.
+    let dst = unsafe { stochastic_rs_core::simd_rng::as_uninit_mut(&mut out) };
+    zig_batch8::<T, _, false>(i32x8::new(hz), &fill, &mut actual, dst.try_into().unwrap());
+    for (i, h) in hz.into_iter().enumerate() {
+      let layer = (h & 127) as usize;
+      let z = if mask & (1 << i) != 0 {
+        nfix::<T, _>(h, layer, tables, &mut reference)
+      } else {
+        T::from_f64_fast(h as f64) * T::from_f64_fast(tables.wn[layer])
+      };
+      assert_eq!(out[i], mu + sigma * z, "mask={mask}, lane={i}");
+    }
+    assert_eq!(actual.next_i32(), reference.next_i32());
+    assert_eq!(actual.next_f64(), reference.next_f64());
+  }
+}
+
+#[test]
+fn rejected_lanes_consume_the_stream_from_left_to_right() {
+  check_rejection_order::<f32>();
+  check_rejection_order::<f64>();
+}
 
 fn mean(samples: &[f64]) -> f64 {
   samples.iter().sum::<f64>() / samples.len() as f64

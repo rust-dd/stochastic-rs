@@ -29,7 +29,7 @@ device_handle!(
   "Which device to open: the index into `Device::all()`, `0` being the system default."
 );
 
-/// Apple vDSP / AMX (FFI system framework, macOS).
+/// Apple Accelerate framework on macOS, using vDSP for fGn.
 #[cfg(accelerate_backend)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Accelerate;
@@ -73,8 +73,8 @@ impl HostBackend for Accelerate {}
 
 #[cfg(feature = "cuda")]
 impl Cuda {
-  /// Frees the kernels, cuFFT plans, device buffers and pinned staging cached for this ordinal; the
-  /// next launch rebuilds them, and another ordinal's caches are left alone.
+  /// Evicts this ordinal's kernels, plans and buffers. Running launches keep their resources
+  /// until they finish. Other devices keep their caches.
   pub fn release(&self) {
     crate::euler::cuda::release(self.ordinal);
     crate::noise::fgn::cuda::release(self.ordinal);

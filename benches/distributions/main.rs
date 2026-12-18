@@ -36,6 +36,8 @@ use stochastic_rs::traits::RealExt;
 mod discrete;
 mod heavy_tailed;
 mod multivariate;
+mod qmc;
+mod streams;
 mod truncated;
 
 const SMALL: usize = 1_000;
@@ -81,6 +83,14 @@ macro_rules! bench_dist {
               s += dist.sample(&mut rng);
             }
             black_box(s)
+          });
+        });
+        group.bench_with_input(BenchmarkId::new("fill_slice/f32", label), &n, |b, &n| {
+          let mut dist = $law_f32.seeded(&Unseeded);
+          let mut out = vec![0.0f32; n];
+          b.iter(|| {
+            dist.fill_slice(&mut out);
+            black_box(&out);
           });
         });
         group.bench_with_input(BenchmarkId::new("fill_slice/f64", label), &n, |b, &n| {
@@ -465,7 +475,11 @@ criterion_group!(
   discrete::bench_poisson_ptrs,
   bench_pareto,
   bench_uniform,
+  streams::bench_uniform_streams,
+  streams::bench_sampler_regimes,
+  qmc::bench_points,
   heavy_tailed::bench_alpha_stable,
+  heavy_tailed::bench_stable_costs,
   heavy_tailed::bench_nig,
   heavy_tailed::bench_inverse_gauss,
   heavy_tailed::bench_gig,
@@ -475,6 +489,7 @@ criterion_group!(
   discrete::bench_hypergeometric,
   discrete::bench_geometric,
   multivariate::bench_wishart,
+  multivariate::bench_cholesky_layouts,
   truncated::bench_truncated_exp,
   truncated::bench_truncated_gamma,
   truncated::bench_truncated_beta,

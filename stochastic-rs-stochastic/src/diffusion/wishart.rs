@@ -177,43 +177,7 @@ impl<T: FloatExt, S: SeedExt> StepDraws<T, S> {
   }
 }
 
-/// Algorithm 1 in place on coordinate 0 of the symmetric PSD `z`: samples
-/// `WIS_d(z, α, 0, e¹_d; Δt)`, which changes only the first row and column.
-fn coordinate_step<T: FloatExt, S: SeedExt>(z: &mut Array2<T>, dt: T, draws: &mut StepDraws<T, S>) {
-  let d = z.nrows();
-  let sub = z.slice(s![1.., 1..]).to_owned();
-  let ec = extended_cholesky(&sub);
-  let r = ec.rank;
-  // First row in the pivoted order of the block, then u_{1,l+1} = c_r⁻¹ x̃_{1,l+1}.
-  let x_row: Vec<T> = (0..d - 1).map(|i| z[(0, 1 + ec.perm[i])]).collect();
-  let u_off = solve_lower(ec.c_r(), &x_row[..r]);
-  let mut u11 = z[(0, 0)];
-  for u in &u_off {
-    u11 -= *u * *u;
-  }
-  if u11 < T::zero() {
-    u11 = T::zero();
-  }
-  let sqrt_dt = dt.sqrt();
-  let u11_next = draws.squared_bessel(r, u11, dt);
-  let u_off_next: Vec<T> = u_off
-    .iter()
-    .map(|u| *u + sqrt_dt * draws.normal.sample())
-    .collect();
-  let mut z00 = u11_next;
-  for u in &u_off_next {
-    z00 += *u * *u;
-  }
-  z[(0, 0)] = z00;
-  for i in 0..d - 1 {
-    let mut val = T::zero();
-    for l in 0..r {
-      val += ec.factor[(i, l)] * u_off_next[l];
-    }
-    z[(0, 1 + ec.perm[i])] = val;
-    z[(1 + ec.perm[i], 0)] = val;
-  }
-}
+mod workspace;
 
 impl<T: FloatExt, S: SeedExt> Wishart<T, S> {
   /// Panics unless `n >= 2`, `a`, `b` and a symmetric `x0` are finite `d × d` with `d >= 1`,
@@ -331,38 +295,6 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
       return (v * &self.x0).sum().exp();
     }
     transform::evaluate(&self.a, &self.b, &self.x0, self.alpha, v, t)
-  }
-
-  /// One exact step (Algorithm 3): `X ↦ θ Y θᵀ` with
-  /// `Y ~ WIS_d(θ⁻¹ m X mᵀ θ⁻ᵀ, α, 0, I_dⁿ; Δt)` from Algorithm 2.
-  fn step<S2: SeedExt>(&self, x: &Array2<T>, dt: T, draws: &mut StepDraws<T, S2>) -> Array2<T> {
-    let mx = self.step.m.dot(x).dot(&self.step.m.t());
-    let mut y = self.step.theta_inv.dot(&mx).dot(&self.step.theta_inv.t());
-    symmetrise(&mut y);
-    for k in 0..self.step.rank {
-      swap_symmetric(&mut y, 0, k);
-      coordinate_step(&mut y, dt, draws);
-      swap_symmetric(&mut y, 0, k);
-    }
-    let mut out = self.step.theta.dot(&y).dot(&self.step.theta.t());
-    symmetrise(&mut out);
-    out
-  }
-
-  fn fill_path<S2: SeedExt>(&self, seed: &S2, out: &mut Array3<T>) {
-    let d = self.dim();
-    assert_eq!(out.dim(), (self.n, d, d), "output must be n × d × d");
-    out.slice_mut(s![0, .., ..]).assign(&self.x0);
-    if self.n == 1 {
-      return;
-    }
-    let dt = self.dt();
-    let mut draws = StepDraws::new(self.alpha, d, seed);
-    let mut x = self.x0.clone();
-    for j in 1..self.n {
-      x = self.step(&x, dt, &mut draws);
-      out.slice_mut(s![j, .., ..]).assign(&x);
-    }
   }
 }
 
@@ -483,7 +415,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 }
 
 /// The launch's three slots back into the `n × 2 × 2` matrix path.
-fn slots_to_matrices<T: FloatExt>(slots: [Array1<T>; 3]) -> Array3<T> {
+fn slots_to_matrices<T: FloatExt>(slots: &[Array1<T>; 3]) -> Array3<T> {
   let n = slots[0].len();
   let mut out = Array3::<T>::zeros((n, 2, 2));
   for j in 0..n {

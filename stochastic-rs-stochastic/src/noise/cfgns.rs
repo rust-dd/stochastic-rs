@@ -155,13 +155,16 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> Cfgns<T, S, B> {
     &self,
     seed: &S2,
   ) -> Result<[Array1<T>; 2], DeviceError> {
-    let (fgn1, z) = self.fgn.try_noise_pair(seed)?;
+    let (first, mut second) = self.fgn.try_noise_pair(seed)?;
+    self.correlate(first.as_slice().unwrap(), second.as_slice_mut().unwrap());
+    Ok([first, second])
+  }
+
+  fn correlate(&self, first: &[T], second: &mut [T]) {
     let c = (T::one() - self.rho.powi(2)).sqrt();
-    let mut fgn2 = Array1::zeros(self.n);
-    for i in 0..self.n {
-      fgn2[i] = self.rho * fgn1[i] + c * z[i];
+    for (&x, y) in first.iter().zip(second) {
+      *y = self.rho * x + c * *y;
     }
-    Ok([fgn1, fgn2])
   }
 }
 
@@ -220,14 +223,6 @@ pub struct CfgnsSampler<'a, T: FloatExt, S: SeedExt, B> {
   seed: S,
 }
 
-impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> CfgnsSampler<'_, T, S, B> {
-  fn fill_paths(&mut self, fgn1_out: &mut [T], fgn2_out: &mut [T]) {
-    let [fgn1, fgn2] = self.cfgns.sample_impl(&self.seed);
-    fgn1_out.copy_from_slice(fgn1.as_slice().expect("Cfgns noise 1 must be contiguous"));
-    fgn2_out.copy_from_slice(fgn2.as_slice().expect("Cfgns noise 2 must be contiguous"));
-  }
-}
-
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
   for CfgnsSampler<'_, T, S, B>
 {
@@ -240,7 +235,12 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfgnsSampler<
     let [a, b] = out;
     let fgn1 = a.as_slice_mut().expect("Cfgns output must be contiguous");
     let fgn2 = b.as_slice_mut().expect("Cfgns output must be contiguous");
-    self.fill_paths(fgn1, fgn2);
+    let fgn = &self.cfgns.fgn;
+    fgn
+      .backend
+      .try_fill_pair(fgn, &self.seed, fgn1, fgn2)
+      .unwrap_or_else(crate::device::device_panic);
+    self.cfgns.correlate(fgn1, fgn2);
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -305,3 +305,60 @@ py_process_2x1d!(PyCfgns, Cfgns,
   params: (hurst: f64, rho: f64, n: usize, t: Option<f64>),
   device
 );
+
+#[cfg(test)]
+mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+
+  fn repeat_pairs<T: FloatExt>() {
+    for rho in [-1.0, -0.65, 0.0, 1.0] {
+      let process = Cfgns::new(
+        T::from_f64_fast(0.7),
+        T::from_f64_fast(rho),
+        37,
+        None,
+        Deterministic::new(8),
+      );
+      let reference = process.clone();
+      let mut sampler = process.sampler();
+      let mut fresh = reference.sampler();
+      let mut rows = std::array::from_fn(|_| Array1::from_elem(37, T::nan()));
+      for _ in 0..4 {
+        sampler.sample_into(&mut rows);
+        assert_eq!(rows, fresh.sample());
+      }
+    }
+  }
+
+  #[test]
+  fn paired_fills_match_owned_rows_on_a_padded_grid() {
+    repeat_pairs::<f32>();
+    repeat_pairs::<f64>();
+  }
+
+  #[test]
+  fn both_lag_one_covariances_follow_the_circulant_embedding() {
+    let (n, m, h, rho) = (256, 512, 0.7_f64, -0.65);
+    let process = Cfgns::new(h, rho, n, Some(n as f64), Deterministic::new(13));
+    let mut sampler = process.sampler();
+    let mut pair = std::array::from_fn(|_| Array1::zeros(n));
+    let mut sums = [0.0; 4];
+    for _ in 0..m {
+      sampler.sample_into(&mut pair);
+      let [x, y] = &pair;
+      for i in 1..n {
+        sums[0] += x[i - 1] * x[i];
+        sums[1] += y[i - 1] * y[i];
+        sums[2] += x[i - 1] * y[i];
+        sums[3] += x[i] * y[i];
+      }
+    }
+    let lag = 0.5 * (2.0_f64.powf(2.0 * h) - 2.0);
+    for (sum, expected) in sums.into_iter().zip([lag, lag, rho * lag, rho]) {
+      let actual = sum / (m * (n - 1)) as f64;
+      assert!((actual - expected).abs() < 0.025, "{actual} vs {expected}");
+    }
+  }
+}

@@ -145,25 +145,28 @@ impl Mesh {
   }
 
   /// Wyns & Du Toit's (4.5), `Σ_j v_j |P_{i,j}| ω'_j / Σ_j |P_{i,j}| ω'_j` per log-spot node;
-  /// `None` where the column's mass is below `threshold` of the heaviest column's.
-  pub(crate) fn conditional_variance(&self, p: &[f64], threshold: f64) -> Vec<Option<f64>> {
-    let m1 = self.m1();
-    let sums = (0..m1)
-      .map(|i| {
-        let (mut num, mut den) = (0.0, 0.0);
-        for (j, (wv, vj)) in self.wv.iter().zip(&self.v).enumerate() {
-          let weight = p[j * m1 + i].abs() * wv;
-          num += vj * weight;
-          den += weight;
-        }
-        (num, den)
-      })
-      .collect::<Vec<_>>();
+  /// Keep the previous estimate in columns below the mass threshold.
+  pub(crate) fn conditional_variance(
+    &self,
+    p: &[f64],
+    threshold: f64,
+    sums: &mut [(f64, f64)],
+    previous: &mut [f64],
+  ) {
+    sums.fill((0.0, 0.0));
+    for ((row, &wv), &v) in p.chunks_exact(self.m1()).zip(&self.wv).zip(&self.v) {
+      for ((num, den), &value) in sums.iter_mut().zip(row) {
+        let weight = value.abs() * wv;
+        *num += v * weight;
+        *den += weight;
+      }
+    }
     let heaviest = f64::max_or_nan_fold(sums.iter().map(|(_, den)| *den)).max_or_nan(0.0);
-    sums
-      .into_iter()
-      .map(|(num, den)| (den > threshold * heaviest && den > 0.0).then(|| num / den))
-      .collect()
+    for (out, &(num, den)) in previous.iter_mut().zip(sums.iter()) {
+      if den > threshold * heaviest && den > 0.0 {
+        *out = num / den;
+      }
+    }
   }
 }
 

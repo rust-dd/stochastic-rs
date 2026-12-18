@@ -40,6 +40,22 @@ impl VarianceBoundary {
     }
   }
 
+  #[inline]
+  pub(crate) fn observed_simd<T: FloatExt>(self, x: T::Simd) -> T::Simd {
+    match self {
+      Self::FullTruncation | Self::Absorption => T::simd_max(x, T::splat(T::zero())),
+      Self::Reflect => T::simd_max(x, -x),
+    }
+  }
+
+  #[inline]
+  pub(crate) fn carried_simd<T: FloatExt>(self, x: T::Simd) -> T::Simd {
+    match self {
+      Self::FullTruncation => x,
+      Self::Absorption | Self::Reflect => self.observed_simd::<T>(x),
+    }
+  }
+
   /// One Euler step of `dx = κ(θ − x)dt + σ√x dW` from the carried state to the carried state,
   /// `dw` the Brownian increment; [`observed`](Self::observed) of either is the path's value.
   #[inline]

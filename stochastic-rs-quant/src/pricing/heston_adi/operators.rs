@@ -285,17 +285,6 @@ impl Operators {
     out
   }
 
-  /// Boundary vectors of the split parts at time `t`.
-  pub(crate) fn b1_at(&self, t: f64) -> Vec<f64> {
-    let scale = (-self.r_f * t).exp();
-    self.b1.iter().map(|b| b * scale).collect()
-  }
-
-  pub(crate) fn b2_at(&self, t: f64) -> Vec<f64> {
-    let scale = (-self.r_f * t).exp();
-    self.b2.iter().map(|b| b * scale).collect()
-  }
-
   /// `F(t, u) = F_0 + F_1 + F_2`.
   pub(crate) fn f(&self, t: f64, u: &[f64]) -> Vec<f64> {
     let (f0, f1, f2) = (self.f0(t, u), self.f1(t, u), self.f2(t, u));
@@ -306,78 +295,25 @@ impl Operators {
       .collect()
   }
 
-  /// Solves `(I − c A1) x = rhs` line by line along `i` (tridiagonal).
-  pub(crate) fn solve_a1(&self, c: f64, rhs: &[f64]) -> Vec<f64> {
-    let mut x = vec![0.0; rhs.len()];
-    let n = self.m1;
-    let (mut lo, mut di, mut up, mut d) = (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
-    for j in 0..self.m2 {
-      for i in 1..=n {
-        let row = self.index(i, j);
-        let st = &self.a1[row];
-        let (mut l, mut m, mut u_) = (0.0, 1.0, 0.0);
-        for (off, coef) in st.offsets.iter().zip(&st.coefficients) {
-          match off {
-            -1 => l -= c * coef,
-            0 => m -= c * coef,
-            1 => u_ -= c * coef,
-            _ => unreachable!("A1 is tridiagonal"),
-          }
-        }
-        lo[i - 1] = l;
-        di[i - 1] = m;
-        up[i - 1] = u_;
-        d[i - 1] = rhs[row];
-      }
-      let sol = solve_banded(&lo, &di, &up, None, None, &d);
-      for i in 1..=n {
-        x[self.index(i, j)] = sol[i - 1];
-      }
+  pub(super) fn factor(&self, c: f64) -> Factors<'_> {
+    let mut spot: Vec<_> = self.a1.iter().map(|st| st.band(c)).collect();
+    for row in spot.chunks_exact_mut(self.m1) {
+      factor_line(row);
     }
-    x
-  }
-
-  /// Solves `(I − c A2) x = rhs` line by line along `j` (bandwidth two).
-  pub(crate) fn solve_a2(&self, c: f64, rhs: &[f64]) -> Vec<f64> {
-    let mut x = vec![0.0; rhs.len()];
-    let n = self.m2;
-    let (mut lo2, mut lo, mut di, mut up, mut up2, mut d) = (
-      vec![0.0; n],
-      vec![0.0; n],
-      vec![0.0; n],
-      vec![0.0; n],
-      vec![0.0; n],
-      vec![0.0; n],
-    );
-    for i in 1..=self.m1 {
-      for j in 0..n {
-        let row = self.index(i, j);
-        let st = &self.a2[row];
-        let mut band = [0.0_f64; 5];
-        band[2] = 1.0;
-        let mut put = |off: isize, coef: f64| {
-          let k = (off + 2) as usize;
-          band[k] -= c * coef;
-        };
-        for (off, coef) in st.offsets.iter().zip(&st.coefficients) {
-          put(*off, *coef);
-        }
-        if let Some((off, coef)) = st.extra {
-          put(off, coef);
-        }
-        lo2[j] = band[0];
-        lo[j] = band[1];
-        di[j] = band[2];
-        up[j] = band[3];
-        up2[j] = band[4];
-        d[j] = rhs[row];
-      }
-      let sol = solve_banded(&lo, &di, &up, Some(&lo2), Some(&up2), &d);
-      for j in 0..n {
-        x[self.index(i, j)] = sol[j];
-      }
+    // A2 depends only on variance. The spot-dependent upper boundary is in b2.
+    let mut variance: Vec<_> = self
+      .a2
+      .iter()
+      .step_by(self.m1)
+      .map(|st| st.band(c))
+      .collect();
+    factor_line(&mut variance);
+    Factors {
+      ops: self,
+      c,
+      spot,
+      variance,
     }
-    x
   }
 
   /// Bilinear interpolation of a grid vector at `(s, v)`; `top_scale` is
@@ -410,6 +346,19 @@ impl Operators {
 }
 
 impl Stencil {
+  fn band(&self, c: f64) -> [f64; 5] {
+    let mut band = [0.0, 0.0, 1.0, 0.0, 0.0];
+    for (offset, coef) in self
+      .offsets
+      .into_iter()
+      .zip(self.coefficients)
+      .chain(self.extra)
+    {
+      band[(offset + 2) as usize] -= c * coef;
+    }
+    band
+  }
+
   fn coefficient_at(&self, offset: isize) -> f64 {
     self
       .offsets
@@ -434,62 +383,72 @@ fn extra_upper(stencil: &mut Stencil, coefficient: f64) {
   stencil.extra = Some((1, coefficient));
 }
 
-/// Gaussian elimination without pivoting on a bandwidth-two system (outer bands optional); `A1` and
-/// `A2` are diagonally dominant at the step sizes used.
-pub(super) fn solve_banded(
-  lo: &[f64],
-  di: &[f64],
-  up: &[f64],
-  lo2: Option<&[f64]>,
-  up2: Option<&[f64]>,
-  rhs: &[f64],
-) -> Vec<f64> {
-  let n = rhs.len();
-  // Dense band storage: columns j−2..j+2 per row.
-  let mut band: Vec<[f64; 5]> = (0..n)
-    .map(|j| {
-      [
-        lo2.map_or(0.0, |b| b[j]),
-        lo[j],
-        di[j],
-        up[j],
-        up2.map_or(0.0, |b| b[j]),
-      ]
-    })
-    .collect();
-  let mut b = rhs.to_vec();
-  for k in 0..n {
+/// The two lower bands store elimination multipliers in application order.
+fn factor_line(band: &mut [[f64; 5]]) {
+  for k in 0..band.len() {
     let pivot = band[k][2];
     assert!(pivot != 0.0, "banded solve hit a zero pivot");
-    for r in 1..=2 {
-      let row = k + r;
-      if row >= n {
-        break;
-      }
-      let factor = band[row][2 - r] / pivot;
-      if factor == 0.0 {
-        continue;
-      }
-      for c in 0..=2 {
-        let col_k = 2 + c; // column k + c in row k
-        let col_row = 2 - r + c; // same column in row `row`
-        if col_k < 5 && col_row < 5 {
-          band[row][col_row] -= factor * band[k][col_k];
+    for r in 1..=2.min(band.len() - k - 1) {
+      let factor = band[k + r][2 - r] / pivot;
+      if factor != 0.0 {
+        for c in 1..=2 {
+          band[k + r][2 - r + c] -= factor * band[k][2 + c];
         }
-      }
-      band[row][2 - r] = 0.0;
-      b[row] -= factor * b[k];
-    }
-  }
-  let mut x = vec![0.0; n];
-  for k in (0..n).rev() {
-    let mut acc = b[k];
-    for c in 1..=2 {
-      if k + c < n {
-        acc -= band[k][2 + c] * x[k + c];
+        band[k + r][2 - r] = factor;
       }
     }
-    x[k] = acc / band[k][2];
   }
-  x
+}
+
+fn solve_line(band: &[[f64; 5]], x: &mut [f64], stride: usize) {
+  for k in 0..band.len() {
+    for r in 1..=2.min(band.len() - k - 1) {
+      let factor = band[k + r][2 - r];
+      if factor != 0.0 {
+        x[(k + r) * stride] -= factor * x[k * stride];
+      }
+    }
+  }
+  for k in (0..band.len()).rev() {
+    let mut acc = x[k * stride];
+    for c in 1..=2.min(band.len() - k - 1) {
+      acc -= band[k][2 + c] * x[(k + c) * stride];
+    }
+    x[k * stride] = acc / band[k][2];
+  }
+}
+
+pub(super) struct Factors<'a> {
+  ops: &'a Operators,
+  c: f64,
+  spot: Vec<[f64; 5]>,
+  variance: Vec<[f64; 5]>,
+}
+
+impl Factors<'_> {
+  /// Both directions overwrite the same right-hand side, including strided columns.
+  pub(super) fn correct(&self, t: f64, y0: &[f64], f1: &[f64], f2: &[f64]) -> Vec<f64> {
+    let ops = self.ops;
+    let scale = (-ops.r_f * t).exp();
+    let mut y: Vec<_> = y0
+      .iter()
+      .zip(&ops.b1)
+      .zip(f1)
+      .map(|((&y, &b), &f)| y + self.c * (b * scale - f))
+      .collect();
+    for (band, row) in self
+      .spot
+      .chunks_exact(ops.m1)
+      .zip(y.chunks_exact_mut(ops.m1))
+    {
+      solve_line(band, row, 1);
+    }
+    for ((x, &b), &f) in y.iter_mut().zip(&ops.b2).zip(f2) {
+      *x += self.c * (b * scale - f);
+    }
+    for i in 0..ops.m1 {
+      solve_line(&self.variance, &mut y[i..], ops.m1);
+    }
+    y
+  }
 }

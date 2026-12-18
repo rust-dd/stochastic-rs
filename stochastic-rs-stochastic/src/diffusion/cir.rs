@@ -25,6 +25,11 @@ use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::TerminalSampler;
+use crate::traits::process::batched_terminals;
+use crate::traits::process::normal_terminals;
+use crate::traits::process::terminal_estimate;
+use crate::traits::process::terminal_tail;
 
 mod transition;
 
@@ -97,6 +102,20 @@ impl<T: FloatExt, S: SeedExt> Cir<T, S> {
       seed,
       backend: Cpu,
     }
+  }
+
+  /// Terminal Euler values of `m` paths in `sample_map` order, on the same grid and seed stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    batched_terminals(self, m, |path| path[self.n - 1])
+  }
+
+  /// Mean and standard error of `payoff` on [`sample_terminal`](Self::sample_terminal) draws.
+  pub fn estimate_terminal(
+    &self,
+    m: usize,
+    payoff: impl Fn(T) -> T + Sync,
+  ) -> crate::mc::McEstimate<T> {
+    terminal_estimate(self, m, payoff)
   }
 }
 
@@ -311,6 +330,29 @@ impl<T: FloatExt> CirSampler<T> {
       prev = self.boundary.carried(prev + dcir);
       *z = self.boundary.observed(prev);
     }
+  }
+}
+
+impl<T: FloatExt> TerminalSampler<T> for CirSampler<T> {
+  fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
+    let theta = T::splat(self.theta);
+    let mu = T::splat(self.mu);
+    let dt = T::splat(self.dt);
+    let sigma = T::splat(self.diff_scale);
+    let boundary = self.boundary;
+    let tail = normal_terminals(
+      &mut self.normal,
+      self.n - 1,
+      len,
+      boundary.carried(self.x0),
+      |prev, z| {
+        let x = boundary.observed_simd::<T>(prev);
+        let dx = theta * (mu - x) * dt + sigma * T::simd_sqrt(x) * z;
+        boundary.carried_simd::<T>(prev + dx)
+      },
+      |x| emit(boundary.observed(x)),
+    );
+    terminal_tail(self, tail, emit, |path| *path.last().unwrap());
   }
 }
 

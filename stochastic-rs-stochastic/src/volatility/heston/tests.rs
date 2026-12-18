@@ -271,3 +271,94 @@ fn qe_keeps_the_backend_handle() {
   }
   assert_eq!(retag(Heston::default().on::<Cpu>()).backend(), &Cpu);
 }
+
+fn reuse_paths<T: FloatExt, P: ProcessExt<T, Output = [Array1<T>; 2]>>(a: P, b: P) {
+  let (mut filling, mut fresh) = (a.sampler(), b.sampler());
+  let mut out = filling.sample();
+  assert_eq!(out, fresh.sample());
+  let ptrs = [out[0].as_ptr(), out[1].as_ptr()];
+  for _ in 0..3 {
+    for row in &mut out {
+      row.fill(T::nan());
+    }
+    filling.sample_into(&mut out);
+    assert_eq!(out, fresh.sample());
+    assert_eq!(ptrs, [out[0].as_ptr(), out[1].as_ptr()]);
+  }
+}
+
+fn check_reuse<T: FloatExt>() {
+  let f = T::from_f64_fast;
+  for n in [2, 64, 65, 258] {
+    for boundary in [
+      VarianceBoundary::FullTruncation,
+      VarianceBoundary::Absorption,
+      VarianceBoundary::Reflect,
+    ] {
+      let make = || {
+        Heston::new(
+          f(100.0),
+          f(0.05),
+          f(0.4),
+          f(0.2),
+          f(0.6),
+          f(-0.7),
+          f(0.03),
+          n,
+          Some(f(5.0)),
+          HestonPow::Sqrt,
+          boundary,
+          Deterministic::new(31),
+        )
+      };
+      reuse_paths(make(), make());
+      reuse_paths(make().qe(), make().qe());
+    }
+  }
+}
+
+#[test]
+fn repeated_draws_reuse_spot_and_variance_without_shifting_the_stream() {
+  check_reuse::<f32>();
+  check_reuse::<f64>();
+}
+
+#[test]
+fn qe_counts_branch_draws_and_preserves_the_absorbing_state() {
+  for (v0, theta, sigma, u, expected_draws, zero) in [
+    (0.04, 0.04, 0.2, 0.5, (2, 0), false),
+    (0.0, 0.04, 1.0, 0.1, (1, 1), true),
+    (0.0, 0.04, 1.0, 0.99, (1, 1), false),
+    (0.0, 0.0, 1.0, 0.99, (1, 1), true),
+  ] {
+    let qe = qe_switch(2.0, sigma, 100.0)
+      .with_points(2)
+      .with_v0(v0)
+      .with_theta(theta);
+    let (mut normals, mut uniforms) = (0, 0);
+    let log_s = scheme::qe_log_path(
+      &qe,
+      || {
+        normals += 1;
+        0.3
+      },
+      || {
+        uniforms += 1;
+        u
+      },
+      |_, _, v| {
+        assert!(v.is_finite() && v >= 0.0);
+        assert_eq!(v == 0.0, zero);
+      },
+    );
+    assert!(log_s.is_finite());
+    assert_eq!((normals, uniforms), expected_draws);
+  }
+  let qe = qe_switch(2.0, 0.5, 100.0)
+    .with_v0(0.0)
+    .with_theta(0.0)
+    .with_mu(0.05);
+  let [s, v] = qe.sample();
+  assert!(v.iter().all(|&x| x == 0.0));
+  assert!((s[qe.n - 1] - 100.0 * 0.05_f64.exp()).abs() < 1e-11);
+}

@@ -27,11 +27,13 @@ use std::sync::OnceLock;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView2;
+use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::DistributionExt;
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::chi_square::SimdChiSquared;
-use stochastic_rs_distributions::normal::SimdNormal;
+use stochastic_rs_distributions::studentt::SimdStudentT;
 
 use super::MultivariateFamily;
 use super::correlation_matrix::CorrelationMatrix;
@@ -162,25 +164,29 @@ impl MultivariateExt for TMultivariate {
   /// Demarta & McNeil (2005, §2.3): $X = Z/\sqrt{W}$, $U_j = t_\nu(X_j)$; the normal and $\chi^2$
   /// streams both come from `seed`, which advances between them.
   fn sample<S: SeedExt>(&self, n: usize, seed: &S) -> Result<Array2<f64>, CopulaError> {
-    let corr = self.fitted()?;
-    let d = corr.dim();
-    let l = corr.chol_lower();
-    // Z ~ N(0, Σ) by L · G with G ~ N(0, I).
-    let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(seed);
-    let g = Array2::from_shape_fn((n, d), |_| normal.sample());
-    let z = g.dot(&l.t());
-    // W ~ χ²_ν / ν, independently per row.
+    let mut u = self.fitted()?.normals(n, seed);
     let mut chi = SimdChiSquared::<f64>::new(self.nu).seeded(seed);
-    let mut u = Array2::<f64>::zeros((n, d));
-    for r in 0..n {
-      let w_raw = chi.sample();
-      let w = (w_raw / self.nu).max(1e-300);
-      let scale = 1.0 / w.sqrt();
-      for c in 0..d {
-        let xc = z[[r, c]] * scale;
-        u[[r, c]] = inside(student_t::cdf(xc, self.nu));
+    let marginal = SimdStudentT::new(self.nu);
+    let cdf = |x| inside(marginal.cdf(x).expect("the Student-t law has a cdf"));
+    let mut draw_scale = || 1.0 / (chi.sample() / self.nu).max(1e-300).sqrt();
+    if u.len() < 4096 {
+      for mut row in u.rows_mut() {
+        let scale = draw_scale();
+        for z in &mut row {
+          *z = cdf(*z * scale);
+        }
       }
+      return Ok(u);
     }
+
+    // Keep chi-square draws in row order. Only the independent CDFs run in parallel.
+    for mut row in u.rows_mut() {
+      row *= draw_scale();
+    }
+    u.view_mut()
+      .into_par_iter()
+      .with_min_len(512)
+      .for_each(|x| *x = cdf(*x));
     Ok(u)
   }
 

@@ -3,17 +3,24 @@ use std::time::Duration;
 
 use criterion::BenchmarkId;
 use criterion::Criterion;
+use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use rand_distr::Exp;
 use rand_distr::Normal;
+use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::ndarray::Array1;
+use stochastic_rs::ndarray::Array2;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::params::Horizon;
 use stochastic_rs::stochastic::process::CompoundPaths;
 use stochastic_rs::stochastic::process::ccustom::CompoundCustom;
 use stochastic_rs::stochastic::process::cpoisson::CompoundPoisson;
 use stochastic_rs::stochastic::process::customjt::CustomJt;
+use stochastic_rs::stochastic::process::multivariate_hawkes::MultivariateHawkes;
 use stochastic_rs::stochastic::process::poisson::Poisson;
+use stochastic_rs::stochastic::traits::PathSampler;
 use stochastic_rs::traits::ProcessExt;
 
 fn bench_poisson_process(c: &mut Criterion) {
@@ -115,5 +122,34 @@ fn bench_poisson_process(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_poisson_process);
+fn bench_event_fills(c: &mut Criterion) {
+  let mut group = c.benchmark_group("EventFill");
+  let seed = || Deterministic::new(73);
+  for (label, horizon) in [
+    ("count", Horizon::Events(256)),
+    ("time", Horizon::Until(1.0)),
+  ] {
+    let clock = Poisson::new(256.0_f64, horizon, Unseeded);
+    let model = CompoundPoisson::new(SimdNormal::new(0.0, 1.0), clock, seed());
+    let mut sampler = model.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("compound", label), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  group.throughput(Throughput::Elements(256));
+  for (label, cross) in [("sparse", 0.0), ("dense", 0.05)] {
+    let alpha = Array2::from_shape_fn((8, 8), |(i, j)| if i == j { 0.3 } else { cross });
+    let beta = Array2::from_shape_fn((8, 8), |(i, j)| 1.5 + (i + j) as f64 * 0.1);
+    let model = MultivariateHawkes::new(Array1::ones(8), alpha, beta, Horizon::Events(256), seed());
+    let mut sampler = model.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("hawkes", label), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(benches, bench_event_fills, bench_poisson_process);
 criterion_main!(benches);

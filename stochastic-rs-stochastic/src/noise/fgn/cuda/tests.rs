@@ -253,7 +253,8 @@ fn a_small_batch_pins_no_staging_buffer() {
   fgn
     .sample_cuda_impl(3, &Unseeded, &Cuda::default())
     .expect("a small batch");
-  let sized = super::state::SIZED_F32.lock();
+  let gpu = super::state::get_or_init_gpu(Cuda::default().ordinal).unwrap();
+  let sized = gpu.sized_f32.lock();
   assert!(sized.iter().any(|s| s.m == 3));
   assert!(
     sized
@@ -274,7 +275,8 @@ fn a_staged_batch_pins_its_buffer_and_matches_direct_copies() {
     .sample_cuda_impl(2048, &Deterministic::new(5), &Cuda::default())
     .expect("one staged launch");
   let pinned = |m: usize| {
-    let sized = super::state::SIZED_F32.lock();
+    let gpu = super::state::get_or_init_gpu(Cuda::default().ordinal).unwrap();
+    let sized = gpu.sized_f32.lock();
     sized
       .iter()
       .find(|s| s.m == m)
@@ -306,9 +308,9 @@ fn a_release_frees_every_cache_holding_the_device() {
     .on::<Cuda>()
     .sample();
   let contexts = [
-    crate::euler::cuda::cached_context(),
-    super::state::cached_context(),
-    crate::sheet::fbs::cuda::cached_context(),
+    crate::euler::cuda::cached_context(Cuda::default().ordinal),
+    super::state::cached_context(Cuda::default().ordinal),
+    crate::sheet::fbs::cuda::cached_context(Cuda::default().ordinal),
   ]
   .map(|context| context.expect("the batches opened the device"));
   Cuda::new(1).release();
@@ -323,10 +325,8 @@ fn a_release_frees_every_cache_holding_the_device() {
   );
 }
 
-/// A release racing launches on another thread fails a launch or lets it finish, never panics it,
-/// and a batch that finishes is the one the call draws with no release around.
 #[test]
-fn a_release_racing_launches_never_panics_them() {
+fn releasing_during_launches_preserves_every_batch() {
   use std::sync::atomic::AtomicBool;
   use std::sync::atomic::Ordering;
 
@@ -339,12 +339,7 @@ fn a_release_racing_launches_never_panics_them() {
   use crate::traits::ProcessExt;
 
   fn unharmed<R: PartialEq + std::fmt::Debug>(launch: Result<R, DeviceError>, alone: &R) {
-    if let Ok(batch) = launch {
-      assert_eq!(
-        &batch, alone,
-        "a launch the release let finish drew another batch"
-      );
-    }
+    assert_eq!(&launch.expect("release interrupted a launch"), alone);
   }
 
   let gbm = |device: &Cuda| {
@@ -391,43 +386,19 @@ fn a_release_racing_launches_never_panics_them() {
   );
 }
 
-/// A release empties a cache holding its own device's kernels, or none: a launch racing an earlier
-/// release can leave per-size states behind with no kernels cached.
 #[test]
-fn a_release_frees_a_cache_of_its_ordinal_or_of_none() {
-  assert!(super::frees(Some(0), 0) && super::frees(None, 0) && super::frees(None, 3));
-  assert!(!super::frees(Some(1), 0));
-}
-
-/// The race's outcome, reproduced: per-size states with no kernels cached. A release frees them.
-#[test]
-fn a_release_frees_per_size_states_left_with_no_kernels_cached() {
-  use stochastic_rs_core::simd_rng::Deterministic;
-
-  use crate::process::fbm::Fbm;
-  use crate::sheet::fbs::Fbs;
-  use crate::traits::ProcessExt;
-
-  let _ = Fbm::<f32, _>::new(0.7, 64, Some(1.0), Deterministic::new(5))
-    .on::<Cuda>()
-    .sample_par(4);
-  let _ = Fbs::<f32, _>::new(0.7, 17, 9, 1.0, Deterministic::new(19))
-    .on::<Cuda>()
-    .sample();
-  super::state::forget_kernels();
-  crate::sheet::fbs::cuda::forget_kernels();
-  let sizes = || {
-    (
-      super::state::cached_sizes(),
-      crate::sheet::fbs::cuda::cached_sizes(),
-    )
-  };
-  assert!(
-    sizes().0 > 0 && sizes().1 > 0,
-    "the batches cached their sizes"
-  );
-  Cuda::default().release();
-  assert_eq!(sizes(), (0, 0), "a per-size state outlived the release");
+fn an_old_launch_cannot_repopulate_the_new_cache_after_release() {
+  let device = Cuda::default();
+  let gpu = super::state::get_or_init_gpu(device.ordinal).unwrap();
+  let fgn = Fgn::<f32>::new(0.7, 256, Some(1.0), Unseeded);
+  fgn.sample_cuda_impl(3, &Unseeded, &device).unwrap();
+  assert!(!gpu.sized_f32.lock().is_empty());
+  device.release();
+  let fresh = super::state::get_or_init_gpu(device.ordinal).unwrap();
+  assert!(fresh.sized_f32.lock().is_empty());
+  assert!(!gpu.sized_f32.lock().is_empty());
+  drop(gpu);
+  assert!(fresh.sized_f32.lock().is_empty());
 }
 
 /// The fGN and sheet kernels draw each normal from the Euler kernels' Philox source on the

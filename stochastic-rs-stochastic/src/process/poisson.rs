@@ -165,9 +165,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   /// and never returns the variable-length path the engine did not describe.
   fn host_sample(&self) -> Array1<T> {
     let _ = crate::euler::EulerCoefficients::grid_points(self);
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
+    crate::traits::process::sample_host(self)
   }
 }
 
@@ -189,61 +187,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     self.sampler_impl(&self.seed)
   }
 
-  /// Count mode goes through the Euler engine, where a device sums the inter-arrival times in
-  /// its kernel; horizon mode stays on the host, since its length is the event count.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      self.backend.euler_sample(self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      self.backend.euler_paths_map_view(self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      self.backend.euler_paths(self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_sample(self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      self.backend.try_euler_paths(self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  routed_sampling!(scalar);
 
   /// What a device runs here: an `Events` horizon; an `Until` path's length is random.
   fn device_fallback(&self) -> Option<&'static str> {
@@ -282,7 +226,8 @@ impl<T: FloatExt> PoissonSampler<T> {
   }
 
   /// Horizon-mode: accumulate arrival times in `(0, t_max)`.
-  fn sample_horizon(&mut self, t_max: T, lambda: T) -> Array1<T> {
+  fn sample_horizon(&mut self, t_max: T, out: Array1<T>) -> Array1<T> {
+    let lambda = self.lambda;
     let expected = if t_max > T::zero() {
       (lambda * t_max).to_f64().unwrap_or(0.0)
     } else {
@@ -293,7 +238,9 @@ impl<T: FloatExt> PoissonSampler<T> {
     } else {
       1
     };
-    let mut poisson = Vec::with_capacity(cap);
+    let mut poisson = out.into_raw_vec_and_offset().0;
+    poisson.clear();
+    poisson.reserve(cap);
     poisson.push(T::zero());
     if t_max <= T::zero() || lambda <= T::zero() {
       return Array1::from(poisson);
@@ -324,7 +271,7 @@ impl<T: FloatExt> PathSampler<T> for PoissonSampler<T> {
         self.fill_count(slice);
       }
       Horizon::Until(t_max) => {
-        *out = self.sample_horizon(t_max, self.lambda);
+        *out = self.sample_horizon(t_max, std::mem::take(out));
       }
     }
   }
@@ -332,7 +279,7 @@ impl<T: FloatExt> PathSampler<T> for PoissonSampler<T> {
   fn sample(&mut self) -> Array1<T> {
     match self.horizon {
       Horizon::Events(n) => array1_from_fill(n + 1, |out| self.fill_count(out)),
-      Horizon::Until(t_max) => self.sample_horizon(t_max, self.lambda),
+      Horizon::Until(t_max) => self.sample_horizon(t_max, Array1::zeros(0)),
     }
   }
 }

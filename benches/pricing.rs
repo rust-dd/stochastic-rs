@@ -58,7 +58,12 @@ use stochastic_rs::quant::pricing::sabr::SabrPricer;
 use stochastic_rs::quant::pricing::sabr::hagan_implied_vol;
 use stochastic_rs::quant::pricing::spread::McSpreadPricer;
 use stochastic_rs::simd_rng::Deterministic;
+use stochastic_rs::stochastic::diffusion::gbm::Gbm;
+use stochastic_rs::stochastic::params::VarianceBoundary;
+use stochastic_rs::stochastic::volatility::HestonPow;
+use stochastic_rs::stochastic::volatility::heston::Heston;
 use stochastic_rs::traits::ModelPricer;
+use stochastic_rs::traits::ProcessExt;
 
 const S: f64 = 100.0;
 const R: f64 = 0.05;
@@ -510,8 +515,62 @@ fn bench_malliavin_thalmaier(c: &mut Criterion) {
   group.finish();
 }
 
+fn bench_terminal_calls(c: &mut Criterion) {
+  let mut group = c.benchmark_group("pricing/terminal_calls");
+  group
+    .sample_size(20)
+    .measurement_time(Duration::from_secs(3))
+    .warm_up_time(Duration::from_millis(500));
+  let (m, n) = (4096, 257);
+  let seed = || Deterministic::new(31);
+  let gbm = Gbm::new(R - Q, 0.2, n, S, None, seed());
+  let heston = Heston::new(
+    S,
+    0.04,
+    1.5,
+    0.04,
+    0.3,
+    -0.7,
+    R - Q,
+    n,
+    None,
+    HestonPow::Sqrt,
+    VarianceBoundary::default(),
+    seed(),
+  );
+  let payoff = |x: f64| (x - 100.0).max(0.0);
+  let scale = (-R).exp() / m as f64;
+  group.bench_function("gbm_map", |b| {
+    b.iter(|| scale * gbm.sample_map(m, |x| payoff(x[n - 1])).iter().sum::<f64>())
+  });
+  group.bench_function("gbm_terminal", |b| {
+    b.iter(|| scale * gbm.sample_terminal(m).into_iter().map(payoff).sum::<f64>())
+  });
+  group.bench_function("heston_map", |b| {
+    b.iter(|| {
+      scale
+        * heston
+          .sample_map(m, |x| payoff(x[0][n - 1]))
+          .iter()
+          .sum::<f64>()
+    })
+  });
+  group.bench_function("heston_terminal", |b| {
+    b.iter(|| {
+      scale
+        * heston
+          .sample_terminal_spot(m)
+          .into_iter()
+          .map(payoff)
+          .sum::<f64>()
+    })
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_terminal_calls,
   heston_pricer,
   fourier,
   fourier_rough_heston,

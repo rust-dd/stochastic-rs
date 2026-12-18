@@ -8,6 +8,7 @@ use std::fmt;
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
+pub(super) use kernel::GammaKernel;
 use rand::Rng;
 use rand::distr::Distribution;
 use stochastic_rs_core::simd_rng::SeedExt;
@@ -31,7 +32,6 @@ use crate::traits::SimdFloatExt;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
-pub(super) use kernel::GammaKernel;
 
 mod kernel;
 
@@ -322,6 +322,16 @@ impl<T: SimdFloatExt> SimdTruncatedGamma<T> {
     self.invert(src.uniform())
   }
 
+  pub(super) fn direct_quantile(&self, p: f64) -> Option<f64> {
+    super::quantile(p, self.lower, self.upper, |lo, up| {
+      let x = match self.analytics()? {
+        Model::Full(t) => self.located(t.quantile(p)),
+        Model::Local(l) => l.quantile(p),
+      };
+      Some(x.clamp(lo, up))
+    })
+  }
+
   /// Out of line, so the rejection loop stays lean; clamped to the support as `quantile` is, since
   /// the last exp of a deep singular panel rounds past its near end.
   #[inline(never)]
@@ -421,21 +431,11 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedGamma<T> {
   }
 
   fn quantile(&self, p: f64) -> Option<f64> {
-    if !(0.0..=1.0).contains(&p) {
-      return Some(f64::NAN);
+    if !(0.0..1.0).contains(&p) {
+      return self.direct_quantile(p);
     }
-    let (lo, up) = (self.lower.to_f64()?, self.upper.to_f64()?);
-    if p == 0.0 {
-      return Some(lo);
-    }
-    if p == 1.0 {
-      return Some(up);
-    }
-    let x = match self.analytics()? {
-      Model::Full(t) => self.located(t.quantile(p)),
-      Model::Local(l) => l.quantile(p),
-    };
-    Some(x.clamp(lo, up))
+    let x = super::quadrature::interpolate(self, p, |q| self.direct_quantile(q))?;
+    Some(x.clamp(self.lower.to_f64()?, self.upper.to_f64()?))
   }
 
   fn mean(&self) -> Option<f64> {

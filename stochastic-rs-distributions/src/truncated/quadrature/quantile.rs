@@ -17,6 +17,56 @@ use super::panels::span;
 use super::singular::Frame;
 use super::zone::ZONE_MASS;
 
+/// Adjacent levels share a tangent, dQ/dp = 1/pdf(Q), to avoid independently rounded Newton
+/// steps. Each interval spans at most 2⁻⁴⁰ of the smaller tail.
+pub(in crate::truncated) fn interpolate(
+  law: &impl crate::traits::DistributionExt,
+  p: f64,
+  solve: impl Fn(f64) -> Option<f64>,
+) -> Option<f64> {
+  const MASK: u64 = (1 << 12) - 1;
+
+  let tail = if p > 0.5 { 1.0 - p } else { p };
+  if !tail.is_normal() || tail.to_bits() & MASK == 0 {
+    return solve(p);
+  }
+  let a = f64::from_bits(tail.to_bits() & !MASK);
+  let b = f64::from_bits((tail.to_bits() | MASK) + 1);
+  let (l, r) = if p > 0.5 { (1.0 - b, 1.0 - a) } else { (a, b) };
+  let (near, far) = if p - l <= r - p { (l, r) } else { (r, l) };
+  let width = far - near;
+  let x = solve(near)?;
+  let f = law.pdf(x)?;
+  let rise = width / f;
+  if !f.is_normal() || !rise.is_finite() {
+    return solve(p);
+  }
+  // With only a few ulps between the answers, rounding the tangents can make them cross.
+  if rise.abs() <= 64.0 * f64::EPSILON * x.abs() {
+    let y = solve(far)?;
+    return Some(((p - near) / width).mul_add(y - x, x));
+  }
+  // A deep minimum between two singular endpoints can span most of the support in one
+  // probability step. Use direct inversion whenever the density varies across the interval.
+  let end = law.pdf(x + rise)?;
+  if !end.is_finite() || (end - f).abs() > f64::EPSILON.sqrt() * f {
+    return solve(p);
+  }
+  let edge = width * (15.0 / 32.0);
+  if (p - near).abs() <= edge.abs() {
+    return Some(x + (p - near) / f);
+  }
+  // A linear join over the middle 1/16 absorbs rounding at the two anchors.
+  let y = solve(far)?;
+  let g = law.pdf(y)?;
+  let (u, v) = (x + edge / f, y - edge / g);
+  if !g.is_normal() || (v - u).signum() != width.signum() {
+    return solve(p);
+  }
+  let t = ((p - near) - edge) / (width / 16.0);
+  Some(t.mul_add(v - u, u))
+}
+
 impl<K: Kernel> Truncation<K> {
   /// Above ½ the level is walked from `up`, so `1 − p` keeps the digits a level next to 1 has; that
   /// walk is recorded on the first such level, in `upper`.
