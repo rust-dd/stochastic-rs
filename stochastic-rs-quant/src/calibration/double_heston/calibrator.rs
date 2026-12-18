@@ -73,7 +73,28 @@ impl DoubleHestonCalibrator {
     self
   }
 
-  pub(super) fn fallback_params() -> DoubleHestonParams {
+  pub(super) fn start_and_restart_bound(
+    &self,
+    initial: Option<DoubleHestonParams>,
+  ) -> (DoubleHestonParams, Option<f64>) {
+    if let Some(start) = initial.or(self.start) {
+      return (start, None);
+    }
+    // With fewer prices than parameters, large steps across the folds can spend the
+    // budget switching active bounds. Start repeated solves at 10% of the scaled norm.
+    let sparse = self.quotes.len() < FOLD.len();
+    let anchored = self
+      .options
+      .regularization
+      .as_ref()
+      .is_some_and(|reg| reg.is_active());
+    (
+      Self::fallback_params(),
+      (sparse && !anchored).then_some(0.1),
+    )
+  }
+
+  fn fallback_params() -> DoubleHestonParams {
     DoubleHestonParams {
       first: HestonParams {
         v0: 0.02,
@@ -117,20 +138,11 @@ impl crate::traits::Calibrator for DoubleHestonCalibrator {
     initial: Option<DoubleHestonParams>,
   ) -> Result<Calibrated<DoubleHestonParams>, QuantError> {
     validate_quotes(&self.quotes)?;
-    let supplied = initial.or(self.start);
-    let start = supplied.unwrap_or_else(Self::fallback_params);
+    let (start, bound) = self.start_and_restart_bound(initial);
     if let Some(reason) = start_violation(&start) {
       return Err(QuantError::invalid("start", reason));
     }
     let lm = self.options.lm(true, FOLD.len())?;
-    // With fewer prices than parameters, large steps across the folds can spend the
-    // budget switching active bounds. Limit repeated restarts to 10% of the scaled norm.
-    let sparse = self.quotes.len() < FOLD.len();
-    let anchored = lm
-      .regularization
-      .as_ref()
-      .is_some_and(|reg| reg.is_active());
-    let bound = (supplied.is_none() && sparse && !anchored).then_some(0.1);
     let (fitted, report) = minimize_in_box_with_restart_bound(
       DoubleHestonProblem::new(self, start),
       lm,

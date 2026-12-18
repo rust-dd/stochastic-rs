@@ -395,7 +395,7 @@ fn drive<P: LeastSquaresProblem>(
       .with_gradient_orthogonality_tolerance(gradient_tolerance)
       .with_relative_model_reduction_tolerance(tolerance)
       .with_relative_trust_radius_tolerance(tolerance);
-    // More set changes than coordinates means some coordinate has already switched twice.
+    // Allow one restart per coordinate. Even a refused projection resets the trust radius.
     restarts += usize::from(!opens);
     let lm = match restart_bound {
       Some(factor) if restarts > dimension => lm.with_initial_step_bound(factor),
