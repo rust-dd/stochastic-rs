@@ -78,15 +78,26 @@ impl<T: FourierModelExt> crate::traits::VanillaEuropeanCall for T {}
 /// `(e^w − 1)/w`, 1 at `w = 0`; its numerator `expm1(Re w)·cos(Im w) − 2 sin²(Im w/2)` plus
 /// `i·e^{Re w}·sin(Im w)`, with no `e^w − 1` subtraction.
 pub(crate) fn expm1_over_complex(w: Complex64) -> Complex64 {
-  if w == Complex64::new(0.0, 0.0) {
-    return Complex64::new(1.0, 0.0);
+  if w == Complex64::ZERO {
+    return Complex64::ONE;
   }
+  expm1_complex(w) / w
+}
+
+fn expm1_complex(w: Complex64) -> Complex64 {
   let (u, v) = (w.re, w.im);
-  let expm1 = Complex64::new(
+  Complex64::new(
     u.exp_m1() * v.cos() - 2.0 * (0.5 * v).sin().powi(2),
     u.exp() * v.sin(),
-  );
-  expm1 / w
+  )
+}
+
+/// (exp(z) − 1 − z)/z² for |z| ≤ 0.01. The first omitted term is at most 10⁻¹²/8!.
+fn exp_remainder_over_square(z: Complex64) -> Complex64 {
+  0.5
+    * (3..=7)
+      .rev()
+      .fold(Complex64::ONE, |p, n| 1.0 + z * p / f64::from(n))
 }
 
 #[cfg(test)]

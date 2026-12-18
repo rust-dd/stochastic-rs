@@ -19,44 +19,10 @@ use crate::calibration::scale_columns;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 
-/// Bates/SVJ chf `φ_T(ξ)`, `C` and `D` being Heston's terms plus the jump compensator:
-/// $$
-/// \phi_T(\xi) = \exp\\!\bigl\[C(\xi,T)+D(\xi,T)\\,v_0+i\xi\ln S\bigr\]
-/// $$
-///
-/// $$
-/// C_{\mathrm{Bates}} = C_{\mathrm{Heston}} +
-///   T\\,\lambda\bigl(e^{i\mu_J\xi-\frac12\sigma_J^2\xi^2}-1\bigr) -
-///   i\xi\\,T\\,\lambda\bigl(e^{\mu_J+\frac12\sigma_J^2}-1\bigr)
-/// $$
-///
-/// Heston's part in Little-Trap form (`g̃ = 1/g`, `e^{−dτ}`), on the principal branch at long `τ`.
-/// Reference: Albrecher et al. (2007), Wilmott Mag., 83–92
+/// The Bates model is normalized by the forward. Inversion here uses the log of the spot.
 pub(super) fn bates_cf(p: &SvjParams, s: f64, r: f64, q: f64, tau: f64, u: Complex64) -> Complex64 {
-  let i = Complex64::i();
-  let iu = i * u;
-  let rq = r - q;
-
-  let xi_h = Complex64::new(p.kappa, 0.0) - p.sigma * p.rho * iu;
-  let d = (xi_h * xi_h + p.sigma * p.sigma * (u * u + iu)).sqrt();
-
-  let exp_neg_dt = (-d * tau).exp();
-  let g = (xi_h - d) / (xi_h + d);
-
-  let sigma_v2 = p.sigma * p.sigma;
-
-  let c_heston = iu * (s.ln() + rq * tau)
-    + (p.kappa * p.theta / sigma_v2)
-      * ((xi_h - d) * tau - 2.0 * ((1.0 - g * exp_neg_dt) / (1.0 - g)).ln());
-
-  let d_heston = ((xi_h - d) / sigma_v2) * ((1.0 - exp_neg_dt) / (1.0 - g * exp_neg_dt));
-
-  let k_bar = (p.mu_j + 0.5 * p.sigma_j * p.sigma_j).exp() - 1.0;
-  let jump_cf = p.lambda * ((i * p.mu_j * u - 0.5 * p.sigma_j * p.sigma_j * u * u).exp() - 1.0);
-  let jump_drift = -p.lambda * k_bar * iu;
-
-  let log_phi = c_heston + d_heston * p.v0 + (jump_cf + jump_drift) * tau;
-  log_phi.exp()
+  let carry = Complex64::i() * u * (s.ln() + (r - q) * tau);
+  (carry + p.log_chf(tau, u)).exp()
 }
 
 /// Price a European call option under the Bates/SVJ model using a

@@ -6,6 +6,8 @@ use num_complex::Complex64;
 
 use super::Cumulants;
 use super::FourierModelExt;
+use super::exp_remainder_over_square;
+use super::expm1_complex;
 
 mod cgmy;
 
@@ -68,32 +70,50 @@ pub struct MertonJdFourier {
 }
 
 impl MertonJdFourier {
-  /// Martingale drift `ω = −σ²/2 − λ(e^{μ_J + σ_J²/2} − 1)`, which sets `E[e^{X_t}] = 1`.
-  pub(super) fn compensator(&self) -> f64 {
-    let m = (self.mu_j + 0.5 * self.sigma_j.powi(2)).exp() - 1.0;
-    -0.5 * self.sigma.powi(2) - self.lambda * m
+  fn exp_remainder(z: Complex64) -> Complex64 {
+    z * z * exp_remainder_over_square(z)
   }
 
-  /// Lévy exponent of the jumps alone, `λ(E[e^{iξJ}] − 1)`.
-  pub(super) fn jump_exponent(&self, xi: Complex64) -> Complex64 {
-    let i = Complex64::i();
-    let jump_exp =
-      (i * self.mu_j * xi - Complex64::new(0.5 * self.sigma_j.powi(2), 0.0) * xi * xi).exp();
-    self.lambda * (jump_exp - 1.0)
+  /// Compensated Lévy exponent λ(E[e^{iξJ}] − 1 − iξ(E[e^J] − 1)).
+  pub(super) fn compensated_jump_exponent(&self, xi: Complex64) -> Complex64 {
+    let iu = Complex64::i() * xi;
+    let half_var = 0.5 * self.sigma_j.powi(2);
+    let a = self.mu_j + half_var;
+    let z = iu * (self.mu_j + half_var * iu);
+    if a.abs() < 0.01 && z.norm_sqr() < 1e-4 {
+      // Cancel the linear terms analytically before multiplying by the jump intensity.
+      let quadratic = -half_var * xi * (xi + Complex64::i());
+      return self.lambda
+        * (quadratic + Self::exp_remainder(z) - iu * Self::exp_remainder(a.into()));
+    }
+    // At ξ = −i use the compensator's own expm1. For Re z < −½ the subtraction is safe.
+    let jump = if z.im == 0.0 {
+      Complex64::from(z.re.exp_m1())
+    } else if z.re < -0.5 {
+      z.exp() - 1.0
+    } else {
+      expm1_complex(z)
+    };
+    self.lambda * (jump - iu * a.exp_m1())
   }
 }
 
 impl FourierModelExt for MertonJdFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let i = Complex64::i();
-    let omega = self.compensator();
-    let diffusion = Complex64::new(-0.5 * self.sigma.powi(2), 0.0) * xi * xi;
-    (i * xi * omega * t + (diffusion + self.jump_exponent(xi)) * t).exp()
+    let diffusion = -0.5 * self.sigma.powi(2) * xi * (xi + Complex64::i());
+    ((diffusion + self.compensated_jump_exponent(xi)) * t).exp()
   }
 
   fn cumulants(&self, t: f64) -> Cumulants {
+    let half_var = 0.5 * self.sigma_j.powi(2);
+    let a = self.mu_j + half_var;
+    let mean = if a.abs() < 0.01 {
+      -half_var - Self::exp_remainder(a.into()).re
+    } else {
+      self.mu_j - a.exp_m1()
+    };
     Cumulants {
-      c1: (self.compensator() + self.lambda * self.mu_j) * t,
+      c1: (-0.5 * self.sigma.powi(2) + self.lambda * mean) * t,
       c2: (self.sigma.powi(2) + self.lambda * (self.mu_j.powi(2) + self.sigma_j.powi(2))) * t,
       c4: Some(
         self.lambda
