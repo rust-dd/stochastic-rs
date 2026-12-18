@@ -67,8 +67,7 @@ pub(super) fn reprice_together<T: RealExt>(
   })
 }
 
-/// Newton steps until one moves no node by more than `tolerance` of itself: `true` there, and where
-/// they stall or run out with every quote within `tolerance` of a unit notional.
+/// A small step can still miss a quote at a kink. Each exit checks the actual repricing error.
 fn steps<T: RealExt>(
   points: &mut [CurvePoint<T>],
   miss: &mut Array1<f64>,
@@ -76,6 +75,7 @@ fn steps<T: RealExt>(
   central: bool,
   tolerance: f64,
 ) -> Result<bool, QuantError> {
+  let repriced = |errors: &Array1<f64>| errors.iter().all(|v| v.abs() <= tolerance);
   for _ in 0..MAX_STEPS {
     let Some(step) = newton_step(points, miss, misses, central)? else {
       break;
@@ -83,8 +83,12 @@ fn steps<T: RealExt>(
     let size = f64::max_or_nan_fold(step.iter().map(|log| log.abs()));
     if size <= tolerance {
       let last = moved(points, &step, 1.0);
-      points.copy_from_slice(&last);
-      return Ok(true);
+      let residual = misses(&last)?;
+      if repriced(&residual) {
+        points.copy_from_slice(&last);
+        *miss = residual;
+      }
+      break;
     }
     let norm = miss.dot(miss);
     let (mut share, mut lower) = (1.0, None);
@@ -102,7 +106,7 @@ fn steps<T: RealExt>(
     points.copy_from_slice(&trial);
     *miss = trial_miss;
   }
-  Ok(f64::max_or_nan_fold(miss.iter().map(|miss| miss.abs())) <= tolerance)
+  Ok(repriced(miss))
 }
 
 /// The Newton step in the nodes' logarithms, each node bumped by `√ε` of itself, up or up and

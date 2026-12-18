@@ -20,7 +20,7 @@ use crate::curves::types::BootstrapInstrument;
 use crate::curves::types::InterpolationMethod;
 use crate::traits::RealExt;
 
-/// `2^10·ε`, the move of a node that ends either solve.
+/// `2^10·ε` bounds a relative node step and the final Newton error per unit notional.
 const TOLERANCE: f64 = 1024.0 * f64::EPSILON;
 
 const UNEVEN: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 29.5, 30.0];
@@ -479,10 +479,16 @@ fn a_forecast_ladder_whose_sweeps_stop_halving_builds_through_newton() {
     method,
     TOLERANCE
   ));
+  assert_forecast_reprices(spec, &ois);
+}
+
+fn assert_forecast_reprices(spec: BootstrapSpec<'_, f64>, ois: &DiscountCurve<f64>) {
+  let quotes = spec.instruments;
   let curve = bootstrap(spec).unwrap();
+  assert_eq!(curve.method(), spec.method);
   assert!(worst_miss(&curve, &quotes[..1]) < 1e-13);
   for quote in &quotes[1..] {
-    let miss = forecast_miss(&curve, &ois, quote).abs();
+    let miss = forecast_miss(&curve, ois, quote).abs();
     assert!(miss < 1e-13, "{quote:?}: {miss:e}");
   }
 }
@@ -513,5 +519,47 @@ fn a_forecast_ladder_with_no_curve_names_the_solve() {
       "{reason}"
     ),
     other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn a_small_step_across_a_kink_must_still_reprice_the_quote() {
+  let mut points = [super::CurvePoint {
+    time: 1.0,
+    discount_factor: 1.0,
+  }];
+  // The right derivative suggests a tiny left step, but the left branch never reaches zero.
+  let misses = |p: &[super::CurvePoint<f64>]| {
+    Ok(array![
+      8.0 * TOLERANCE + 64.0 * (p[0].discount_factor - 1.0).max_or_nan(0.0)
+    ])
+  };
+  let mut miss = misses(&points).unwrap();
+  assert!(!super::steps(&mut points, &mut miss, misses, false, TOLERANCE).unwrap());
+  assert_eq!(miss, misses(&points).unwrap());
+}
+
+#[test]
+fn a_monotone_convex_forecast_reprices_both_long_swaps() {
+  let cases = [
+    (
+      [0.074935, 0.074820, 0.074206, 0.073439, 0.070371],
+      [0.074630, 0.047973, 0.073490, 0.102488, 0.116330, 0.107383],
+    ),
+    (
+      [0.065080, 0.065213, 0.065924, 0.066812, 0.070365],
+      [0.065450, 0.059270, 0.055074, 0.045917, 0.052445, 0.058462],
+    ),
+  ];
+  for (zeros, rates) in cases {
+    let ois = DiscountCurve::from_zero_rates(
+      array![0.25, 1.0, 5.0, 10.0, 30.0].view(),
+      ndarray::aview1(&zeros),
+      InterpolationMethod::LogLinearOnDiscountFactors,
+    );
+    let quotes = forecast_ladder(&rates);
+    let spec =
+      BootstrapSpec::new(&quotes, InterpolationMethod::MonotoneConvex).discounting_with(&ois);
+    assert_forecast_reprices(spec, &ois);
   }
 }

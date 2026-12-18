@@ -54,7 +54,22 @@ pub(crate) fn bootstrap_numbered<T: RealExt>(
     let first = points.clone();
     if !sweep::settles(&mut points, &quotes, spec.discount, spec.method, tolerance) {
       points = first;
-      newton::reprice_together(&mut points, &quotes, spec.discount, spec.method, tolerance)?;
+      let solve = |nodes: &mut [CurvePoint<T>]| {
+        newton::reprice_together(nodes, &quotes, spec.discount, spec.method, tolerance)
+      };
+      if let Err(error) = solve(&mut points) {
+        // A kink can trap both Jacobians on one side. Restart from piecewise constant forwards,
+        // keeping the requested interpolation for every Newton step and the final repricing.
+        if spec.method != InterpolationMethod::MonotoneConvex {
+          return Err(error);
+        }
+        let seed = BootstrapSpec {
+          method: InterpolationMethod::LogLinearOnDiscountFactors,
+          ..spec
+        };
+        (points, _) = first_pass(seed, numbers).map_err(|_| error)?;
+        solve(&mut points)?;
+      }
     }
   }
   Ok(DiscountCurve::new(points, spec.method))
