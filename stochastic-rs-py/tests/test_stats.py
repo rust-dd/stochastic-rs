@@ -84,8 +84,12 @@ def test_vecm_shapes_and_pi_factorisation():
 def test_fukasawa_hurst_says_whether_its_search_converged():
     i = np.arange(300)
     log_rv = ((i * 37) % 101) / 101.0 - 0.5 + 0.01 * i
-    fit = sr.FukasawaHurst.from_log_rv(log_rv, 1, 1.0 / 250.0)
-    assert fit.converged is False and fit.message == "stopped at the bound of nu"
+    for fit in (
+        sr.FukasawaHurst.from_log_rv(log_rv, 1, 1.0 / 250.0),
+        sr.Whittle().estimate(log_rv),
+    ):
+        assert fit.hurst == 0.99
+        assert fit.converged is False and fit.message == "stopped at the bound of hurst"
 
 
 def test_variance_gamma_names_the_bound_a_gamma_law_is():
