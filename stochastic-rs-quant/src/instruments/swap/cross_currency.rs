@@ -1,6 +1,6 @@
 //! Cross-currency swaps, one floating leg per currency.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::floating_leg_spread_annuity;
 use super::types::CrossCurrencyBasisSwapValuation;
@@ -88,7 +88,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   /// Cross-currency valuation summary in domestic currency terms.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     domestic_discount_day_count: DayCountConvention,
     domestic_curves: &(impl CurveProvider<T> + ?Sized),
     foreign_discount_day_count: DayCountConvention,
@@ -162,7 +162,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   /// Net present value in domestic currency.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     domestic_discount_day_count: DayCountConvention,
     domestic_curves: &(impl CurveProvider<T> + ?Sized),
     foreign_discount_day_count: DayCountConvention,

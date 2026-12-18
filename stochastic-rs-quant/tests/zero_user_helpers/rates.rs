@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs_quant::calendar::DateGenerationRule;
 use stochastic_rs_quant::calendar::DayCountConvention;
@@ -19,10 +19,6 @@ use stochastic_rs_quant::fx::forward::FxForward;
 use stochastic_rs_quant::instruments::FixedRateBond;
 use stochastic_rs_quant::market::ibor;
 use stochastic_rs_quant::market::overnight;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 #[test]
 fn invert_rate_is_the_reciprocal() {

@@ -8,7 +8,7 @@
 //! Reference: Hull & White (1994), J. Deriv. 2(1), 7–16, DOI 10.3905/jod.1994.407902
 //! Reference: Brigo & Mercurio (2006), 2nd ed., §13, DOI 10.1007/978-3-540-34604-3
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 use ndarray::Array2;
 
@@ -76,7 +76,7 @@ impl<T: RealExt> BermudanSwaption<T> {
     dates: &BermudanDates<T>,
     dt: T,
   ) -> Self {
-    let levels = |of: &[NaiveDate]| snap_to_levels(dates.valuation_date, dates.day_count, dt, of);
+    let levels = |of: &[Date]| snap_to_levels(dates.valuation_date, dates.day_count, dt, of);
     Self::new(
       direction,
       strike,
@@ -91,13 +91,13 @@ impl<T: RealExt> BermudanSwaption<T> {
 #[derive(Debug, Clone)]
 pub struct BermudanDates<T: RealExt> {
   /// Date at which the exercise opportunities are valued.
-  pub valuation_date: NaiveDate,
+  pub valuation_date: Date,
   /// Converts each date to a year fraction from `valuation_date`.
   pub day_count: DayCountConvention,
   /// Permitted early exercise dates in chronological order.
-  pub exercise_dates: Vec<NaiveDate>,
+  pub exercise_dates: Vec<Date>,
   /// Dates on which the underlying swap exchanges coupons.
-  pub coupon_dates: Vec<NaiveDate>,
+  pub coupon_dates: Vec<Date>,
   /// One accrual factor per coupon date, in the same order.
   pub accrual_factors: Vec<T>,
 }
@@ -133,10 +133,10 @@ pub(crate) fn g2pp_valuation<T: RealExt>(
 }
 
 fn snap_to_levels<T: RealExt>(
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   day_count: DayCountConvention,
   dt: T,
-  dates: &[NaiveDate],
+  dates: &[Date],
 ) -> Vec<usize> {
   dates
     .iter()

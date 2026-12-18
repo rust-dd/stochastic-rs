@@ -1,7 +1,8 @@
 //! A rate index reads its curve on the pricer's time axis and accrues on its own day count: an
 //! ACT/360 leg on one curve telescopes on an ACT/365F axis, as QuantLib's `forecastFixing` reads.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calendar::Frequency;
@@ -20,10 +21,6 @@ use stochastic_rs_quant::curves::InterpolationMethod;
 const ACT360: DayCountConvention = DayCountConvention::Actual360;
 const AXIS: DayCountConvention = DayCountConvention::Actual365Fixed;
 
-fn d(year: i32, month: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(year, month, day).unwrap()
-}
-
 fn curve() -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(
     array![0.5, 2.0, 5.0, 10.0].view(),
@@ -40,7 +37,7 @@ fn an_act360_floating_leg_telescopes_on_the_pricers_axis() {
     .frequency(Frequency::Quarterly)
     .build();
   let periods = schedule.adjusted_dates.len() - 1;
-  let read = |date: NaiveDate| curve.discount_factor(AXIS.year_fraction(valuation, date));
+  let read = |date: Date| curve.discount_factor(AXIS.year_fraction(valuation, date));
   let telescoped = read(schedule.adjusted_dates[0]) - read(schedule.adjusted_dates[periods]);
   for index in [
     FloatingIndex::Ibor(IborIndex::new("EUR-3M", RateTenor::ThreeMonths, ACT360)),
@@ -85,7 +82,7 @@ fn an_act360_cms_coupon_fixes_the_swap_rate_on_the_pricers_axis() {
   );
   let pv = CashflowPricer::new(valuation, AXIS).leg_npv(&leg, &curve);
 
-  let read = |date: NaiveDate| curve.discount_factor(AXIS.year_fraction(valuation, date));
+  let read = |date: Date| curve.discount_factor(AXIS.year_fraction(valuation, date));
   let swap_dates = [
     d(2026, 1, 5),
     d(2026, 7, 5),

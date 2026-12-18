@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
 use stochastic_rs::quant::curves::InterpolationMethod;
@@ -20,14 +20,14 @@ use stochastic_rs::quant::market::SwapRateHelper;
 use stochastic_rs::quant::market::build_curve;
 
 fn bench_reactive_bootstrap(c: &mut Criterion) {
-  let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-  let one_m = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-  let six_m = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
-  let one_y = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
-  let two_y = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
-  let five_y = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
-  let ten_y = NaiveDate::from_ymd_opt(2035, 1, 1).unwrap();
-  let thirty_y = NaiveDate::from_ymd_opt(2055, 1, 1).unwrap();
+  let val_date = Date::constant(2025, 1, 1);
+  let one_m = Date::constant(2025, 2, 1);
+  let six_m = Date::constant(2025, 7, 1);
+  let one_y = Date::constant(2026, 1, 1);
+  let two_y = Date::constant(2027, 1, 1);
+  let five_y = Date::constant(2030, 1, 1);
+  let ten_y = Date::constant(2035, 1, 1);
+  let thirty_y = Date::constant(2055, 1, 1);
 
   let q_dep = Arc::new(SimpleQuote::<f64>::new(0.03));
   let q_fra_6m = Arc::new(SimpleQuote::<f64>::new(0.032));

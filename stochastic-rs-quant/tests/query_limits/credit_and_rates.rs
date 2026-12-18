@@ -1,7 +1,7 @@
 //! Merton's, Jamshidian's and the discount curve's queries at their limits, the constructors'
 //! preconditions and the rate helpers' error positions: NaN off the domain, a panic on bad input.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs_quant::QuantError;
 use stochastic_rs_quant::calendar::DayCountConvention;
@@ -149,18 +149,14 @@ fn a_rate_helpers_errors_name_every_quote_by_the_helpers_own_position() {
   struct Quoted(Option<BootstrapInstrument<f64>>);
 
   impl RateHelper<f64> for Quoted {
-    fn maturity(&self, _: NaiveDate, _: DayCountConvention) -> f64 {
+    fn maturity(&self, _: Date, _: DayCountConvention) -> f64 {
       self
         .0
         .as_ref()
         .map_or(f64::NAN, BootstrapInstrument::maturity)
     }
 
-    fn to_instrument(
-      &self,
-      _: NaiveDate,
-      _: DayCountConvention,
-    ) -> Option<BootstrapInstrument<f64>> {
+    fn to_instrument(&self, _: Date, _: DayCountConvention) -> Option<BootstrapInstrument<f64>> {
       self.0.clone()
     }
   }
@@ -178,7 +174,7 @@ fn a_rate_helpers_errors_name_every_quote_by_the_helpers_own_position() {
     frequency: Frequency::Annual,
   }));
   let (unquoted, first, second) = (Quoted(None), deposit(), deposit());
-  let date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+  let date = Date::constant(2026, 1, 2);
   let (axis, method) = (
     DayCountConvention::Actual365Fixed,
     InterpolationMethod::LogLinearOnDiscountFactors,

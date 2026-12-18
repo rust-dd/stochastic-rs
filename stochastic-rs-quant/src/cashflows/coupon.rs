@@ -4,7 +4,7 @@
 
 use std::fmt::Display;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::CurveProvider;
 use super::RateIndex;
@@ -32,7 +32,7 @@ impl<T: RealExt> FixedRateCoupon<T> {
   }
 
   /// Accrued interest up to `as_of`.
-  pub fn accrued_interest(&self, as_of: NaiveDate) -> T {
+  pub fn accrued_interest(&self, as_of: Date) -> T {
     self.notional * self.fixed_rate * self.period.accrued_factor(as_of)
   }
 }
@@ -58,7 +58,7 @@ impl<T: RealExt> FloatingRateCoupon<T> {
   pub fn rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
   ) -> T {
     self.observed_rate.unwrap_or_else(|| {
@@ -72,7 +72,7 @@ impl<T: RealExt> FloatingRateCoupon<T> {
   pub fn amount(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
   ) -> T {
     let rate = self.rate(curves, valuation_date, discount_day_count);
@@ -84,9 +84,9 @@ impl<T: RealExt> FloatingRateCoupon<T> {
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
-    as_of: NaiveDate,
+    as_of: Date,
   ) -> T {
     let accrued = self.period.accrued_factor(as_of);
     if accrued == T::zero() {
@@ -117,7 +117,7 @@ impl<T: RealExt> CmsCoupon<T> {
   pub fn rate(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
   ) -> T {
     self.observed_rate.unwrap_or_else(|| {
@@ -131,7 +131,7 @@ impl<T: RealExt> CmsCoupon<T> {
   pub fn amount(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
   ) -> T {
     let rate = self.rate(curves, valuation_date, discount_day_count);
@@ -143,9 +143,9 @@ impl<T: RealExt> CmsCoupon<T> {
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
-    as_of: NaiveDate,
+    as_of: Date,
   ) -> T {
     let accrued = self.period.accrued_factor(as_of);
     if accrued == T::zero() {
@@ -159,7 +159,7 @@ impl<T: RealExt> CmsCoupon<T> {
 #[derive(Debug, Clone)]
 pub struct SimpleCashflow<T: RealExt> {
   /// Date the amount changes hands; the discount factor is read here.
-  pub payment_date: NaiveDate,
+  pub payment_date: Date,
   /// Amount paid on the payment date.
   pub amount: T,
 }
@@ -180,7 +180,7 @@ pub enum Cashflow<T: RealExt> {
 
 impl<T: RealExt> Cashflow<T> {
   /// Cashflow payment date.
-  pub fn payment_date(&self) -> NaiveDate {
+  pub fn payment_date(&self) -> Date {
     match self {
       Self::Fixed(coupon) => coupon.period.payment_date,
       Self::Floating(coupon) => coupon.period.payment_date,
@@ -193,7 +193,7 @@ impl<T: RealExt> Cashflow<T> {
   pub fn amount(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
   ) -> T {
     match self {
@@ -208,9 +208,9 @@ impl<T: RealExt> Cashflow<T> {
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
-    as_of: NaiveDate,
+    as_of: Date,
   ) -> T {
     match self {
       Self::Fixed(coupon) => coupon.accrued_interest(as_of),

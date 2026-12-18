@@ -161,12 +161,12 @@ fn bsm_iv_round_trip_across_strikes_and_maturities() {
 /// The caller resolves `(eval, expiry)` to `tau` through a `DayCountConvention` and passes it.
 #[test]
 fn bsm_dates_match_tau_pricing() {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use crate::calendar::DayCountConvention;
 
-  let eval = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-  let expiration = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+  let eval = Date::constant(2026, 1, 2);
+  let expiration = Date::constant(2027, 1, 2);
   let tau = DayCountConvention::Actual365Fixed.year_fraction::<f64>(eval, expiration);
 
   let model = BsmPricer::new(0.2, BsmCoc::Bsm1973);
@@ -306,13 +306,13 @@ fn bsm_iv_round_trip_with_dividend_yield() {
 /// Two day-count conventions over one leap-year span give different `tau`, so different prices.
 #[test]
 fn bsm_dcc_pricing_diverges_from_default() {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use crate::calendar::DayCountConvention;
 
   // Spans a leap-year (2024 inclusive). Act/365F → 366/365, Act/360 → 366/360.
-  let eval = NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
-  let exp = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+  let eval = Date::constant(2024, 1, 1);
+  let exp = Date::constant(2025, 1, 1);
   let tau_default = DayCountConvention::Actual365Fixed.year_fraction::<f64>(eval, exp);
   let tau_act360 = DayCountConvention::Actual360.year_fraction::<f64>(eval, exp);
   assert!(

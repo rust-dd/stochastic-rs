@@ -1,6 +1,6 @@
 //! Short-rate tree models built from the calibrators' parameter structs, and what prices on them.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calibration::hw_swaption::HullWhiteParams;
 use stochastic_rs_quant::calibration::tree_swaption::BlackKarasinskiParams;
@@ -181,7 +181,6 @@ fn a_callers_own_tree_prices_through_the_one_factor_helper() {
 
 #[test]
 fn a_bermudan_swaption_snaps_its_dates_to_tree_levels() {
-  let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
   let dates = BermudanDates {
     valuation_date: d(2024, 1, 15),
     day_count: DayCountConvention::Actual365Fixed,

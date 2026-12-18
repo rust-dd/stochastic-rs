@@ -3,7 +3,7 @@
 #![warn(missing_docs)]
 
 // Their types appear in the public API; the re-exports name the versions callers must match.
-pub use chrono;
+pub use jiff;
 pub use ndarray;
 pub use num_complex;
 pub use num_traits;

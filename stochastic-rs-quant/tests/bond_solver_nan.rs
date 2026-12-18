@@ -1,7 +1,7 @@
 //! A bond price that no yield or spread reproduces inverts to `NaN`, never a
 //! finite stand-in.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs_quant::calendar::DateGenerationRule;
 use stochastic_rs_quant::calendar::DayCountConvention;
@@ -14,10 +14,6 @@ use stochastic_rs_quant::curves::InterpolationMethod;
 use stochastic_rs_quant::instruments::AmortizingFixedRateBond;
 use stochastic_rs_quant::instruments::FixedRateBond;
 use stochastic_rs_quant::instruments::ZeroCouponBond;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn bond() -> FixedRateBond<f64> {
   let schedule = ScheduleBuilder::new(d(2024, 1, 15), d(2027, 1, 15))

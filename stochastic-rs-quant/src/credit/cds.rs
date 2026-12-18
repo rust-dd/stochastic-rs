@@ -17,7 +17,8 @@
 
 use std::fmt::Display;
 
-use chrono::NaiveDate;
+use jiff::ToSpan;
+use jiff::civil::Date;
 
 use super::survival_curve::SurvivalCurve;
 use crate::calendar::DateGenerationRule;
@@ -85,9 +86,9 @@ pub struct CreditDefaultSwap<T: RealExt> {
   /// Day count convention for the premium accrual.
   pub day_count: DayCountConvention,
   /// Protection and premium accrual start here (inclusive).
-  pub effective_date: NaiveDate,
+  pub effective_date: Date,
   /// Contract maturity (protection end, inclusive).
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Whether accrual on default is paid (ISDA standard is `true`).
   pub accrual_on_default: bool,
   /// Integration step (in days) used on the fine grid for the protection and
@@ -107,8 +108,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     recovery_rate: T,
     premium_schedule: Schedule,
     day_count: DayCountConvention,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
   ) -> Self {
     assert!(
       recovery_rate >= T::zero() && recovery_rate < T::one(),
@@ -146,8 +147,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     notional: T,
     spread: T,
     recovery_rate: T,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
     frequency: Frequency,
     day_count: DayCountConvention,
   ) -> Self {
@@ -173,8 +174,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     notional: T,
     spread: T,
     recovery_rate: T,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
     day_count: DayCountConvention,
   ) -> Self {
     let schedule = crate::calendar::ScheduleBuilder::new(effective_date, maturity_date)
@@ -212,7 +213,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Full valuation breakdown.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -289,7 +290,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -302,7 +303,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Fair (par) running spread consistent with the provided curves.
   pub fn fair_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -315,7 +316,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Risky PV01 — PV of a 1-unit running spread (ISDA annuity).
   pub fn risky_annuity(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -329,17 +330,17 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// integrals over a single coupon period.
   fn integrate_period(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
     discount: &crate::curves::DiscountCurve<T>,
     survival: &SurvivalCurve<T>,
   ) -> (T, T) {
     if period_end <= period_start {
       return (T::zero(), T::zero());
     }
-    let total_days = (period_end - period_start).num_days();
+    let total_days = i64::from((period_end - period_start).get_days());
     if total_days <= 0 {
       return (T::zero(), T::zero());
     }
@@ -362,8 +363,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     let half = T::from_f64_fast(0.5);
 
     while cursor < period_end {
-      let delta_days = step.min((period_end - cursor).num_days());
-      let next = cursor + chrono::Duration::days(delta_days);
+      let delta_days = step.min(i64::from((period_end - cursor).get_days()));
+      let next = cursor + delta_days.days();
 
       let df_next =
         discount.discount_factor(tau_year_fraction(discount_day_count, valuation_date, next));
@@ -393,11 +394,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   }
 }
 
-fn tau_year_fraction<T: RealExt>(
-  dcc: DayCountConvention,
-  valuation_date: NaiveDate,
-  target: NaiveDate,
-) -> T {
+fn tau_year_fraction<T: RealExt>(dcc: DayCountConvention, valuation_date: Date, target: Date) -> T {
   if target <= valuation_date {
     T::zero()
   } else {

@@ -1,7 +1,7 @@
 //! A flow wholly in the past is worth zero and reads no curve: a finished coupon accrues nothing,
 //! a settled FRA is worth nothing, and a coupon whose fixing is past prices from that fixing.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs_quant::calendar::DayCountConvention;
 use stochastic_rs_quant::calendar::Frequency;
@@ -22,10 +22,6 @@ use stochastic_rs_quant::market::FixingHistory;
 
 const ACT360: DayCountConvention = DayCountConvention::Actual360;
 const AXIS: DayCountConvention = DayCountConvention::Actual365Fixed;
-
-fn d(year: i32, month: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(year, month, day).unwrap()
-}
 
 fn curve() -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(

@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use chrono::Datelike;
-use chrono::Days;
-use chrono::NaiveDate;
-use chrono::Weekday;
+use jiff::ToSpan;
+use jiff::civil::Date;
+use jiff::civil::Weekday;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs_quant::OptionType;
 use stochastic_rs_quant::calendar::BusinessDayConvention;
@@ -53,10 +53,6 @@ use stochastic_rs_quant::order_book::Side;
 use stochastic_rs_quant::strategies::delta_hedge::DeltaHedge;
 use stochastic_rs_quant::strategies::delta_hedge::DeltaHedgeSpec;
 
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
-
 fn flat(rate: f64) -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(
     array![0.5, 1.0, 2.0, 5.0].view(),
@@ -76,7 +72,7 @@ fn ibor_3m() -> FloatingIndex<f64> {
 fn currency_leg(
   currency: stochastic_rs_quant::fx::Currency,
   notional: f64,
-  end: NaiveDate,
+  end: Date,
 ) -> CurrencyLeg<f64> {
   CurrencyLeg {
     currency,
@@ -199,7 +195,7 @@ fn a_cross_currency_leg_needs_two_schedule_dates() {
   );
 }
 
-fn cds_rolls() -> [NaiveDate; 6] {
+fn cds_rolls() -> [Date; 6] {
   [
     d(2026, 3, 20),
     d(2026, 6, 20),
@@ -444,7 +440,7 @@ fn business_252_counts_the_named_calendars_business_days_and_icma_needs_a_refere
 }
 
 /// QuantLib 1.43 `Brazil(Settlement)`: its weekday holidays of 2020 to 2030, as `mmdd` per year.
-const BRAZIL_SETTLEMENT_HOLIDAYS: [(i32, &str); 11] = [
+const BRAZIL_SETTLEMENT_HOLIDAYS: [(i16, &str); 11] = [
   (
     2020,
     "0101 0224 0225 0410 0421 0501 0611 0907 1012 1102 1225",
@@ -476,17 +472,17 @@ const BRAZIL_SETTLEMENT_HOLIDAYS: [(i32, &str); 11] = [
 #[test]
 fn the_brazil_settlement_calendar_and_its_business_252_count_match_quantlib() {
   let brazil = Calendar::new(HolidayCalendar::Brazil);
-  let expected: Vec<NaiveDate> = BRAZIL_SETTLEMENT_HOLIDAYS
+  let expected: Vec<Date> = BRAZIL_SETTLEMENT_HOLIDAYS
     .iter()
     .flat_map(|&(year, days)| {
       days.split(' ').map(move |x| {
-        let mmdd = x.parse::<u32>().unwrap();
-        d(year, mmdd / 100, mmdd % 100)
+        let (mm, dd) = x.split_at(2);
+        d(year, mm.parse().unwrap(), dd.parse().unwrap())
       })
     })
     .collect();
-  let closed: Vec<NaiveDate> = d(2020, 1, 1)
-    .iter_days()
+  let closed: Vec<Date> = d(2020, 1, 1)
+    .series(1.day())
     .take_while(|x| *x <= d(2030, 12, 31))
     .filter(|x| !brazil.is_weekend(*x) && brazil.is_holiday(*x))
     .collect();
@@ -529,8 +525,11 @@ fn a_par_rate_and_a_cms_convexity_take_a_frequency() {
 struct ClosedOnWednesdays;
 
 impl CalendarExt for ClosedOnWednesdays {
-  fn is_business_day(&self, date: NaiveDate) -> bool {
-    !matches!(date.weekday(), Weekday::Sat | Weekday::Sun | Weekday::Wed)
+  fn is_business_day(&self, date: Date) -> bool {
+    !matches!(
+      date.weekday(),
+      Weekday::Saturday | Weekday::Sunday | Weekday::Wednesday
+    )
   }
 }
 
@@ -547,7 +546,7 @@ fn a_calendar_of_the_callers_plugs_into_schedules_indices_and_the_swap_helper() 
     s.dates
       .iter()
       .zip(&s.adjusted_dates)
-      .all(|(imm, adjusted)| *adjusted == *imm + Days::new(1)),
+      .all(|(imm, adjusted)| *adjusted == *imm + 1.day()),
     "{:?}",
     s.adjusted_dates
   );
@@ -568,7 +567,7 @@ fn a_calendar_of_the_callers_plugs_into_schedules_indices_and_the_swap_helper() 
   .with_calendar(closed, BusinessDayConvention::Following);
   let schedule = helper.built_schedule();
   assert!(
-    schedule.iter().all(|x| x.weekday() != Weekday::Wed),
+    schedule.iter().all(|x| x.weekday() != Weekday::Wednesday),
     "{schedule:?}"
   );
 }

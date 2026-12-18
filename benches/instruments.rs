@@ -1,7 +1,7 @@
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -29,8 +29,8 @@ fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
 }
 
 fn bench_bond_analytics(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
     .build();
@@ -57,17 +57,15 @@ fn bench_bond_analytics(c: &mut Criterion) {
 }
 
 fn bench_swap_valuation(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let fixed_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
-      .frequency(Frequency::SemiAnnual)
-      .rule(DateGenerationRule::Forward)
-      .build();
-  let float_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
-      .frequency(Frequency::Quarterly)
-      .rule(DateGenerationRule::Forward)
-      .build();
+  let valuation = Date::constant(2024, 1, 15);
+  let fixed_schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
+    .frequency(Frequency::SemiAnnual)
+    .rule(DateGenerationRule::Forward)
+    .build();
+  let float_schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
+    .frequency(Frequency::Quarterly)
+    .rule(DateGenerationRule::Forward)
+    .build();
   let swap = VanillaInterestRateSwap::new(
     SwaptionDirection::Payer,
     &fixed_schedule,
@@ -94,16 +92,15 @@ fn bench_swap_valuation(c: &mut Criterion) {
 }
 
 fn bench_basis_swap_valuation(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let pay_schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2034, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let pay_schedule = ScheduleBuilder::new(valuation, Date::constant(2034, 1, 15))
     .frequency(Frequency::Quarterly)
     .rule(DateGenerationRule::Forward)
     .build();
-  let receive_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2034, 1, 15).unwrap())
-      .frequency(Frequency::SemiAnnual)
-      .rule(DateGenerationRule::Forward)
-      .build();
+  let receive_schedule = ScheduleBuilder::new(valuation, Date::constant(2034, 1, 15))
+    .frequency(Frequency::SemiAnnual)
+    .rule(DateGenerationRule::Forward)
+    .build();
   let basis = BasisSwap::new(
     &pay_schedule,
     &receive_schedule,

@@ -10,7 +10,7 @@
 //! Reference: O'Kane (2008), "Modelling Single-name and Multi-name Credit Derivatives", Ch. 10–11
 //! Reference: ISDA (2009), "The ISDA CDS Standard Model", <https://www.cdsmodel.com>
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 
 use crate::calendar::DayCountConvention;
@@ -57,9 +57,9 @@ pub struct CdsIndex {
   /// Principal used to scale the cash flows.
   pub notional: f64,
   /// First day of credit protection.
-  pub effective_date: NaiveDate,
+  pub effective_date: Date,
   /// Date on which the final protection period ends.
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Interval between consecutive scheduled payments.
   pub frequency: Frequency,
   /// Convention converting coupon periods into accrual fractions.
@@ -73,8 +73,8 @@ impl CdsIndex {
     names: Vec<IndexName>,
     coupon: f64,
     notional: f64,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
   ) -> Self {
     assert!(
       !names.is_empty(),
@@ -107,8 +107,8 @@ impl CdsIndex {
     recovery: f64,
     coupon: f64,
     notional: f64,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
   ) -> Self {
     let weight = 1.0 / survivals.len() as f64;
     Self::new(
@@ -145,7 +145,7 @@ impl CdsIndex {
   /// The fair spread is NaN when the weighted risky annuity is not positive.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount: &(impl CurveProvider<f64> + ?Sized),
   ) -> IndexValuation {
     let (mut protection, mut premium, mut annuity) = (0.0, 0.0, 0.0);
@@ -176,18 +176,14 @@ impl CdsIndex {
   }
 
   /// The buyer's net value, `protection − premium`.
-  pub fn npv(
-    &self,
-    valuation_date: NaiveDate,
-    discount: &(impl CurveProvider<f64> + ?Sized),
-  ) -> f64 {
+  pub fn npv(&self, valuation_date: Date, discount: &(impl CurveProvider<f64> + ?Sized)) -> f64 {
     self.valuation(valuation_date, discount).net_npv
   }
 
   /// Index fair spread.
   pub fn fair_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount: &(impl CurveProvider<f64> + ?Sized),
   ) -> f64 {
     self.valuation(valuation_date, discount).fair_spread
@@ -197,7 +193,7 @@ impl CdsIndex {
   /// `quoted − coupon` on the risky annuity of the flat hazard that zeroes a CDS at the quote.
   pub fn isda_upfront(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount: &(impl CurveProvider<f64> + ?Sized),
     quoted_spread: f64,
     recovery: f64,
@@ -218,7 +214,7 @@ impl CdsIndex {
   /// single running CDS with `recovery`, by bisection.
   pub fn flat_hazard_for(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount: &(impl CurveProvider<f64> + ?Sized),
     quoted_spread: f64,
     recovery: f64,

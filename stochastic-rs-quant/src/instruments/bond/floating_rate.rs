@@ -1,6 +1,6 @@
 //! Floating-rate notes: a floating coupon leg plus redemption.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::types::BondPrice;
 use crate::calendar::DayCountConvention;
@@ -75,7 +75,7 @@ impl<T: RealExt> FloatingRateBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -91,7 +91,7 @@ impl<T: RealExt> FloatingRateBond<T> {
   /// Accrued interest under the projected or observed fixing state.
   pub fn accrued_interest(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
     CashflowPricer::new(valuation_date, self.coupon_day_count)

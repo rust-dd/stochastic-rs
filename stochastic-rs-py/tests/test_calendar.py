@@ -197,3 +197,33 @@ def test_business_252_defaults_to_the_brazil_settlement_calendar_of_quantlib():
     brazil, b3 = sr.Calendar.brazil(), sr.Calendar.b3()
     assert [brazil.is_holiday(d(2026, 12, day)) for day in (24, 25, 31)] == [False, True, False]
     assert [b3.is_holiday(d(2026, 12, day)) for day in (24, 25, 31)] == [True, True, True]
+
+
+@pytest.mark.parametrize("day", [datetime.date.min, datetime.date(2024, 2, 29), datetime.date.max])
+def test_calendar_round_trips_python_dates(day):
+    calendar = sr.Calendar.us_settlement()
+    result = calendar.advance(day, 0)
+    assert type(result) is datetime.date
+    assert result == day
+    assert sr.days_between(day, day, sr.DayCount("Act360")) == 0
+
+
+def test_calendar_rejects_non_dates_and_out_of_range_results():
+    calendar = sr.Calendar.us_settlement()
+    with pytest.raises(TypeError):
+        calendar.is_holiday("2024-02-29")
+    with pytest.raises(ValueError):
+        calendar.next_business_day(datetime.date.max)
+    with pytest.raises(ValueError):
+        sr.imm_date(65536 + 2024, 3)
+
+
+def test_calendar_accepts_datetime_and_returns_plain_dates():
+    calendar = sr.Calendar.us_settlement()
+    leap_day = datetime.datetime(2024, 2, 29, 23, 45, tzinfo=datetime.timezone.utc)
+    calendar.add_holiday(leap_day)
+    assert calendar.is_holiday(leap_day.date())
+    calendar.remove_holiday(leap_day.date())
+    assert calendar.next_business_day(datetime.date(2024, 2, 28)) == leap_day.date()
+    assert sr.imm_date(2024, 3) == datetime.date(2024, 3, 20)
+    assert sr.easter_sunday(2024) == datetime.date(2024, 3, 31)

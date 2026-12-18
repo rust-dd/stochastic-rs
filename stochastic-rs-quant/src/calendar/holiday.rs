@@ -4,10 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use chrono::Datelike;
-use chrono::Duration;
-use chrono::NaiveDate;
-use chrono::Weekday;
+use jiff::ToSpan;
+use jiff::civil::Date;
+use jiff::civil::Weekday;
 
 mod americas;
 mod asia_pacific;
@@ -60,7 +59,7 @@ impl std::fmt::Display for HolidayCalendar {
 }
 
 impl HolidayCalendar {
-  fn is_holiday(self, date: NaiveDate) -> bool {
+  fn is_holiday(self, date: Date) -> bool {
     match self {
       Self::UnitedStates => americas::is_us_holiday(date),
       Self::UnitedKingdom => europe::is_uk_holiday(date),
@@ -93,7 +92,7 @@ pub enum JointMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Calendar {
   calendars: Vec<HolidayCalendar>,
-  extra_holidays: BTreeSet<NaiveDate>,
+  extra_holidays: BTreeSet<Date>,
   mode: JointMode,
 }
 
@@ -126,23 +125,23 @@ impl Calendar {
   }
 
   /// Add a custom holiday.
-  pub fn add_holiday(&mut self, date: NaiveDate) {
+  pub fn add_holiday(&mut self, date: Date) {
     self.extra_holidays.insert(date);
   }
 
   /// Remove a custom holiday.
-  pub fn remove_holiday(&mut self, date: NaiveDate) {
+  pub fn remove_holiday(&mut self, date: Date) {
     self.extra_holidays.remove(&date);
   }
 
   /// True if the date is a standard weekend (Saturday or Sunday).
-  pub fn is_weekend(&self, date: NaiveDate) -> bool {
-    matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
+  pub fn is_weekend(&self, date: Date) -> bool {
+    matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday)
   }
 
   /// True if the date is a holiday under the configured [`JointMode`]
   /// (extra holidays are always merged as a union).
-  pub fn is_holiday(&self, date: NaiveDate) -> bool {
+  pub fn is_holiday(&self, date: Date) -> bool {
     if self.extra_holidays.contains(&date) {
       return true;
     }
@@ -156,14 +155,14 @@ impl Calendar {
   }
 
   /// True if the date is a business day (not a weekend and not a holiday).
-  pub fn is_business_day(&self, date: NaiveDate) -> bool {
+  pub fn is_business_day(&self, date: Date) -> bool {
     !self.is_weekend(date) && !self.is_holiday(date)
   }
 
   /// Count business days between two dates (exclusive of d2).
-  pub fn business_days_between(&self, d1: NaiveDate, d2: NaiveDate) -> i64 {
+  pub fn business_days_between(&self, d1: Date, d2: Date) -> i64 {
     let step = if d2 >= d1 { 1 } else { -1 };
-    let delta = Duration::days(step);
+    let delta = step.days();
     let mut count: i64 = 0;
     let mut d = d1;
     while d != d2 {
@@ -176,9 +175,9 @@ impl Calendar {
   }
 
   /// Advance by the given number of business days.
-  pub fn advance(&self, mut date: NaiveDate, business_days: i32) -> NaiveDate {
+  pub fn advance(&self, mut date: Date, business_days: i32) -> Date {
     let step = if business_days >= 0 { 1 } else { -1 };
-    let delta = Duration::days(step);
+    let delta = step.days();
     let mut remaining = business_days.unsigned_abs();
     while remaining > 0 {
       date += delta;
@@ -191,19 +190,19 @@ impl Calendar {
 
   /// Next business day **strictly after** `date`. Equivalent to
   /// `advance(date, 1)` but expressed as a one-step lookup.
-  pub fn next_business_day(&self, date: NaiveDate) -> NaiveDate {
-    let mut d = date + Duration::days(1);
+  pub fn next_business_day(&self, date: Date) -> Date {
+    let mut d = date + 1.day();
     while !self.is_business_day(d) {
-      d += Duration::days(1);
+      d += 1.day();
     }
     d
   }
 
   /// Previous business day **strictly before** `date`.
-  pub fn previous_business_day(&self, date: NaiveDate) -> NaiveDate {
-    let mut d = date - Duration::days(1);
+  pub fn previous_business_day(&self, date: Date) -> Date {
+    let mut d = date - 1.day();
     while !self.is_business_day(d) {
-      d -= Duration::days(1);
+      d -= 1.day();
     }
     d
   }
@@ -211,7 +210,8 @@ impl Calendar {
 
 /// Western Easter Sunday of a Gregorian year (the Meeus–Jones–Butcher algorithm); Good Friday,
 /// Easter Monday and the other movable feasts are offsets from it.
-pub fn easter_sunday(year: i32) -> NaiveDate {
+pub fn easter_sunday(year: i32) -> Date {
+  let civil_year = i16::try_from(year).expect("Easter year outside the civil date range");
   let a = year % 19;
   let b = year / 100;
   let c = year % 100;
@@ -226,12 +226,12 @@ pub fn easter_sunday(year: i32) -> NaiveDate {
   let m = (a + 11 * h + 22 * l) / 451;
   let month = (h + l - 7 * m + 114) / 31;
   let day = ((h + l - 7 * m + 114) % 31) + 1;
-  NaiveDate::from_ymd_opt(year, month as u32, day as u32).unwrap()
+  Date::new(civil_year, month as i8, day as i8).expect("Easter must fall in March or April")
 }
 
 #[cfg(test)]
 mod tests {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use super::*;
 
@@ -239,27 +239,27 @@ mod tests {
   fn weekend_detection() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
     // 2024-01-06 is Saturday, 2024-01-07 is Sunday
-    assert!(cal.is_weekend(NaiveDate::from_ymd_opt(2024, 1, 6).unwrap()));
-    assert!(cal.is_weekend(NaiveDate::from_ymd_opt(2024, 1, 7).unwrap()));
-    assert!(!cal.is_weekend(NaiveDate::from_ymd_opt(2024, 1, 8).unwrap()));
+    assert!(cal.is_weekend(Date::constant(2024, 1, 6)));
+    assert!(cal.is_weekend(Date::constant(2024, 1, 7)));
+    assert!(!cal.is_weekend(Date::constant(2024, 1, 8)));
   }
 
   #[test]
   fn us_independence_day() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    assert!(cal.is_holiday(NaiveDate::from_ymd_opt(2024, 7, 4).unwrap()));
+    assert!(cal.is_holiday(Date::constant(2024, 7, 4)));
   }
 
   #[test]
   fn target_christmas() {
     let cal = Calendar::new(HolidayCalendar::Target);
-    assert!(cal.is_holiday(NaiveDate::from_ymd_opt(2024, 12, 25).unwrap()));
+    assert!(cal.is_holiday(Date::constant(2024, 12, 25)));
   }
 
   #[test]
   fn manual_holiday_addition() {
     let mut cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let date = NaiveDate::from_ymd_opt(2024, 3, 15).unwrap();
+    let date = Date::constant(2024, 3, 15);
     assert!(!cal.is_holiday(date));
     cal.add_holiday(date);
     assert!(cal.is_holiday(date));
@@ -271,18 +271,18 @@ mod tests {
   fn joint_any_mode_is_union() {
     let cal = Calendar::joint([HolidayCalendar::UnitedStates, HolidayCalendar::Target]);
     // 2024-07-04 is a US holiday but not TARGET.
-    let jul4 = NaiveDate::from_ymd_opt(2024, 7, 4).unwrap();
+    let jul4 = Date::constant(2024, 7, 4);
     assert!(cal.is_holiday(jul4), "union: US holiday counts");
     // 2024-05-01 is TARGET (Labour Day) but not US.
-    let may1 = NaiveDate::from_ymd_opt(2024, 5, 1).unwrap();
+    let may1 = Date::constant(2024, 5, 1);
     assert!(cal.is_holiday(may1), "union: TARGET holiday counts");
   }
 
   #[test]
   fn next_and_previous_business_day_skip_weekend() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let fri = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
-    let mon = NaiveDate::from_ymd_opt(2024, 1, 8).unwrap();
+    let fri = Date::constant(2024, 1, 5);
+    let mon = Date::constant(2024, 1, 8);
     assert_eq!(cal.next_business_day(fri), mon);
     assert_eq!(cal.previous_business_day(mon), fri);
   }
@@ -290,8 +290,8 @@ mod tests {
   #[test]
   fn next_business_day_is_strictly_after() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let mon = NaiveDate::from_ymd_opt(2024, 1, 8).unwrap();
-    let tue = NaiveDate::from_ymd_opt(2024, 1, 9).unwrap();
+    let mon = Date::constant(2024, 1, 8);
+    let tue = Date::constant(2024, 1, 9);
     assert_eq!(cal.next_business_day(mon), tue);
   }
 
@@ -299,8 +299,8 @@ mod tests {
   fn previous_business_day_skips_holiday() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
     // 2024-01-15 = MLK Day (Mon) → previous business day is Fri Jan-12.
-    let mlk = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-    let fri = NaiveDate::from_ymd_opt(2024, 1, 12).unwrap();
+    let mlk = Date::constant(2024, 1, 15);
+    let fri = Date::constant(2024, 1, 12);
     assert_eq!(cal.previous_business_day(mlk), fri);
   }
 
@@ -309,16 +309,16 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::Asx);
     let dates = [
       (2024, 1, 1),   // New Year
-      (2024, 1, 26),  // Australia Day (Fri)
+      (2024, 1, 26),  // Australia Day (Friday)
       (2024, 3, 29),  // Good Friday
       (2024, 4, 1),   // Easter Monday
-      (2024, 4, 25),  // ANZAC Day (Thu)
-      (2024, 6, 10),  // King's Birthday (2nd Mon June)
+      (2024, 4, 25),  // ANZAC Day (Thursday)
+      (2024, 6, 10),  // King's Birthday (2nd Monday June)
       (2024, 12, 25), // Christmas
       (2024, 12, 26), // Boxing Day
     ];
     for (y, m, d) in dates {
-      let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+      let date = Date::new(y, m, d).unwrap();
       assert!(cal.is_holiday(date), "ASX missed: {date}");
     }
   }
@@ -328,8 +328,8 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::Asx);
     // Saturday 25 April 2026 is observed on Monday 27: only the substitute is a holiday, the
     // weekend date itself is excluded by `is_weekend`.
-    let sat = NaiveDate::from_ymd_opt(2026, 4, 25).unwrap();
-    let mon = NaiveDate::from_ymd_opt(2026, 4, 27).unwrap();
+    let sat = Date::constant(2026, 4, 25);
+    let mon = Date::constant(2026, 4, 27);
     assert!(
       !cal.is_holiday(sat),
       "weekend ANZAC suppressed (matches US convention)"
@@ -338,7 +338,10 @@ mod tests {
       cal.is_weekend(sat),
       "Apr 25 2026 is Saturday (caught by is_weekend)"
     );
-    assert!(cal.is_holiday(mon), "Mon Apr 27 should be ANZAC substitute");
+    assert!(
+      cal.is_holiday(mon),
+      "Monday Apr 27 should be ANZAC substitute"
+    );
   }
 
   #[test]
@@ -346,8 +349,8 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::B3);
     let dates = [
       (2024, 1, 1),   // New Year
-      (2024, 2, 12),  // Carnival Mon (Easter Mar 31 - 48d = Feb 12)
-      (2024, 2, 13),  // Carnival Tue
+      (2024, 2, 12),  // Carnival Monday (Easter Mar 31 - 48d = Feb 12)
+      (2024, 2, 13),  // Carnival Tuesday
       (2024, 3, 29),  // Good Friday
       (2024, 4, 21),  // Tiradentes
       (2024, 5, 1),   // Labour Day
@@ -362,7 +365,7 @@ mod tests {
       (2024, 12, 31), // NYE
     ];
     for (y, m, d) in dates {
-      let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+      let date = Date::new(y, m, d).unwrap();
       assert!(cal.is_holiday(date), "B3 missed: {date}");
     }
   }
@@ -370,8 +373,8 @@ mod tests {
   #[test]
   fn b3_black_awareness_only_from_2024() {
     let cal = Calendar::new(HolidayCalendar::B3);
-    let pre = NaiveDate::from_ymd_opt(2023, 11, 20).unwrap();
-    let post = NaiveDate::from_ymd_opt(2024, 11, 20).unwrap();
+    let pre = Date::constant(2023, 11, 20);
+    let post = Date::constant(2024, 11, 20);
     assert!(!cal.is_holiday(pre), "Black Awareness was not B3 pre-2024");
     assert!(
       cal.is_holiday(post),
@@ -383,15 +386,15 @@ mod tests {
   fn b3_independence_day_no_weekend_rollover() {
     let cal = Calendar::new(HolidayCalendar::B3);
     // 2024-09-07 = Sat. Brazilian holidays do NOT roll over.
-    let sat = NaiveDate::from_ymd_opt(2024, 9, 7).unwrap();
+    let sat = Date::constant(2024, 9, 7);
     assert!(
       cal.is_holiday(sat),
       "Sep 7 stays a holiday even on Saturday"
     );
-    let next_mon = NaiveDate::from_ymd_opt(2024, 9, 9).unwrap();
+    let next_mon = Date::constant(2024, 9, 9);
     assert!(
       !cal.is_holiday(next_mon),
-      "no Mon substitute in BR convention"
+      "no Monday substitute in BR convention"
     );
   }
 
@@ -403,18 +406,18 @@ mod tests {
     );
     // US-only or TARGET-only days are *not* joint holidays under
     // intersection mode.
-    let jul4 = NaiveDate::from_ymd_opt(2024, 7, 4).unwrap();
+    let jul4 = Date::constant(2024, 7, 4);
     assert!(
       !cal.is_holiday(jul4),
       "intersection: US-only ≠ joint holiday"
     );
-    let may1 = NaiveDate::from_ymd_opt(2024, 5, 1).unwrap();
+    let may1 = Date::constant(2024, 5, 1);
     assert!(
       !cal.is_holiday(may1),
       "intersection: TARGET-only ≠ joint holiday"
     );
     // Christmas Day is a holiday in both → joint.
-    let dec25 = NaiveDate::from_ymd_opt(2024, 12, 25).unwrap();
+    let dec25 = Date::constant(2024, 12, 25);
     assert!(
       cal.is_holiday(dec25),
       "intersection: Christmas is shared → joint holiday"

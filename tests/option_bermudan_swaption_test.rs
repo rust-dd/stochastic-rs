@@ -1,7 +1,8 @@
 //! Bermudan and tree-based swaption tests: Hull-White and G2++ trinomial trees, Jamshidian
 //! decomposition for European HW swaptions, Bermudan-vs-European dominance on one exercise grid.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calibration::G2ppParams;
@@ -19,10 +20,6 @@ use stochastic_rs::quant::lattice::G2ppTree;
 use stochastic_rs::quant::lattice::G2ppTreeModel;
 use stochastic_rs::quant::lattice::HullWhiteTree;
 use stochastic_rs::quant::lattice::HullWhiteTreeModel;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn approx(a: f64, b: f64, tol: f64) {
   assert!(
@@ -259,8 +256,8 @@ fn calendar_bermudan_matches_manual_levels() {
   });
   let tree = HullWhiteTree::new(model, horizon, steps);
 
-  let exercise_dates: Vec<NaiveDate> = (1..=4).map(|i| d(2024 + i, 1, 15)).collect();
-  let coupon_dates: Vec<NaiveDate> = (1..=5).map(|i| d(2024 + i, 1, 15)).collect();
+  let exercise_dates: Vec<Date> = (1..=4).map(|i| d(2024 + i, 1, 15)).collect();
+  let coupon_dates: Vec<Date> = (1..=5).map(|i| d(2024 + i, 1, 15)).collect();
   let accrual_factors = vec![1.0_f64; coupon_dates.len()];
   let dates = BermudanDates {
     valuation_date: valuation,

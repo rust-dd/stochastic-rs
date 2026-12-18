@@ -142,8 +142,8 @@ mod tests {
   /// 2024-01-01 to 2024-07-01 is 182 days of a leap year.
   fn half_year() -> Maturity {
     Maturity::Dates {
-      eval: chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
-      expiry: chrono::NaiveDate::from_ymd_opt(2024, 7, 1).unwrap(),
+      eval: jiff::civil::Date::constant(2024, 1, 1),
+      expiry: jiff::civil::Date::constant(2024, 7, 1),
     }
   }
 

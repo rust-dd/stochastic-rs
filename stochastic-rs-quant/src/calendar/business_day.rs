@@ -2,9 +2,8 @@
 //!
 //! Reference: ISDA 2006 Definitions, Section 4.12
 
-use chrono::Datelike;
-use chrono::Duration;
-use chrono::NaiveDate;
+use jiff::ToSpan;
+use jiff::civil::Date;
 
 use super::CalendarExt;
 
@@ -47,7 +46,7 @@ impl std::fmt::Display for BusinessDayConvention {
 
 impl BusinessDayConvention {
   /// `date` adjusted under this convention on any [`CalendarExt`] calendar.
-  pub fn adjust(&self, date: NaiveDate, calendar: &(impl CalendarExt + ?Sized)) -> NaiveDate {
+  pub fn adjust(&self, date: Date, calendar: &(impl CalendarExt + ?Sized)) -> Date {
     match self {
       Self::Unadjusted => date,
       Self::Following => advance_to_business_day(date, 1, calendar),
@@ -74,8 +73,8 @@ impl BusinessDayConvention {
         }
         let fwd = advance_to_business_day(date, 1, calendar);
         let bwd = advance_to_business_day(date, -1, calendar);
-        let fwd_dist = (fwd - date).num_days();
-        let bwd_dist = (date - bwd).num_days();
+        let fwd_dist = (fwd - date).get_days();
+        let bwd_dist = (date - bwd).get_days();
         if fwd_dist <= bwd_dist { fwd } else { bwd }
       }
     }
@@ -83,11 +82,11 @@ impl BusinessDayConvention {
 }
 
 fn advance_to_business_day(
-  mut date: NaiveDate,
+  mut date: Date,
   step: i64,
   calendar: &(impl CalendarExt + ?Sized),
-) -> NaiveDate {
-  let delta = Duration::days(step);
+) -> Date {
+  let delta = step.days();
   while !calendar.is_business_day(date) {
     date += delta;
   }
@@ -96,7 +95,7 @@ fn advance_to_business_day(
 
 #[cfg(test)]
 mod tests {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use super::super::holiday::Calendar;
   use super::super::holiday::HolidayCalendar;
@@ -106,8 +105,8 @@ mod tests {
   fn following_skips_weekend() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
     // 2024-01-06 is Saturday; Following should give 2024-01-08 (Monday)
-    let saturday = NaiveDate::from_ymd_opt(2024, 1, 6).unwrap();
-    let monday = NaiveDate::from_ymd_opt(2024, 1, 8).unwrap();
+    let saturday = Date::constant(2024, 1, 6);
+    let monday = Date::constant(2024, 1, 8);
     assert_eq!(
       BusinessDayConvention::Following.adjust(saturday, &cal),
       monday
@@ -117,8 +116,8 @@ mod tests {
   #[test]
   fn preceding_skips_weekend() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let sunday = NaiveDate::from_ymd_opt(2024, 1, 7).unwrap();
-    let friday = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
+    let sunday = Date::constant(2024, 1, 7);
+    let friday = Date::constant(2024, 1, 5);
     assert_eq!(
       BusinessDayConvention::Preceding.adjust(sunday, &cal),
       friday
@@ -130,8 +129,8 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
     // 2024-03-30 is Saturday, 2024-03-31 is Sunday — Following would jump to April 1
     // ModifiedFollowing must roll back to March 29 (Friday)
-    let saturday = NaiveDate::from_ymd_opt(2024, 3, 30).unwrap();
-    let friday = NaiveDate::from_ymd_opt(2024, 3, 29).unwrap();
+    let saturday = Date::constant(2024, 3, 30);
+    let friday = Date::constant(2024, 3, 29);
     assert_eq!(
       BusinessDayConvention::ModifiedFollowing.adjust(saturday, &cal),
       friday
@@ -141,7 +140,7 @@ mod tests {
   #[test]
   fn unadjusted_returns_same_date() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let saturday = NaiveDate::from_ymd_opt(2024, 1, 6).unwrap();
+    let saturday = Date::constant(2024, 1, 6);
     assert_eq!(
       BusinessDayConvention::Unadjusted.adjust(saturday, &cal),
       saturday
@@ -153,20 +152,20 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
     // 2024-01-06 (Sat) — Friday 5th (bwd, 1 day) vs Monday 8th (fwd, 2 days)
     // → Preceding (Friday) is closer.
-    let sat = NaiveDate::from_ymd_opt(2024, 1, 6).unwrap();
-    let fri = NaiveDate::from_ymd_opt(2024, 1, 5).unwrap();
+    let sat = Date::constant(2024, 1, 6);
+    let fri = Date::constant(2024, 1, 5);
     assert_eq!(BusinessDayConvention::Nearest.adjust(sat, &cal), fri);
     // 2024-01-07 (Sun) — Friday 5th (bwd, 2) vs Monday 8th (fwd, 1)
     // → Following (Monday) is closer.
-    let sun = NaiveDate::from_ymd_opt(2024, 1, 7).unwrap();
-    let mon = NaiveDate::from_ymd_opt(2024, 1, 8).unwrap();
+    let sun = Date::constant(2024, 1, 7);
+    let mon = Date::constant(2024, 1, 8);
     assert_eq!(BusinessDayConvention::Nearest.adjust(sun, &cal), mon);
   }
 
   #[test]
   fn nearest_on_business_day_is_identity() {
     let cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let wed = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+    let wed = Date::constant(2024, 1, 10);
     assert_eq!(BusinessDayConvention::Nearest.adjust(wed, &cal), wed);
   }
 
@@ -175,10 +174,10 @@ mod tests {
     // A tie needs business days exactly one day away on both sides: a Wednesday holiday on a
     // custom calendar.
     let mut cal = Calendar::new(HolidayCalendar::UnitedStates);
-    let wed = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
+    let wed = Date::constant(2024, 1, 10);
     cal.add_holiday(wed);
     // Tue Jan-9 (bwd, 1) vs Thu Jan-11 (fwd, 1) — tie, prefer Following.
-    let thu = NaiveDate::from_ymd_opt(2024, 1, 11).unwrap();
+    let thu = Date::constant(2024, 1, 11);
     assert_eq!(BusinessDayConvention::Nearest.adjust(wed, &cal), thu);
   }
 }

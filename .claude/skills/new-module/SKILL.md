@@ -151,7 +151,7 @@ When a new module accepts a pluggable component, define or reuse a **trait**.
 
 Pattern (from `BusinessDayConvention::adjust`):
 ```rust
-pub fn my_function(calendar: &(impl CalendarExt + ?Sized)) -> NaiveDate {
+pub fn my_function(calendar: &(impl CalendarExt + ?Sized)) -> jiff::civil::Date {
     // works with &Calendar AND &dyn CalendarExt (trait objects)
 }
 ```

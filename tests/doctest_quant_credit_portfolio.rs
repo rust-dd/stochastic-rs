@@ -1,8 +1,8 @@
 // docs: quant#cds-index-and-cdo-tranches
 //! Backs the CDS index and tranche example on the quant catalog page.
 
-use chrono::NaiveDate;
 use ndarray::Array1;
+use stochastic_rs::jiff::civil::date;
 use stochastic_rs::quant::credit::index::CdsIndex;
 use stochastic_rs::quant::credit::index::flat_survival;
 use stochastic_rs::quant::credit::tranche::CdoTranche;
@@ -17,7 +17,6 @@ fn index_upfront_and_tranche_spreads() {
     Array1::from_vec(vec![0.03; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   );
-  let date = |y: i32, m: u32, d: u32| NaiveDate::from_ymd_opt(y, m, d).unwrap();
 
   // A 125-name index at a 100 bp coupon: fair spread and the ISDA upfront for a 120 bp quote.
   let index = CdsIndex::homogeneous(
