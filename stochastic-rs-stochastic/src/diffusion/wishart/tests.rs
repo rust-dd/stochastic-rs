@@ -325,17 +325,21 @@ fn laplace_of_the_absorbing_scalar_zero_is_one() {
   assert_eq!(process.laplace_transform(&array![[1.0]], 1.0), 1.0);
 }
 
-#[test]
-fn laplace_detects_the_boundary_with_zero_initial_state() {
-  let process = Wishart::new(
-    2.0_f64,
-    Array2::zeros((2, 2)),
-    Array2::eye(2),
-    Array2::zeros((2, 2)),
+fn central_isotropic(d: usize) -> Wishart<f64, Deterministic> {
+  Wishart::new(
+    2.0,
+    Array2::zeros((d, d)),
+    Array2::eye(d),
+    Array2::zeros((d, d)),
     2,
     None,
     Deterministic::new(1),
-  );
+  )
+}
+
+#[test]
+fn laplace_detects_the_boundary_with_zero_initial_state() {
+  let process = central_isotropic(2);
   for scale in [0.5, 1.0] {
     assert_eq!(
       process.laplace_transform(&(Array2::eye(2) * scale), 1.0),
@@ -416,3 +420,5 @@ fn laplace_preserves_a_driftless_row_of_a_coupled_process() {
     f64::INFINITY
   );
 }
+
+mod moments;

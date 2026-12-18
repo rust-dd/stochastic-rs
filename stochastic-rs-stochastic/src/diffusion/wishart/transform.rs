@@ -3,9 +3,11 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use ndarray::ArrayView1;
+use stochastic_rs_distributions::special::two_prod;
+use stochastic_rs_distributions::special::two_sum;
 
 use super::drift_maps;
-use crate::linalg::solve_lower;
 use crate::traits::FloatExt;
 
 // Diagonal drift gives the integral entry by entry. In particular a zero drift pair
@@ -46,28 +48,98 @@ fn transform_maps<T: FloatExt>(a: &Array2<T>, b: &Array2<T>, t: T) -> (Array2<T>
   (m, q)
 }
 
-// A singular q still admits q = L Lᵀ. A small positive direction cannot be discarded
-// because the query can have an arbitrarily large loading along it.
-fn covariance_factor<T: FloatExt>(q: &Array2<T>) -> Option<(Array2<f64>, bool)> {
-  use stochastic_rs_distributions::linalg::spd_cholesky_lower;
-  use stochastic_rs_distributions::linalg::symmetric_eigen;
+type Parts = (f64, f64);
 
-  let q = q.mapv(|x| x.to_f64().unwrap_or(f64::NAN));
-  if !q.iter().all(|x| x.is_finite()) {
-    return None;
+// Keep the low part of a·b + c through subsequent updates. A large negative
+// loading can cancel the leading part of an entry without cancelling the moment.
+fn add_product((a, da): Parts, (b, db): Parts, (c, dc): Parts) -> Parts {
+  let (product, dp) = two_prod(a, b);
+  let (sum, ds) = two_sum(product, c);
+  two_sum(sum, (dp + ds) + (a * db + da * b + dc))
+}
+
+fn quotient(numerator: Parts, denominator: Parts) -> Parts {
+  let ratio = numerator.0 / denominator.0;
+  let remainder = add_product((-ratio, 0.0), denominator, numerator);
+  two_sum(ratio, remainder.0 / denominator.0)
+}
+
+fn dot(x: ArrayView1<'_, Parts>, y: ArrayView1<'_, Parts>) -> Parts {
+  x.iter()
+    .zip(y)
+    .fold((0.0, 0.0), |sum, (&a, &b)| add_product(a, b, sum))
+}
+
+// Take one column c of the remaining covariance. With s = c[k] and u = c/s,
+// subtracting s uuᵀ is a pivoted LDLᵀ step. Keep the original entries instead
+// of rounding a square root and moving an exact pole.
+fn direction(q: &mut Array2<Parts>, k: usize) -> Array1<Parts> {
+  let s = q[(k, k)];
+  let u = q.column(k).mapv(|x| quotient(x, s));
+  for i in 0..q.nrows() {
+    let (a, da) = q[(i, k)];
+    for j in 0..=i {
+      if i != k && j != k {
+        let entry = add_product((-a, -da), u[j], q[(i, j)]);
+        q[(i, j)] = entry;
+        q[(j, i)] = entry;
+      }
+    }
   }
-  if let Some(l) = spd_cholesky_lower(q.view()) {
-    return Some((l, true));
+  q.row_mut(k).fill((0.0, 0.0));
+  q.column_mut(k).fill((0.0, 0.0));
+  u
+}
+
+fn log_ratio((pivot, tail): Parts) -> f64 {
+  let log = if pivot > 1.0 {
+    pivot.ln() + std::f64::consts::LN_2
+  } else {
+    (2.0 * pivot).ln()
+  };
+  log + (tail / pivot).ln_1p()
+}
+
+// A rounded division can leave a zero Schur pivot slightly positive. Recheck
+// the original ½I − qv by Bareiss elimination, which divides by the previous
+// minor only after forming the next one. A small nonzero determinant is valid.
+fn at_pole<T: FloatExt>(q: &Array2<T>, v: &Array2<T>) -> bool {
+  let d = q.nrows();
+  let mut a = Array2::from_shape_fn((d, d), |(i, j)| {
+    let diagonal = if i == j { 0.5 } else { 0.0 };
+    q.row(i)
+      .iter()
+      .zip(v.column(j))
+      .fold((diagonal, 0.0), |sum, (&x, &y)| {
+        add_product(
+          (-x.to_f64().unwrap_or(f64::NAN), 0.0),
+          (y.to_f64().unwrap_or(f64::NAN), 0.0),
+          sum,
+        )
+      })
+  });
+  let mut previous = (1.0, 0.0);
+  for k in 0..d {
+    let Some(row) = (k..d).find(|&i| a[(i, k)].0 != 0.0) else {
+      return true;
+    };
+    if row != k {
+      for j in k..d {
+        a.swap((k, j), (row, j));
+      }
+    }
+    let pivot = a[(k, k)];
+    for i in k + 1..d {
+      let (x, dx) = a[(i, k)];
+      for j in k + 1..d {
+        let product = add_product(pivot, a[(i, j)], (0.0, 0.0));
+        let minor = add_product((-x, -dx), a[(k, j)], product);
+        a[(i, j)] = quotient(minor, previous);
+      }
+    }
+    previous = pivot;
   }
-  let (values, mut vectors) = symmetric_eigen(q.view())?;
-  let tol = T::machine_epsilon().to_f64()? * q.nrows() as f64 * values.last()?.abs();
-  if values[0] < -tol {
-    return None;
-  }
-  for (mut col, &value) in vectors.columns_mut().into_iter().zip(&values) {
-    col *= value.max(0.0).sqrt();
-  }
-  Some((vectors, false))
+  false
 }
 
 pub(super) fn evaluate<T: FloatExt>(
@@ -78,44 +150,56 @@ pub(super) fn evaluate<T: FloatExt>(
   v: &Array2<T>,
   t: T,
 ) -> T {
-  let d = a.nrows();
-  let (m, q) = transform_maps(a, b, t);
-  let Some((l, triangular)) = covariance_factor(&q) else {
-    return T::nan();
-  };
-  let v = v.mapv(|x| x.to_f64().unwrap_or(f64::NAN));
-  let vl = v.dot(&l);
-  // Prop. 4, eq. (9) requires every direction of I − 2 Lᵀ v L to be positive.
-  let domain = Array2::<f64>::eye(d) - l.t().dot(&vl) * 2.0;
-  if !domain.iter().all(|x| x.is_finite()) {
+  let (m, covariance) = transform_maps(a, b, t);
+  let parts = |x: T| (x.to_f64().unwrap_or(f64::NAN), 0.0);
+  let mut q = covariance.mapv(parts);
+  if !q.iter().all(|x| x.0.is_finite()) {
     return T::nan();
   }
-  let Ok((chol, inverse)) = stochastic_rs_distributions::linalg::spd_factors(domain.view()) else {
-    return T::infinity();
-  };
-  let initial = m
-    .dot(x0)
-    .dot(&m.t())
-    .mapv(|x| x.to_f64().unwrap_or(f64::NAN));
-  let trace = if triangular {
-    // Solve through L for a full-rank covariance. Woodbury alone would subtract
-    // two large, almost equal terms for large negative v.
-    let rhs = initial.dot(&vl);
-    let mut sum = 0.0;
-    for (j, column) in rhs.columns().into_iter().enumerate() {
-      let y = solve_lower(l.view(), &column.to_vec());
-      sum += inverse
-        .row(j)
-        .iter()
-        .zip(y)
-        .map(|(x, y)| x * y)
-        .sum::<f64>();
+  let d = q.nrows();
+  let scale = q.diag().iter().map(|x| x.0.abs()).fold(0.0, f64::max);
+  let tolerance = T::machine_epsilon().to_f64().unwrap_or(f64::NAN) * d as f64 * scale;
+  let mut f = v.mapv(parts);
+  let mut log_det = 0.0;
+  let mut w = Array1::from_elem(d, (0.0, 0.0));
+  for _ in 0..d {
+    let k = (0..d)
+      .max_by(|&i, &j| q[(i, i)].0.total_cmp(&q[(j, j)].0))
+      .unwrap();
+    let s = q[(k, k)];
+    if s.0 <= 0.0 {
+      if q.diag().iter().any(|x| x.0 < -tolerance) {
+        return T::nan();
+      }
+      break;
     }
-    sum
-  } else {
-    // Woodbury retains the contribution from the deterministic directions of q.
-    (&v * &initial).sum() + 2.0 * (inverse * vl.t().dot(&initial).dot(&vl)).sum()
-  };
-  let half_log_det = chol.diag().iter().map(|x| x.ln()).sum::<f64>();
-  T::from_f64_fast((trace - alpha.to_f64().unwrap_or(f64::NAN) * half_log_det).exp())
+    let u = direction(&mut q, k);
+    for (i, row) in f.rows().into_iter().enumerate() {
+      w[i] = dot(row, u.view());
+    }
+    // Adding s uuᵀ to the accumulated covariance updates F = v(I − 2qv)⁻¹
+    // by s(Fu)(Fu)ᵀ / (½ − s uᵀFu). Twice the denominator is the next
+    // Schur pivot in Prop. 4, eq. (9). All pivots must be positive.
+    let pivot = add_product((-s.0, -s.1), dot(w.view(), u.view()), (0.5, 0.0));
+    if !pivot.0.is_finite() {
+      return T::nan();
+    }
+    if pivot.0 <= 0.0 || (pivot.0 < f64::EPSILON && at_pole(&covariance, v)) {
+      return T::infinity();
+    }
+    log_det += log_ratio(pivot);
+    for i in 0..d {
+      let factor = quotient(add_product(s, w[i], (0.0, 0.0)), pivot);
+      for j in 0..=i {
+        let entry = add_product(factor, w[j], f[(i, j)]);
+        f[(i, j)] = entry;
+        f[(j, i)] = entry;
+      }
+    }
+  }
+  let initial = m.dot(x0).dot(&m.t());
+  let trace = f.indexed_iter().fold((0.0, 0.0), |sum, (ij, &x)| {
+    add_product(x, parts(initial[ij]), sum)
+  });
+  T::from_f64_fast((trace.0 - 0.5 * alpha.to_f64().unwrap_or(f64::NAN) * log_det).exp())
 }
