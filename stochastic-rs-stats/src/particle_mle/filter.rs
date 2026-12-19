@@ -42,7 +42,7 @@ pub(super) fn sv_pf_loglik(
 
   let mut total = 0.0;
   for (t, &yt) in y.iter().enumerate() {
-    h.sort_unstable_by(f64::total_cmp);
+    h.sort_unstable_by(f64::nan_last);
     let highest = observation_log_densities(&h, yt, ln_2pi, &mut weights);
     if !highest.is_finite() {
       return f64::NAN;
