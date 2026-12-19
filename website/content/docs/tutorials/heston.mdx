@@ -253,11 +253,12 @@ Where this differs from the paper:
 
 - **Whole passes, not one.** The paper's algorithm (its Table 1) goes through the series once and refits the parameters at every step, "synchronously in each step". The passes over the whole series, the damping, the cap and the verdict are this implementation's.
 - **$\rho$ is refitted.** Table 1 estimates $\rho$ by eq. (23) as the code does. In its own simulations with unknown volatility (its section 6.3) the paper does not: it holds $\rho$ at a prior value, because "the accumulated errors of both the states and parameters will lead to larger estimation bias for $\rho$", and holds the other three at their start over the first 1,000 of 2,000 steps.
+- **The return's index.** Under eq. (24) the paper writes $z_k = \ln S_{k+1} - \ln S_k$, the return that follows $k$. The code updates $\hat V_k$ with the return that ends at $k$, the pairing of the paper's own discretisation of eq. (22).
 - **The residual.** Table 1 prints the update as $\hat V = \bar V + K[z - \tfrac12\bar V]$. The code uses the residual of the paper's eqs. (24) and (26), $e_k$ above; with the printed line every fit from the default start below fails its first refit.
 - **The consistent terms.** The paper prints the last sign of $\Delta Q_k$ as a plus where the code subtracts, so that $\bar P_k$ is the stated bound, and prints $\bar V_{k-1}$ in $\Delta R_k$ where the code uses $\bar V_k$. Both are floored at zero in the code.
 - **Floors and bounds.** The $10^{-12}$ floor and the bound $\pm 0.9999$ on $\rho$ are the code's; the paper prints neither.
 
-Each of these was measured in place of the code's form on the paths below. The one pass with a refit at every step and the printed consistent terms each leave at least one median error larger than the code's, the printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it.
+Each of these was measured in place of the code's form on the paths below. The one pass with a refit at every step, the printed return index and the printed consistent terms each leave at least one median error larger than the code's, the printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it.
 
 ### `converged` and `message`
 
