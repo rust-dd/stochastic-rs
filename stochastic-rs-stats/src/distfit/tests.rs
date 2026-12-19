@@ -448,20 +448,23 @@ fn a_climb_refits_the_seats_beside_the_lowest_from_their_neighbours() {
   };
   let mut read = vec![None; 1_000];
   assert_eq!(
-    variance_gamma::climb(&mut read, 680, (16, 256), valley),
+    variance_gamma::refits::climb(&mut read, 680, (16, 256), valley),
     700
   );
   // Places 664 to 696, then on to 712 from 696, and to 716 from 700.
   assert_eq!(reads.get(), 716 - 664 + 1);
   assert_eq!(
-    variance_gamma::climb(&mut read, 690, (16, 256), valley),
+    variance_gamma::refits::climb(&mut read, 690, (16, 256), valley),
     700
   );
   assert_eq!(reads.get(), 716 - 664 + 1);
   let slope = |place: usize, _: Option<(usize, &usize)>| (-(place as f64), place);
   // Forty refits: 84 to 116, then seven of the sixteen past 116.
   let mut read = vec![None; 1_000];
-  assert_eq!(variance_gamma::climb(&mut read, 100, (16, 40), slope), 123);
+  assert_eq!(
+    variance_gamma::refits::climb(&mut read, 100, (16, 40), slope),
+    123
+  );
   assert_eq!(read.iter().flatten().count(), 40);
 }
 

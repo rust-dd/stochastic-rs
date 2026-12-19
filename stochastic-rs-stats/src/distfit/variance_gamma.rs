@@ -1,8 +1,6 @@
 //! Variance-gamma maximum likelihood through the Bessel-form density, searched in the law's
 //! deviation, its order `1/ν − ½`, its drift's share of the variance and its mean.
 
-use std::iter::successors;
-
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -31,6 +29,10 @@ use crate::optim::search::descend;
 use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
+
+pub(super) mod refits;
+
+use refits::refit_round;
 
 /// Searches after the first stage at most, then as many rounds of refits and a fifth read only to
 /// word a fit with a move left: a bound its last search named, or else `not stationary`.
@@ -194,72 +196,6 @@ pub(super) fn seat(
   let from = climb(near.min(last));
   let best = even.map_or(from, |even| better(from, climb(even.1)));
   (best.0, cusps[best.1])
-}
-
-/// The place of the lowest refit beside `centre`, each seat's read once by `refit` from its inner
-/// neighbour's: on from each lower one until `reach` are read on both its sides, or `most` here.
-pub(super) fn climb<L>(
-  read: &mut [Option<(f64, L)>],
-  centre: usize,
-  (reach, most): (usize, usize),
-  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
-) -> usize {
-  let last = read.len() - 1;
-  let (mut best, mut left) = (centre, most);
-  loop {
-    let (down, up) = (best.saturating_sub(reach), (best + reach).min(last));
-    let below = (down..best).rev().map(|place| (place, place + 1));
-    let above = (best + 1..=up).map(|place| (place, place - 1));
-    for (place, inner) in [(best, best)].into_iter().chain(below).chain(above) {
-      if read[place].is_some() {
-        continue;
-      }
-      if left == 0 {
-        break;
-      }
-      let fitted = refit(place, read[inner].as_ref().map(|(_, law)| (inner, law)));
-      read[place] = Some(fitted);
-      left -= 1;
-    }
-    let cost = |place: usize| {
-      read[place]
-        .as_ref()
-        .map_or(f64::INFINITY, |(cost, _)| *cost)
-    };
-    let next = (down..=up).fold(
-      best,
-      |low, place| if cost(place) < cost(low) { place } else { low },
-    );
-    if next == best || left == 0 {
-      return next;
-    }
-    best = next;
-  }
-}
-
-/// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
-/// `reach` either side and `most` in all, and the two `4^k reach ≤ far` places off for `k ≥ 1`.
-fn refit_round<L>(
-  read: &mut [Option<(f64, L)>],
-  nearest: usize,
-  (reach, most, far): (usize, usize, usize),
-  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
-) -> usize {
-  let strides = successors(Some(4 * reach), |step| Some(4 * step));
-  let rungs = strides.take_while(|step| *step <= far).flat_map(|step| {
-    let above = Some(nearest + step).filter(|place| *place < read.len());
-    [nearest.checked_sub(step), above]
-  });
-  let rungs = rungs.flatten().collect::<Vec<_>>();
-  for place in &rungs {
-    if read[*place].is_none() {
-      read[*place] = Some(refit(*place, None));
-    }
-  }
-  let best = climb(read, nearest, (reach, most), &mut refit);
-  let low = |place: usize| read[place].as_ref().map_or(NO_VALUE, |(low, _)| *low);
-  let lower = |a: usize, b: usize| if low(b) < low(a) { b } else { a };
-  rungs.into_iter().fold(best, lower)
 }
 
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
