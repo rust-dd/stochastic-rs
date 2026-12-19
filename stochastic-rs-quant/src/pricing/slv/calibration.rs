@@ -1,19 +1,19 @@
 //! Guyon–Henry-Labordère particle calibration of the leverage `L(S, t)` by Gyöngy's theorem:
 //!
 //! $$
-//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}[V_t \mid S_t = K]}
+//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}\[V_t \mid S_t = K\]}
 //! $$
 //!
 //! $$
-//! \hat{\mathbb{E}}[V_t \mid S_t = K]
-//!   = \frac{\sum_i V^i_t\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
+//! \hat{\mathbb{E}}\[V_t \mid S_t = K\]
+//!   = \frac{\sum_i V^i_t\\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
 //! \qquad
 //! \delta_N(x) = \frac{e^{-\frac12 (x / h_N(t))^2}}{h_N(t)\sqrt{2\pi}},
 //! $$
 //!
 //! $$
-//! h_N(t) = \kappa\, S_0\, \sigma_{\text{LV}}(t, S_0)\,
-//!   \sqrt{\max(t, t_{\min})}\; N^{-1/5},
+//! h_N(t) = \kappa\\, S_0\\, \sigma_{\text{LV}}(t, S_0)\\,
+//!   \sqrt{\max(t, t_{\min})}\\; N^{-1/5},
 //! \qquad \kappa = 1.5,\ t_{\min} = 0.25,
 //! $$
 //!
@@ -32,6 +32,7 @@ use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::traits::Grid2D;
@@ -39,7 +40,6 @@ use stochastic_rs_distributions::traits::Grid2D;
 use super::HestonSlvParams;
 use super::LeverageSurface;
 use crate::QuantError;
-use crate::total_order::ascending;
 
 /// Floor of the conditional-variance estimate before the square root.
 pub(super) const CONDITIONAL_VARIANCE_FLOOR: f64 = 1e-8;
@@ -83,16 +83,19 @@ impl Default for ParticleMethod {
 }
 
 impl<S: SeedExt> ParticleMethod<S> {
+  /// Sets the particle count in the conditional variance estimate.
   pub fn with_particles(mut self, n_particles: usize) -> Self {
     self.n_particles = n_particles;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps_per_year: usize) -> Self {
     self.steps_per_year = steps_per_year;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> ParticleMethod<S2> {
     ParticleMethod {
       n_particles: self.n_particles,
@@ -103,11 +106,13 @@ impl<S: SeedExt> ParticleMethod<S> {
     }
   }
 
+  /// Scales the bandwidth used to smooth the particle estimate.
   pub fn with_bandwidth_factor(mut self, factor: f64) -> Self {
     self.bandwidth_factor = factor;
     self
   }
 
+  /// Sets the minimum time entering the bandwidth rule.
   pub fn with_bandwidth_t_min(mut self, t_min: f64) -> Self {
     self.bandwidth_t_min = t_min;
     self
@@ -149,7 +154,9 @@ impl<S: SeedExt> ParticleMethod<S> {
 /// particles the surface was read off, so the target grid prices without a second simulation.
 #[derive(Clone, Debug)]
 pub struct ParticleCalibration {
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
+  /// Simulated spot prices of the particles at each requested snapshot maturity.
   pub snapshots: Vec<Array1<f64>>,
 }
 
@@ -226,7 +233,7 @@ pub fn calibrate_leverage(
     for (slot, (xp, vp)) in sorted.iter_mut().zip(x.iter().zip(v.iter())) {
       *slot = (xp.exp(), vp.max(0.0));
     }
-    sorted.sort_unstable_by(|a, b| ascending(&a.0, &b.0));
+    sorted.sort_unstable_by(|a, b| a.0.nan_last(&b.0));
     let h =
       bandwidth_scale * local_vol.eval(t_next, s0) * t_next.max(method.bandwidth_t_min).sqrt();
     let half_width = window_half_width(h);
@@ -393,7 +400,7 @@ fn window_half_width(h: f64) -> f64 {
   }
 }
 
-/// The Nadaraya–Watson estimate of $\mathbb{E}[V \mid S = K]$ over the
+/// The Nadaraya–Watson estimate of $\mathbb{E}\[V \mid S = K\]$ over the
 /// particles inside the window, `NaN` when none is.
 fn conditional_variance(sorted: &[(f64, f64)], node: f64, h: f64, half_width: f64) -> f64 {
   let lo = sorted.partition_point(|&(s, _)| s < node - half_width);

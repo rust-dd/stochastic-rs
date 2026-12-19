@@ -1,19 +1,26 @@
 use std::convert::Infallible;
 
-use basin::BoxConstraints;
+use basin::BoxBounds;
+use basin::ConstraintDescription;
+use basin::ConstraintSet;
+use basin::ConstraintSolveError;
+use basin::Constraints;
 use basin::CostFunction;
+use basin::FirstOrderState;
 use basin::Gradient;
 use basin::InnerExecutor;
-use basin::LbfgsState;
 use basin::Lbfgsb;
 use basin::MoreThuente;
 use basin::Problem;
-use basin::TerminationReason;
+use basin::Solver;
 use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::types::SmileStrikes;
 use crate::QuantError;
+use crate::calibration::least_squares::PRICER_ACCURACY;
+use crate::calibration::least_squares::boxed_stop;
 use crate::pricing::sabr::SabrParams;
 use crate::pricing::sabr::alpha_from_atm_vol;
 use crate::pricing::sabr::bs_price_fx;
@@ -28,6 +35,8 @@ pub(super) fn rr_sigma(k_call: f64, k_put: f64, f: f64, tau: f64, params: &SabrP
   sc - sp
 }
 
+// The butterfly's query, its two strikes, the model and the reference vol.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bf_premium_mismatch(
   s: f64,
   k_call: f64,
@@ -59,6 +68,16 @@ fn fx_vega(s: f64, k: f64, f: f64, r_f: f64, tau: f64, sigma: f64) -> f64 {
 /// Optimisation variables `[k_rr_c, k_rr_p, k_bf_c, k_bf_p, nu, rho]`; `α` comes from `σ_ATM` via
 /// [`alpha_from_atm_vol`], so the ATM vol is matched by construction.
 pub(super) const NVARS: usize = 6;
+
+/// The variables' names in a fit's message, the strikes as `SmileStrikes` names them.
+const NAMES: [&str; NVARS] = [
+  "k_rr_call",
+  "k_rr_put",
+  "k_bf_call",
+  "k_bf_put",
+  "nu",
+  "rho",
+];
 
 /// Problem definition for Basin optimization.
 #[derive(Clone)]
@@ -117,6 +136,20 @@ impl SabrSmileProblem {
 
   pub(super) fn clamp_params(&self, x: &[f64]) -> [f64; NVARS] {
     std::array::from_fn(|i| x[i].clamp(self.bounds_lo[i], self.bounds_hi[i]))
+  }
+
+  /// Why a fit at `x` whose objective is not under the success tolerance is no root: the
+  /// first-order check's reading, or `stopped without convergence` at a stationary point.
+  pub(super) fn unconverged(&self, x: &[f64; NVARS]) -> String {
+    let cost = |x: &[f64]| self.cost(&x.to_vec()).ok().filter(|cost| cost.is_finite());
+    let (lo, hi) = (&self.bounds_lo, &self.bounds_hi);
+    let boxed = std::array::from_fn::<_, NVARS, _>(|i| (NAMES[i], lo[i], hi[i]));
+    // The cost of six equations each off by the pricers' accuracy of the ATM vol.
+    let floor = NVARS as f64 * (PRICER_ACCURACY * self.sigma_atm).powi(2);
+    match boxed_stop(cost, x, &boxed, floor, SolverStop::Converged) {
+      (true, _) => SolverStop::Other.words().to_owned(),
+      (false, words) => words,
+    }
   }
 }
 
@@ -189,14 +222,34 @@ impl Gradient for SabrSmileProblem {
   }
 }
 
-impl BoxConstraints for SabrSmileProblem {
-  fn lower(&self) -> &Self::Param {
-    &self.bounds_lo
-  }
+impl Constraints for SabrSmileProblem {
+  type Set = ConstraintSet<BoxBounds<Vec<f64>>>;
 
-  fn upper(&self) -> &Self::Param {
-    &self.bounds_hi
+  fn constraints(&self) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
+    ConstraintSet::new().with_bounds(BoxBounds::new(Some(&self.bounds_lo), Some(&self.bounds_hi)))
   }
+}
+
+/// A hop's local search: L-BFGS-B over ten curvature pairs under Moré–Thuente, stopping on a `√ε`
+/// projected gradient or an `ε` cost change alone, its looser relative cost-reduction stop off.
+pub(super) fn local_search<P>()
+-> impl Solver<P, FirstOrderState<Vec<f64>>, Error = ConstraintSolveError<P::Error>>
+where
+  P: CostFunction<Param = Vec<f64>, Output = f64>
+    + Gradient<Gradient = Vec<f64>>
+    + Constraints<Set = ConstraintSet<BoxBounds<Vec<f64>>>>,
+{
+  let line_search = MoreThuente::new()
+    .with_sufficient_decrease_coefficient(1e-4)
+    .with_curvature_coefficient(0.9)
+    .with_relative_bracket_tolerance(1e-10)
+    .stpmin(f64::EPSILON.sqrt())
+    .stpmax(f64::INFINITY);
+  Lbfgsb::<Vec<f64>, f64, _>::with_line_search(line_search)
+    .with_m_capacity(10)
+    .with_absolute_projected_gradient_tolerance(f64::EPSILON.sqrt())
+    .with_relative_cost_reduction_tolerance(None)
+    .with_absolute_cost_change_tolerance(f64::EPSILON)
 }
 
 /// Basin-hopping over basin's L-BFGS-B on this crate's `SimdRng` stream, skipping failed local
@@ -219,16 +272,7 @@ pub(super) fn basin_hopping_opt(
 
   let temp = 1.0_f64;
 
-  let linesearch = MoreThuente::new()
-    .with_sufficient_decrease_coefficient(1e-4)
-    .with_curvature_coefficient(0.9)
-    .with_relative_bracket_tolerance(1e-10)
-    .stpmin(f64::EPSILON.sqrt())
-    .stpmax(f64::INFINITY);
-  let solver = Lbfgsb::with_line_search(linesearch)
-    .with_absolute_projected_gradient_tolerance(f64::EPSILON.sqrt())
-    .with_absolute_cost_change_tolerance(f64::EPSILON);
-  let mut local = InnerExecutor::new(solver).max_iter(100);
+  let mut local = InnerExecutor::new(local_search()).max_iter(100);
   let mut local_problem = Problem::new(problem.clone());
 
   for _ in 0..niter {
@@ -239,12 +283,12 @@ pub(super) fn basin_hopping_opt(
     }
 
     let x_init = x_trial.to_vec();
-    let state = LbfgsState::new(x_init, 10);
+    let state = FirstOrderState::new(x_init);
     let result = local
       .run(&mut local_problem, state)
-      .expect("Sabr smile objective is infallible");
+      .expect("Sabr smile bounds are ordered and its objective infallible");
 
-    if result.reason != TerminationReason::SolverFailed {
+    if !result.report.termination.is_failure() {
       let param = problem.clamp_params(result.param());
       let cost = problem
         .cost(&param.to_vec())

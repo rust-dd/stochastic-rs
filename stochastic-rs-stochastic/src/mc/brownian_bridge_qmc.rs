@@ -2,8 +2,8 @@
 //! next the midpoint given both ends, so the leading dimensions carry the coarse features (§3.1).
 //!
 //! $$
-//! W_{t_j} = \frac{(t_r - t_j)\,W_{t_l} + (t_j - t_l)\,W_{t_r}}{t_r - t_l} +
-//!   \sqrt{\frac{(t_j - t_l)(t_r - t_j)}{t_r - t_l}}\;\Phi^{-1}(u_k),
+//! W_{t_j} = \frac{(t_r - t_j)\\,W_{t_l} + (t_j - t_l)\\,W_{t_r}}{t_r - t_l} +
+//!   \sqrt{\frac{(t_j - t_l)(t_r - t_j)}{t_r - t_l}}\\;\Phi^{-1}(u_k),
 //! $$
 //!
 //! Reference: Caflisch, Morokoff & Owen (1997), JCF 1(1), 27-46, DOI 10.21314/JCF.1997.005

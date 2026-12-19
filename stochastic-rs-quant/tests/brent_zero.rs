@@ -1,7 +1,7 @@
 //! Brent's `zero` under quant's solvers: a yield within its bound of mpmath's root, and a CDS quote
 //! no hazard rate reprices as an error at the caller's index, never the initial guess.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::Array1;
 use stochastic_rs_distributions::brent::MACHEPS;
 use stochastic_rs_quant::QuantError;
@@ -16,10 +16,6 @@ use stochastic_rs_quant::curves::DiscountCurve;
 use stochastic_rs_quant::curves::InterpolationMethod;
 use stochastic_rs_quant::instruments::FixedRateBond;
 
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
-
 fn curve() -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(
     Array1::from_vec(vec![0.5, 1.0, 5.0, 10.0]).view(),
@@ -28,7 +24,7 @@ fn curve() -> DiscountCurve<f64> {
   )
 }
 
-fn quote(years: i32, recovery_rate: Option<f64>) -> CdsQuote {
+fn quote(years: i16, recovery_rate: Option<f64>) -> CdsQuote {
   CdsQuote {
     maturity: d(2026 + years, 6, 20),
     spread: 0.005,

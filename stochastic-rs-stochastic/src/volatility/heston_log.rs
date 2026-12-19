@@ -2,12 +2,12 @@
 //!
 //! $$
 //! \begin{aligned}
-//! d\ln S_t &= (\mu - \tfrac12 v_t)\,dt + \sqrt{v_t}\,dW_t^S \\
-//! dv_t &= \kappa(\theta - v_t)\,dt + \xi\sqrt{v_t}\,dW_t^v
+//! d\ln S_t &= (\mu - \tfrac12 v_t)\\,dt + \sqrt{v_t}\\,dW_t^S \\\\
+//! dv_t &= \kappa(\theta - v_t)\\,dt + \xi\sqrt{v_t}\\,dW_t^v
 //! \end{aligned}
 //! $$
 //!
-//! where $\langle dW^S, dW^v\rangle = \rho\,dt$; the log-spot scheme guarantees $S_t > 0$.
+//! where $\langle dW^S, dW^v\rangle = \rho\\,dt$; the log-spot scheme guarantees $S_t > 0$.
 //!
 //! Reference: Heston (1993), Rev. Financ. Stud. 6(2), 327–343, DOI 10.1093/rfs/6.2.327
 //!
@@ -184,7 +184,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonLog<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// The rule for negative Euler steps applies to variance. Log-prices can have either sign.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
@@ -204,7 +204,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonLog<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the log-spot and variance draws without changing their correlation `rho`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

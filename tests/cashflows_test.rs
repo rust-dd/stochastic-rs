@@ -1,7 +1,7 @@
 //! Comparison tests for the cashflow engine: fixed-leg PV and CMS forwards against
 //! discounted-cashflow formulas, floating coupons against the multicurve forward identity.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -19,10 +19,6 @@ use stochastic_rs::quant::curves::InterpolationMethod;
 use stochastic_rs::quant::curves::MultiCurve;
 
 const TOL: f64 = 1e-10;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
   let times = array![0.0, max_t / 4.0, max_t / 2.0, 3.0 * max_t / 4.0, max_t];
@@ -107,7 +103,12 @@ fn floating_coupon_uses_multicurve_forecast_curve() {
   let expected_forward = ((0.04 * delta).exp() - 1.0) / delta;
   let expected_amount = 250.0 * delta * (expected_forward + 0.0010);
 
-  approx(coupon.amount(&curves, valuation), expected_amount, 1e-10);
+  let axis = DayCountConvention::Actual365Fixed;
+  approx(
+    coupon.amount(&curves, valuation, axis),
+    expected_amount,
+    1e-10,
+  );
 }
 
 #[test]
@@ -152,7 +153,12 @@ fn cms_coupon_matches_forward_swap_rate_under_flat_curve() {
     DayCountConvention::Actual365Fixed.year_fraction(valuation, d(2024, 7, 15));
   let expected_amount = 100.0 * coupon_delta * swap_rate;
 
-  approx(coupon.amount(&curve, valuation), expected_amount, 1e-10);
+  let axis = DayCountConvention::Actual365Fixed;
+  approx(
+    coupon.amount(&curve, valuation, axis),
+    expected_amount,
+    1e-10,
+  );
 }
 
 #[test]
@@ -173,6 +179,7 @@ fn accrued_interest_matches_partial_fixed_period() {
 
   let elapsed: f64 = DayCountConvention::Actual360.year_fraction(start, as_of);
   let expected = 500.0 * 0.06 * elapsed;
-  let accrued = leg.cashflows()[0].accrued_interest(&flat_curve(0.03, 1.0), as_of, as_of);
+  let axis = DayCountConvention::Actual365Fixed;
+  let accrued = leg.cashflows()[0].accrued_interest(&flat_curve(0.03, 1.0), as_of, axis, as_of);
   approx(accrued, expected, 1e-10);
 }

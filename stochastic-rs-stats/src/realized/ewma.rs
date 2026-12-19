@@ -1,7 +1,7 @@
 //! Exponentially weighted moving-average (EWMA, RiskMetrics) variance.
 //!
 //! $$
-//! \hat\sigma_t^2 = \lambda\,\hat\sigma_{t-1}^2 + (1-\lambda)\,r_{t-1}^2,\qquad
+//! \hat\sigma_t^2 = \lambda\\,\hat\sigma_{t-1}^2 + (1-\lambda)\\,r_{t-1}^2,\qquad
 //! \hat\sigma_1^2 = r_1^2
 //! $$
 //!

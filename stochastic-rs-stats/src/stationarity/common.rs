@@ -10,18 +10,28 @@ use crate::traits::RealExt;
 
 mod scale;
 
+pub(crate) use scale::about_mean;
 pub(crate) use scale::centred;
+pub(crate) use scale::columns_unit_scaled;
+pub(crate) use scale::has_constant_column;
+pub(crate) use scale::in_data_units;
+pub(crate) use scale::in_the_doubles;
+pub(crate) use scale::params_in_data_units;
 pub(crate) use scale::per_unit;
 pub(crate) use scale::prepared;
 pub(crate) use scale::prepared_with_unit;
+pub(crate) use scale::regression_at_unit_scale;
 pub(crate) use scale::reject_exact_fit;
 pub(crate) use scale::unit_scaled;
 
 /// Deterministic terms of a unit-root or stationarity regression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trend {
+  /// Regression without a deterministic term.
   None,
+  /// Includes an intercept in the regression.
   Constant,
+  /// Includes both an intercept and a linear time trend.
   ConstantTrend,
 }
 
@@ -31,9 +41,13 @@ pub enum Trend {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LagSelection {
+  /// Use the specified lag order without an information criterion.
   Fixed(usize),
+  /// Akaike information criterion with a linear penalty per parameter.
   Aic,
+  /// Bayesian information criterion with a sample-size-dependent penalty.
   Bic,
+  /// Selects the lag order using the significance of the final lag.
   TStat,
 }
 

@@ -22,10 +22,15 @@ use crate::traits::TimeExt;
 /// relinked handle takes effect at the next [`calculate`](Self::calculate).
 #[derive(Clone)]
 pub struct AnalyticBsEngine {
+  /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,
+  /// Volatility input used to price the contract.
   pub volatility: Handle<SimpleQuote<f64>>,
+  /// Risk-free rate used for discounting.
   pub r: Handle<SimpleQuote<f64>>,
+  /// Continuous income yield deducted from the drift.
   pub dividend_yield: Handle<SimpleQuote<f64>>,
+  /// Carry convention used to form the asset drift.
   pub coc: BsmCoc,
 }
 
@@ -223,8 +228,8 @@ mod tests {
   /// 2026-01-02 → 2027-01-02 is 365 days, so Act/365F gives τ = 1.0 exactly.
   #[test]
   fn engine_prices_a_dated_option_like_its_tau_equivalent() {
-    let eval = chrono::NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-    let expiry = chrono::NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+    let eval = jiff::civil::Date::constant(2026, 1, 2);
+    let expiry = jiff::civil::Date::constant(2027, 1, 2);
     let dated = EuropeanOption::new(100.0, OptionType::Call, Maturity::Dates { eval, expiry });
     let by_tau = EuropeanOption::new(100.0, OptionType::Call, Maturity::Tau(1.0));
     let engine = AnalyticBsEngine::with_constants(100.0, 0.20, 0.05, 0.0);
@@ -377,8 +382,8 @@ mod tests {
   #[test]
   fn a_date_built_digital_prices_like_the_tau_the_dates_resolve_to() {
     let dates = Maturity::Dates {
-      eval: chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
-      expiry: chrono::NaiveDate::from_ymd_opt(2024, 7, 1).unwrap(),
+      eval: jiff::civil::Date::constant(2024, 1, 1),
+      expiry: jiff::civil::Date::constant(2024, 7, 1),
     };
     let tau = 182.0 / 365.0;
     let engine = AnalyticBsEngine::with_constants(100.0, 0.25, 0.05, 0.02);

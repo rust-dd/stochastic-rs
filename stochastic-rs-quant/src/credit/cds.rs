@@ -2,13 +2,13 @@
 //! integral is the accrual on default, and both integrals run on a daily grid by trapezoid.
 //!
 //! $$
-//! \mathrm{PV}_{\text{prem}} = N\,s\!\left[\sum_i \alpha_i\,Q(t_i)\,D(t_i)\,
-//! +\,\int_0^T D(u)(u-t_{i(u)-1})\bigl(-dQ(u)\bigr)\right],
+//! \mathrm{PV}\_{\text{prem}} = N\\,s\\!\left\[\sum\_i \alpha\_i\\,Q(t\_i)\\,D(t\_i)\\,
+//! +\\,\int\_0^T D(u)(u-t\_{i(u)-1})\bigl(-dQ(u)\bigr)\right\],
 //! $$
 //!
 //! $$
 //! \mathrm{PV}_{\text{prot}}
-//! = N(1-R)\int_0^T D(u)\,\bigl(-dQ(u)\bigr).
+//! = N(1-R)\int_0^T D(u)\\,\bigl(-dQ(u)\bigr).
 //! $$
 //!
 //! Reference: O'Kane & Turnbull (2003), "Valuation of Credit Default Swaps", Lehman Brothers QCR
@@ -17,7 +17,8 @@
 
 use std::fmt::Display;
 
-use chrono::NaiveDate;
+use jiff::ToSpan;
+use jiff::civil::Date;
 
 use super::survival_curve::SurvivalCurve;
 use crate::calendar::DateGenerationRule;
@@ -31,7 +32,7 @@ use crate::traits::RealExt;
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CdsPosition {
   /// Protection buyer pays the running premium and receives $N(1-R)$ on
-  /// default.  Net PV is $\mathrm{PV}_{\text{prot}}-\mathrm{PV}_{\text{prem}}$.
+  /// default.  Net PV is $\mathrm{PV}\_{\text{prot}}-\mathrm{PV}\_{\text{prem}}$.
   #[default]
   Buyer,
   /// Protection seller — opposite sign of the buyer.
@@ -61,7 +62,7 @@ pub struct CdsValuation<T: RealExt> {
   pub premium_leg_npv: T,
   /// Present value of a 1 bp running premium (aka risky PV01).
   pub risky_annuity: T,
-  /// Fair running spread $s^\star=\mathrm{PV}_{\text{prot}}/\mathrm{PV}_{\text{risky-annuity}}$.
+  /// Fair running spread $s^\star=\mathrm{PV}\_{\text{prot}}/\mathrm{PV}\_{\text{risky-annuity}}$.
   pub fair_spread: T,
   /// Net signed PV consistent with the contract direction.
   pub net_npv: T,
@@ -85,9 +86,9 @@ pub struct CreditDefaultSwap<T: RealExt> {
   /// Day count convention for the premium accrual.
   pub day_count: DayCountConvention,
   /// Protection and premium accrual start here (inclusive).
-  pub effective_date: NaiveDate,
+  pub effective_date: Date,
   /// Contract maturity (protection end, inclusive).
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Whether accrual on default is paid (ISDA standard is `true`).
   pub accrual_on_default: bool,
   /// Integration step (in days) used on the fine grid for the protection and
@@ -107,8 +108,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     recovery_rate: T,
     premium_schedule: Schedule,
     day_count: DayCountConvention,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
   ) -> Self {
     assert!(
       recovery_rate >= T::zero() && recovery_rate < T::one(),
@@ -146,8 +147,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     notional: T,
     spread: T,
     recovery_rate: T,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
     frequency: Frequency,
     day_count: DayCountConvention,
   ) -> Self {
@@ -173,8 +174,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     notional: T,
     spread: T,
     recovery_rate: T,
-    effective_date: NaiveDate,
-    maturity_date: NaiveDate,
+    effective_date: Date,
+    maturity_date: Date,
     day_count: DayCountConvention,
   ) -> Self {
     let schedule = crate::calendar::ScheduleBuilder::new(effective_date, maturity_date)
@@ -193,10 +194,12 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     )
   }
 
-  /// Override the protection-integral granularity. Smaller values approach the
-  /// ISDA daily integration; larger values trade accuracy for speed.
+  /// Sets the spacing of the protection-leg integration grid. Panics unless `days >= 1`.
   pub fn with_integration_step(mut self, days: i64) -> Self {
-    assert!(days >= 1, "integration step must be at least 1 day");
+    assert!(
+      days >= 1,
+      "days must satisfy `days >= 1`, got days = {days}"
+    );
     self.integration_step_days = days;
     self
   }
@@ -210,7 +213,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Full valuation breakdown.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -287,7 +290,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -300,7 +303,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Fair (par) running spread consistent with the provided curves.
   pub fn fair_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -313,7 +316,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// Risky PV01 — PV of a 1-unit running spread (ISDA annuity).
   pub fn risky_annuity(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
@@ -327,17 +330,17 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   /// integrals over a single coupon period.
   fn integrate_period(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
-    period_start: NaiveDate,
-    period_end: NaiveDate,
+    period_start: Date,
+    period_end: Date,
     discount: &crate::curves::DiscountCurve<T>,
     survival: &SurvivalCurve<T>,
   ) -> (T, T) {
     if period_end <= period_start {
       return (T::zero(), T::zero());
     }
-    let total_days = (period_end - period_start).num_days();
+    let total_days = i64::from((period_end - period_start).get_days());
     if total_days <= 0 {
       return (T::zero(), T::zero());
     }
@@ -360,8 +363,8 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     let half = T::from_f64_fast(0.5);
 
     while cursor < period_end {
-      let delta_days = step.min((period_end - cursor).num_days());
-      let next = cursor + chrono::Duration::days(delta_days);
+      let delta_days = step.min(i64::from((period_end - cursor).get_days()));
+      let next = cursor + delta_days.days();
 
       let df_next =
         discount.discount_factor(tau_year_fraction(discount_day_count, valuation_date, next));
@@ -391,11 +394,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
   }
 }
 
-fn tau_year_fraction<T: RealExt>(
-  dcc: DayCountConvention,
-  valuation_date: NaiveDate,
-  target: NaiveDate,
-) -> T {
+fn tau_year_fraction<T: RealExt>(dcc: DayCountConvention, valuation_date: Date, target: Date) -> T {
   if target <= valuation_date {
     T::zero()
   } else {

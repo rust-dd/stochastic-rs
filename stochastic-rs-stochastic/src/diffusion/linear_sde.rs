@@ -1,7 +1,7 @@
 //! Linear SDE with the affine drift `a + bX` and the multiplicative noise `cX`.
 //!
 //! $$
-//! dX_t=(a+bX_t)\,dt+cX_t\,dW_t
+//! dX_t=(a+bX_t)\\,dt+cX_t\\,dW_t
 //! $$
 //!
 
@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Affine drift with multiplicative Brownian noise.
 #[derive(Debug, Clone, Copy)]
 pub struct LinearSde<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept a in `(a + bX_t)dt`.

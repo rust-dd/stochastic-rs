@@ -8,14 +8,23 @@ use crate::OptionType;
 /// not expose, and for every Greek at `tau = 0`, where an expired option has a value only.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Greeks {
+  /// Change in value per unit change in the underlying price.
   pub delta: f64,
+  /// Second derivative of the value with respect to spot.
   pub gamma: f64,
+  /// Sensitivity to a unit change in volatility.
   pub vega: f64,
+  /// Change in value as calendar time advances.
   pub theta: f64,
+  /// Sensitivity to a unit change in the interest rate.
   pub rho: f64,
+  /// Mixed second derivative with respect to spot and volatility.
   pub vanna: f64,
+  /// Time sensitivity of delta.
   pub charm: f64,
+  /// Second derivative of value with respect to volatility.
   pub volga: f64,
+  /// Time sensitivity of vega.
   pub veta: f64,
 }
 

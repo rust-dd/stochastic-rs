@@ -4,6 +4,7 @@
 //!
 //! Reference: Baum et al. (1970), Ann. Math. Statist. 41(1), 164-171, DOI: 10.1214/aoms/1177697196
 //! Reference: Rabiner (1989), Proceedings of the IEEE 77(2), 257-286, DOI: 10.1109/5.18626
+//! Reference: Franczak et al. (2014), IEEE TPAMI 36(6), DOI 10.1109/TPAMI.2013.216
 
 use ndarray::Array1;
 use ndarray::Array2;
@@ -11,12 +12,10 @@ use ndarray::ArrayView1;
 use ndarray::ArrayViewMut1;
 
 use crate::StatsError;
-use crate::input::as_slice_or_copy;
-use crate::input::reject_constant;
-use crate::input::validate;
 use crate::input::validate_view;
 use crate::traits::RealExt;
 
+mod baum_welch;
 mod log_space;
 
 /// `τ = e^{−336}`: with each `a_ij ≥ τ`, so is each predicted mass past the log-space first step;
@@ -26,12 +25,15 @@ const SCALED_PASS_MIN_PROBABILITY: f64 = 1.1941367950549688e-146;
 /// Result of a Baum-Welch training pass.
 #[derive(Debug, Clone)]
 pub struct HmmFit {
-  /// Number of EM iterations actually executed.
+  /// EM updates applied to the model.
   pub iterations: usize,
-  /// Final log-likelihood after the last iteration.
+  /// Log-likelihood of the parameters the model holds on return.
   pub log_likelihood: f64,
-  /// An EM step changed the log-likelihood by less than `tol` within `max_iter` steps.
+  /// Aitken's linear-rate estimate of what EM had left before its last update and the gain of the
+  /// best one-state initial distribution are `tol` or less, no state floored. A plateau can pass.
   pub converged: bool,
+  /// `converged`, `iteration cap reached` or `stopped at the bound of std[i]`.
+  pub message: String,
 }
 
 /// Gaussian-emission HMM with `K` hidden states.
@@ -405,99 +407,6 @@ impl GaussianHmm {
       |t, i, j| alpha[[t, i]] * self.transitions[[i, j]] * emissions[[t + 1, j]] * beta[[t + 1, j]],
     );
     (gamma, xi_sum, log_likelihood)
-  }
-
-  /// Baum–Welch EM, up to `max_iter` steps, until the gain is below `tol`; panics as `new`; `Err`,
-  /// the last full update kept, on fewer than 2, non-finite or constant points, or under/overflow.
-  pub fn baum_welch(
-    &mut self,
-    observations: ArrayView1<f64>,
-    max_iter: usize,
-    tol: f64,
-  ) -> Result<HmmFit, StatsError> {
-    self.assert_parameters();
-    let k = self.n_states();
-    let y = as_slice_or_copy(observations);
-    validate(&y, 2)?;
-    reject_constant(&y, "constant series")?;
-    let n = observations.len();
-    let mean = y.iter().sum::<f64>() / n as f64;
-    // Rabiner (1989), §V.D, eq. (113b): a reestimated variance is held at a floor δ, here 1e-8 of
-    // the observations' sample variance, so that rescaling the data rescales the fit.
-    let variance_floor = 1e-8 * y.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
-    if !(variance_floor > 0.0 && variance_floor.is_finite()) {
-      return Err(StatsError::Numerical {
-        stage: "sample variance",
-      });
-    }
-    let mut prev_ll = f64::NEG_INFINITY;
-    let mut converged = false;
-    let mut iter_done = 0;
-    for it in 0..max_iter {
-      iter_done = it + 1;
-      let (gamma, xi_sum, ll) = if self.in_log_space() {
-        self.log_expectations(observations)
-      } else {
-        self.expectations(observations)
-      };
-      if !ll.is_finite() {
-        return Err(StatsError::Numerical {
-          stage: "forward pass",
-        });
-      }
-      let totals: Array1<f64> = (0..k)
-        .map(|s| (0..n).map(|t| gamma[[t, s]]).sum::<f64>())
-        .collect::<Vec<_>>()
-        .into();
-      let mut emission = Vec::with_capacity(k);
-      for s in 0..k {
-        if totals[s] > 1e-12 {
-          let mu = (0..n).map(|t| gamma[[t, s]] * observations[t]).sum::<f64>() / totals[s];
-          let var = (0..n)
-            .map(|t| gamma[[t, s]] * (observations[t] - mu).powi(2))
-            .sum::<f64>()
-            / totals[s];
-          if !var.is_finite() {
-            return Err(StatsError::Numerical {
-              stage: "emission variance",
-            });
-          }
-          emission.push(Some((mu, var)));
-        } else {
-          emission.push(None);
-        }
-      }
-      for s in 0..k {
-        self.initial[s] = gamma[[0, s]];
-      }
-      // Rabiner's (40b) divides by `Σ_t γ_t(i)`, which (38) makes this row's sum; the row's own sum
-      // keeps it a probability vector (43b) to rounding even where the state's mass is subnormal.
-      for i in 0..k {
-        let row = (0..k).map(|j| xi_sum[[i, j]]).sum::<f64>();
-        if row > 0.0 {
-          for j in 0..k {
-            self.transitions[[i, j]] = xi_sum[[i, j]] / row;
-          }
-        }
-      }
-      for (s, update) in emission.into_iter().enumerate() {
-        if let Some((mu, var)) = update {
-          self.means[s] = mu;
-          self.stds[s] = var.max(variance_floor).sqrt();
-        }
-      }
-      if (ll - prev_ll).abs() < tol {
-        converged = true;
-        prev_ll = ll;
-        break;
-      }
-      prev_ll = ll;
-    }
-    Ok(HmmFit {
-      iterations: iter_done,
-      log_likelihood: prev_ll,
-      converged,
-    })
   }
 }
 

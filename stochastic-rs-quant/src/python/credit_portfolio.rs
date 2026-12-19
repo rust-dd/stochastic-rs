@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -9,8 +9,8 @@ use crate::credit::index::IndexName;
 use crate::credit::tranche::CdoTranche;
 use crate::credit::tranche::PoolName;
 
-fn parse_date(s: &str) -> PyResult<NaiveDate> {
-  NaiveDate::parse_from_str(s, "%Y-%m-%d")
+fn parse_date(s: &str) -> PyResult<Date> {
+  Date::strptime("%Y-%m-%d", s)
     .map_err(|e| PyValueError::new_err(format!("date '{s}' must be YYYY-MM-DD: {e}")))
 }
 
@@ -115,7 +115,6 @@ impl PyCdoTranche {
   /// a `SurvivalCurve`; `payment_times` in years.
   #[new]
   #[pyo3(signature = (pool, attachment, detachment, spread, payment_times, correlation, accrual=1.0, quadrature_nodes=40, loss_buckets=400))]
-  #[allow(clippy::too_many_arguments)]
   fn new(
     pool: Vec<(f64, f64, Bound<'_, PyAny>)>,
     attachment: f64,

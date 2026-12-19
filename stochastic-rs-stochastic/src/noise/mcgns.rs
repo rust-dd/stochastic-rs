@@ -1,7 +1,7 @@
 //! `k` Brownian increment streams correlated by `ρ`'s lower Cholesky factor.
 //!
 //! $$
-//! \Delta W_t = L\,\varepsilon_t\sqrt{\Delta t},\quad
+//! \Delta W_t = L\\,\varepsilon_t\sqrt{\Delta t},\quad
 //! \varepsilon_t\sim\mathcal N(0,I_k),\ LL^\top=\rho
 //! $$
 //!
@@ -25,6 +25,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian increment vectors coupled by a Cholesky factor.
 #[derive(Debug, Clone)]
 pub struct Mcgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation matrix ρ of the `k` streams (`k × k`).

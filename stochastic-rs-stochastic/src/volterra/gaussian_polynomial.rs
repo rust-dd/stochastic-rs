@@ -1,7 +1,7 @@
 //! A volatility that is a polynomial of a Gaussian Volterra process; the price leg is not included.
 //!
 //! $$
-//! X_t = \int_0^t K(t-s)\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
+//! X_t = \int_0^t K(t-s)\\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
 //! $$
 //!
 //! An `ExponentialKernel` makes $X$ the quintic model's exact OU process.
@@ -136,7 +136,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the driving Gaussian process while keeping the volatility polynomial.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;

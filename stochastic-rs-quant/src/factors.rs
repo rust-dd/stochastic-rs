@@ -2,8 +2,8 @@
 //! regression and cointegrated pairs trading.
 //!
 //! $$
-//! \hat\Sigma_{LW} = \alpha\,\bar s\,I + (1-\alpha)\,S,\qquad
-//! \alpha = \min\!\bigl(1,\,b^2 / d^2\bigr).
+//! \hat\Sigma_{LW} = \alpha\\,\bar s\\,I + (1-\alpha)\\,S,\qquad
+//! \alpha = \min\\!\bigl(1,\\,b^2 / d^2\bigr).
 //! $$
 //!
 //! Reference: Ledoit & Wolf (2004), J. Multivariate Anal. 88(2), DOI 10.1016/S0047-259X(03)00096-4

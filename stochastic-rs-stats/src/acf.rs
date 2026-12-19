@@ -3,7 +3,7 @@
 //! $$
 //! \hat\rho_k = \frac{\sum_{t=k}^{n-1} (x_t - \bar x)(x_{t-k} - \bar x)}
 //! {\sum_{t=0}^{n-1} (x_t - \bar x)^2}, \qquad
-//! Q = n(n+2) \sum_{k=1}^{h} \frac{\hat\rho_k^2}{n-k} \overset{H_0}{\sim} \chi^2_{h-\text{fit\_df}}
+//! Q = n(n+2) \sum_{k=1}^{h} \frac{\hat\rho_k^2}{n-k} \overset{H_0}{\sim} \chi^2_{h-\text{fit\\_df}}
 //! $$
 //!
 //! Reference: Box, Jenkins, Reinsel & Ljung (2015), Time Series Analysis, 5th ed., §2.1.4, §3.2.6
@@ -20,13 +20,14 @@ use crate::input::as_slice_or_copy;
 use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate_view;
+use crate::stationarity::common::about_mean;
 use crate::traits::FloatExt;
 
 /// Biased-denominator sample ACF (statsmodels' default), Box–Jenkins §2.1.4; `Err` on at most
 /// `max_lag` points, a non-finite one or a constant series, and panics unless `max_lag >= 1`.
 /// $$
 /// \hat\rho_k = \frac{\sum_{t=k}^{n-1} (x_t - \bar x)(x_{t-k} - \bar x)}
-/// {\sum_{t=0}^{n-1} (x_t - \bar x)^2}, \quad k = 1, \dots, \text{max\_lag}.
+/// {\sum_{t=0}^{n-1} (x_t - \bar x)^2}, \quad k = 1, \dots, \text{max\\_lag}.
 /// $$
 pub fn acf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, StatsError> {
   assert!(
@@ -34,7 +35,9 @@ pub fn acf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, S
     "max_lag must satisfy `max_lag >= 1`, got max_lag = {max_lag:?}"
   );
   validate_view(x, max_lag.saturating_add(1))?;
-  reject_constant(&as_slice_or_copy(x), "constant series")?;
+  let x = as_slice_or_copy(x);
+  reject_constant(&x, "constant series")?;
+  let (x, _) = about_mean(x.into_owned());
   let n = x.len();
 
   let mean = x.iter().copied().sum::<T>() / T::from_usize_(n);
@@ -54,7 +57,7 @@ pub fn acf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, S
 /// $$
 /// \phi_{k,k} = \frac{\hat\rho_k - \sum_{j=1}^{k-1} \phi_{k-1,j}\hat\rho_{k-j}}
 /// {1 - \sum_{j=1}^{k-1} \phi_{k-1,j}\hat\rho_j}, \qquad
-/// \phi_{k,j} = \phi_{k-1,j} - \phi_{k,k}\,\phi_{k-1,k-j} \quad (j = 1,\dots,k-1).
+/// \phi_{k,j} = \phi_{k-1,j} - \phi_{k,k}\\,\phi_{k-1,k-j} \quad (j = 1,\dots,k-1).
 /// $$
 pub fn pacf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, StatsError> {
   let rho = acf(x, max_lag)?;
@@ -117,6 +120,7 @@ pub struct LjungBoxTest {
   pub statistic: f64,
   /// p-value under the chi-square(`df`) asymptotic null (upper-tail survival function).
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the no-autocorrelation null is rejected at `alpha`.
   pub rejects_null: bool,

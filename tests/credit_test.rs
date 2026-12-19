@@ -1,7 +1,7 @@
 //! Credit tests: Merton against closed forms, survival and CDS against hazard-rate identities,
 //! bootstrap repricing to par, the generator's matrix exponential against a 2-state solution.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::Array1;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -18,10 +18,6 @@ use stochastic_rs::quant::credit::TransitionMatrix;
 use stochastic_rs::quant::credit::bootstrap_hazard;
 use stochastic_rs::quant::curves::DiscountCurve;
 use stochastic_rs::quant::curves::InterpolationMethod;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat_discount_curve(rate: f64) -> DiscountCurve<f64> {
   let times = array![0.25_f64, 1.0, 3.0, 5.0, 10.0, 30.0];

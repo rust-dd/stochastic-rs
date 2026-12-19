@@ -89,7 +89,7 @@ pub fn calibrate_ssvi<T: RealExt>(
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
   report
     .fit(params, &market, &model, &LossMetric::ALL, Vec::new())
-    .projected(&["rho", "eta", "gamma"], &before, &after)
+    .projected(&["rho", "eta", "gamma"], (&before, &after), &market)
 }
 
 #[derive(Clone, Debug)]
@@ -132,9 +132,9 @@ impl LeastSquaresProblem for SsviLmProblem {
   ///
   /// $$
   /// \begin{aligned}
-  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\
-  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\
-  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\
+  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\\\
+  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\\\
+  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\\\
   /// \partial_{\gamma} w &= -\partial_{\phi} w \cdot \phi \ln\frac{\theta}{1+\theta}.
   /// \end{aligned}
   /// $$
@@ -158,8 +158,7 @@ impl LeastSquaresProblem for SsviLmProblem {
       let phi = p.phi(theta);
       let log_ratio = (theta / (1.0 + theta)).ln();
 
-      for i in 0..slice.log_moneyness.len() {
-        let k = slice.log_moneyness[i];
+      for &k in &slice.log_moneyness {
         let pk_plus_rho = phi * k + p.rho;
         let r2 = pk_plus_rho * pk_plus_rho + 1.0 - p.rho * p.rho;
         let r = r2.max(1e-30).sqrt();

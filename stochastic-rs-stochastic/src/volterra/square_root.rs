@@ -1,8 +1,8 @@
 //! Volterra Heston variance, rough Heston under the Riemann–Liouville kernel, by full truncation.
 //!
 //! $$
-//! V_t = V_0 + \int_0^t K(t-s)\,\kappa(\theta - V_s)\,ds
-//!           + \int_0^t K(t-s)\,\nu\sqrt{V_s}\,dW_s
+//! V_t = V_0 + \int_0^t K(t-s)\\,\kappa(\theta - V_s)\\,ds
+//!           + \int_0^t K(t-s)\\,\nu\sqrt{V_s}\\,dW_s
 //! $$
 //!
 //! Truncated at $V^+ = \max(V, 0)$ with a floored output: nonnegative always, and biased in law.
@@ -168,7 +168,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the variance shocks while keeping the kernel and time grid.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;

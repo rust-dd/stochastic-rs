@@ -1,8 +1,8 @@
 //! Valuation adjustments (CVA, DVA, FVA) on a simulated or analytic exposure profile:
 //!
 //! $$
-//! \mathrm{CVA} = \mathrm{LGD}\sum_i D(t_i)\,\mathrm{EPE}(t_i)\,\bigl[S(t_{i-1}) - S(t_i)\bigr],\qquad
-//! \mathrm{FVA} = \sum_i D(t_i)\,\bigl[\mathrm{EPE}(t_i) - \mathrm{ENE}(t_i)\bigr]\,s_f\,\Delta t_i
+//! \mathrm{CVA} = \mathrm{LGD}\sum_i D(t_i)\\,\mathrm{EPE}(t_i)\\,\bigl\[S(t_{i-1}) - S(t_i)\bigr\],\qquad
+//! \mathrm{FVA} = \sum_i D(t_i)\\,\bigl\[\mathrm{EPE}(t_i) - \mathrm{ENE}(t_i)\bigr\]\\,s_f\\,\Delta t_i
 //! $$
 //!
 //! EPE, ENE and PFE of an [`ExposureProfile`] against the curves by the end-point rectangle rule.
@@ -16,7 +16,6 @@ use ndarray::ArrayView2;
 use crate::QuantError;
 use crate::credit::survival_curve::SurvivalCurve;
 use crate::curves::DiscountCurve;
-use crate::total_order::ascending;
 use crate::traits::RealExt;
 
 /// Exposure profile on a date grid.
@@ -108,7 +107,7 @@ impl ExposureProfile {
       let mut positive = col.iter().map(|v| v.max(0.0)).collect::<Vec<_>>();
       epe.push(positive.iter().sum::<f64>() / paths);
       ene.push(col.iter().map(|v| (-v).max(0.0)).sum::<f64>() / paths);
-      positive.sort_by(ascending);
+      positive.sort_by(RealExt::nan_last);
       let rank = ((positive.len() - 1) as f64 * quantile).round() as usize;
       pfe.push(positive[rank]);
     }
@@ -123,10 +122,19 @@ impl ExposureProfile {
 
   /// Profile from precomputed (analytic, say) expected exposures; `quantile` is `NaN` and `pfe`
   /// copies `epe`, as an expectation has no PFE level.
+  /// Panics unless both exposure vectors have one entry per date.
   pub fn from_expected(times: Vec<f64>, epe: Vec<f64>, ene: Vec<f64>) -> Self {
     assert!(
-      times.len() == epe.len() && times.len() == ene.len(),
-      "one EPE and ENE per date"
+      times.len() == epe.len(),
+      "epe must satisfy `times.len() == epe.len()`, got times.len() = {}, epe.len() = {}",
+      times.len(),
+      epe.len()
+    );
+    assert!(
+      times.len() == ene.len(),
+      "ene must satisfy `times.len() == ene.len()`, got times.len() = {}, ene.len() = {}",
+      times.len(),
+      ene.len()
     );
     let pfe = epe.clone();
     Self {

@@ -1,8 +1,8 @@
 //! Fouque–Papanicolaou–Sircar slow–fast OU: `X` on the ordinary time scale, `Y` on the fast `1/ε`.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\,dW_t,\quad
-//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\,dZ_t
+//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\\,dW_t,\quad
+//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\\,dZ_t
 //! $$
 //!
 //! As `ε → 0`, `Y` homogenizes to its long-run statistics.
@@ -36,7 +36,7 @@ pub struct FouqueOu2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial value; `None` starts at zero.
   /// Of the slow factor; the fast one starts at `y0`.
   pub x0: Option<T>,
-  /// Initial value Y₀ of the fast factor.
+  /// Initial value Y₀ of the fast factor; `None` starts at zero.
   pub y0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,

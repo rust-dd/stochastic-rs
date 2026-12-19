@@ -1,4 +1,4 @@
-// docs: quant#xva-exposure-profiles-and-cva--dva--fva
+// docs: quant#xva--exposure-profiles-and-cva--dva--fva
 //! Backs the XVA example on the quant catalog page.
 
 use ndarray::Array1;

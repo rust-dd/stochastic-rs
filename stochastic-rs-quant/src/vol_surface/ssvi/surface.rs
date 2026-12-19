@@ -13,11 +13,14 @@ pub struct SsviSurface<T: RealExt> {
 }
 
 impl<T: RealExt> SsviSurface<T> {
+  /// Pairs ATM total variances with maturities. Panics unless `thetas.len() == maturities.len()`.
   pub fn new(params: SsviParams<T>, thetas: Vec<T>, maturities: Vec<T>) -> Self {
-    assert_eq!(
+    assert!(
+      thetas.len() == maturities.len(),
+      "maturities must satisfy `thetas.len() == maturities.len()`, got thetas.len() = {}, \
+       maturities.len() = {}",
       thetas.len(),
-      maturities.len(),
-      "thetas and maturities must have the same length"
+      maturities.len()
     );
     Self {
       params,
@@ -146,7 +149,7 @@ impl<T: RealExt> SsviSurface<T> {
     surface
   }
 
-  /// Derivative $\theta'(T)$ from linear interpolation of the term structure.
+  /// Derivative $\theta\'(T)$ from linear interpolation of the term structure.
   fn interpolate_theta_prime(&self, t: T) -> T {
     let n = self.maturities.len();
     if n < 2 {

@@ -1,6 +1,6 @@
 //! Vanilla interest-rate swaps on a fixed and a floating leg.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::fixed_leg_bpv_annuity;
 use super::types::SwapValuation;
@@ -33,6 +33,7 @@ pub struct VanillaInterestRateSwap<T: RealExt> {
 impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Build a vanilla fixed-versus-floating swap.
   // One argument per term of the swap.
+  /// Panics unless the fixed and floating legs each have at least one accrual period.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     direction: SwaptionDirection,
@@ -47,11 +48,15 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   ) -> Self {
     assert!(
       fixed_schedule.adjusted_dates.len() >= 2,
-      "fixed schedule must contain at least two dates"
+      "fixed_schedule must satisfy `fixed_schedule.adjusted_dates.len() >= 2`, got \
+       fixed_schedule.adjusted_dates.len() = {}",
+      fixed_schedule.adjusted_dates.len()
     );
     assert!(
       float_schedule.adjusted_dates.len() >= 2,
-      "floating schedule must contain at least two dates"
+      "float_schedule must satisfy `float_schedule.adjusted_dates.len() >= 2`, got \
+       float_schedule.adjusted_dates.len() = {}",
+      float_schedule.adjusted_dates.len()
     );
 
     let fixed_leg = Leg::fixed_rate(
@@ -104,10 +109,11 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
     )
   }
 
-  /// Swap valuation summary.
+  /// Swap valuation summary; NaN while a floating coupon that fixed before the valuation date has
+  /// no observed rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> SwapValuation<T> {
@@ -145,7 +151,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -157,7 +163,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Fair fixed rate implied by the current curves.
   pub fn fair_rate(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -169,7 +175,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Absolute basis-point value of the fixed rate.
   pub fn bpv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -181,7 +187,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Signed DV01 with respect to a 1 bp bump in the fixed rate.
   pub fn dv01(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {

@@ -1,6 +1,6 @@
 //! Floating-rate notes: a floating coupon leg plus redemption.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::types::BondPrice;
 use crate::calendar::DayCountConvention;
@@ -9,6 +9,7 @@ use crate::cashflows::CurveProvider;
 use crate::cashflows::FloatingIndex;
 use crate::cashflows::Leg;
 use crate::cashflows::NotionalSchedule;
+use crate::market::FixingHistory;
 use crate::traits::RealExt;
 
 /// Floating-rate note backed by a floating coupon leg plus redemption.
@@ -26,7 +27,7 @@ pub struct FloatingRateBond<T: RealExt> {
 }
 
 impl<T: RealExt> FloatingRateBond<T> {
-  /// Build a floating-rate note from a schedule.
+  /// Panics unless the floating leg has at least one accrual period.
   pub fn new(
     schedule: &crate::calendar::Schedule,
     face_value: T,
@@ -36,7 +37,9 @@ impl<T: RealExt> FloatingRateBond<T> {
   ) -> Self {
     assert!(
       schedule.adjusted_dates.len() >= 2,
-      "bond schedule must contain at least two dates"
+      "schedule must satisfy `schedule.adjusted_dates.len() >= 2`, got \
+       schedule.adjusted_dates.len() = {}",
+      schedule.adjusted_dates.len()
     );
     let maturity = *schedule.adjusted_dates.last().unwrap();
     let leg = Leg::floating_rate(
@@ -57,6 +60,13 @@ impl<T: RealExt> FloatingRateBond<T> {
     }
   }
 
+  /// [`Leg::with_fixings`] on the coupons: a seasoned note is NaN until its running coupon has its
+  /// fixing.
+  pub fn with_fixings(mut self, fixings: &FixingHistory<T>) -> Self {
+    self.leg = self.leg.with_fixings(fixings);
+    self
+  }
+
   /// Borrow the underlying cashflow leg.
   pub fn leg(&self) -> &Leg<T> {
     &self.leg
@@ -65,7 +75,7 @@ impl<T: RealExt> FloatingRateBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -81,7 +91,7 @@ impl<T: RealExt> FloatingRateBond<T> {
   /// Accrued interest under the projected or observed fixing state.
   pub fn accrued_interest(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
     CashflowPricer::new(valuation_date, self.coupon_day_count)

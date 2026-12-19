@@ -1,7 +1,7 @@
 //! Core types for yield curve construction.
 //!
 //! Reference: ISDA 2006 Definitions
-//! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., Springer
+//! Reference: Brigo & Mercurio (2006), 2nd ed., DOI 10.1007/978-3-540-34604-3
 
 use std::fmt::Display;
 
@@ -12,8 +12,8 @@ use crate::traits::RealExt;
 ///
 /// $$
 /// D(t) = \begin{cases}
-/// e^{-r t} & \text{continuous} \\
-/// \frac{1}{1 + r\,t} & \text{simple} \\
+/// e^{-r t} & \text{continuous} \\\\
+/// \frac{1}{1 + r\\,t} & \text{simple} \\\\
 /// \frac{1}{(1 + r/n)^{n t}} & \text{periodic with frequency } n
 /// \end{cases}
 /// $$
@@ -98,35 +98,79 @@ impl Display for InterpolationMethod {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum BootstrapInstrument<T: RealExt> {
-  /// Cash deposit: `(maturity_in_years, rate)`.
-  Deposit { maturity: T, rate: T },
-  /// Forward Rate Agreement: `(start, end, rate)`.
-  Fra { start: T, end: T, rate: T },
+  /// Cash deposit from the curve's origin: `(maturity_in_years, rate)`.
+  Deposit {
+    /// Time from valuation to expiry in years.
+    maturity: T,
+    /// Annualized rate for the quoted accrual period.
+    rate: T,
+  },
+  /// A simple `rate` over `[start, end]`: an FRA, or a deposit from its start date.
+  Fra {
+    /// Start of the accrual interval in years.
+    start: T,
+    /// End of the accrual interval in years.
+    end: T,
+    /// Annualized rate for the quoted accrual period.
+    rate: T,
+  },
   /// Interest rate future: `(start, end, price)`.
   /// Implied rate = 100 - price; convexity adjustment applied during bootstrapping.
   Future {
+    /// Start of the accrual interval in years.
     start: T,
+    /// End of the accrual interval in years.
     end: T,
+    /// Futures quote on a 100-point scale. A price of 95 implies 5% before convexity adjustment.
     price: T,
     /// Rate volatility for convexity adjustment.
     sigma: T,
   },
   /// Par swap: `(maturity, par_rate, payment_frequency)`.
   Swap {
+    /// Time from valuation to expiry in years.
     maturity: T,
+    /// Annualized rate for the quoted accrual period.
     rate: T,
+    /// Interval between consecutive scheduled payments.
     frequency: Frequency,
   },
-  /// Par swap on explicit payment times in years, the last fixed one its maturity. `float_times`
-  /// is read only against an exogenous discount curve, where the floating leg does not telescope.
+  /// Par swap whose legs start at `start`, paying `rate · fixed_accruals[i]` at `fixed_times[i]`;
+  /// `float_times` matter only against an exogenous discount curve, where floating won't telescope.
   SwapWithSchedule {
+    /// Annualized rate for the quoted accrual period.
     rate: T,
+    /// Start of the accrual interval in years.
+    start: T,
+    /// Payment times of the fixed leg in years.
     fixed_times: Vec<T>,
+    /// Accrual fractions paired with the fixed coupon dates.
+    fixed_accruals: Vec<T>,
+    /// Payment times of the floating leg in years.
     float_times: Vec<T>,
   },
 }
 
 impl<T: RealExt> BootstrapInstrument<T> {
+  /// A [`Self::SwapWithSchedule`] from `0` whose coupons accrue the gaps between their times.
+  pub fn swap_on_times(rate: T, fixed_times: Vec<T>, float_times: Vec<T>) -> Self {
+    let fixed_accruals = fixed_times
+      .iter()
+      .scan(T::zero(), |previous, &t| {
+        let accrual = t - *previous;
+        *previous = t;
+        Some(accrual)
+      })
+      .collect();
+    Self::SwapWithSchedule {
+      rate,
+      start: T::zero(),
+      fixed_times,
+      fixed_accruals,
+      float_times,
+    }
+  }
+
   /// The maturity (or end date) of the instrument; NaN for an empty schedule.
   pub fn maturity(&self) -> T {
     match self {
@@ -143,7 +187,9 @@ impl<T: RealExt> BootstrapInstrument<T> {
 /// A single calibrated point on the curve: `(time, discount_factor)`.
 #[derive(Debug, Clone, Copy)]
 pub struct CurvePoint<T: RealExt> {
+  /// Year fraction from the valuation date.
   pub time: T,
+  /// Present value of one unit paid at this time.
   pub discount_factor: T,
 }
 

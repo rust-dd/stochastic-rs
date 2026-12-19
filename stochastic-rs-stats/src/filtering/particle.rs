@@ -1,7 +1,7 @@
 //! Bootstrap (sequential importance resampling) particle filter.
 //!
 //! $$
-//! p(x_t \mid y_{1:t}) \approx \{x_t^{(i)}, w_t^{(i)}\}_{i=1}^N,\qquad
+//! p(x_t \mid y_{1:t}) \approx \\{x_t^{(i)}, w_t^{(i)}\\}_{i=1}^N,\qquad
 //! w_t^{(i)} \propto p(y_t \mid x_t^{(i)})
 //! $$
 //!
@@ -53,11 +53,17 @@ where
   F: Fn(ArrayView1<f64>, &mut SimdRng) -> Array1<f64>,
   G: Fn(ArrayView1<f64>, ArrayView1<f64>) -> f64,
 {
+  /// Current support points of the empirical state distribution.
   pub particles: Array2<f64>,
+  /// Particle importance weights stored in log space.
   pub log_weights: Array1<f64>,
+  /// State evolution rule between observations.
   pub transition: F,
+  /// Log likelihood of an observation conditional on a particle.
   pub log_observation_lik: G,
+  /// Method for drawing the next particle population from the current weights.
   pub resampling: ResamplingScheme,
+  /// Effective sample size threshold for triggering resampling.
   pub effective_threshold: f64,
   rng: SimdRng,
 }
@@ -162,7 +168,7 @@ where
   /// One step on `y_t`: its incremental log-likelihood, whose sum is the particle marginal one
   /// (Kitagawa 1996), [`crate::particle_mle`]'s objective; panics if `transition` resizes a state.
   /// $$
-  /// \log p(y_t \mid y_{1:t-1}) \approx \log \sum_i w_{t-1,i}\,p(y_t \mid x_{t,i})
+  /// \log p(y_t \mid y_{1:t-1}) \approx \log \sum_i w_{t-1,i}\\,p(y_t \mid x_{t,i})
   /// $$
   pub fn step(&mut self, y_t: ArrayView1<f64>) -> f64 {
     let (n, d) = self.particles.dim();

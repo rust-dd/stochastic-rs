@@ -1,4 +1,4 @@
-// docs: copulas#bb1-bb7-two-parameter-tail-asymmetry
+// docs: copulas#bb1--bb7--two-parameter-tail-asymmetry
 //! Backs the BB1 / vine-fitting example on the copulas catalog page.
 
 use stochastic_rs::copulas::bivariate::BivariateFamily;

@@ -63,9 +63,17 @@ macro_rules! fit_class {
         self.inner.iterations
       }
 
+      /// Whether no step along a parameter gains in the likelihood and no limit law fits as well.
       #[getter]
       fn converged(&self) -> bool {
         self.inner.converged
+      }
+
+      /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>`,
+      /// `<name> is not identified` (a limit law fits as well) or `iteration cap reached`.
+      #[getter]
+      fn message(&self) -> &str {
+        &self.inner.message
       }
     }
   };
@@ -85,7 +93,7 @@ fit_class!(
   "SkewTFit",
   crate::distfit::SkewTFit,
   crate::distfit::fit_skew_t,
-  "Hansen skew-t maximum-likelihood fit with location and scale; parameters `mu`, `sigma`, `eta`, `lambda_`.",
+  "Hansen skew-t maximum-likelihood fit for `mu`, `sigma`, `eta` and `lambda_`.",
   [(mu, mu), (sigma, sigma), (eta, eta), (lambda_, lambda)]
 );
 

@@ -19,11 +19,13 @@ use crate::pricing::heston::HestonParams;
 /// Reference: Wang et al. (2018), Sci. China Inf. Sci. 61(4), 042202, DOI 10.1007/s11432-017-9215-8
 #[derive(Clone, Debug, Default)]
 pub struct HestonMleSeed {
+  /// Observed price series used to estimate the starting parameters.
   pub s: Array1<f64>,
   /// NMLE-CEKF filters its own variance and reads only a positive first value as `v0`.
   pub v: Array1<f64>,
   /// Drift of `s`; `None` reads the calibrator's `r`.
   pub r: Option<f64>,
+  /// Estimator used to infer the starting point from the observed series.
   pub method: HestonMleSeedMethod,
   /// Sampling step; `None` is `1 / (n − 1)`, one unit of time over the series.
   pub delta: Option<f64>,
@@ -39,6 +41,7 @@ pub struct HestonCalibrator {
   pub(super) s: f64,
   pub(super) r: f64,
   pub(super) q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None`: the MLE seed when `mle_seed` is set, else the fallback (0.04, 1.5, 0.04, 0.5, −0.5).
   pub start: Option<HestonParams>,
@@ -47,9 +50,11 @@ pub struct HestonCalibrator {
   /// Positive per-quote weights, `None` for unit ones; the builder scales them to unit root mean
   /// square, while a write to this field is used as it stands.
   pub residual_weights: Option<Array1<f64>>,
+  /// Rule used to compute derivatives of calibration residuals.
   pub jacobian_method: HestonJacobianMethod,
   /// Lower σ of the start and of every iterate to Feller's bound `σ² ≤ 2κθ` (off by default).
   pub feller_projection: bool,
+  /// Optional starting point derived from observed paths.
   pub mle_seed: Option<HestonMleSeed>,
 }
 
@@ -71,14 +76,17 @@ impl HestonCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -90,6 +98,7 @@ impl HestonCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -110,6 +119,7 @@ impl HestonCalibrator {
     self
   }
 
+  /// Selects how derivatives of the pricing residuals are computed.
   pub fn with_jacobian_method(mut self, method: HestonJacobianMethod) -> Self {
     self.jacobian_method = method;
     self
@@ -238,7 +248,7 @@ impl crate::traits::Calibrator for HestonCalibrator {
     )?;
     let fit = fit.with_iterations(iterations);
     Ok(match stop {
-      Some(j) => fit.at_bound(NAMES[j]),
+      Some(j) => fit.at_bound(NAMES[j], &fitted.market),
       None => fit,
     })
   }

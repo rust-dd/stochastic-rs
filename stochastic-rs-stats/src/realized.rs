@@ -2,8 +2,8 @@
 //!
 //! $$
 //! RV_t=\sum_{i=1}^{n} r_{t,i}^2,\qquad
-//! BV_t=\frac{\pi}{2}\sum_{i=2}^{n} |r_{t,i-1}|\,|r_{t,i}|,\qquad
-//! K(X)=\gamma_0(X)+\sum_{h=1}^{H} k\!\left(\tfrac{h-1}{H}\right)
+//! BV_t=\frac{\pi}{2}\sum_{i=2}^{n} |r_{t,i-1}|\\,|r_{t,i}|,\qquad
+//! K(X)=\gamma_0(X)+\sum_{h=1}^{H} k\\!\left(\tfrac{h-1}{H}\right)
 //! \bigl(\gamma_h(X)+\gamma_{-h}(X)\bigr).
 //! $$
 //!

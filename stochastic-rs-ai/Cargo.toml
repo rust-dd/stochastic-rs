@@ -39,3 +39,7 @@ rand = { workspace = true }
 stochastic-rs-core = { workspace = true }
 stochastic-rs-distributions = { workspace = true }
 stochastic-rs-quant = { workspace = true, optional = true }
+
+[package.metadata.docs.rs]
+features = ["quant", "viz"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

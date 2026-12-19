@@ -2,11 +2,11 @@
 //!
 //! $$
 //! \begin{aligned}
-//! \frac{dS_t}{S_t} &= \mu\,dt + \sum_{k=1}^{K} \sqrt{V_{k,t}}\,dW^{S}_{k,t}, \\
-//! dV_{k,t} &= \kappa_k(\theta_k - V_{k,t})\,dt + \sigma_k\,\sqrt{V_{k,t}}\,dW^{V}_{k,t},\\
-//! d\langle W^S_k, W^V_k\rangle_t &= \rho_k\,dt,\\
-//! d\langle W^S_j, W^S_k\rangle_t &= 0,\ j \ne k,\\
-//! d\langle W^V_j, W^V_k\rangle_t &= 0,\ j \ne k.
+//! \frac{dS\_t}{S\_t} &= \mu\\,dt + \sum\_{k=1}^{K} \sqrt{V\_{k,t}}\\,dW^{S}\_{k,t}, \\\\
+//! dV\_{k,t} &= \kappa\_k(\theta\_k - V\_{k,t})\\,dt + \sigma\_k\\,\sqrt{V\_{k,t}}\\,dW^{V}\_{k,t},\\\\
+//! d\langle W^S\_k, W^V\_k\rangle\_t &= \rho\_k\\,dt,\\\\
+//! d\langle W^S\_j, W^S\_k\rangle\_t &= 0,\ j \ne k,\\\\
+//! d\langle W^V\_j, W^V\_k\rangle\_t &= 0,\ j \ne k.
 //! \end{aligned}
 //! $$
 //!
@@ -63,7 +63,9 @@ pub struct MultifactorHeston<T: FloatExt, const K: usize, S: SeedExt = Unseeded,
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct MultifactorHestonPaths<T, const K: usize> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Instantaneous variance along the simulated path.
   pub v: [Array1<T>; K],
 }
 

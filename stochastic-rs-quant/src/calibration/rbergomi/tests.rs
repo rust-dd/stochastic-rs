@@ -174,7 +174,19 @@ fn converged_is_a_stop_on_the_fits_own_criterion_and_the_message_names_it() {
   let capped = CalibrationOptions::default().with_max_iterations(1);
   let fit = quick(strict).with_options(capped).calibrate(None).unwrap();
   assert!(!fit.converged, "{:?}", fit.message);
-  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
+  let cap = stochastic_rs_stats::optim::SolverStop::IterationCap.words();
+  assert_eq!(fit.message.as_deref(), Some(cap));
+}
+
+/// A loop no step of which lowers the loss has stalled short of both its criteria.
+#[test]
+fn a_stalled_loop_and_a_capped_one_say_the_fits_shared_words() {
+  use stochastic_rs_stats::optim::SolverStop;
+
+  use super::calibrator::Exit;
+  assert_eq!(Exit::NoDescent.message(), "no numerical progress");
+  assert_eq!(Exit::NoDescent.message(), SolverStop::NoProgress.words());
+  assert_eq!(Exit::Cap.message(), SolverStop::IterationCap.words());
 }
 
 #[test]

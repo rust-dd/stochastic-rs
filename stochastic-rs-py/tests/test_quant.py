@@ -444,7 +444,7 @@ def test_heston_slv_starts_its_heston_fit_from_the_initial_guess():
         outside.calibrate()
 
 
-def test_hscm_reports_an_evaluation_cap_as_no_convergence():
+def test_hscm_reports_a_capped_fit_short_of_its_minimum_as_no_convergence():
     quotes = ((95.0, 0.25, 8.0), (100.0, 0.5, 7.5), (105.0, 1.0, 6.0))
     options = [sr.HscmMarketOption(k, t, price, 0.03) for k, t, price in quotes]
     *_, rmse, converged = sr.HscmCalibrator(100.0, options, max_iter=3).calibrate()
@@ -592,3 +592,9 @@ def test_the_svi_and_ssvi_calibrators_carry_their_fits_stop():
     projected = sr.SsviCalibrator(slices)
     assert not projected.converged() and projected.rmse() > 1e-3
     assert projected.message() == "stopped at the bound of eta"
+
+
+@pytest.mark.parametrize("invalid", ["2023-02-29", "2024-03-20T12:00:00", "2024-03-20 extra"])
+def test_cds_index_rejects_invalid_or_trailing_date_input(invalid):
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        sr.CdsIndex([(1.0, 0.4, 0.02)], 0.01, 1e7, invalid, "2031-06-20")

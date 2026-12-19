@@ -596,9 +596,12 @@ impl<T: FloatExt> EulerSpec<T> {
         theta,
         nu,
         rho,
+        cell_mean,
+        correlation,
+        bridge,
       } => (
         Family::RiemannLiouvilleHeston.code(),
-        pad([mu, kappa, theta, nu, rho]),
+        pad([mu, kappa, theta, nu, rho, cell_mean, correlation, bridge]),
       ),
       EulerSpec::RiemannLiouvilleOu { kappa, mu, nu } => {
         (Family::RiemannLiouvilleOu.code(), pad([kappa, mu, nu]))
@@ -701,6 +704,7 @@ impl<T: FloatExt> EulerSpec<T> {
         w_plus,
         lambda_plus,
         lambda_minus,
+        rem_sd,
       } => (
         Family::TemperedStableSeries.code(),
         pad([
@@ -712,6 +716,7 @@ impl<T: FloatExt> EulerSpec<T> {
           w_plus,
           lambda_plus,
           lambda_minus,
+          rem_sd,
         ]),
       ),
       EulerSpec::VolterraReference => (Family::VolterraReference.code(), pad([])),
@@ -756,6 +761,10 @@ impl<T: FloatExt> EulerSpec<T> {
         twoc,
         ek,
         rho,
+        gcut,
+        cnorm,
+        gamma2,
+        kappa1,
       } => (
         Family::StochasticVolatilityCgmy.code(),
         pad([
@@ -767,6 +776,10 @@ impl<T: FloatExt> EulerSpec<T> {
           twoc,
           ek,
           rho,
+          gcut,
+          cnorm,
+          gamma2,
+          kappa1,
         ]),
       ),
       EulerSpec::WishartTwo {

@@ -43,10 +43,9 @@ repository, not in the crates.io package. The Heston set is indexed by inverse m
 
 ## Requirements
 
-Rust 1.89 or newer. On Apple Silicon (or any aarch64 target with the `fp16` target
-feature) Rust 1.94 or newer: candle 0.11.0 uses the NEON fp16 intrinsics that stabilised
-in 1.94. A candle release that carries
-[huggingface/candle#3845](https://github.com/huggingface/candle/pull/3845) lifts this.
+Use Rust 1.94 or newer on x86-64. Candle 0.11.1 calls `__cpuid_count` outside an
+`unsafe` block, which older compilers reject. The [upstream fix](https://github.com/huggingface/candle/pull/4097)
+is pending release. Other targets, including Apple Silicon, require Rust 1.89 or newer.
 
 ## Usage
 
@@ -71,6 +70,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-ai` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-ai](https://docs.rs/stochastic-rs-ai)
 

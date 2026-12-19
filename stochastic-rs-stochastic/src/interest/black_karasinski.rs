@@ -1,7 +1,7 @@
 //! Black–Karasinski: a Gaussian log-rate, so `r_t = exp(Y_t)` is positive with no boundary policy.
 //!
 //! $$
-//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\,dW_t
+//! d\ln r_t=\bigl(\theta(t)-a\ln r_t\bigr)dt+\sigma\\,dW_t
 //! $$
 //!
 //! Its OU transition freezes `theta` over a step: exact for a constant `theta` at any step size.
@@ -40,8 +40,8 @@ pub struct BlackKarasinski<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub sigma: T,
   /// Number of points sampled along the path.
   pub n: usize,
-  /// Initial short rate r₀, `> 0` so that `ln(r0)` is defined; every later point is an `exp` and
-  /// positive whatever `r0`.
+  /// Initial short rate r₀, `> 0` so that `ln(r0)` is defined; `None` starts at one, not zero.
+  /// Every later point is an `exp`, positive whatever `r0`.
   pub r0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
@@ -108,7 +108,7 @@ impl<T: FloatExt, S: SeedExt, B> BlackKarasinski<T, S, B> {
     require!(r0.is_none_or(|v| v.is_finite()), r0);
   }
 
-  /// Replace `theta`.
+  /// The log-rate drift is `theta(t) - a * ln(r)`, with `theta` frozen over each step.
   pub fn with_theta(mut self, theta: impl Into<Fn1D<T>>) -> Self {
     self.theta = theta.into();
     self

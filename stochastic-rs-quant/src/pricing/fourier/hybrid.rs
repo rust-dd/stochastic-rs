@@ -116,13 +116,13 @@ impl HkdeParams {
 /// rates `η₁`, `η₂` and up probability `p`.
 ///
 /// $$
-/// dS_t = (r-q)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + J_t\,S_t\,dN_t
+/// dS_t = (r-q)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + J_t\\,S_t\\,dN_t
 /// $$
 /// $$
-/// dv_t = \kappa(\theta-v_t)\,dt + \sigma\sqrt{v_t}\,dW_t^v
+/// dv_t = \kappa(\theta-v_t)\\,dt + \sigma\sqrt{v_t}\\,dW_t^v
 /// $$
 ///
-/// Reference: Kirkby, PROJ\_Option\_Pricing\_Matlab
+/// Reference: Kirkby, PROJ, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
 #[derive(Debug, Clone)]
 pub struct HkdeFourier {
   params: HkdeParams,
@@ -143,6 +143,7 @@ impl HkdeFourier {
     Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HkdeParams {
     self.params
   }
@@ -274,11 +275,11 @@ impl SvjParams {
 /// Heston + Merton log-normal jumps:
 ///
 /// $$
-/// dS = (r-q)S\,dt + \sqrt{v}\,S\,dW^S + (e^J - 1)S\,dN_t,
-/// \quad dv = \kappa(\theta - v)\,dt + \sigma\sqrt{v}\,dW^v
+/// dS = (r-q)S\\,dt + \sqrt{v}\\,S\\,dW^S + (e^J - 1)S\\,dN_t,
+/// \quad dv = \kappa(\theta - v)\\,dt + \sigma\sqrt{v}\\,dW^v
 /// $$
 ///
-/// Reference: Bates (1996), "Jumps and Stochastic Volatility"
+/// Reference: Bates (1996), Rev. Financ. Stud. 9(1), 69–107, DOI 10.1093/rfs/9.1.69
 #[derive(Debug, Clone)]
 pub struct BatesFourier {
   params: SvjParams,
@@ -293,8 +294,17 @@ impl BatesFourier {
     Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> SvjParams {
     self.params
+  }
+}
+
+impl SvjParams {
+  /// Log characteristic function of ln(S/F), also for unvalidated calibration trials.
+  pub(crate) fn log_chf(&self, t: f64, xi: Complex64) -> Complex64 {
+    let (c, d) = factor_cd(&self.heston(), t, xi);
+    c + d * self.v0 + t * self.jumps().compensated_jump_exponent(xi)
   }
 
   fn heston(&self) -> HestonParams {
@@ -305,7 +315,7 @@ impl BatesFourier {
       sigma,
       rho,
       ..
-    } = self.params;
+    } = *self;
     HestonParams {
       v0,
       kappa,
@@ -319,23 +329,20 @@ impl BatesFourier {
   fn jumps(&self) -> MertonJdFourier {
     MertonJdFourier {
       sigma: 0.0,
-      lambda: self.params.lambda,
-      mu_j: self.params.mu_j,
-      sigma_j: self.params.sigma_j,
+      lambda: self.lambda,
+      mu_j: self.mu_j,
+      sigma_j: self.sigma_j,
     }
   }
 }
 
 impl FourierModelExt for BatesFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let (c_heston, d_heston) = factor_cd(&self.heston(), t, xi);
-    let jumps = self.jumps();
-    let drift = Complex64::i() * xi * jumps.compensator() * t;
-    (c_heston + d_heston * self.params.v0 + drift + jumps.jump_exponent(xi) * t).exp()
+    self.params.log_chf(t, xi).exp()
   }
 
   /// The Heston factor and the compensated jumps are independent, so their cumulants add.
   fn cumulants(&self, t: f64) -> Cumulants {
-    heston_cumulants(&self.heston(), t).plus(self.jumps().cumulants(t))
+    heston_cumulants(&self.params.heston(), t).plus(self.params.jumps().cumulants(t))
   }
 }

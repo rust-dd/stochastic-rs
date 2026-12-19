@@ -38,14 +38,17 @@ impl HkdeCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -60,6 +63,7 @@ impl HkdeCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

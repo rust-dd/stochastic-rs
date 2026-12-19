@@ -78,7 +78,7 @@ fn integer_orders_match_cephes() {
   }
 }
 
-/// $K_{1/2}(x) = \sqrt{\pi/(2x)}\,e^{-x}$ exactly, and the order symmetry.
+/// $K_{1/2}(x) = \sqrt{\pi/(2x)}\\,e^{-x}$ exactly, and the order symmetry.
 #[test]
 fn half_order_closed_form_and_symmetry() {
   for x in [0.1, 1.0, 3.0, 12.0] {

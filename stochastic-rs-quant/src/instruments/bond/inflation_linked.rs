@@ -1,6 +1,6 @@
 //! Deterministic inflation-linked bonds on projected index ratios.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 
 use super::types::BondPrice;
@@ -34,7 +34,7 @@ pub struct InflationLinkedBond<T: RealExt> {
 }
 
 impl<T: RealExt> InflationLinkedBond<T> {
-  /// Build an inflation-linked bond from projected index ratios for each payment date.
+  /// Panics unless the schedule has at least one period and one projected index ratio per period.
   pub fn new(
     schedule: &Schedule,
     real_face_value: T,
@@ -47,12 +47,12 @@ impl<T: RealExt> InflationLinkedBond<T> {
     let periods = schedule.adjusted_dates.len().saturating_sub(1);
     assert!(
       periods > 0,
-      "bond schedule must contain at least one period"
+      "schedule must satisfy `periods > 0`, got periods = {periods}"
     );
-    assert_eq!(
-      index_ratios.len(),
-      periods,
-      "expected {periods} projected index ratios, got {}",
+    assert!(
+      index_ratios.len() == periods,
+      "index_ratios must satisfy `index_ratios.len() == periods`, got index_ratios.len() = \
+       {}, periods = {periods}",
       index_ratios.len()
     );
 
@@ -101,7 +101,7 @@ impl<T: RealExt> InflationLinkedBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -116,7 +116,7 @@ impl<T: RealExt> InflationLinkedBond<T> {
   }
 
   /// Accrued real coupon interest indexed by the interpolated reference ratio.
-  pub fn accrued_interest(&self, as_of: NaiveDate) -> T {
+  pub fn accrued_interest(&self, as_of: Date) -> T {
     for (idx, period) in self.periods.iter().enumerate() {
       if as_of > period.accrual_start && as_of < period.accrual_end {
         let full_factor = period.accrual_factor;

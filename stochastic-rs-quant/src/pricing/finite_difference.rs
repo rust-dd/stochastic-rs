@@ -15,11 +15,15 @@ use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::VanillaEuropeanCall;
 
+/// Time discretization for the option pricing PDE.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum FiniteDifferenceMethod {
+  /// Advances from known values at the current time level.
   Explicit,
+  /// Solves for all spatial nodes at the next time level.
   Implicit,
+  /// Averages the spatial operator across adjacent time levels.
   #[default]
   CrankNicolson,
 }

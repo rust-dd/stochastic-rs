@@ -4,7 +4,7 @@
 //! Reference: Sanfelici & Toscano (2024), arXiv:2402.00172
 //! Reference: Malliavin & Mancino (2002), Finance and Stochastics 6(1), 49–61
 //! Reference: Malliavin & Mancino (2009), The Annals of Statistics 37(4), 1983–2010
-//! Reference: Mancino & Recchioni (2015)
+//! Reference: Mancino & Recchioni (2015), PLoS ONE 10(9), DOI 10.1371/journal.pone.0139041
 //! Reference: Toscano, Livieri, Mancino & Marmi (2022), arXiv:2112.14529v3
 
 use ndarray::Array1;
@@ -62,8 +62,8 @@ pub struct FmVol<T: RealExt> {
 }
 
 impl<T: RealExt> FmVol<T> {
-  /// An engine on irregularly spaced observations with `N = floor(n/2)`; panics where
-  /// [`Self::try_new`] returns an error.
+  /// Irregular observations with `N = floor(n/2)`. Panics unless [`Self::try_new`] accepts the
+  /// grid, prices and frequency bounds.
   pub fn new(prices: &[T], times: &[T], period: T) -> Self {
     Self::try_new(prices, times, period).unwrap_or_else(|e| panic!("{e}"))
   }
@@ -112,8 +112,8 @@ impl<T: RealExt> FmVol<T> {
     })
   }
 
-  /// An engine with an explicit cutting frequency `N` and `max_freq ≥ n_freq` (spot leverage,
-  /// vol of vol and quarticity need `N + M + L`); panics where [`Self::try_with_freq`] errs.
+  /// Panics unless [`Self::try_with_freq`] accepts the prices, grid and cutoff frequencies. Higher
+  /// moments can require `N + M + L` modes.
   pub fn with_freq(prices: &[T], times: &[T], period: T, n_freq: usize, max_freq: usize) -> Self {
     Self::try_with_freq(prices, times, period, n_freq, max_freq).unwrap_or_else(|e| panic!("{e}"))
   }

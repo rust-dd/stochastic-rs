@@ -2,9 +2,9 @@
 //! copula on `S_i` with `θ_i ≥ θ₀` (sufficient nesting); Clayton needs `θ > 0`, Gumbel `θ ≥ 1`.
 //!
 //! $$
-//! C(u_1, \dots, u_d) = \varphi_{0}^{-1}\!\bigg(
-//! \sum_{j \in L_0} \varphi_0(u_j) \;+\;
-//! \sum_{i=1}^{m} \varphi_0\!\big(C_i(u_{S_i})\big)
+//! C(u_1, \dots, u_d) = \varphi_{0}^{-1}\\!\bigg(
+//! \sum_{j \in L_0} \varphi_0(u_j) \\;+\\;
+//! \sum_{i=1}^{m} \varphi_0\\!\big(C_i(u_{S_i})\big)
 //! \bigg),
 //! $$
 //!

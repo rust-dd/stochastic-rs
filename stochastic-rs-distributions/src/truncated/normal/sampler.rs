@@ -7,17 +7,17 @@ use crate::special::ldexp;
 use crate::special::split_pow2;
 use crate::traits::SimdFloatExt;
 
-/// Which of Robert (1995)'s proposals a one-sided standardised interval $[a, b]$ with $a \ge 0$
+/// Which of Robert (1995)'s proposals a one-sided standardised interval $\[a, b\]$ with $a \ge 0$
 /// takes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum TailProposal {
   /// The translated exponential of rate $\alpha^\*$ (Robert 1995, §2.1, Proposition 2.3).
   Exponential { alpha_star: f64 },
-  /// The uniform on $[a, b]$ reweighted by $e^{(a^2 - z^2)/2}$ (Robert 1995, §2.2).
+  /// The uniform on $\[a, b\]$ reweighted by $e^{(a^2 - z^2)/2}$ (Robert 1995, §2.2).
   Uniform,
 }
 
-/// The standardised one-sided interval $[a, a + w]$, $a \ge 0$, of a tail draw, negated back when
+/// The standardised one-sided interval $\[a, a + w\]$, $a \ge 0$, of a tail draw, negated back when
 /// `mirrored`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct TailSetup {

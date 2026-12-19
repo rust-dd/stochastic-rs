@@ -42,7 +42,9 @@ pub(super) fn check<T: RealExt>(
   }
   match instrument {
     BootstrapInstrument::Deposit { .. } => Ok(()),
-    BootstrapInstrument::Fra { start, end, .. } => starts_before(*start, *end).or_else(bad),
+    BootstrapInstrument::Fra { start, end, .. } => {
+      starts_before(*start, ("end", *end)).or_else(bad)
+    }
     BootstrapInstrument::Future {
       start, end, sigma, ..
     } => {
@@ -51,7 +53,7 @@ pub(super) fn check<T: RealExt>(
           "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
         ));
       }
-      starts_before(*start, *end).or_else(bad)
+      starts_before(*start, ("end", *end)).or_else(bad)
     }
     BootstrapInstrument::Swap {
       maturity,
@@ -66,15 +68,27 @@ pub(super) fn check<T: RealExt>(
       whole_payments(index, *maturity, *frequency).map(|_| ())
     }
     BootstrapInstrument::SwapWithSchedule {
+      start,
       fixed_times,
+      fixed_accruals,
       float_times,
       ..
     } => {
       increasing("fixed_times", fixed_times).or_else(bad)?;
+      starts_before(*start, ("fixed_times[0]", fixed_times[0])).or_else(bad)?;
+      let positive = fixed_accruals
+        .iter()
+        .all(|accrual| accrual.is_finite() && *accrual > T::zero());
+      if fixed_accruals.len() != fixed_times.len() || !positive {
+        return bad(format!(
+          "fixed_accruals must hold one finite positive accrual per fixed time, got {fixed_accruals:?}"
+        ));
+      }
       if !dual_curve {
         return Ok(());
       }
       increasing("float_times", float_times).or_else(bad)?;
+      starts_before(*start, ("float_times[0]", float_times[0])).or_else(bad)?;
       let float_end = float_times.last().copied().unwrap_or_else(T::nan);
       if (float_end - maturity).abs() <= T::from_f64_fast(1e-8) {
         Ok(())
@@ -87,6 +101,14 @@ pub(super) fn check<T: RealExt>(
   }
 }
 
+/// The whole number of `frequency` periods within 0.1 of `maturity · frequency`, at least one.
+fn whole_periods<T: RealExt>(maturity: T, frequency: Frequency) -> Option<usize> {
+  let raw = maturity * T::from_f64_fast(f64::from(frequency.periods_per_year()));
+  let rounded = raw.round();
+  let whole = (raw - rounded).abs() < T::from_f64_fast(0.1) && rounded >= T::one();
+  rounded.to_f64().filter(|_| whole).map(|n| n as usize)
+}
+
 /// A swap's payment count; `InvalidQuote` unless `maturity · frequency` is within 0.1 of a whole
 /// number of payments, at least one.
 pub(super) fn whole_payments<T: RealExt>(
@@ -94,11 +116,7 @@ pub(super) fn whole_payments<T: RealExt>(
   maturity: T,
   frequency: Frequency,
 ) -> Result<usize, QuantError> {
-  let raw = maturity * T::from_f64_fast(f64::from(frequency.periods_per_year()));
-  let rounded = raw.round();
-  let whole = (raw - rounded).abs() < T::from_f64_fast(0.1) && rounded >= T::one();
-  let count = rounded.to_f64().filter(|_| whole).map(|n| n as usize);
-  count.ok_or_else(|| QuantError::InvalidQuote {
+  whole_periods(maturity, frequency).ok_or_else(|| QuantError::InvalidQuote {
     index,
     reason: format!(
       "maturity must satisfy `(maturity * frequency - payments).abs() < 0.1` for a whole number of payments, got maturity = {maturity:?}, frequency = {frequency}"
@@ -106,12 +124,12 @@ pub(super) fn whole_payments<T: RealExt>(
   })
 }
 
-fn starts_before<T: RealExt>(start: T, end: T) -> Result<(), String> {
+fn starts_before<T: RealExt>(start: T, (name, end): (&str, T)) -> Result<(), String> {
   if start >= T::zero() && start < end {
     Ok(())
   } else {
     Err(format!(
-      "start must satisfy `start >= T::zero() && start < end`, got start = {start:?}, end = {end:?}"
+      "start must satisfy `start >= T::zero() && start < {name}`, got start = {start:?}, {name} = {end:?}"
     ))
   }
 }

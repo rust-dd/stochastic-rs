@@ -11,6 +11,7 @@
 use std::convert::Infallible;
 
 use basin::CostFunction;
+use stochastic_rs_distributions::RealExt;
 
 use crate::QuantError;
 use crate::calibration::Calibrated;
@@ -186,10 +187,13 @@ impl ToShortRateModel for Calibrated<HullWhiteParams> {
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's decomposition on `curve`.
 #[derive(Debug, Clone)]
 pub struct HullWhiteSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
   /// Notional used consistently for all quotes.
   pub notional: f64,
+  /// Hull–White parameters used to start the optimizer.
   pub start: HullWhiteParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
@@ -219,6 +223,7 @@ impl<'a> HullWhiteSwaptionCalibrator<'a> {
     }
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -304,8 +309,8 @@ impl CostFunction for HullWhiteCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let a = x[0].abs().max(1e-6);
-    let sigma = x[1].abs().max(1e-6);
+    let a = x[0].abs().max_or_nan(1e-6);
+    let sigma = x[1].abs().max_or_nan(1e-6);
     let (market_prices, model_prices) = self.price_series(a, sigma);
     let loss = weighted_sse(&self.quotes, &market_prices, &model_prices);
     let penalty = self
@@ -344,6 +349,9 @@ pub(crate) fn serialize_curve(curve: &DiscountCurve<f64>) -> CurveSnapshot {
     method: curve.method(),
   }
 }
+
+#[cfg(test)]
+mod cost_tests;
 
 #[cfg(test)]
 mod tests {
@@ -555,16 +563,17 @@ mod tests {
     HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start);
   }
 
+  /// Past its one pillar the curve's factors overflow, so a 2y×3y swap rate is `∞ − ∞`.
   #[test]
   fn a_quote_whose_swap_rate_is_nan_is_refused_as_well() {
     let curve = DiscountCurve::from_zero_rates(
-      Array1::from_vec(vec![1.0, 3.0, 5.0]).view(),
-      Array1::from_vec(vec![0.02, f64::NAN, 0.02]).view(),
+      Array1::from_vec(vec![1.0]).view(),
+      Array1::from_vec(vec![-700.0]).view(),
       InterpolationMethod::LogLinearOnDiscountFactors,
     );
-    let err = validate_swaption_quotes(&quotes(), &curve).unwrap_err();
+    let err = validate_swaption_quotes(&quotes()[1..], &curve).unwrap_err();
     assert!(
-      matches!(&err, QuantError::InvalidQuote { reason, .. } if reason.contains("fair_rate")),
+      matches!(&err, QuantError::InvalidQuote { reason, .. } if reason.contains("fair_rate = NaN")),
       "{err}"
     );
   }

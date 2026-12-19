@@ -24,6 +24,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Heston variance driven by fractional Gaussian noise.
 #[derive(Debug, Clone)]
 pub struct Fheston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent controlling roughness and long-memory.

@@ -2,11 +2,12 @@
 //! [`crate::curves::BootstrapInstrument`], so a quote change needs only a new [`build_curve`].
 //!
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §4
-//! Reference: Hagan & West (2006), "Methods for Constructing a Yield Curve", Wilmott Magazine
+//! Reference: Bianchetti (2010), arXiv:0905.2770, eqs. (5), (43)–(44)
+//! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::handle::Handle;
 use super::quote::Quote;
@@ -21,19 +22,24 @@ use crate::curves::BootstrapSpec;
 use crate::curves::DiscountCurve;
 use crate::curves::InterpolationMethod;
 use crate::curves::bootstrap::bootstrap_numbered;
+use crate::curves::bootstrap::futures_convexity;
 use crate::traits::RealExt;
 
 mod ois;
 
 pub use ois::OisRateHelper;
 
-/// Quote-driven curve input: the current quote and its conventions as a [`BootstrapInstrument`];
-/// `None` for a missing or invalid quote, which the caller skips.
+/// Quote-driven curve input: the current quote and its conventions as a [`BootstrapInstrument`]
+/// whose times sit on the curve's `axis`; `None` for a missing or invalid quote, which is skipped.
 pub trait RateHelper<T: RealExt>: Send + Sync {
-  /// Current maturity (in years from the valuation date).
-  fn maturity(&self, valuation_date: NaiveDate) -> T;
-  /// Convert the wrapped quote into a curve [`BootstrapInstrument`].
-  fn to_instrument(&self, valuation_date: NaiveDate) -> Option<BootstrapInstrument<T>>;
+  /// The pillar's time on `axis` from the valuation date.
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T;
+  /// The wrapped quote as a curve [`BootstrapInstrument`] on `axis`.
+  fn to_instrument(
+    &self,
+    valuation_date: Date,
+    axis: DayCountConvention,
+  ) -> Option<BootstrapInstrument<T>>;
 }
 
 fn read_quote<T: RealExt>(handle: &Handle<dyn Quote<T>>) -> Option<T> {
@@ -43,27 +49,59 @@ fn read_quote<T: RealExt>(handle: &Handle<dyn Quote<T>>) -> Option<T> {
   })
 }
 
-/// Money-market deposit helper.
+/// A simple `rate` accruing `accrual` restated over the `span` it covers on the axis, so the
+/// instrument's discount ratio is the quote's `1 + rate · accrual`.
+fn over_span<T: RealExt>(rate: T, accrual: T, span: T) -> T {
+  rate * accrual / span
+}
+
+/// The simple `rate` over `start..end`, accruing on `day_count`, as the bootstrap's `Fra`.
+fn period<T: RealExt>(
+  rate: T,
+  (start, end): (Date, Date),
+  valuation_date: Date,
+  axis: DayCountConvention,
+  day_count: DayCountConvention,
+) -> BootstrapInstrument<T> {
+  let (t0, t1) = (
+    axis.year_fraction(valuation_date, start),
+    axis.year_fraction(valuation_date, end),
+  );
+  let accrual = day_count.year_fraction(start, end);
+  BootstrapInstrument::Fra {
+    start: t0,
+    end: t1,
+    rate: over_span(rate, accrual, t1 - t0),
+  }
+}
+
+/// Money-market deposit helper: the discount ratio over its period, from `start_date`, is
+/// `1 + rate · accrual`.
 #[derive(Debug, Clone)]
 pub struct DepositRateHelper<T: RealExt> {
   /// Quote handle producing the deposit rate.
   pub rate_quote: Handle<dyn Quote<T>>,
   /// Spot / value date of the deposit.
-  pub start_date: NaiveDate,
+  pub start_date: Date,
   /// End of the deposit, where its bootstrapped pillar sits.
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Day count convention used for the deposit accrual.
   pub day_count: DayCountConvention,
 }
 
 impl<T: RealExt> DepositRateHelper<T> {
-  /// Construct the helper from an observable rate quote and the deposit dates.
+  /// Construct the helper from an observable rate quote and the deposit dates; panics unless
+  /// `start_date < maturity_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
-    start_date: NaiveDate,
-    maturity_date: NaiveDate,
+    start_date: Date,
+    maturity_date: Date,
     day_count: DayCountConvention,
   ) -> Self {
+    assert!(
+      start_date < maturity_date,
+      "start_date must satisfy `start_date < maturity_date`, got start_date = {start_date}, maturity_date = {maturity_date}"
+    );
     Self {
       rate_quote,
       start_date,
@@ -74,18 +112,18 @@ impl<T: RealExt> DepositRateHelper<T> {
 }
 
 impl<T: RealExt> RateHelper<T> for DepositRateHelper<T> {
-  fn maturity(&self, valuation_date: NaiveDate) -> T {
-    self
-      .day_count
-      .year_fraction(valuation_date, self.maturity_date)
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
+    axis.year_fraction(valuation_date, self.maturity_date)
   }
 
-  fn to_instrument(&self, valuation_date: NaiveDate) -> Option<BootstrapInstrument<T>> {
+  fn to_instrument(
+    &self,
+    valuation_date: Date,
+    axis: DayCountConvention,
+  ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    let maturity = self
-      .day_count
-      .year_fraction(valuation_date, self.maturity_date);
-    Some(BootstrapInstrument::Deposit { maturity, rate })
+    let dates = (self.start_date, self.maturity_date);
+    Some(period(rate, dates, valuation_date, axis, self.day_count))
   }
 }
 
@@ -95,21 +133,26 @@ pub struct FraRateHelper<T: RealExt> {
   /// Quote handle producing the FRA rate.
   pub rate_quote: Handle<dyn Quote<T>>,
   /// FRA reference-period start.
-  pub start_date: NaiveDate,
+  pub start_date: Date,
   /// FRA reference-period end.
-  pub end_date: NaiveDate,
-  /// Day count convention used to express the period in years.
+  pub end_date: Date,
+  /// Day count convention of the FRA's accrual.
   pub day_count: DayCountConvention,
 }
 
 impl<T: RealExt> FraRateHelper<T> {
-  /// Construct the helper from an observable FRA rate quote and dates.
+  /// Construct the helper from an observable FRA rate quote and dates; panics unless
+  /// `start_date < end_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     day_count: DayCountConvention,
   ) -> Self {
+    assert!(
+      start_date < end_date,
+      "start_date must satisfy `start_date < end_date`, got start_date = {start_date}, end_date = {end_date}"
+    );
     Self {
       rate_quote,
       start_date,
@@ -120,36 +163,37 @@ impl<T: RealExt> FraRateHelper<T> {
 }
 
 impl<T: RealExt> RateHelper<T> for FraRateHelper<T> {
-  fn maturity(&self, valuation_date: NaiveDate) -> T {
-    self.day_count.year_fraction(valuation_date, self.end_date)
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
+    axis.year_fraction(valuation_date, self.end_date)
   }
 
-  fn to_instrument(&self, valuation_date: NaiveDate) -> Option<BootstrapInstrument<T>> {
+  fn to_instrument(
+    &self,
+    valuation_date: Date,
+    axis: DayCountConvention,
+  ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    let start = self
-      .day_count
-      .year_fraction(valuation_date, self.start_date);
-    let end = self.day_count.year_fraction(valuation_date, self.end_date);
-    Some(BootstrapInstrument::Fra { start, end, rate })
+    let dates = (self.start_date, self.end_date);
+    Some(period(rate, dates, valuation_date, axis, self.day_count))
   }
 }
 
-/// Fixed-vs-float swap helper: a uniform `δ = 1 / frequency` schedule from [`Self::new`], or
-/// calendar-adjusted accruals priced one by one after [`Self::with_calendar`].
+/// Fixed-vs-float swap helper from `settlement_date`: its fixed leg pays on its schedule's dates,
+/// accruing on `day_count`, and on one curve its floating leg telescopes to `D(t_s) − D(t_n)`.
 #[derive(Debug, Clone)]
 pub struct SwapRateHelper<T: RealExt> {
   /// Quote handle producing the par swap rate.
   pub rate_quote: Handle<dyn Quote<T>>,
-  /// Settlement date of the swap.
-  pub settlement_date: NaiveDate,
+  /// Settlement date, where both legs start, adjusted with the payments under a calendar.
+  pub settlement_date: Date,
   /// Maturity date of the swap.
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
   /// Fixed-leg payment frequency.
   pub fixed_frequency: Frequency,
-  /// Day-count convention used to express the maturity in years.
+  /// Day count of the fixed leg's accruals.
   pub day_count: DayCountConvention,
-  /// Calendar for the business-day-adjusted payment schedule; `None` keeps the uniform
-  /// [`BootstrapInstrument::Swap`] path.
+  /// Calendar for the business-day-adjusted payment schedule; `None` pays on the unadjusted
+  /// dates.
   pub calendar: Option<SharedCalendar>,
   /// Business day convention of each generated payment date, read only when
   /// [`calendar`](Self::calendar) is `Some`.
@@ -157,15 +201,19 @@ pub struct SwapRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> SwapRateHelper<T> {
-  /// A helper on the uniform [`BootstrapInstrument::Swap`] path; [`Self::with_calendar`] switches
-  /// it to an explicit schedule.
+  /// A helper paying on the unadjusted schedule, [`Self::with_calendar`] adjusting its dates;
+  /// panics unless `settlement_date < maturity_date`.
   pub fn new(
     rate_quote: Handle<dyn Quote<T>>,
-    settlement_date: NaiveDate,
-    maturity_date: NaiveDate,
+    settlement_date: Date,
+    maturity_date: Date,
     fixed_frequency: Frequency,
     day_count: DayCountConvention,
   ) -> Self {
+    assert!(
+      settlement_date < maturity_date,
+      "settlement_date must satisfy `settlement_date < maturity_date`, got settlement_date = {settlement_date}, maturity_date = {maturity_date}"
+    );
     Self {
       rate_quote,
       settlement_date,
@@ -177,8 +225,8 @@ impl<T: RealExt> SwapRateHelper<T> {
     }
   }
 
-  /// Switches to an explicit [`Schedule`](crate::calendar::Schedule) (backward generation,
-  /// `ShortFirst` stub) routed through [`BootstrapInstrument::SwapWithSchedule`].
+  /// Adjusts every schedule date, the settlement too, on `calendar` by `convention`; a backward one
+  /// such as `Preceding` can move a settlement on the valuation date before it, an `InvalidQuote`.
   pub fn with_calendar(
     mut self,
     calendar: SharedCalendar,
@@ -189,9 +237,9 @@ impl<T: RealExt> SwapRateHelper<T> {
     self
   }
 
-  /// Fixed-leg payment dates from `settlement_date` to `maturity_date` at `fixed_frequency`,
-  /// business-day-adjusted when a calendar is set and the raw uniform dates otherwise.
-  pub fn built_schedule(&self) -> Vec<NaiveDate> {
+  /// The settlement and the fixed-leg payment dates, generated backward from `maturity_date` with a
+  /// short first stub, business-day-adjusted when a calendar is set.
+  pub fn built_schedule(&self) -> Vec<Date> {
     let mut builder = ScheduleBuilder::new(self.settlement_date, self.maturity_date)
       .frequency(self.fixed_frequency);
     if let Some(cal) = &self.calendar {
@@ -208,55 +256,73 @@ impl<T: RealExt> SwapRateHelper<T> {
     }
   }
 
-  /// Year fraction of each fixed-leg payment from [`settlement_date`](Self::settlement_date);
-  /// the leading settlement entry is skipped, so there is one entry per payment.
+  /// Year fraction on `day_count` of each fixed-leg payment from the adjusted settlement date,
+  /// where both legs start.
   pub fn payment_times(&self) -> Vec<T> {
     let dates = self.built_schedule();
     dates
-      .iter()
-      .skip(1)
-      .map(|&d| self.day_count.year_fraction(self.settlement_date, d))
-      .collect()
+      .split_first()
+      .map_or_else(Vec::new, |(&start, payments)| {
+        payments
+          .iter()
+          .map(|&date| self.day_count.year_fraction(start, date))
+          .collect()
+      })
   }
 }
 
 impl<T: RealExt> RateHelper<T> for SwapRateHelper<T> {
-  fn maturity(&self, valuation_date: NaiveDate) -> T {
-    self
-      .day_count
-      .year_fraction(valuation_date, self.maturity_date)
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
+    let last = self.built_schedule().last().copied();
+    last.map_or_else(T::nan, |date| axis.year_fraction(valuation_date, date))
   }
 
-  fn to_instrument(&self, valuation_date: NaiveDate) -> Option<BootstrapInstrument<T>> {
+  fn to_instrument(
+    &self,
+    valuation_date: Date,
+    axis: DayCountConvention,
+  ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    if self.calendar.is_some() {
-      // Year fractions run from `valuation_date`, the bootstrap origin, not from
-      // `settlement_date`.
-      let dates = self.built_schedule();
-      let fixed_times: Vec<T> = dates
-        .iter()
-        .skip(1)
-        .map(|&d| self.day_count.year_fraction(valuation_date, d))
-        .collect();
-      if fixed_times.is_empty() {
-        return None;
-      }
-      Some(BootstrapInstrument::SwapWithSchedule {
-        rate,
-        fixed_times,
-        float_times: Vec::new(),
-      })
-    } else {
-      let maturity = self
-        .day_count
-        .year_fraction(valuation_date, self.maturity_date);
-      Some(BootstrapInstrument::Swap {
-        maturity,
-        rate,
-        frequency: self.fixed_frequency,
-      })
-    }
+    let dates = self.built_schedule();
+    let (&start, payments) = dates.split_first()?;
+    fixed_leg(
+      rate,
+      (start, payments),
+      valuation_date,
+      axis,
+      self.day_count,
+    )
   }
+}
+
+/// The par swap whose legs start at `start` and whose fixed leg pays on `payments`, each at its
+/// time on `axis` and accruing on `day_count`; `None` once its last payment is past.
+fn fixed_leg<T: RealExt>(
+  rate: T,
+  (start, payments): (Date, &[Date]),
+  valuation_date: Date,
+  axis: DayCountConvention,
+  day_count: DayCountConvention,
+) -> Option<BootstrapInstrument<T>> {
+  if payments.last().is_none_or(|&last| last <= valuation_date) {
+    return None;
+  }
+  let mut previous = start;
+  let (fixed_times, fixed_accruals) = payments
+    .iter()
+    .map(|&date| {
+      let accrual = day_count.year_fraction::<T>(previous, date);
+      previous = date;
+      (axis.year_fraction::<T>(valuation_date, date), accrual)
+    })
+    .unzip();
+  Some(BootstrapInstrument::SwapWithSchedule {
+    rate,
+    start: axis.year_fraction(valuation_date, start),
+    fixed_times,
+    fixed_accruals,
+    float_times: Vec::new(),
+  })
 }
 
 /// Interest-rate futures helper with convexity adjustment.
@@ -265,10 +331,10 @@ pub struct FuturesRateHelper<T: RealExt> {
   /// Quote handle producing the futures price (100 - rate, in percent points).
   pub price_quote: Handle<dyn Quote<T>>,
   /// First fixing date of the underlying period.
-  pub start_date: NaiveDate,
+  pub start_date: Date,
   /// End date of the underlying period.
-  pub end_date: NaiveDate,
-  /// Day-count used to compute the tenor.
+  pub end_date: Date,
+  /// Day count of the underlying rate's accrual.
   pub day_count: DayCountConvention,
   /// Rate volatility used for the convexity adjustment
   /// $\tfrac12\sigma^2 T_1 T_2$ following Hull (2017), §6.4.
@@ -276,15 +342,19 @@ pub struct FuturesRateHelper<T: RealExt> {
 }
 
 impl<T: RealExt> FuturesRateHelper<T> {
-  /// Construct the helper from an observable futures price quote, dates, and
-  /// rate volatility for the convexity adjustment.
+  /// Construct the helper from an observable futures price quote, dates, and rate volatility for
+  /// the convexity adjustment; panics unless `start_date < end_date`.
   pub fn new(
     price_quote: Handle<dyn Quote<T>>,
-    start_date: NaiveDate,
-    end_date: NaiveDate,
+    start_date: Date,
+    end_date: Date,
     day_count: DayCountConvention,
     sigma: T,
   ) -> Self {
+    assert!(
+      start_date < end_date,
+      "start_date must satisfy `start_date < end_date`, got start_date = {start_date}, end_date = {end_date}"
+    );
     Self {
       price_quote,
       start_date,
@@ -296,36 +366,49 @@ impl<T: RealExt> FuturesRateHelper<T> {
 }
 
 impl<T: RealExt> RateHelper<T> for FuturesRateHelper<T> {
-  fn maturity(&self, valuation_date: NaiveDate) -> T {
-    self.day_count.year_fraction(valuation_date, self.end_date)
+  fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
+    axis.year_fraction(valuation_date, self.end_date)
   }
 
-  fn to_instrument(&self, valuation_date: NaiveDate) -> Option<BootstrapInstrument<T>> {
+  /// The price restated so that the convexity-adjusted rate accrues over the axis' span what it
+  /// accrues on `day_count`.
+  fn to_instrument(
+    &self,
+    valuation_date: Date,
+    axis: DayCountConvention,
+  ) -> Option<BootstrapInstrument<T>> {
     let price = read_quote(&self.price_quote)?;
-    let start = self
-      .day_count
-      .year_fraction(valuation_date, self.start_date);
-    let end = self.day_count.year_fraction(valuation_date, self.end_date);
+    let start = axis.year_fraction(valuation_date, self.start_date);
+    let end = axis.year_fraction(valuation_date, self.end_date);
+    let accrual = self.day_count.year_fraction(self.start_date, self.end_date);
+    let hundred = T::from_f64_fast(100.0);
+    let convexity = futures_convexity(self.sigma, start, end);
+    let forward = over_span(
+      (hundred - price) / hundred - convexity,
+      accrual,
+      end - start,
+    );
     Some(BootstrapInstrument::Future {
       start,
       end,
-      price,
+      price: hundred * (T::one() - forward - convexity),
       sigma: self.sigma,
     })
   }
 }
 
-/// [`bootstrap()`](fn@crate::curves::bootstrap) over the quoted helpers, skipping the rest; its
-/// errors name each quote by the helper's own index.
+/// [`bootstrap()`](fn@crate::curves::bootstrap) over the quoted helpers, every time on `axis`, the
+/// day count a pricer then reads the curve with; its errors name each quote by its helper's index.
 pub fn build_curve<T: RealExt>(
   helpers: &[&dyn RateHelper<T>],
-  valuation_date: NaiveDate,
+  valuation_date: Date,
+  axis: DayCountConvention,
   method: InterpolationMethod,
 ) -> Result<DiscountCurve<T>, QuantError> {
   let (origin, instruments): (Vec<usize>, Vec<BootstrapInstrument<T>>) = helpers
     .iter()
     .enumerate()
-    .filter_map(|(index, helper)| Some((index, helper.to_instrument(valuation_date)?)))
+    .filter_map(|(index, helper)| Some((index, helper.to_instrument(valuation_date, axis)?)))
     .unzip();
   bootstrap_numbered(BootstrapSpec::new(&instruments, method), Some(&origin))
 }
@@ -334,23 +417,19 @@ pub fn build_curve<T: RealExt>(
 mod tests {
   use std::sync::Arc;
 
+  use jiff::ToSpan;
+
   use super::*;
   use crate::market::quote::SimpleQuote;
 
   /// `base` shifted by `months`, on the first of the month.
-  fn months_later(base: NaiveDate, months: i32) -> NaiveDate {
-    let total = base.year() * 12 + (base.month0() as i32) + months;
-    let year = total.div_euclid(12);
-    let month = (total.rem_euclid(12) + 1) as u32;
-    NaiveDate::from_ymd_opt(year, month, 1)
-      .expect("test-helper: derived (year, month, 1) must be a valid date")
+  fn months_later(base: Date, months: i32) -> Date {
+    base.first_of_month() + months.months()
   }
-
-  use chrono::Datelike;
 
   #[test]
   fn build_curve_matches_direct_bootstrap() {
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).expect("2025-01-01 is a valid date literal");
+    let val_date = Date::constant(2025, 1, 1);
     let d3m = months_later(val_date, 3);
     let d6m = months_later(val_date, 6);
     let d2y = months_later(val_date, 24);
@@ -375,7 +454,9 @@ mod tests {
     );
 
     let helpers: Vec<&dyn RateHelper<f64>> = vec![&dep, &fra, &swap];
-    let curve = build_curve(&helpers, val_date, InterpolationMethod::LinearOnZeroRates).unwrap();
+    let axis = DayCountConvention::Actual365Fixed;
+    let method = InterpolationMethod::LinearOnZeroRates;
+    let curve = build_curve(&helpers, val_date, axis, method).unwrap();
     assert_eq!(curve.len(), 3);
     let df_short = curve.discount_factor(0.25);
     let df_long = curve.discount_factor(2.0);
@@ -385,30 +466,31 @@ mod tests {
 
   #[test]
   fn helper_reflects_updated_quote() {
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).expect("2025-01-01 is a valid date literal");
+    let val_date = Date::constant(2025, 1, 1);
     let q = Arc::new(SimpleQuote::<f64>::new(0.02));
     let handle: Handle<dyn Quote<f64>> = Handle::new(Arc::clone(&q) as Arc<dyn Quote<f64>>);
     let helper = DepositRateHelper::new(
       handle,
       val_date,
-      NaiveDate::from_ymd_opt(2025, 4, 1).expect("2025-04-01 is a valid date literal"),
+      Date::constant(2025, 4, 1),
       DayCountConvention::Actual360,
     );
-    match helper.to_instrument(val_date).unwrap() {
-      BootstrapInstrument::Deposit { rate, .. } => assert!((rate - 0.02).abs() < 1e-12),
-      _ => panic!("expected deposit"),
+    let axis = DayCountConvention::Actual360;
+    match helper.to_instrument(val_date, axis).unwrap() {
+      BootstrapInstrument::Fra { rate, .. } => assert!((rate - 0.02).abs() < 1e-12),
+      _ => panic!("expected the deposit's period"),
     }
     q.set_value(0.035);
-    match helper.to_instrument(val_date).unwrap() {
-      BootstrapInstrument::Deposit { rate, .. } => assert!((rate - 0.035).abs() < 1e-12),
-      _ => panic!("expected deposit"),
+    match helper.to_instrument(val_date, axis).unwrap() {
+      BootstrapInstrument::Fra { rate, .. } => assert!((rate - 0.035).abs() < 1e-12),
+      _ => panic!("expected the deposit's period"),
     }
   }
 
+  /// Without a calendar the fixed leg pays on the raw dates: times on the axis, 30/360 accruals.
   #[test]
-  fn swap_rate_helper_uniform_path_is_legacy_swap() {
-    // Without a calendar, `new()` yields the uniform-frequency `BootstrapInstrument::Swap` variant.
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).expect("2025-01-01 valid");
+  fn a_swap_helper_pays_on_its_unadjusted_dates() {
+    let val_date = Date::constant(2025, 1, 1);
     let mat = months_later(val_date, 24);
     let q = Arc::new(SimpleQuote::<f64>::new(0.04));
     let handle: Handle<dyn Quote<f64>> = Handle::new(Arc::clone(&q) as Arc<dyn Quote<f64>>);
@@ -417,17 +499,26 @@ mod tests {
       val_date,
       mat,
       Frequency::SemiAnnual,
-      DayCountConvention::Actual365Fixed,
+      DayCountConvention::Thirty360,
     );
-    match helper.to_instrument(val_date).unwrap() {
-      BootstrapInstrument::Swap {
-        rate, frequency, ..
+    let axis = DayCountConvention::Actual365Fixed;
+    match helper.to_instrument(val_date, axis).unwrap() {
+      BootstrapInstrument::SwapWithSchedule {
+        rate,
+        fixed_times,
+        fixed_accruals,
+        ..
       } => {
-        assert!((rate - 0.04).abs() < 1e-12);
-        assert_eq!(frequency, Frequency::SemiAnnual);
+        assert_eq!(rate, 0.04);
+        assert_eq!(
+          fixed_times,
+          [181.0, 365.0, 546.0, 730.0].map(|days| days / 365.0)
+        );
+        assert_eq!(fixed_accruals, [0.5; 4]);
       }
-      other => panic!("expected uniform BootstrapInstrument::Swap, got {other:?}"),
+      other => panic!("expected SwapWithSchedule, got {other:?}"),
     }
+    assert_eq!(helper.maturity(val_date, axis), 2.0);
   }
 
   #[test]
@@ -436,9 +527,7 @@ mod tests {
     use crate::calendar::Calendar;
     use crate::calendar::HolidayCalendar;
 
-    // TARGET with ModifiedFollowing rolls the 1 January payment, so the schedule is non-uniform
-    // and must route through `SwapWithSchedule`.
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).expect("2025-01-01 valid");
+    let val_date = Date::constant(2025, 1, 1);
     let mat = months_later(val_date, 24);
     let q = Arc::new(SimpleQuote::<f64>::new(0.04));
     let handle: Handle<dyn Quote<f64>> = Handle::new(Arc::clone(&q) as Arc<dyn Quote<f64>>);
@@ -454,20 +543,27 @@ mod tests {
       BusinessDayConvention::ModifiedFollowing,
     );
 
-    // Calendar-aware payment_times must be strictly increasing and >= the
-    // raw uniform 6m grid (because of MF rollover on holidays).
-    let times: Vec<f64> = helper.payment_times();
+    // TARGET rolls the 1 January settlement to the 2nd: the legs and the payment times start there.
+    let times = helper.payment_times();
     assert_eq!(times.len(), 4, "semi-annual 2y → 4 fixed-leg payments");
+    assert_eq!(times[0], 180.0 / 365.0);
     for w in times.windows(2) {
       assert!(w[0] < w[1], "payment_times must be strictly increasing");
     }
 
-    match helper.to_instrument(val_date).unwrap() {
+    match helper
+      .to_instrument(val_date, DayCountConvention::Actual365Fixed)
+      .unwrap()
+    {
       BootstrapInstrument::SwapWithSchedule {
-        rate, fixed_times, ..
+        rate,
+        fixed_times,
+        fixed_accruals,
+        ..
       } => {
         assert!((rate - 0.04).abs() < 1e-12);
         assert_eq!(fixed_times.len(), 4);
+        assert_eq!(fixed_accruals[0], times[0]);
       }
       other => panic!("expected SwapWithSchedule, got {other:?}"),
     }

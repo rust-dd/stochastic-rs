@@ -1,7 +1,7 @@
 //! Radial OU: the norm of a multivariate OU, with `κ` absorbing the dimension's constant.
 //!
 //! $$
-//! dX_t=\left(\frac{\kappa}{X_t}-X_t\right)dt+\sigma\,dW_t
+//! dX_t=\left(\frac{\kappa}{X_t}-X_t\right)dt+\sigma\\,dW_t
 //! $$
 //!
 //! Reference: Göing-Jaeschke & Yor (2003), Bernoulli 9(2), 313–349, DOI 10.3150/bj/1068128980
@@ -21,6 +21,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Radial Ornstein–Uhlenbeck dynamics on the nonnegative half-line.
 #[derive(Debug, Clone)]
 pub struct RadialOu<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Coefficient κ of the drift `κ/X_t − X_t`: it repels `X` from 0 while the `−X_t` term pulls

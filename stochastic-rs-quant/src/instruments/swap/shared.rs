@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::calendar::DayCountConvention;
 use crate::cashflows::Cashflow;
@@ -8,7 +8,7 @@ use crate::traits::RealExt;
 
 pub(crate) fn fixed_leg_bpv_annuity<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
 ) -> T {
@@ -28,7 +28,7 @@ pub(crate) fn fixed_leg_bpv_annuity<T: RealExt>(
 
 pub(crate) fn floating_leg_spread_annuity<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
 ) -> T {

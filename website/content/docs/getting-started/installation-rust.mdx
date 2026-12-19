@@ -7,7 +7,7 @@ since: 2.0.0
 status: stable
 ---
 
-The Rust crates require Rust 1.89 or newer; on Apple Silicon the `ai` feature needs Rust 1.94 or newer (see the [feature flags](/docs/concepts/feature-flags#common-gotchas)).
+Use Rust 1.89 or newer. If you build `stochastic-rs-ai` or enable the [`ai` feature](/docs/concepts/feature-flags#common-gotchas) on x86-64, use Rust 1.94 or newer.
 
 ## Umbrella crate (everything)
 
@@ -54,7 +54,7 @@ The default build links no GPU, no BLAS and no Python. The optional features are
 
 ## Public dependencies
 
-The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `chrono` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
+The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
 
 ## SIMD support
 

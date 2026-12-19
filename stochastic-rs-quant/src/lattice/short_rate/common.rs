@@ -19,8 +19,8 @@ pub(super) struct OrnsteinUhlenbeckFactor<T: RealExt> {
 /// Each level on the state's exact mean, each branch on the nearest node: no branch below 1/24.
 ///
 /// $$
-/// M = x\,e^{-a\Delta t},\quad V = \sigma^2\,\frac{1-e^{-2a\Delta t}}{2a},\quad
-/// \Delta x = \sqrt{3V},\quad k = \operatorname{round}(M/\Delta x),\quad \eta = M - k\,\Delta x
+/// M = x\\,e^{-a\Delta t},\quad V = \sigma^2\\,\frac{1-e^{-2a\Delta t}}{2a},\quad
+/// \Delta x = \sqrt{3V},\quad k = \operatorname{round}(M/\Delta x),\quad \eta = M - k\\,\Delta x
 /// $$
 /// $$
 /// p_u = \frac16 + \frac{\eta^2}{6V} + \frac{\eta}{2\sqrt{3V}},\qquad

@@ -2,7 +2,7 @@
 //! and Clayton's lower.
 //!
 //! $$
-//! C_{\theta,\delta}(u,v)=1-\Bigl(1-\bigl[(1-\bar u^\theta)^{-\delta}+(1-\bar v^\theta)^{-\delta}-1\bigr]^{-1/\delta}
+//! C_{\theta,\delta}(u,v)=1-\Bigl(1-\bigl\[(1-\bar u^\theta)^{-\delta}+(1-\bar v^\theta)^{-\delta}-1\bigr\]^{-1/\delta}
 //! \Bigr)^{1/\theta},\qquad \bar u=1-u,\ \theta\ge1,\ \delta>0
 //! $$
 //!
@@ -16,7 +16,7 @@
 //!
 //! $$
 //! c=(1-T)^{1/\theta-2}s^{-1/\delta-2}(ab)^{-\delta-1}(\bar u\bar v)^{\theta-1}
-//! \bigl[\theta(\delta+1)-(\theta\delta+1)T\bigr].
+//! \bigl\[\theta(\delta+1)-(\theta\delta+1)T\bigr\].
 //! $$
 //!
 //! Reference: Joe, H. (1997), Chapman & Hall, §5.2, DOI 10.1201/b13150.
@@ -107,6 +107,7 @@ fn ln_phi(z: f64, ln_z: f64) -> f64 {
 /// below `2⁷` their rounding stays under `2⁻⁴²` relative.
 const EXPANDED_LIMIT: f64 = 128.0;
 
+/// Joe–Clayton family with separate control of the two tails.
 #[derive(Debug, Clone)]
 pub struct Bb7 {
   theta: Option<f64>,
@@ -137,6 +138,7 @@ impl Bb7 {
     Self::try_new(unfitted.theta_from_tau(tau)?, delta)
   }
 
+  /// Second generator parameter controlling tail dependence.
   pub fn delta(&self) -> f64 {
     self.delta
   }

@@ -2,7 +2,7 @@
 //!
 //! Reference: Hagan & West (2006), Applied Mathematical Finance 13(2), 89–129
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::CurveProvider;
 use super::coupon::Cashflow;
@@ -25,14 +25,14 @@ pub struct CashflowSummary<T: RealExt> {
 #[derive(Debug, Clone)]
 pub struct CashflowPricer {
   /// Curve time zero; a cash flow paid before it is worth nothing.
-  pub valuation_date: NaiveDate,
+  pub valuation_date: Date,
   /// Day count convention used to convert payment dates to curve times.
   pub discount_day_count: DayCountConvention,
 }
 
 impl CashflowPricer {
   /// Construct a cashflow pricer.
-  pub fn new(valuation_date: NaiveDate, discount_day_count: DayCountConvention) -> Self {
+  pub fn new(valuation_date: Date, discount_day_count: DayCountConvention) -> Self {
     Self {
       valuation_date,
       discount_day_count,
@@ -53,7 +53,7 @@ impl CashflowPricer {
       .discount_day_count
       .year_fraction(self.valuation_date, payment_date);
     let df = curves.discount_curve().discount_factor(tau);
-    df * cashflow.amount(curves, self.valuation_date)
+    df * cashflow.amount(curves, self.valuation_date, self.discount_day_count)
   }
 
   /// Sum the discounted NPV of every cashflow in a leg.
@@ -74,7 +74,10 @@ impl CashflowPricer {
     leg
       .cashflows()
       .iter()
-      .map(|cashflow| cashflow.accrued_interest(curves, self.valuation_date, self.valuation_date))
+      .map(|cashflow| {
+        let (date, axis) = (self.valuation_date, self.discount_day_count);
+        cashflow.accrued_interest(curves, date, axis, date)
+      })
       .fold(T::zero(), |acc, value| acc + value)
   }
 

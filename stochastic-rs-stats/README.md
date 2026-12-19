@@ -15,8 +15,8 @@ workspace. Every estimator is anchored to a published paper.
   variogram and Higuchi fractal dimension; `Whittle::fit` for the roughness
   of volatility from realized variance.
 - **Maximum likelihood** — 1-D diffusions with six transition-density
-  approximations, plus QMLE, GMM for CIR, Heston MLE, particle MLE and a
-  non-linear-marginal CEKF for Heston.
+  approximations, plus QMLE, GMM for CIR, Heston MLE, particle MLE and an
+  NMLE with a consistent EKF (NMLE-CEKF) for Heston.
 - **Realised measures** — realised variance, bipower variation, two-scale
   and pre-averaging estimators, realised kernels with BNHLS bandwidth, HAR.
 - **Stationarity** — ADF, KPSS, Phillips-Perron, ERS-DFGLS,
@@ -74,6 +74,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-stats` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-stats](https://docs.rs/stochastic-rs-stats)
 

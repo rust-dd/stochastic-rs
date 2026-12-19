@@ -1,7 +1,7 @@
 //! Interpolation methods for yield curve construction.
 //!
 //! Reference: Hagan & West (2006), Applied Mathematical Finance 13(2), 89–129
-//! Reference: Hagan & West (2006), "Methods for Constructing a Yield Curve", Wilmott Magazine
+//! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 
 use ndarray::Array1;
 
@@ -51,7 +51,7 @@ pub(super) fn between_pillars<T: RealExt>(log_linear: bool, left: T, right: T, w
   }
 }
 
-/// $D(t) = e^{-r(t)\,t}$ with $r$ linear between the pillars' zero rates $r_i = -\ln D_i / t_i$
+/// $D(t) = e^{-r(t)\\,t}$ with $r$ linear between the pillars' zero rates $r_i = -\ln D_i / t_i$
 /// and flat below the first; NaN for `t < 0`.
 pub fn linear_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
   let points = after_origin(points);
@@ -115,7 +115,7 @@ pub fn cubic_spline_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) ->
   (-r * t).exp()
 }
 
-/// $S''(x_i)$ of the natural cubic spline through $(x_i, y_i)$, zero at both ends: the solution of
+/// $S\'\'(x_i)$ of the natural cubic spline through $(x_i, y_i)$, zero at both ends: the solution of
 ///
 /// $$
 /// h_{i-1} M_{i-1} + 2(h_{i-1} + h_i) M_i + h_i M_{i+1}
@@ -216,7 +216,7 @@ fn positivity_bound<T: RealExt>(f: T, discrete: T) -> T {
   }
 }
 
-/// $\int_0^x G(s)\,ds$ of the Hagan–West monotone-convex interval-relative forward $G$, by the
+/// $\int_0^x G(s)\\,ds$ of the Hagan–West monotone-convex interval-relative forward $G$, by the
 /// region the signs of $g_0, g_1$ select; 0 in the flat case $g_0 = g_1 = 0$.
 fn integrate_g_hagan_west<T: RealExt>(g0: T, g1: T, x: T) -> T {
   let zero = T::zero();

@@ -164,7 +164,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
   /// central Cameron–Martin shift of the increments, in O(n_steps²).
   ///
   /// $$
-  /// \pi_\Delta=\frac{1}{S_0}\Big(\frac{W_T}{A}+\frac{D_uA}{A^2}\Big),\ A=\int_0^T G(t,T)\,dt
+  /// \pi_\Delta=\frac{1}{S_0}\Big(\frac{W_T}{A}+\frac{D_uA}{A^2}\Big),\ A=\int_0^T G(t,T)\\,dt
   /// $$
   pub fn delta_el_khatib(&self) -> McEstimate<f64> {
     if self.degenerate_query() {

@@ -1,9 +1,9 @@
 //! Rough Heston variance with Bates jumps in the log-price; returns `[S, v]`.
 //!
 //! $$
-//! d\ln S_t = (\mu - \lambda\kappa_J - \tfrac12 v_t)\,dt + \sqrt{v_t}\,dW_t^S + Z\,dN_t,\quad
-//! N_t \sim \text{Poisson}(\lambda),\ Z \sim \mathcal{N}(\nu, \omega^2),\
-//! \langle dW^S, dW^v \rangle = \rho\,dt,\ H \in (0, 0.5)
+//! d\ln S\_t = (\mu - \lambda\kappa\_J - \tfrac12 v\_t)\\,dt + \sqrt{v\_t}\\,dW\_t^S + Z\\,dN\_t,\quad
+//! N\_t \sim \text{Poisson}(\lambda),\ Z \sim \mathcal{N}(\nu, \omega^2),\quad
+//! \langle dW^S, dW^v \rangle = \rho\\,dt,\ H \in (0, 0.5)
 //! $$
 //!
 //! The convolution is this crate's own one-factor carrier plus an `O(n²)` memory sum, unpublished.
@@ -252,7 +252,7 @@ impl<T: FloatExt, S: SeedExt, B> FbatesSvj<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the rough variance and log-price simulation, including its jumps.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

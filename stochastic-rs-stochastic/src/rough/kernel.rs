@@ -1,8 +1,8 @@
 //! The Riemann–Liouville kernel as an exponential sum, by one generalised Gauss–Laguerre rule.
 //!
 //! $$
-//! \Gamma(1/2-H)\, t^{H-1/2} = \int_0^\infty s^{-(H+1/2)}\, e^{-ts}\,ds
-//! \approx \sum_{l=1}^{N'} w_l\, e^{-x_l t}
+//! \Gamma(1/2-H)\\, t^{H-1/2} = \int_0^\infty s^{-(H+1/2)}\\, e^{-ts}\\,ds
+//! \approx \sum_{l=1}^{N\'} w_l\\, e^{-x_l t}
 //! $$
 //!
 //! Bilokon–Wong's (2026) `f(s) = e^(s-ts)` at `α = -(H+1/2)`; weights absorb `e^(x_l) / Γ(1/2-H)`.
@@ -21,9 +21,9 @@ use crate::volterra::VolterraKernel;
 pub struct RlKernel<T: FloatExt> {
   /// Hurst exponent $H \in (0, 1/2)$.
   pub hurst: T,
-  /// Gauss–Laguerre nodes $(x_l)_{l=1}^{N'}$.
+  /// Gauss–Laguerre nodes $(x_l)_{l=1}^{N\'}$.
   pub nodes: Array1<T>,
-  /// Scaled weights $w_l = w^{\mathrm{GL}}_l\, e^{x_l}/\Gamma(1/2-H)$.
+  /// Scaled weights $w_l = w^{\mathrm{GL}}_l\\, e^{x_l}/\Gamma(1/2-H)$.
   pub scaled_weights: Array1<T>,
   /// Cached $\Gamma(H+1/2)$ used by the Markov-lift update formula.
   pub gamma_h_half: T,
@@ -91,7 +91,7 @@ impl<T: FloatExt> RlKernel<T> {
     }
   }
 
-  /// Number of quadrature nodes $N'$.
+  /// Number of quadrature nodes $N\'$.
   #[must_use]
   pub fn degree(&self) -> usize {
     self.nodes.len()
@@ -124,7 +124,7 @@ impl<T: FloatExt> VolterraKernel<T> for RlKernel<T> {
     t.powf(self.hurst - T::from_f64_fast(0.5)) / self.gamma_h_half
   }
 
-  /// $\int_0^{dt} K(u)\,du = \delta t^{H+1/2}/\Gamma(H+3/2)$.
+  /// $\int_0^{dt} K(u)\\,du = \delta t^{H+1/2}/\Gamma(H+3/2)$.
   fn integral_from_zero(&self, dt: T) -> T {
     let h_f64 = self
       .hurst
@@ -155,7 +155,7 @@ fn laguerre_l_and_dl(n: usize, alpha: f64, x: f64) -> (f64, f64) {
 
 /// Generalised Gauss–Laguerre nodes (Jacobi-matrix eigenvalues) and weights for $\alpha > -1$;
 /// Golub–Welsch weights are unstable for $n \gtrsim 25$ with $\alpha < 0$, so the weights are
-/// $$ w_l = \Gamma(n{+}\alpha{+}1) / \bigl[n!\, x_l\, L_n^{(\alpha)\prime}(x_l)^2\bigr] $$
+/// $$ w_l = \Gamma(n{+}\alpha{+}1) / \bigl\[n!\\, x_l\\, L_n^{(\alpha)\prime}(x_l)^2\bigr\] $$
 fn gen_laguerre_nodes_weights(n: usize, alpha: f64) -> (Vec<f64>, Vec<f64>) {
   assert!(alpha > -1.0, "alpha must be > -1");
   let quad = GaussLaguerre::new(

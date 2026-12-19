@@ -1,16 +1,17 @@
 //! Coupon and cash-flow primitives: fixed and floating coupons with their accrual periods.
 //!
-//! Reference: Fabozzi, "Fixed Income Mathematics", 4th ed. (2015).
+//! Reference: Fabozzi (2006), Fixed Income Mathematics, 4th ed., ISBN 978-0-07-146073-6
 
 use std::fmt::Display;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::CurveProvider;
 use super::RateIndex;
 use super::types::AccrualPeriod;
 use super::types::CmsIndex;
 use super::types::FloatingIndex;
+use crate::calendar::DayCountConvention;
 use crate::traits::RealExt;
 
 /// Fixed-rate coupon.
@@ -31,7 +32,7 @@ impl<T: RealExt> FixedRateCoupon<T> {
   }
 
   /// Accrued interest up to `as_of`.
-  pub fn accrued_interest(&self, as_of: NaiveDate) -> T {
+  pub fn accrued_interest(&self, as_of: Date) -> T {
     self.notional * self.fixed_rate * self.period.accrued_factor(as_of)
   }
 }
@@ -52,28 +53,46 @@ pub struct FloatingRateCoupon<T: RealExt> {
 }
 
 impl<T: RealExt> FloatingRateCoupon<T> {
-  /// Project or use the observed rate for the coupon.
-  pub fn rate(&self, curves: &(impl CurveProvider<T> + ?Sized), valuation_date: NaiveDate) -> T {
+  /// The observed rate, else the index's projection on the pricer's axis, plus the spread; NaN
+  /// for a coupon that fixed before the valuation date with no observed rate.
+  pub fn rate(
+    &self,
+    curves: &(impl CurveProvider<T> + ?Sized),
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+  ) -> T {
     self.observed_rate.unwrap_or_else(|| {
       self
         .index
-        .forward_rate(curves, valuation_date, &self.period)
+        .forward_rate(curves, valuation_date, discount_day_count, &self.period)
     }) + self.spread
   }
 
   /// Coupon amount.
-  pub fn amount(&self, curves: &(impl CurveProvider<T> + ?Sized), valuation_date: NaiveDate) -> T {
-    self.notional * self.period.accrual_factor * self.rate(curves, valuation_date)
+  pub fn amount(
+    &self,
+    curves: &(impl CurveProvider<T> + ?Sized),
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+  ) -> T {
+    let rate = self.rate(curves, valuation_date, discount_day_count);
+    self.notional * self.period.accrual_factor * rate
   }
 
-  /// Accrued interest up to `as_of`.
+  /// Accrued interest up to `as_of`: zero outside the period, without reading the rate, and NaN
+  /// for an accruing coupon whose fixing is past and not observed.
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
-    as_of: NaiveDate,
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+    as_of: Date,
   ) -> T {
-    self.notional * self.period.accrued_factor(as_of) * self.rate(curves, valuation_date)
+    let accrued = self.period.accrued_factor(as_of);
+    if accrued == T::zero() {
+      return T::zero();
+    }
+    self.notional * accrued * self.rate(curves, valuation_date, discount_day_count)
   }
 }
 
@@ -93,28 +112,46 @@ pub struct CmsCoupon<T: RealExt> {
 }
 
 impl<T: RealExt> CmsCoupon<T> {
-  /// Project or use the observed rate for the coupon.
-  pub fn rate(&self, curves: &(impl CurveProvider<T> + ?Sized), valuation_date: NaiveDate) -> T {
+  /// The observed rate, else the index's projection on the pricer's axis, plus the spread; NaN
+  /// for a coupon that fixed before the valuation date with no observed rate.
+  pub fn rate(
+    &self,
+    curves: &(impl CurveProvider<T> + ?Sized),
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+  ) -> T {
     self.observed_rate.unwrap_or_else(|| {
       self
         .index
-        .forward_rate(curves, valuation_date, &self.period)
+        .forward_rate(curves, valuation_date, discount_day_count, &self.period)
     }) + self.spread
   }
 
   /// Coupon amount.
-  pub fn amount(&self, curves: &(impl CurveProvider<T> + ?Sized), valuation_date: NaiveDate) -> T {
-    self.notional * self.period.accrual_factor * self.rate(curves, valuation_date)
+  pub fn amount(
+    &self,
+    curves: &(impl CurveProvider<T> + ?Sized),
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+  ) -> T {
+    let rate = self.rate(curves, valuation_date, discount_day_count);
+    self.notional * self.period.accrual_factor * rate
   }
 
-  /// Accrued interest up to `as_of`.
+  /// Accrued interest up to `as_of`: zero outside the period, without reading the rate, and NaN
+  /// for an accruing coupon whose fixing is past and not observed.
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
-    as_of: NaiveDate,
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+    as_of: Date,
   ) -> T {
-    self.notional * self.period.accrued_factor(as_of) * self.rate(curves, valuation_date)
+    let accrued = self.period.accrued_factor(as_of);
+    if accrued == T::zero() {
+      return T::zero();
+    }
+    self.notional * accrued * self.rate(curves, valuation_date, discount_day_count)
   }
 }
 
@@ -122,7 +159,7 @@ impl<T: RealExt> CmsCoupon<T> {
 #[derive(Debug, Clone)]
 pub struct SimpleCashflow<T: RealExt> {
   /// Date the amount changes hands; the discount factor is read here.
-  pub payment_date: NaiveDate,
+  pub payment_date: Date,
   /// Amount paid on the payment date.
   pub amount: T,
 }
@@ -131,15 +168,19 @@ pub struct SimpleCashflow<T: RealExt> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Cashflow<T: RealExt> {
+  /// Coupon determined by a fixed rate.
   Fixed(FixedRateCoupon<T>),
+  /// Coupon linked to the reset rate.
   Floating(FloatingRateCoupon<T>),
+  /// Coupon linked to a constant-maturity swap rate.
   Cms(CmsCoupon<T>),
+  /// Single payment with no floating-rate reset.
   Simple(SimpleCashflow<T>),
 }
 
 impl<T: RealExt> Cashflow<T> {
   /// Cashflow payment date.
-  pub fn payment_date(&self) -> NaiveDate {
+  pub fn payment_date(&self) -> Date {
     match self {
       Self::Fixed(coupon) => coupon.period.payment_date,
       Self::Floating(coupon) => coupon.period.payment_date,
@@ -148,12 +189,17 @@ impl<T: RealExt> Cashflow<T> {
     }
   }
 
-  /// Contract amount.
-  pub fn amount(&self, curves: &(impl CurveProvider<T> + ?Sized), valuation_date: NaiveDate) -> T {
+  /// Contract amount, a floating or CMS rate projected on the pricer's axis.
+  pub fn amount(
+    &self,
+    curves: &(impl CurveProvider<T> + ?Sized),
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+  ) -> T {
     match self {
       Self::Fixed(coupon) => coupon.amount(),
-      Self::Floating(coupon) => coupon.amount(curves, valuation_date),
-      Self::Cms(coupon) => coupon.amount(curves, valuation_date),
+      Self::Floating(coupon) => coupon.amount(curves, valuation_date, discount_day_count),
+      Self::Cms(coupon) => coupon.amount(curves, valuation_date, discount_day_count),
       Self::Simple(cashflow) => cashflow.amount,
     }
   }
@@ -162,13 +208,18 @@ impl<T: RealExt> Cashflow<T> {
   pub fn accrued_interest(
     &self,
     curves: &(impl CurveProvider<T> + ?Sized),
-    valuation_date: NaiveDate,
-    as_of: NaiveDate,
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+    as_of: Date,
   ) -> T {
     match self {
       Self::Fixed(coupon) => coupon.accrued_interest(as_of),
-      Self::Floating(coupon) => coupon.accrued_interest(curves, valuation_date, as_of),
-      Self::Cms(coupon) => coupon.accrued_interest(curves, valuation_date, as_of),
+      Self::Floating(coupon) => {
+        coupon.accrued_interest(curves, valuation_date, discount_day_count, as_of)
+      }
+      Self::Cms(coupon) => {
+        coupon.accrued_interest(curves, valuation_date, discount_day_count, as_of)
+      }
       Self::Simple(_) => T::zero(),
     }
   }

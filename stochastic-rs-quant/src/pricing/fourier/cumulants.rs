@@ -106,10 +106,10 @@ pub(crate) fn heston_cumulants(p: &HestonParams, t: f64) -> Cumulants {
 /// `ln E[e^{sX}] = C + D·v0`, `C' = κθD`, `D' = ½σ²D² + (ρσs − κ)D + ½(s² − s)`; exact at `κ = 0`.
 /// $$
 /// \begin{aligned}
-/// d_1' &= -\kappa d_1 - \tfrac12, &
-/// d_2' &= -\kappa d_2 + 1 + 2\rho\sigma d_1 + \sigma^2 d_1^2, \\
-/// d_3' &= -\kappa d_3 + 3\rho\sigma d_2 + 3\sigma^2 d_1 d_2, &
-/// d_4' &= -\kappa d_4 + 4\rho\sigma d_3 + \sigma^2\bigl(4 d_1 d_3 + 3 d_2^2\bigr)
+/// d_1\' &= -\kappa d_1 - \tfrac12, &
+/// d_2\' &= -\kappa d_2 + 1 + 2\rho\sigma d_1 + \sigma^2 d_1^2, \\\\
+/// d_3\' &= -\kappa d_3 + 3\rho\sigma d_2 + 3\sigma^2 d_1 d_2, &
+/// d_4\' &= -\kappa d_4 + 4\rho\sigma d_3 + \sigma^2\bigl(4 d_1 d_3 + 3 d_2^2\bigr)
 /// \end{aligned}
 /// $$
 fn heston_cumulants_series(p: &HestonParams, t: f64) -> Cumulants {

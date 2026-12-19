@@ -1,10 +1,10 @@
 //! Criterion benchmarks for cap, European swaption, and Bermudan swaption
 //! pricing.
 
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -45,8 +45,8 @@ fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
 }
 
 fn bench_cap_npv(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let end = NaiveDate::from_ymd_opt(2034, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let end = Date::constant(2034, 1, 15);
   let schedule = ScheduleBuilder::new(valuation, end)
     .frequency(Frequency::Quarterly)
     .rule(DateGenerationRule::Forward)
@@ -80,10 +80,10 @@ fn bench_cap_npv(c: &mut Criterion) {
 }
 
 fn bench_european_swaption_black(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let expiry = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let expiry = Date::constant(2025, 1, 15);
   let start = expiry;
-  let end = NaiveDate::from_ymd_opt(2035, 1, 15).unwrap();
+  let end = Date::constant(2035, 1, 15);
   let fixed_schedule = ScheduleBuilder::new(start, end)
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
@@ -130,10 +130,10 @@ fn bench_european_swaption_black(c: &mut Criterion) {
 }
 
 fn bench_european_swaption_sabr(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let expiry = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let expiry = Date::constant(2025, 1, 15);
   let start = expiry;
-  let end = NaiveDate::from_ymd_opt(2035, 1, 15).unwrap();
+  let end = Date::constant(2035, 1, 15);
   let fixed_schedule = ScheduleBuilder::new(start, end)
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)

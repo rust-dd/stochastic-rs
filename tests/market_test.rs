@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
@@ -29,10 +29,6 @@ use stochastic_rs::quant::market::ibor;
 use stochastic_rs::quant::market::overnight;
 
 const TOL: f64 = 1e-9;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
   let times = array![0.25_f64, 1.0, 2.0, 5.0, max_t];
@@ -160,9 +156,11 @@ fn helper_driven_curve_roundtrips_par_swap() {
   );
 
   let helpers: Vec<&dyn RateHelper<f64>> = vec![&dep, &fra, &swap];
+  let axis = DayCountConvention::Actual365Fixed;
   let curve = build_curve(
     &helpers,
     val_date,
+    axis,
     InterpolationMethod::LogLinearOnDiscountFactors,
   )
   .unwrap();
@@ -177,6 +175,7 @@ fn helper_driven_curve_roundtrips_par_swap() {
   let curve2 = build_curve(
     &helpers,
     val_date,
+    axis,
     InterpolationMethod::LogLinearOnDiscountFactors,
   )
   .unwrap();

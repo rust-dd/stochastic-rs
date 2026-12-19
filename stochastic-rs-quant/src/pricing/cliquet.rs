@@ -1,19 +1,19 @@
 //! Cliquet (ratchet) options, chains of forward-start options; the common payoffs:
 //!
 //! $$
-//! \text{Cliquet} = N \sum_{i=1}^M \min\!\Big(\max(R_i, f_l), c_l\Big),\quad
+//! \text{Cliquet} = N \sum_{i=1}^M \min\\!\Big(\max(R_i, f_l), c_l\Big),\quad
 //! R_i = \frac{S_{t_i}}{S_{t_{i-1}}} - 1
 //! $$
 //!
 //! With an outer global cap/floor:
 //! $$
-//! \text{Globally capped} = N \min\!\Big(c_g, \max\!\Big(f_g,
+//! \text{Globally capped} = N \min\\!\Big(c_g, \max\\!\Big(f_g,
 //!   \sum_i \min(\max(R_i, f_l), c_l)\Big)\Big)
 //! $$
 //!
 //! Reference: Wilmott (2002), Wilmott Mag.
 //! Reference: Hess (2018), Mod. Stoch. Theory Appl., arXiv:1810.09670, DOI 10.15559/18-VMSTA107
-//! Reference: Haug (2007), The Complete Guide to Option Pricing Formulas, 2nd ed.
+//! Reference: Haug (2007), Option Pricing Formulas, 2nd ed., ISBN 978-0-07-138997-6
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
@@ -79,7 +79,7 @@ impl CliquetPricer {
     }
   }
 
-  /// $E^Q[\max(S_T/S_0 - K, 0)] = e^{(r-q)T} N(d_1) - K N(d_2)$ —
+  /// $E^Q\[\max(S_T/S_0 - K, 0)\] = e^{(r-q)T} N(d_1) - K N(d_2)$ —
   /// undiscounted.
   fn expected_max_return_minus(r: f64, q: f64, sigma: f64, t: f64, k: f64) -> f64 {
     let v_sq = sigma * sigma;
@@ -119,6 +119,7 @@ impl McCliquetPricer {
 }
 
 impl<S: SeedExt> McCliquetPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McCliquetPricer<S2> {
     McCliquetPricer {
       sigma: self.sigma,
@@ -192,7 +193,7 @@ mod tests {
   }
 
   /// Cliquet with M=1 and no caps pays the simple return $R$ at maturity.
-  /// PV = $e^{-rT} E^Q[R] = e^{-rT}(e^{(r-q)T} - 1)$.
+  /// PV = $e^{-rT} E^Q\[R\] = e^{-rT}(e^{(r-q)T} - 1)$.
   #[test]
   fn unbounded_cliquet_one_period_equals_expected_return() {
     let r: f64 = 0.05;

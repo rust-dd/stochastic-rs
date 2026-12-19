@@ -25,7 +25,7 @@ impl PyHestonMLE {
     })?
   }
 
-  /// PMLE (penalised) Heston estimator.
+  /// PMLE (pseudo-maximum likelihood) Heston estimator.
   #[staticmethod]
   fn pmle<'py>(
     s: PyReadonlyArray1<'py, f64>,
@@ -66,6 +66,8 @@ impl PyHestonMLE {
   }
 }
 
+/// NMLE-CEKF (Wang et al. 2018) Heston fit from a price path alone; its four parameters read the
+/// filter back, not the path's.
 #[pyclass(name = "HestonNMLECEKF", unsendable)]
 pub struct PyHestonNMLECEKF {
   inner: crate::heston_nmle_cekf::HestonNmleCekfFit,
@@ -73,7 +75,6 @@ pub struct PyHestonNMLECEKF {
 
 #[pymethods]
 impl PyHestonNMLECEKF {
-  /// NMLE-CEKF (Wang et al. 2018) Heston estimator from spot path only.
   #[new]
   #[pyo3(signature = (s, r=0.0, delta=None, max_iters=12))]
   fn new<'py>(
@@ -130,5 +131,11 @@ impl PyHestonNMLECEKF {
   #[getter]
   fn converged(&self) -> bool {
     self.inner.converged
+  }
+
+  /// `converged`, `stopped at the bound of rho`, `iteration cap reached` or `solver failed`.
+  #[getter]
+  fn message(&self) -> &str {
+    &self.inner.message
   }
 }

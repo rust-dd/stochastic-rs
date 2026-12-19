@@ -52,10 +52,20 @@ pub enum CurveShift<T: RealExt> {
   Parallel(T),
   /// Twist: linear interpolation between `short_shift` (at `t=0`) and
   /// `long_shift` (at the longest node).
-  Twist { short_shift: T, long_shift: T },
+  Twist {
+    /// Additive shift at the short end of the yield curve.
+    short_shift: T,
+    /// Parallel shift at the long end of the curve.
+    long_shift: T,
+  },
   /// Key-rate shift — additive bump of the zero rate at the single tenor
   /// `pillar` only (with no contagion to neighbours).
-  KeyRate { pillar: T, amount: T },
+  KeyRate {
+    /// Curve tenor at which the local rate shock is applied.
+    pillar: T,
+    /// Additive rate shift at the selected tenor.
+    amount: T,
+  },
   /// An additive shift per curve pillar, aligned to the pillars.
   AtPillars(Array1<T>),
 }

@@ -39,3 +39,7 @@ statrs = { workspace = true }
 # A dev-only cycle (stats depends on this crate) for stats' shared goodness-of-fit tests; path-only,
 # as `cargo publish` strips a path-only dev-dependency but needs a versioned one on crates.io first.
 stochastic-rs-stats = { path = "../stochastic-rs-stats" }
+
+[package.metadata.docs.rs]
+features = ["unstable-dual-stream-rng"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

@@ -1,7 +1,7 @@
 //! Constant elasticity of variance: GBM whose diffusion scales with `S^gamma`.
 //!
 //! $$
-//! dS_t=\mu S_t\,dt+\sigma S_t^{\gamma}\,dW_t
+//! dS_t=\mu S_t\\,dt+\sigma S_t^{\gamma}\\,dW_t
 //! $$
 //!
 
@@ -22,6 +22,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Diffusion with volatility proportional to a power of the asset price.
 #[derive(Debug, Clone)]
 pub struct Cev<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ — CEV has no mean reversion.

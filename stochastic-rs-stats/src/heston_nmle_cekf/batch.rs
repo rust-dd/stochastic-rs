@@ -1,4 +1,5 @@
 //! The damped, alternating batch estimator: filter the series, refresh the parameters, repeat.
+//! Wang et al.'s Table 1 refits at each step of one pass; the passes, damping and cap are added.
 
 use ndarray::Array1;
 use ndarray::ArrayView1;
@@ -20,24 +21,37 @@ use super::filter::validate_prices;
 use crate::StatsError;
 use crate::heston_mle::HestonMleFit;
 use crate::heston_mle::fit_heston_nmle_with_delta;
+use crate::optim::SolverStop;
+use crate::optim::certificate::Stop;
+use crate::traits::RealExt;
 
 /// Configuration of the batch estimator: `r` finite; `delta`, `tol`, `initial_v0`, `initial_p0`
 /// finite, positive; `max_iters > 0`; `q11, q22 >= 0` with `q11 q22 >= q12²`; bounds non-negative.
 #[derive(Clone, Debug)]
 pub struct HestonNmleCekfConfig {
+  /// Risk-free rate in the observation equation.
   pub r: f64,
+  /// Time between successive observations, in years.
   pub delta: f64,
+  /// Iteration budget for estimating the model parameters.
   pub max_iters: usize,
+  /// The bar on the distance left that [`HestonNmleCekfFit::converged`] estimates: a share of
+  /// `kappa`, `theta` and `sigma`, absolute for `rho`.
   pub tol: f64,
   /// The refit's weight in each blend, in `[0, 1]`.
   pub param_damping: f64,
+  /// Initial variance supplied to the filter.
   pub initial_v0: f64,
+  /// Initial covariance of the filtering error.
   pub initial_p0: f64,
   /// The first iterate: positive `kappa`, `theta` and `sigma`, and `rho` in `[-0.9999, 0.9999]`,
   /// the bound every iterate's `rho` is held in.
   pub initial_params: HestonNmleCekfParams,
+  /// First diagonal element of the noise covariance.
   pub q11: f64,
+  /// Cross term of the noise covariance.
   pub q12: f64,
+  /// Second diagonal element of the noise covariance.
   pub q22: f64,
   /// How the covariance step is corrected; the default rebuilds the bounds from each iterate.
   pub correction: HestonNmleCekfCorrection,
@@ -78,16 +92,25 @@ impl Default for HestonNmleCekfConfig {
 /// Output of the alternating batch estimator (published API).
 #[derive(Clone, Debug)]
 pub struct HestonNmleCekfFit {
+  /// The last iterate, no estimate of the series' parameters: a refit on a filtered path reads the
+  /// filter back (the gain's sign in `rho`, its size in `sigma`, the iterate's drift in the rest).
   pub params: HestonMleFit,
+  /// Reconstructed variance state at each observation.
   pub vol_path: Array1<f64>,
+  /// Filter error covariance at each observation.
   pub cov_path: Array1<f64>,
+  /// Damped updates applied to the first iterate.
   pub iterations: usize,
-  /// The damped fixed point moved every parameter by less than `tol` within `max_iters` passes.
+  /// Each parameter's last damped move over one minus its rate, what the map leaves to the fixed
+  /// point at one steady rate, is under `tol`, and the refit holds `rho` off the batch's bound.
   pub converged: bool,
+  /// `converged`, `stopped at the bound of rho`, `iteration cap reached`, or `solver failed` where
+  /// a refit is not a number.
+  pub message: String,
 }
 
-/// Damped CEKF/NMLE fixed point; `Err` below 4 prices, a bad price or step, a failed refit or a
-/// `PriorBounds` exit; panics unless `config` is in its type's ranges.
+/// Damped CEKF/NMLE fixed point, read at the returned parameters; `Err` below 4 prices, a bad price
+/// or step, a refit failing before the cap or a `PriorBounds` exit; panics on a `config` off range.
 pub fn fit_heston_nmle_cekf(
   prices: ArrayView1<'_, f64>,
   config: HestonNmleCekfConfig,
@@ -102,32 +125,41 @@ pub fn fit_heston_nmle_cekf(
   }
   validate_prices(prices)?;
   let mut parameters = config.initial_params;
-  let mut converged = false;
   let mut iterations = 0;
-
-  for iteration in 0..config.max_iters {
-    let (variance_path, _) = cekf_pass(prices, parameters, &config)?;
-    let nmle = fit_heston_nmle_with_delta(prices, variance_path.view(), config.r, config.delta)
-      .map_err(|_| StatsError::Numerical {
-        stage: "batch variance path",
-      })?;
-    let updated = HestonNmleCekfParams::from(nmle).projected_batch();
-    let blended = blend_params(parameters, updated, config.param_damping).projected_batch();
-    let max_difference = (blended.kappa - parameters.kappa)
-      .abs()
-      .max((blended.theta - parameters.theta).abs())
-      .max((blended.sigma - parameters.sigma).abs())
-      .max((blended.rho - parameters.rho).abs());
-
-    parameters = blended;
-    iterations = iteration + 1;
-    if max_difference < config.tol {
-      converged = true;
-      break;
-    }
-  }
-
-  let (variance_path, covariance_path) = cekf_pass(prices, parameters, &config)?;
+  let mut before = None::<[f64; 4]>;
+  let (stop, variance_path, covariance_path) = loop {
+    let (variance_path, covariance_path) = cekf_pass(prices, parameters, &config)?;
+    let capped = iterations == config.max_iters;
+    let nmle = fit_heston_nmle_with_delta(prices, variance_path.view(), config.r, config.delta);
+    let stop = match nmle.map(|nmle| HestonNmleCekfParams::from(nmle).projected_batch()) {
+      // The last iterate has its paths and needs no reading to say that the passes ran out.
+      Err(_) if capped => Stop::Capped,
+      Err(_) => {
+        return Err(StatsError::Numerical {
+          stage: "batch variance path",
+        });
+      }
+      Ok(refit) => {
+        let now = moves(parameters, refit);
+        let left = before.map_or(f64::NAN, |before| {
+          distance_left(before, now, config.param_damping)
+        });
+        match () {
+          _ if now.iter().any(|moved| moved.is_nan()) => Stop::Search(SolverStop::Failed),
+          _ if (left < config.tol || capped) && refit.rho.abs() == BATCH_RHO_MAX => Stop::bound(3),
+          _ if left < config.tol => Stop::Converged,
+          _ if capped => Stop::Capped,
+          _ => {
+            parameters = blend_params(parameters, refit, config.param_damping).projected_batch();
+            before = Some(now);
+            iterations += 1;
+            continue;
+          }
+        }
+      }
+    };
+    break (stop, variance_path, covariance_path);
+  };
   Ok(HestonNmleCekfFit {
     params: HestonMleFit {
       v0: variance_path[0],
@@ -139,8 +171,34 @@ pub fn fit_heston_nmle_cekf(
     vol_path: variance_path,
     cov_path: covariance_path,
     iterations,
-    converged,
+    converged: stop.converged(),
+    message: stop.message(&["kappa", "theta", "sigma", "rho"]),
   })
+}
+
+/// The undamped refit's move from `at` to `to`: a share of `at` for `kappa`, `theta` and `sigma`,
+/// absolute for `rho`.
+pub(super) fn moves(at: HestonNmleCekfParams, to: HestonNmleCekfParams) -> [f64; 4] {
+  let relative = |from: f64, to: f64| (to - from) / from;
+  [
+    relative(at.kappa, to.kappa),
+    relative(at.theta, to.theta),
+    relative(at.sigma, to.sigma),
+    to.rho - at.rho,
+  ]
+}
+
+/// What a contraction leaves before its last damped move, `d |r'| / (1 − L)` at the rate `L = r/r'`
+/// of two refits' moves, the largest over the parameters: NaN unless each rests or `−1 < L < 1`.
+pub(super) fn distance_left(before: [f64; 4], now: [f64; 4], damping: f64) -> f64 {
+  f64::max_or_nan_fold(before.into_iter().zip(now).map(|(before, now)| {
+    let rate = now / before;
+    match () {
+      _ if before == 0.0 && now == 0.0 => 0.0,
+      _ if rate > -1.0 && rate < 1.0 => damping * before.abs() / (1.0 - rate),
+      _ => f64::NAN,
+    }
+  }))
 }
 
 pub(super) fn cekf_pass(

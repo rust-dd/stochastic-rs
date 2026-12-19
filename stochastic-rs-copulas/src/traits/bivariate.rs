@@ -29,7 +29,9 @@ use crate::error::CopulaError;
 /// $$\lambda_L = \lim_{u\to0^+} \frac{C(u,u)}{u},\qquad \lambda_U = \lim_{u\to1^-} \frac{1 - 2u + C(u,u)}{1 - u}$$
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TailDependence<T> {
+  /// Lower-tail dependence coefficient.
   pub lower: T,
+  /// Upper-tail dependence coefficient.
   pub upper: T,
 }
 
@@ -39,13 +41,16 @@ pub trait BivariateExt {
   /// Which family this copula is; the label its error messages carry.
   fn family(&self) -> BivariateFamily;
 
+  /// Dependence parameter when the family exposes a single scalar parameter.
   fn theta(&self) -> Option<f64>;
 
   /// Stores `theta`; panics unless `validate_theta` admits it.
   fn set_theta(&mut self, theta: f64);
 
+  /// Lower and upper bounds on the family parameter.
   fn theta_bounds(&self) -> (f64, f64);
 
+  /// Excluded parameter values within the family bounds.
   fn invalid_thetas(&self) -> Vec<f64>;
 
   /// A finite `theta` inside the family's bounds and off its exclusions: the one check every entry
@@ -71,6 +76,7 @@ pub trait BivariateExt {
     Ok(())
   }
 
+  /// Validates the dependence parameter against the family domain.
   fn check_theta(&self) -> Result<(), CopulaError> {
     let theta = self.theta().ok_or(CopulaError::NotFitted)?;
     self.validate_theta(theta)
@@ -185,12 +191,15 @@ pub trait BivariateExt {
     Ok(())
   }
 
+  /// Joint density for each row of marginal probabilities.
   fn pdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError>;
 
+  /// Natural logarithm of the joint density on the unit cube.
   fn log_pdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
     Ok(self.pdf(x)?.ln())
   }
 
+  /// Joint cumulative probability for each row of marginal probabilities.
   fn cdf(&self, x: ndarray::ArrayView2<f64>) -> Result<Array1<f64>, CopulaError>;
 
   /// Inverse conditional: the `u` with `P(U ≤ u | V = v) = y`, its parameters and inputs checked

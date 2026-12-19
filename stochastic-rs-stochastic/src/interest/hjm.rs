@@ -1,7 +1,7 @@
 //! HJM-style Euler paths of short rate, bond price and forward rate; drift condition not enforced.
 //!
 //! $$
-//! df(t,T)=\alpha(t,T)dt+\sigma(t,T)\,dW_t
+//! df(t,T)=\alpha(t,T)dt+\sigma(t,T)\\,dW_t
 //! $$
 //!
 
@@ -46,11 +46,11 @@ pub struct Hjm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub sigma: Fn2D<T>,
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,
-  /// Initial short-rate / interest-rate level.
+  /// Initial short-rate level; `None` starts at zero.
   pub r0: Option<T>,
-  /// Initial bond-price / auxiliary level.
+  /// Initial bond-price / auxiliary level; `None` starts at zero, not at a unit price.
   pub p0: Option<T>,
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
@@ -65,8 +65,11 @@ pub struct Hjm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HjmPaths<T> {
+  /// Short rate sampled along the path.
   pub r: Array1<T>,
+  /// Bond prices on the simulation grid.
   pub p: Array1<T>,
+  /// Instantaneous forward rates along the simulated term structure.
   pub f: Array1<T>,
 }
 

@@ -2,8 +2,8 @@
 //! Andersen–Sidenius–Basu recursion, Gauss–Hermite over `Y`, and Vasicek's large-pool limit.
 //!
 //! $$
-//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl[\min(\max(L_t - A, 0), D - A)\bigr],\qquad
-//! p_i(t \mid Y) = \Phi\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\,Y}{\sqrt{1-\rho}}\right)
+//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl\[\min(\max(L_t - A, 0), D - A)\bigr\],\qquad
+//! p_i(t \mid Y) = \Phi\\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\\,Y}{\sqrt{1-\rho}}\right)
 //! $$
 //!
 //! Reference: Andersen, Sidenius & Basu (2003), "All your hedges in one basket", Risk 16(11), 67–72
@@ -35,7 +35,9 @@ pub struct PoolName {
 /// notional, with a running spread on the premium dates.
 #[derive(Clone, Debug)]
 pub struct CdoTranche {
+  /// Pool loss fraction at which the tranche starts absorbing losses.
   pub attachment: f64,
+  /// Pool loss fraction at which the tranche is exhausted.
   pub detachment: f64,
   /// Running spread (decimal).
   pub spread: f64,
@@ -71,6 +73,8 @@ pub struct TrancheValuation {
 }
 
 impl CdoTranche {
+  /// Panics unless `0 ≤ attachment < detachment ≤ 1`, correlation is in `[0, 1)` and payment times
+  /// are nonempty, positive and strictly increasing.
   pub fn new(
     attachment: f64,
     detachment: f64,
@@ -80,18 +84,33 @@ impl CdoTranche {
     correlation: f64,
   ) -> Self {
     assert!(
-      (0.0..1.0).contains(&attachment) && attachment < detachment && detachment <= 1.0,
-      "need 0 ≤ A < D ≤ 1"
+      (0.0..1.0).contains(&attachment),
+      "attachment must satisfy `(0.0..1.0).contains(&attachment)`, got attachment = {attachment:?}"
+    );
+    assert!(
+      attachment < detachment && detachment <= 1.0,
+      "detachment must satisfy `attachment < detachment && detachment <= 1.0`, got \
+       attachment = {attachment:?}, detachment = {detachment:?}"
     );
     assert!(
       (0.0..1.0).contains(&correlation),
-      "correlation must lie in [0, 1)"
+      "correlation must satisfy `(0.0..1.0).contains(&correlation)`, got correlation = \
+       {correlation:?}"
     );
     assert!(
-      !payment_times.is_empty()
-        && payment_times.windows(2).all(|w| w[0] < w[1])
-        && payment_times[0] > 0.0,
-      "payment times must be positive and increasing"
+      !payment_times.is_empty(),
+      "payment_times must satisfy `!payment_times.is_empty()`, got payment_times.len() = 0"
+    );
+    for w in payment_times.windows(2) {
+      assert!(
+        w[0] < w[1],
+        "payment_times must satisfy `w[0] < w[1]`, got adjacent times = {w:?}"
+      );
+    }
+    assert!(
+      payment_times[0] > 0.0,
+      "payment_times must satisfy `payment_times[0] > 0.0`, got payment_times[0] = {:?}",
+      payment_times[0]
     );
     Self {
       attachment,
@@ -105,7 +124,7 @@ impl CdoTranche {
     }
   }
 
-  /// Overrides the quadrature and loss-grid resolutions.
+  /// Panics unless there are at least two quadrature nodes and at least two loss buckets.
   pub fn with_resolution(mut self, quadrature_nodes: usize, loss_buckets: usize) -> Self {
     assert!(
       quadrature_nodes >= 2 && loss_buckets >= 2,

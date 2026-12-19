@@ -7,6 +7,7 @@
 
 use crate::QuantError;
 
+/// Risk-neutral density recovered from call prices across strikes.
 #[derive(Clone, Debug)]
 pub struct BreedenLitzenberger {
   /// Strikes (strictly increasing)
@@ -23,6 +24,7 @@ pub struct BreedenLitzenberger {
 }
 
 impl BreedenLitzenberger {
+  /// Uses discounted call prices across strikes at a single expiry.
   pub fn new(
     strikes: Vec<f64>,
     prices: Vec<f64>,

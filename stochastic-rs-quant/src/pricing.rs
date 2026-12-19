@@ -1,7 +1,7 @@
 //! Option pricers: closed forms, Fourier inversion, finite differences, trees and Monte Carlo.
 //!
 //! $$
-//! V_0=\mathbb E^{\mathbb Q}\!\left[e^{-\int_0^T r_tdt}\,\Pi(X_T)\right]
+//! V_0=\mathbb E^{\mathbb Q}\\!\left\[e^{-\int_0^T r_tdt}\\,\Pi(X_T)\right\]
 //! $$
 //!
 pub mod asian;
@@ -83,9 +83,14 @@ pub use fourier::FrftCarrMadanPricer;
 pub use fourier::GilPelaezPricer;
 pub use fourier::HestonFourier;
 pub use fourier::HkdeFourier;
+pub use fourier::HkdeParams;
 pub use fourier::KouFourier;
 pub use fourier::LewisPricer;
 pub use fourier::MertonJdFourier;
+pub use fourier::RoughHeston;
+pub use fourier::RoughHestonCf;
+pub use fourier::RoughHestonParams;
+pub use fourier::SvjParams;
 pub use fourier::VarianceGammaFourier;
 pub use heston::HestonParams;
 pub use heston::HestonPricer;
@@ -95,6 +100,7 @@ pub use rainbow::McRainbowPricer;
 pub use rainbow::RainbowPayoff;
 pub use rainbow::StulzRainbowPricer;
 pub use rbergomi::RBergomiPricer;
+pub use sabr::SabrParams;
 pub use sabr::SabrPricer;
 pub use slv::FokkerPlanckCalibration;
 pub use slv::FokkerPlanckDensity;

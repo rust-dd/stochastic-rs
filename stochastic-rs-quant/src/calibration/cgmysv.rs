@@ -51,6 +51,7 @@ pub struct CgmysvCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from (0.5, 20, 5, 1, 0.05, 0.3, −1, 0.01); a start is clamped to the bounds.
   pub start: Option<CgmysvParams>,
@@ -72,14 +73,17 @@ impl CgmysvCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -91,6 +95,7 @@ impl CgmysvCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -182,6 +187,8 @@ fn fourier_call_price(
   LewisPricer::price_call_walk(&model, s, k, r, q, t, walk)
 }
 
+// The model, the query and the quadrature walk the fit reuses.
+#[allow(clippy::too_many_arguments)]
 fn fourier_option_price(
   params: &CgmysvParams,
   s: f64,
@@ -237,7 +244,7 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
     )?;
     let fit = fit.with_iterations(iterations);
     Ok(match stop {
-      Some(j) => fit.at_bound(NAMES[j]),
+      Some(j) => fit.at_bound(NAMES[j], &fitted.market),
       None => fit,
     })
   }

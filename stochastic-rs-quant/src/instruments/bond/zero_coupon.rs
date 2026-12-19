@@ -1,6 +1,6 @@
 //! Zero-coupon bonds priced directly off the discount curve.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::calendar::DayCountConvention;
 use crate::cashflows::CurveProvider;
@@ -13,12 +13,12 @@ pub struct ZeroCouponBond<T: RealExt> {
   /// Face amount paid at maturity.
   pub face_value: T,
   /// Date `face_value` is paid and the discount factor is read.
-  pub maturity_date: NaiveDate,
+  pub maturity_date: Date,
 }
 
 impl<T: RealExt> ZeroCouponBond<T> {
   /// Create a zero-coupon bond.
-  pub fn new(face_value: T, maturity_date: NaiveDate) -> Self {
+  pub fn new(face_value: T, maturity_date: Date) -> Self {
     Self {
       face_value,
       maturity_date,
@@ -28,7 +28,7 @@ impl<T: RealExt> ZeroCouponBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -42,7 +42,7 @@ impl<T: RealExt> ZeroCouponBond<T> {
   /// Present value from a quoted yield.
   pub fn price_from_yield(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     yield_to_maturity: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,
@@ -58,7 +58,7 @@ impl<T: RealExt> ZeroCouponBond<T> {
   /// the maturity is not after the settlement date.
   pub fn yield_to_maturity(
     &self,
-    settlement_date: NaiveDate,
+    settlement_date: Date,
     price: T,
     yield_day_count: DayCountConvention,
     compounding: Compounding,

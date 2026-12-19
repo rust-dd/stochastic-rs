@@ -44,20 +44,24 @@ pub struct DeltaHedge {
 }
 
 impl DeltaHedge {
+  /// Stores the option and underlying inputs for the hedge.
   pub fn new(spec: DeltaHedgeSpec) -> Self {
     Self { spec }
   }
 
+  /// Cost of the shares at the current spot less the premium on the full contract.
   pub fn hedge_cost(&self) -> f64 {
     self.hedge_shares() * self.spec.s - (self.spec.c_premium * self.spec.contract_size)
   }
 
+  /// Mark-to-market profit of the current hedge position.
   pub fn current_hedge_profit(&self) -> f64 {
     let option_profit = (self.spec.c_premium - self.spec.c) * self.spec.contract_size;
     let stock_profit = (self.spec.s - self.spec.s0) * self.hedge_shares();
     option_profit + stock_profit
   }
 
+  /// Signed number of underlying units held as a hedge.
   pub fn hedge_shares(&self) -> f64 {
     self.spec.c_delta * self.spec.contract_size
   }

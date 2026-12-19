@@ -123,7 +123,7 @@ fn noisy_slices_stay_arbitrage_free_and_fit() {
 }
 
 #[test]
-#[should_panic(expected = "increasing maturities")]
+#[should_panic(expected = "got maturities = (1.0, 0.5)")]
 fn rejects_unsorted_slices() {
   let _ = EssviSurface::new(vec![
     EssviSlice::new(1.0, 0.04, -0.3, 0.2),

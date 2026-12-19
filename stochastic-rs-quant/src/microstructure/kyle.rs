@@ -4,12 +4,12 @@
 //! $$
 //! \beta = \sqrt{\sigma_u^2 / \Sigma_0},\qquad
 //! \lambda = \tfrac{1}{2}\sqrt{\Sigma_0 / \sigma_u^2},\qquad
-//! \mathbb E[\pi] = \tfrac{1}{2}\sqrt{\Sigma_0\,\sigma_u^2}
+//! \mathbb E\[\pi\] = \tfrac{1}{2}\sqrt{\Sigma_0\\,\sigma_u^2}
 //! $$
 //!
 //! $$
 //! 8\gamma_n^2(1-\gamma_n)(1 - 2\gamma_{n+1}) = 1 - 2\gamma_n,\qquad
-//! \lambda_n^2 = \frac{(1-2\gamma_n)\,\Sigma_{n-1}}{4(1-\gamma_n)^2 \sigma_u^2},\qquad
+//! \lambda_n^2 = \frac{(1-2\gamma_n)\\,\Sigma_{n-1}}{4(1-\gamma_n)^2 \sigma_u^2},\qquad
 //! \beta_n = \frac{1-2\gamma_n}{2\lambda_n(1-\gamma_n)}
 //! $$
 //!
@@ -53,7 +53,7 @@ pub fn single_period_kyle<T: RealExt>(prior_variance: T, noise_variance: T) -> K
   }
 }
 
-/// The `n_periods`-round Kyle equilibrium $(\beta_n, \lambda_n, \Sigma_n, \mathbb E[\pi_n])$,
+/// The `n_periods`-round Kyle equilibrium $(\beta_n, \lambda_n, \Sigma_n, \mathbb E\[\pi_n\])$,
 /// round by round, from Cetin–Larsen (2023), Thm 2.1; one round reproduces [`single_period_kyle`].
 pub fn multi_period_kyle<T: RealExt>(
   prior_variance: T,

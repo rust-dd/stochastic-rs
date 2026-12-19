@@ -8,22 +8,28 @@ use crate::loss;
 /// Call or put.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OptionType {
+  /// Right to buy at the strike.
   #[default]
   Call,
+  /// Right to sell at the strike.
   Put,
 }
 
 /// A call and a put that one computation yields together.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CallPut {
+  /// Value of the call side at the shared strike and expiry.
   pub call: f64,
+  /// Value of the put side at the shared strike and expiry.
   pub put: f64,
 }
 
 /// European or American exercise.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OptionStyle {
+  /// Exercise allowed before or at expiration.
   American,
+  /// Exercise restricted to expiration.
   #[default]
   European,
 }
@@ -31,11 +37,16 @@ pub enum OptionStyle {
 /// Moneyness bucket, from deep in the money to deep out of the money.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Moneyness {
+  /// Exercise has substantial intrinsic value relative to the reference price.
   #[default]
   DeepInTheMoney,
+  /// Exercise has positive intrinsic value.
   InTheMoney,
+  /// Strike near the reference asset price.
   AtTheMoney,
+  /// Exercise currently has no intrinsic value.
   OutOfTheMoney,
+  /// A large favorable price move is needed for exercise to pay.
   DeepOutOfTheMoney,
 }
 
@@ -55,18 +66,28 @@ impl Display for Moneyness {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum LossMetric {
+  /// Mean absolute difference between model and market prices.
   Mae,
+  /// Mean squared pricing residual.
   Mse,
+  /// Square root of the mean squared residual, in price units.
   Rmse,
+  /// Mean signed market minus model error as a percentage of market.
   Mpe,
+  /// Mean absolute error as a percentage of market.
   Mape,
+  /// 100 times the mean squared relative error.
   Mspe,
+  /// Root mean squared percentage error, computed as `sqrt(100 × Mspe)`.
   Rmspe,
+  /// Mean model minus market residual divided by market.
   Mre,
+  /// Mean relative error scaled by 100.
   Mrpe,
 }
 
 impl LossMetric {
+  /// Metrics evaluated when a fit requests the complete set of loss measures.
   pub const ALL: [Self; 9] = [
     Self::Mae,
     Self::Mse,
@@ -97,6 +118,7 @@ impl LossMetric {
 /// Holds calibration loss metrics as a `HashMap<LossMetric, f64>`.
 #[derive(Default, Debug, Clone)]
 pub struct CalibrationLossScore {
+  /// Error values keyed by the requested loss measures.
   pub scores: HashMap<LossMetric, f64>,
 }
 

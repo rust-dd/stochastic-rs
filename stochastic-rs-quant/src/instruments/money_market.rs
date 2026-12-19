@@ -2,13 +2,13 @@
 //! discounted on the funding (OIS) curve.
 //!
 //! $$
-//! \text{NPV} = N\,\big(D(0,T_v)\,(1 + R\,\alpha) - 1\big)
+//! \text{NPV} = N\\,\big(D(0,T_v)\\,(1 + R\\,\alpha) - 1\big)
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §1.4
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §3
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::calendar::DayCountConvention;
 use crate::cashflows::CurveProvider;
@@ -22,9 +22,9 @@ pub struct Deposit<T: RealExt> {
   /// Contract interest rate.
   pub rate: T,
   /// Value (start) date.
-  pub value_date: NaiveDate,
+  pub value_date: Date,
   /// Date the principal and interest are repaid.
-  pub maturity: NaiveDate,
+  pub maturity: Date,
   /// Day count used for the accrual factor.
   pub day_count: DayCountConvention,
 }
@@ -47,8 +47,8 @@ impl<T: RealExt> Deposit<T> {
   pub fn new(
     notional: T,
     rate: T,
-    value_date: NaiveDate,
-    maturity: NaiveDate,
+    value_date: Date,
+    maturity: Date,
     day_count: DayCountConvention,
   ) -> Self {
     Self {
@@ -63,7 +63,7 @@ impl<T: RealExt> Deposit<T> {
   /// Valuation under the supplied curves.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> DepositValuation<T> {
@@ -99,7 +99,7 @@ impl<T: RealExt> Deposit<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -111,7 +111,7 @@ impl<T: RealExt> Deposit<T> {
   /// Fair (par) deposit rate making the contract zero-NPV.
   pub fn par_rate(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -142,12 +142,12 @@ mod tests {
   #[test]
   fn deposit_at_par_rate_has_zero_npv() {
     let curve = flat_curve(0.04, 2.0);
-    let val_date = NaiveDate::from_ymd_opt(2025, 1, 2).unwrap();
+    let val_date = Date::constant(2025, 1, 2);
     let deposit = Deposit::new(
       1_000_000.0,
       0.0,
       val_date,
-      NaiveDate::from_ymd_opt(2025, 7, 2).unwrap(),
+      Date::constant(2025, 7, 2),
       DayCountConvention::Actual360,
     );
     let par = deposit.par_rate(val_date, DayCountConvention::Actual365Fixed, &curve);

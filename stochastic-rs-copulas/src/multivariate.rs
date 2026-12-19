@@ -39,11 +39,17 @@ pub(crate) fn on_open_cube(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MultivariateFamily {
+  /// Canonical vine with a central conditioning variable at each level.
   CVine,
+  /// Drawable vine with dependence organized along a chain.
   DVine,
+  /// Gaussian dependence between transformed marginal scores.
   Gaussian,
+  /// Hierarchical composition of Archimedean generators.
   NestedArchimedean,
+  /// Regular vine with a general sequence of conditioning trees.
   RVine,
+  /// Multivariate Student dependence with a common tail parameter.
   TMultivariate,
 }
 

@@ -26,6 +26,7 @@ use crate::qmle::path_spread;
 use crate::qmle::quasi_log_likelihood;
 use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
+use crate::traits::RealExt;
 
 /// Posterior means and equal-tailed 95 % intervals in the names of [`Ou`] and [`Cir`]: `theta` the
 /// speed, `mu` the level.
@@ -34,13 +35,19 @@ pub struct BayesianDiffusionFit {
   /// Over the QMLE's speed it grows with the span `θT` of the path: 0.5–0.7 at up to 8, 0.78 at
   /// 20, 0.91 at 38, 0.98–1.00 from 200.
   pub theta_mean: f64,
+  /// Posterior mean of the long-run level.
   pub mu_mean: f64,
+  /// Posterior mean of the diffusion scale.
   pub sigma_mean: f64,
+  /// Interval estimate for the mean-reversion speed.
   pub theta_ci: (f64, f64),
+  /// Interval estimate for the long-run level.
   pub mu_ci: (f64, f64),
+  /// Interval estimate for the diffusion scale.
   pub sigma_ci: (f64, f64),
   /// Over the chain after burn-in.
   pub acceptance_rate: f64,
+  /// Diffusion law assumed for the observed series.
   pub kind: DiffusionKind,
 }
 
@@ -211,7 +218,7 @@ fn mean(v: &[f64]) -> f64 {
 
 /// Equal-tailed 95 % credible interval (2.5 % / 97.5 % empirical quantiles).
 fn credible_interval(v: &mut [f64]) -> (f64, f64) {
-  v.sort_by(f64::total_cmp);
+  v.sort_by(f64::nan_last);
   let n = v.len();
   let lo = v[((0.025 * n as f64) as usize).min(n - 1)];
   let hi = v[((0.975 * n as f64) as usize).min(n - 1)];

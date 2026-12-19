@@ -1,8 +1,9 @@
 //! Comparison tests for the calendar module: day counts against ISDA 2006 worked examples and
 //! QuantLib, holiday dates against published exchange calendars.
 
-use chrono::Datelike;
-use chrono::NaiveDate;
+use jiff::civil::Date;
+use jiff::civil::Weekday;
+use jiff::civil::date as d;
 use stochastic_rs::quant::calendar::CalendarExt;
 use stochastic_rs::quant::calendar::Maturity;
 use stochastic_rs::quant::calendar::business_day::BusinessDayConvention;
@@ -12,10 +13,6 @@ use stochastic_rs::quant::calendar::holiday::HolidayCalendar;
 use stochastic_rs::quant::calendar::schedule::DateGenerationRule;
 use stochastic_rs::quant::calendar::schedule::Frequency;
 use stochastic_rs::quant::calendar::schedule::ScheduleBuilder;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 #[test]
 fn act_360_year_fraction() {
@@ -356,9 +353,9 @@ fn joint_calendar_from_array() {
 struct WeekdaysOnly;
 
 impl CalendarExt for WeekdaysOnly {
-  fn is_business_day(&self, date: NaiveDate) -> bool {
+  fn is_business_day(&self, date: Date) -> bool {
     let w = date.weekday();
-    !matches!(w, chrono::Weekday::Sat | chrono::Weekday::Sun)
+    !matches!(w, Weekday::Saturday | Weekday::Sunday)
   }
 }
 
@@ -379,8 +376,8 @@ fn calendar_ext_trait_object() {
 }
 
 struct DatedContract {
-  eval: NaiveDate,
-  expiry: NaiveDate,
+  eval: Date,
+  expiry: Date,
   dcc: DayCountConvention,
 }
 

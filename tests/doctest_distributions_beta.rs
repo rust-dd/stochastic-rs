@@ -1,4 +1,4 @@
-// docs: distributions#beta-bounded-support-distribution
+// docs: distributions#beta--bounded-support-distribution
 //! Backs the Beta example on the distributions catalog page.
 
 use stochastic_rs::distributions::DistributionSampler;

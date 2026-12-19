@@ -500,14 +500,16 @@ pub enum EulerSpec<T: FloatExt> {
   /// Black-Scholes under Riemann-Liouville fBm in closed form, the
   /// deterministic exponent tabulated as the curve `ct`.
   RiemannLiouvilleBlackScholes { s0: T, sigma: T },
-  /// The rough Heston model: the variance under the launch's Markov lift, the
-  /// spot by Euler, the two shocks correlated by `rho`.
+  /// Rough Heston with hybrid history and a joint quadratic-exponential step.
   RiemannLiouvilleHeston {
     mu: T,
     kappa: T,
     theta: T,
     nu: T,
     rho: T,
+    cell_mean: T,
+    correlation: T,
+    bridge: T,
   },
   /// A diffusion with additive compound-Poisson jumps, the drift handed over
   /// already compensated and multiplied by `dt`.
@@ -595,6 +597,8 @@ pub enum EulerSpec<T: FloatExt> {
     w_plus: T,
     lambda_plus: T,
     lambda_minus: T,
+    /// The diffusion that stands in for the terms past the last; their drift is in `b_t`.
+    rem_sd: T,
   },
   /// A Gaussian Volterra process by the reference quadrature, the kernel on
   /// the grid travelling as the launch's first curve.
@@ -645,6 +649,12 @@ pub enum EulerSpec<T: FloatExt> {
     twoc: T,
     ek: T,
     rho: T,
+    /// The arrival past which no term is kept; `cnorm` is the scale `C` of the terms' remainder.
+    gcut: T,
+    cnorm: T,
+    /// `Γ(2 − α)`, and `(α − Γ(2 − α)) / (1 − α)`, which is `γ − 1` at `α = 1`.
+    gamma2: T,
+    kappa1: T,
   },
   /// The two-dimensional Wishart process by its exact step: row-major `m = exp(Δt b)`, the
   /// extended Cholesky factor `θ` of `q / Δt` and its inverse, and whether the noise has rank two.

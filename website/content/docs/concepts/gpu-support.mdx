@@ -24,6 +24,7 @@ Every process reaches a device: `Fgn` and `Fbs` through pipelines of their own, 
 
 The engine steps a bounded forward recursion over four scalar state slots and four shocks. These configurations exceed it and sample on the host, bit-identically to the `Cpu` build, whatever the backend; `device_fallback()` names the reason:
 
+- **Edited rough Heston grids.** CUDA and Metal step `RlHeston` with a Brownian bridge and a joint quadratic-exponential update. Changing `hurst`, `degree`, `n` or `t` after construction invalidates the device weights. The host then rebuilds the lift. Construct the process with the new grid to keep sampling on the GPU.
 - **History models on a long grid.** `Fheston`, `FbatesSvj`, `RoughBergomi`, `Lfsm`, `Arima`, `Sarima` and `Volterra`'s reference-convolution branch read their whole past each step, which the kernels carry for grids up to 512 points.
 - **Coefficients of the state written as a Rust closure, a Python callable or a `Grid2D`** (`Cheyette`'s `sigma(t, x)`, `VolterraSde`'s drift and diffusion, `HestonSlv`'s leverage). Written as an `Expr`, the same coefficient runs on the device — see below. A coefficient of time alone, such as Hull–White's `theta(t)`, is tabulated on the grid and runs on the device, whether it is a Rust function or a Python callable.
 - **Too many coupled dimensions.** `Wishart` above `d = 2` or below degree 3; `Lmm`, `MultiGbm` and `Mcgns` above four components; `MultifactorHeston` with three or more factors; `RegimeSwitchingDiffusion` with five or more regimes; `MultivariateHawkes` above two components or with per-pair decays.
@@ -67,12 +68,12 @@ A handle keeps what it compiled and allocated between calls — kernels, FFT pla
 
 | Backend | Precision | Same seed, same device | Bit-identical to `Cpu` |
 |---|---|---|---|
-| `Cpu` | `f32` / `f64` | yes, thread-count independent | — |
+| `Cpu` | `f32` / `f64` | yes, for a fixed build and target across thread counts | — |
 | `Accelerate` | `f32` / `f64` | reproducible-effort only (vDSP reduction order can differ across core types) | no |
-| `Metal` | `f32` (an `f64` process is a compile error) | yes | no |
-| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | yes | no |
+| `Metal` | `f32` (an `f64` process is a compile error) | deterministic draws, no bitwise guarantee | no |
+| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | deterministic draws, no bitwise guarantee | no |
 
-The device seed is drawn from the process's own seed source, so the device follows the host's rule: two processes built from the same `Deterministic` seed value give the same paths, consecutive calls on one process advance the stream, and an `Unseeded` process draws fresh entropy every call. Host and device paths agree in distribution, not bit for bit, because the device draws its own stream.
+The device draws its launch seed from the process. Two fresh processes with the same `Deterministic` seed start at the same stream position. Consecutive calls advance that stream. Floating-point results can vary with the hardware and driver. See [reproducibility per backend](/docs/concepts/backends#reproducibility-per-backend).
 
 Probing a device, handling its failures and choosing an ordinal are on [Sampling backends](/docs/concepts/backends).
 

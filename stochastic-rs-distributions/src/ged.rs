@@ -1,8 +1,8 @@
 //! Generalized error distribution (GED), the Subbotin family: `β = 1` is Laplace, `β = 2` normal.
 //!
 //! $$
-//! f(x; \mu, \alpha, \beta) = \frac{\beta}{2\alpha\,\Gamma(1/\beta)}\,
-//! \exp\!\left(-\left|\frac{x - \mu}{\alpha}\right|^\beta\right),
+//! f(x; \mu, \alpha, \beta) = \frac{\beta}{2\alpha\\,\Gamma(1/\beta)}\\,
+//! \exp\\!\left(-\left|\frac{x - \mu}{\alpha}\right|^\beta\right),
 //! \qquad \alpha > 0,\ \beta > 0.
 //! $$
 //!
@@ -10,7 +10,7 @@
 //!
 //! $$
 //! X = \alpha \cdot Y^{1/\beta} \cdot S + \mu,
-//! \qquad Y \sim \mathrm{Gamma}(1/\beta, 1),\ S \sim \mathrm{Uniform}\{-1, +1\}.
+//! \qquad Y \sim \mathrm{Gamma}(1/\beta, 1),\ S \sim \mathrm{Uniform}\\{-1, +1\\}.
 //! $$
 //!
 //! Reference: Subbotin, M.T. (1923), Matematicheskii Sbornik 31, 296-301.

@@ -35,7 +35,9 @@ pub(super) fn room_in_box(x: ArrayView1<f64>) -> Room {
 /// Double Heston model parameters: two independent Heston factors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DoubleHestonParams {
+  /// Parameters of the first variance factor.
   pub first: HestonParams,
+  /// Parameters of the second variance factor.
   pub second: HestonParams,
 }
 
@@ -49,6 +51,7 @@ impl DoubleHestonParams {
     }
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self

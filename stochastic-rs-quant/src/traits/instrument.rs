@@ -88,8 +88,11 @@ impl<I: Instrument + ?Sized> InstrumentExt for I {}
 /// `error_estimate` as well.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StandardResult {
+  /// Discounted value of the instrument at the valuation date.
   pub npv: f64,
+  /// Sensitivities returned with the valuation, when available.
   pub greeks: Option<Greeks>,
+  /// Numerical uncertainty reported by the pricing engine, when available.
   pub error_estimate: Option<f64>,
 }
 

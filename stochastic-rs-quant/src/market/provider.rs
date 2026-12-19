@@ -81,6 +81,7 @@ pub struct ChainQuote {
   pub ask: f64,
   /// Provider-supplied implied volatility (when available).
   pub implied_vol: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
 }
 

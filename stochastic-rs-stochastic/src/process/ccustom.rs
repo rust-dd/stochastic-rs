@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Jump sums on a renewal clock with user-supplied jump sizes.
 #[derive(Debug, Clone)]
 pub struct CompoundCustom<T, D1, D2, S: SeedExt = Unseeded, B = Cpu>
 where
@@ -48,6 +49,7 @@ where
   D1: Distribution<T> + Send + Sync,
   D2: Distribution<T> + Send + Sync,
 {
+  /// Pairs jump sizes with a custom renewal clock, using the supplied stream for sizes.
   pub fn new(jumps_distribution: D1, customjt: CustomJt<T, D2>, seed: S) -> Self {
     Self {
       backend: Cpu,

@@ -4,11 +4,11 @@
 //! w_t(k) = \frac{\theta_t}{2}\left(1 + \rho_t\varphi_t k + \sqrt{(\varphi_t k + \rho_t)^2 + 1 - \rho_t^2}\right),\qquad \psi_t := \theta_t\varphi_t
 //! $$
 //!
-//! $$\theta = \theta^* - \rho\psi k^*,\qquad \psi \le \min\bigl(\psi_+(\rho, k^*, \theta^*),\ 4/(1+|\rho|)\bigr)$$
+//! $$\theta = \theta^\* - \rho\psi k^\*,\qquad \psi \le \min\bigl(\psi\_+(\rho, k^\*, \theta^\*),\ 4/(1+|\rho|)\bigr)$$
 //!
 //! Fitted forward from the nearest-the-money `(k*, θ*)`, `ψ/θ` non-increasing, `(θ, ψ, ρψ)` linear.
 //! Reference: Corbetta et al. (2019), Decis. Econ. Finance 42(2), 665–677, arXiv:1804.04924
-//! Reference: Hendriks & Martini (2019), J. Comput. Finance 22(5)
+//! Reference: Hendriks & Martini (2019), J. Comput. Finance 22(5), DOI 10.21314/JCF.2019.365
 //! Reference: Gatheral & Jacquier (2014), Quant. Finance 14(1), 59–71
 //! Reference: Pasquazzi (2023), arXiv:2304.02106, Proposition 4.14, §2.1
 
@@ -34,6 +34,7 @@ pub struct EssviSlice<T: RealExt> {
 }
 
 impl<T: RealExt> EssviSlice<T> {
+  /// Uses one expiry and its ATM total variance, correlation and skew scale.
   pub fn new(maturity: T, theta: T, rho: T, psi: T) -> Self {
     Self {
       maturity,
@@ -103,15 +104,20 @@ pub struct EssviSurface<T: RealExt> {
 }
 
 impl<T: RealExt> EssviSurface<T> {
+  /// Panics unless the slices are nonempty and their maturities strictly increase.
   pub fn new(slices: Vec<EssviSlice<T>>) -> Self {
     assert!(
       !slices.is_empty(),
-      "an eSSVI surface needs at least one slice"
+      "slices must satisfy `!slices.is_empty()`, got slices.len() = 0"
     );
-    assert!(
-      slices.windows(2).all(|w| w[0].maturity < w[1].maturity),
-      "slices must have increasing maturities"
-    );
+    for w in slices.windows(2) {
+      assert!(
+        w[0].maturity < w[1].maturity,
+        "slices must satisfy `w[0].maturity < w[1].maturity`, got maturities = ({:?}, {:?})",
+        w[0].maturity,
+        w[1].maturity
+      );
+    }
     Self { slices }
   }
 

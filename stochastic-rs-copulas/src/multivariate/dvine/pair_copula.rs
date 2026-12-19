@@ -38,7 +38,7 @@ pub enum PairCopula {
     theta: f64,
   },
   /// Frank, any real $\theta$, symmetric tail-independent:
-  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
+  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
   Frank {
     /// Generator parameter $\theta$; $\theta = 0$ is the independence copula.
     theta: f64,
@@ -53,9 +53,19 @@ pub enum PairCopula {
     nu: f64,
   },
   /// BB1 (Clayton–Gumbel) copula — see [`crate::bivariate::bb1::Bb1`].
-  Bb1 { theta: f64, delta: f64 },
+  Bb1 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
   /// BB7 (Joe–Clayton) copula — see [`crate::bivariate::bb7::Bb7`].
-  Bb7 { theta: f64, delta: f64 },
+  Bb7 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
 }
 
 impl PairCopula {
@@ -94,7 +104,7 @@ impl PairCopula {
     confine(u)
   }
 
-  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\,\partial v}$, an
+  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\\,\partial v}$, an
   /// edge's term of the vine likelihood: the bivariate family's own.
   pub fn log_density(&self, u: f64, v: f64) -> f64 {
     match *self {

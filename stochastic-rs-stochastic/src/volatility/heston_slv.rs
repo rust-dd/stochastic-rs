@@ -2,18 +2,18 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + L(t, S_t)\sqrt{V_t}\,S_t\,dW_t^S\\
-//! dV_t &= \kappa(\theta - V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW_t^V,
-//! \qquad d\langle W^S, W^V\rangle_t = \rho\,dt
+//! dS_t &= \mu S_t\\,dt + L(t, S_t)\sqrt{V_t}\\,S_t\\,dW_t^S\\\\
+//! dV_t &= \kappa(\theta - V_t)\\,dt + \eta\sigma\sqrt{V_t}\\,dW_t^V,
+//! \qquad d\langle W^S, W^V\rangle_t = \rho\\,dt
 //! \end{aligned}
 //! $$
 //!
 //! It always steps by full truncation, reporting `V⁺`; `HestonLog` and quant's calibration run it:
 //!
 //! $$
-//! S_{n+1} = S_n \exp\bigl((\mu - \tfrac12 L^2 V_n^+)\Delta t + L\sqrt{V_n^+}\,\Delta W\bigr),\quad
+//! S_{n+1} = S_n \exp\bigl((\mu - \tfrac12 L^2 V_n^+)\Delta t + L\sqrt{V_n^+}\\,\Delta W\bigr),\quad
 //! \tilde V_{n+1} = \tilde V_n + \kappa(\theta - V_n^+)\Delta t +
-//! \eta\sigma\sqrt{V_n^+}\,\Delta B,\quad L = L(t_n, S_n),\quad V_n^+ = \max(\tilde V_n, 0)
+//! \eta\sigma\sqrt{V_n^+}\\,\Delta B,\quad L = L(t_n, S_n),\quad V_n^+ = \max(\tilde V_n, 0)
 //! $$
 //!
 //! Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
@@ -236,7 +236,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonSlv<T, S, B> {
     self
   }
 
-  /// Replace the leverage function.
+  /// Set the leverage `L(t, S)` evaluated at the start of each step, keeping `eta` fixed.
   pub fn with_leverage(mut self, leverage: impl Into<Fn2D<T>>) -> Self {
     self.leverage = leverage.into();
     self
@@ -256,7 +256,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonSlv<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the spot and variance draws while keeping the leverage function and mixing fraction.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

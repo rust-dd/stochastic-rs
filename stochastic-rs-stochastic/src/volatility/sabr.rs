@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Forward and lognormal volatility with correlated innovations.
 #[derive(Debug, Clone)]
 pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Vol-of-vol $\nu$: diffusion coefficient of the volatility state
@@ -36,9 +37,10 @@ pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub rho: T,
   /// Number of points sampled along the SABR path.
   pub n: usize,
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$.
+  /// Initial volatility level $\alpha_0$; `None` starts at zero, which freezes the volatility at
+  /// zero and the forward at `f0` for the whole path.
   pub alpha0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
@@ -167,7 +169,7 @@ impl<T: FloatExt, S: SeedExt, B> Sabr<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the forward and volatility draws without changing their correlation `rho`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self

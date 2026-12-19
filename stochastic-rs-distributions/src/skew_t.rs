@@ -2,15 +2,15 @@
 //! rescaled t, the cdf and quantile piecewise; skewness from `η > 3`, kurtosis `η > 4`.
 //!
 //! $$
-//! g(z) = b\,c\left(1 + \frac{1}{\eta - 2}
+//! g(z) = b\\,c\left(1 + \frac{1}{\eta - 2}
 //! \Bigl(\frac{bz + a}{1 \mp \lambda}\Bigr)^2\right)^{-(\eta+1)/2},
 //! \qquad \text{“$-$” for } z < -a/b,\ \text{“$+$” for } z \ge -a/b,
 //! $$
 //!
 //! $$
-//! a = 4\lambda c\,\frac{\eta - 2}{\eta - 1},\qquad b^2 = 1 + 3\lambda^2 - a^2,\qquad
-//! c = \frac{\Gamma\!\bigl(\tfrac{\eta+1}{2}\bigr)}
-//! {\sqrt{\pi(\eta - 2)}\,\Gamma\!\bigl(\tfrac\eta2\bigr)},
+//! a = 4\lambda c\\,\frac{\eta - 2}{\eta - 1},\qquad b^2 = 1 + 3\lambda^2 - a^2,\qquad
+//! c = \frac{\Gamma\\!\bigl(\tfrac{\eta+1}{2}\bigr)}
+//! {\sqrt{\pi(\eta - 2)}\\,\Gamma\\!\bigl(\tfrac\eta2\bigr)},
 //! $$
 //! $$
 //! z = \frac{sW - a}{b},\quad W = |T|\sqrt{(\eta-2)/\eta},\ T \sim t_\eta,\quad
@@ -62,7 +62,7 @@ pub struct SkewTState<T: SimdFloatExt, R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdSkewT<T> {
-  /// Construct Hansen's skew-t$(\eta, \lambda)$.
+  /// Hansen’s standardized skew-t. Panics unless η and λ are finite with η > 2 and |λ| < 1.
   pub fn new(eta: T, lambda: T) -> Self {
     assert!(
       eta.is_finite(),
@@ -348,6 +348,7 @@ mod tests {
   use super::*;
   use crate::tests::scalar_ks_best_p;
   use crate::traits::DistributionSampler;
+  use crate::traits::RealExt;
 
   fn close(a: f64, b: f64, rel: f64) -> bool {
     (a - b).abs() <= rel * b.abs().max(1e-300)
@@ -479,7 +480,7 @@ mod tests {
       // Bowley's quartile skewness converges whatever the tails do and `quantile` gives its target;
       // band: five delta-method SEs, each `sqrt(p(1-p)/n) / pdf(q_p)` (Serfling 1980, §2.3.3).
       let mut sorted = xs.clone();
-      sorted.sort_by(f64::total_cmp);
+      sorted.sort_by(f64::nan_last);
       let sample_at = |p: f64| sorted[((n as f64) * p) as usize];
       let bowley = |a: f64, b: f64, c: f64| (c + a - 2.0 * b) / (c - a);
       let sampled = bowley(sample_at(0.25), sample_at(0.5), sample_at(0.75));

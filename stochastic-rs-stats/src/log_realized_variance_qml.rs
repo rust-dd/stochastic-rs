@@ -2,11 +2,11 @@
 //!
 //! $$
 //! \frac{RV}{e^{h}} \sim \frac{\chi^2_m}{m},\qquad \ln RV - b_m = h + \varepsilon,\qquad
-//! b_m = \psi(m/2) - \ln(m/2),\qquad \mathrm{Var}(\varepsilon) = \psi'(m/2)
+//! b_m = \psi(m/2) - \ln(m/2),\qquad \mathrm{Var}(\varepsilon) = \psi\'(m/2)
 //! $$
 //!
 //! $$
-//! h_{t+1} = \mu + \phi\,(h_t - \mu) + \eta_{t+1},\qquad \mathrm{Var}(\eta) = q
+//! h_{t+1} = \mu + \phi\\,(h_t - \mu) + \eta_{t+1},\qquad \mathrm{Var}(\eta) = q
 //! $$
 //!
 //! The Kalman quasi-likelihood is Harvey, Ruiz & Shephard's; the covariance is White's `H⁻¹ B H⁻¹`.
@@ -77,7 +77,7 @@ pub struct LogRealizedVarianceQmlConfig {
   pub block_degrees_of_freedom: usize,
   /// Minimum number of RV blocks required by the fit.
   pub minimum_observations: usize,
-  /// Iteration cap applied independently to every deterministic start.
+  /// Simplex iteration cap of each deterministic start; a start that reaches it is not converged.
   pub max_iterations_per_start: usize,
   /// Structural parameter bounds used by the constrained transform.
   pub bounds: LogRealizedVarianceQmlBounds,
@@ -116,28 +116,35 @@ pub struct LogRealizedVarianceQmlDiagnostics {
   pub innovation_rmse: f64,
   /// Maximised Gaussian Kalman quasi-log-likelihood.
   pub log_likelihood: f64,
-  /// Number of deterministic Nelder-Mead starts evaluated.
+  /// Number of deterministic starts searched.
   pub starts_attempted: usize,
-  /// Number of valid starts satisfying the optimiser tolerance.
+  /// Number of valid starts whose search converged, as `converged` reads the selected one.
   pub converged_starts: usize,
-  /// Zero-based index of the selected deterministic start.
+  /// Zero-based index of the selected start: the likeliest converged one, else the likeliest.
   pub selected_start_index: usize,
-  /// Nelder-Mead iterations used by the selected start.
+  /// Iterations of the selected start: its simplex, every L-BFGS polish and refit at a bound.
   pub selected_iterations: usize,
   /// Sum of iterations over all deterministic starts.
   pub total_iterations: usize,
-  /// The selected start's simplex met a `1e-10` spread of its values within its iteration budget.
+  /// No step along one parameter gains `1e-7` in quasi-log-likelihood beside the selected start's
+  /// point, and none rests on a bound of the box or fits as well there: stationary, not global.
   pub converged: bool,
 }
 
 /// Structural-bound proximity flags in natural parameter coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LogRealizedVarianceParameterBoundaryFlags {
+  /// Whether the fitted `mu` reached its lower search bound.
   pub mu_at_lower_bound: bool,
+  /// Whether the fitted `mu` reached its upper search bound.
   pub mu_at_upper_bound: bool,
+  /// Whether the fitted `phi` reached its lower search bound.
   pub phi_at_lower_bound: bool,
+  /// Whether the fitted `phi` reached its upper search bound.
   pub phi_at_upper_bound: bool,
+  /// Whether the fitted `q` reached its lower search bound.
   pub q_at_lower_bound: bool,
+  /// Whether the fitted `q` reached its upper search bound.
   pub q_at_upper_bound: bool,
 }
 
@@ -181,7 +188,7 @@ pub struct LogRealizedVarianceParameterUncertainty {
 /// Statistical quality gates for accepting a fitted model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogRealizedVarianceQmlQuality {
-  /// The selected start's simplex met a `1e-10` spread of its values, as `diagnostics.converged`.
+  /// The selected start's search converged, as `diagnostics.converged`.
   pub optimizer_converged: bool,
   /// No parameter is within the structural boundary tolerance.
   pub parameters_interior: bool,
@@ -220,6 +227,9 @@ pub struct LogRealizedVarianceQmlFit {
   pub quality: LogRealizedVarianceQmlQuality,
   /// Likelihood, measurement, and optimiser audit values.
   pub diagnostics: LogRealizedVarianceQmlDiagnostics,
+  /// `converged`, or why the selected start is not: `not stationary`, `stopped at the bound of
+  /// phi` (or `mu`, `q`), `iteration cap reached`…
+  pub message: String,
 }
 
 #[cfg(test)]

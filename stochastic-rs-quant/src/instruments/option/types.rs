@@ -66,7 +66,7 @@ impl Display for VolatilityQuoteKind {
 pub struct CapFloorValuation<T: RealExt> {
   /// Total dirty present value.
   pub npv: T,
-  /// Discounted cap/floor annuity $\sum_i P(t,t_i)\,\alpha_i\,N_i$.
+  /// Discounted cap/floor annuity $\sum_i P(t,t_i)\\,\alpha_i\\,N_i$.
   pub annuity: T,
   /// Per-caplet / per-floorlet prices in chronological order.
   pub caplet_prices: Vec<T>,
@@ -94,7 +94,7 @@ pub struct SwaptionValuation<T: RealExt> {
   pub npv: T,
   /// Forward swap rate implied by the current curves.
   pub forward_swap_rate: T,
-  /// Fixed-leg annuity $\sum_j D(t_j)\,\delta_j\,N_j$.
+  /// Fixed-leg annuity $\sum_j D(t_j)\\,\delta_j\\,N_j$.
   pub annuity: T,
   /// Year fraction from valuation date to exercise.
   pub tau: T,
@@ -121,7 +121,7 @@ pub struct ExerciseSchedule {
 }
 
 impl ExerciseSchedule {
-  /// Build an exercise schedule from tree levels.
+  /// Sorts the exercise levels and keeps one occurrence of each level.
   pub fn new(mut levels: Vec<usize>) -> Self {
     levels.sort_unstable();
     levels.dedup();
@@ -144,12 +144,15 @@ pub struct TreeCouponSchedule<T: RealExt> {
 }
 
 impl<T: RealExt> TreeCouponSchedule<T> {
-  /// Build a coupon schedule; levels are kept in input order.
+  /// Preserves input order. Panics unless the number of coupon levels equals the number of accrual
+  /// factors.
   pub fn new(levels: Vec<usize>, accrual_factors: Vec<T>) -> Self {
-    assert_eq!(
+    assert!(
+      levels.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `levels.len() == accrual_factors.len()`, got \
+       levels.len() = {}, accrual_factors.len() = {}",
       levels.len(),
-      accrual_factors.len(),
-      "coupon levels and accrual factors must have the same length"
+      accrual_factors.len()
     );
     Self {
       levels,

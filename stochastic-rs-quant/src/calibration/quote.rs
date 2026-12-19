@@ -1,6 +1,6 @@
 //! The one vanilla option quote the calibrators and the implied-vol surface take.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::OptionType;
 use crate::QuantError;
@@ -9,15 +9,18 @@ use crate::calendar::DayCountConvention;
 /// One vanilla option quote: strike, maturity, market price and whether it is a call or a put.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OptionQuote {
+  /// Exercise price in units of the underlying.
   pub strike: f64,
   /// Years to maturity.
   pub tau: f64,
   /// Present market price (discounted).
   pub price: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
 }
 
 impl OptionQuote {
+  /// Stores a market price with its strike, year fraction and payoff direction.
   pub const fn new(strike: f64, tau: f64, price: f64, option_type: OptionType) -> Self {
     Self {
       strike,
@@ -32,8 +35,8 @@ impl OptionQuote {
     strike: f64,
     price: f64,
     option_type: OptionType,
-    eval: NaiveDate,
-    expiry: NaiveDate,
+    eval: Date,
+    expiry: Date,
     dcc: DayCountConvention,
   ) -> Self {
     Self::new(strike, dcc.year_fraction(eval, expiry), price, option_type)
@@ -151,8 +154,8 @@ mod tests {
 
   #[test]
   fn from_dates_reads_the_day_count() {
-    let eval = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
-    let expiry = NaiveDate::from_ymd_opt(2026, 7, 3).unwrap();
+    let eval = Date::constant(2026, 1, 2);
+    let expiry = Date::constant(2026, 7, 3);
     let quote = OptionQuote::from_dates(
       100.0,
       4.0,

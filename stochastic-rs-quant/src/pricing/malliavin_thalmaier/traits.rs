@@ -8,10 +8,15 @@ use crate::traits::FloatExt;
 
 /// Read-only access to sampled multi-asset stochastic-volatility paths.
 pub trait MultiSvPaths<T: FloatExt> {
+  /// Number of assets represented by each path.
   fn n_assets(&self) -> usize;
+  /// Length of the simulated time grid.
   fn n_steps(&self) -> usize;
+  /// Final grid value of the selected asset.
   fn terminal_price(&self, asset: usize) -> T;
+  /// Spot variance of the selected asset at the requested grid step.
   fn variance(&self, asset: usize, step: usize) -> T;
+  /// Asset price at the requested grid point.
   fn price(&self, asset: usize, step: usize) -> T;
 }
 

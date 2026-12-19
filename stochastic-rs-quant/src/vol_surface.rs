@@ -235,6 +235,7 @@ pub use pipeline::build_surface_from_iv;
 pub use pipeline::build_surface_from_model;
 pub use sabr_smile::SabrSmileCalibrator;
 pub use sabr_smile::SabrSmileQuotes;
+pub use sabr_smile::SmileFit;
 pub use sabr_smile::SmileStrikes;
 pub use ssvi::SsviParams;
 pub use ssvi::SsviSurface;

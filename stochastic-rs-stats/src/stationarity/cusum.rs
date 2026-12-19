@@ -9,13 +9,13 @@
 //! $$
 //! W_t = \hat\sigma^{-1} \sum_{j=k+1}^t w_j,\qquad
 //! |W_t| \le a_\alpha \sqrt{T-k} + \frac{2 a_\alpha (t-k)}{\sqrt{T-k}},\qquad
-//! a_\alpha \in \{1.143, 0.948, 0.850\}
+//! a_\alpha \in \\{1.143, 0.948, 0.850\\}
 //! $$
 //!
 //! $$
 //! S_t = \frac{\sum_{j=k+1}^t w_j^2}{\sum_{j=k+1}^T w_j^2},\qquad
 //! \Bigl|S_t - \frac{t-k}{T-k}\Bigr| \le c_\alpha \sqrt{\frac{2}{T-k-2}},\qquad
-//! c_\alpha \in \{1.07275, 0.84717, 0.74346\}
+//! c_\alpha \in \\{1.07275, 0.84717, 0.74346\\}
 //! $$
 //!
 //! CUSUM watches the mean (Table 1), CUSUMQ the variance; `breakpoint` is the first crossing.
@@ -36,6 +36,7 @@ use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate;
 use crate::input::validate_rows;
+use crate::stationarity::common::regression_at_unit_scale;
 use crate::traits::RealExt;
 
 /// Choice of CUSUM variant.
@@ -72,7 +73,9 @@ pub struct CusumTest {
   /// Maximum absolute excess of the cumulative path over its boundary —
   /// positive when the path exits the band, non-positive otherwise.
   pub statistic: f64,
+  /// Tail probability under the null hypothesis.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null of parameter constancy is rejected at `alpha`.
   pub rejects_null: bool,
@@ -148,16 +151,20 @@ pub fn cusum_test(
   reject_constant(&y_slice, "constant series")?;
 
   let t_total = y.len();
-  let w = recursive_residuals(y, x)?;
+  let (y_unit, units, x_unit) = regression_at_unit_scale(y_slice.into_owned(), x);
+  let w = recursive_residuals(ArrayView1::from(&y_unit), x_unit.view())?;
   debug_assert_eq!(w.len(), t_total - k);
 
   let n_tilde_usize = t_total - k;
   let n_tilde = n_tilde_usize as f64;
 
-  Ok(match cfg.variant {
+  let mut test = match cfg.variant {
     CusumVariant::Cusum => cusum_branch(w, n_tilde, k, cfg.alpha),
     CusumVariant::Cusumq => cusumq_branch(w, n_tilde, k, cfg.alpha),
-  })
+  };
+  let in_units = test.recursive_residuals.iter_mut();
+  in_units.for_each(|w| *w = *w / units[1] / units[0]);
+  Ok(test)
 }
 
 fn cusum_branch(w: Vec<f64>, n_tilde: f64, k: usize, alpha: f64) -> CusumTest {

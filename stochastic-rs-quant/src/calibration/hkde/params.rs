@@ -1,5 +1,6 @@
 use ndarray::Array1;
 use ndarray::ArrayView1;
+use stochastic_rs_distributions::RealExt;
 
 use super::super::periodic_map;
 use crate::calibration::feller_share;
@@ -14,7 +15,7 @@ pub(super) const RHO_BOUND: f64 = 0.9999;
 pub(super) const KAPPA_MIN: f64 = 1e-3;
 pub(super) const THETA_MIN: f64 = 1e-8;
 pub(super) const SIGMA_V_MIN: f64 = 1e-8;
-/// Kou admissibility: $\eta_1>1$ is required for $\mathbb E[e^J]$ to be finite.
+/// Kou admissibility: $\eta_1>1$ is required for $\mathbb E\[e^J\]$ to be finite.
 pub(super) const ETA1_MIN: f64 = 1.0 + 1e-3;
 pub(super) const ETA2_MIN: f64 = 1e-3;
 
@@ -82,17 +83,17 @@ impl HkdeParams {
   }
 
   fn project_box(&mut self) {
-    self.v0 = periodic_map(self.v0, P_V0.0, P_V0.1).max(0.0);
-    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max(KAPPA_MIN);
-    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max(THETA_MIN);
+    self.v0 = periodic_map(self.v0, P_V0.0, P_V0.1).max_or_nan(0.0);
+    self.kappa = periodic_map(self.kappa, P_KAPPA.0, P_KAPPA.1).max_or_nan(KAPPA_MIN);
+    self.theta = periodic_map(self.theta, P_THETA.0, P_THETA.1).max_or_nan(THETA_MIN);
     self.sigma = periodic_map(self.sigma, P_SIGMA_V.0, P_SIGMA_V.1)
       .abs()
-      .max(SIGMA_V_MIN);
+      .max_or_nan(SIGMA_V_MIN);
     self.rho = periodic_map(self.rho, -1.0, 1.0).clamp(-RHO_BOUND, RHO_BOUND);
-    self.lambda = periodic_map(self.lambda, P_LAMBDA.0, P_LAMBDA.1).max(0.0);
+    self.lambda = periodic_map(self.lambda, P_LAMBDA.0, P_LAMBDA.1).max_or_nan(0.0);
     self.p_up = periodic_map(self.p_up, P_P_UP.0, P_P_UP.1).clamp(P_P_UP.0, P_P_UP.1);
-    self.eta1 = periodic_map(self.eta1, P_ETA1.0, P_ETA1.1).max(ETA1_MIN);
-    self.eta2 = periodic_map(self.eta2, P_ETA2.0, P_ETA2.1).max(ETA2_MIN);
+    self.eta1 = periodic_map(self.eta1, P_ETA1.0, P_ETA1.1).max_or_nan(ETA1_MIN);
+    self.eta2 = periodic_map(self.eta2, P_ETA2.0, P_ETA2.1).max_or_nan(ETA2_MIN);
   }
 
   fn project_feller(&mut self) {

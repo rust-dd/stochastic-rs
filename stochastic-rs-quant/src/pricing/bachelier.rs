@@ -2,7 +2,7 @@
 //! and forwards; [`normal_implied_volatility`] inverts a forward price on the same formula.
 //!
 //! $$
-//! c = e^{-r\tau}\left[(F - K)\,\Phi(d) + \sigma_N\sqrt{\tau}\,\varphi(d)\right],\qquad d = \frac{F - K}{\sigma_N\sqrt{\tau}},\qquad F = S e^{(r-q)\tau}
+//! c = e^{-r\tau}\left\[(F - K)\\,\Phi(d) + \sigma_N\sqrt{\tau}\\,\varphi(d)\right\],\qquad d = \frac{F - K}{\sigma_N\sqrt{\tau}},\qquad F = S e^{(r-q)\tau}
 //! $$
 //!
 //! Reference: Bachelier (1900), Ann. Sci. Éc. Norm. Supér. 3(17), 21–86
@@ -53,6 +53,8 @@ impl BachelierPricer {
 
   /// Normal volatility implied by a spot-quoted option `price`; `NaN` when
   /// the price sits below intrinsic value or the inputs are degenerate.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,
     price: f64,
@@ -77,7 +79,7 @@ impl ModelPricer for BachelierPricer {
     (-r * tau).exp() * bachelier_forward_caplet(self.forward(s, r, q, tau), k, tau, self.sigma)
   }
 
-  /// The closed form $(K-F)\Phi(-d)+\sigma\sqrt\tau\,\varphi(d)$, not the parity default, which
+  /// The closed form $(K-F)\Phi(-d)+\sigma\sqrt\tau\\,\varphi(d)$, not the parity default, which
   /// recomposes the put from the call.
   fn price_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     if let Some(value) = expired(tau, &[r, q], || vanilla_payoff(OptionType::Put, s, k)) {

@@ -12,7 +12,7 @@ pub struct Currency {
   pub numeric: u16,
   /// Full English name.
   pub name: &'static str,
-  /// Common symbol (e.g. "$").
+  /// Several currencies share a symbol such as `$`. Use the ISO code for identity.
   pub symbol: &'static str,
   /// Number of minor-unit decimal places (e.g. 2 for cents).
   pub minor_unit: u8,
@@ -27,6 +27,7 @@ impl std::fmt::Display for Currency {
 macro_rules! define_currencies {
   ($( $name:ident { $code:literal, $num:literal, $cname:literal, $sym:literal, $mu:literal } ),* $(,)?) => {
     $(
+      /// Currency identified by its ISO code.
       pub const $name: Currency = Currency {
         code: $code, numeric: $num, name: $cname, symbol: $sym, minor_unit: $mu,
       };

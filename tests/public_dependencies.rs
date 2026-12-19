@@ -1,7 +1,7 @@
 //! The umbrella re-exports the crates whose types callers build and pass across its API.
 
-use stochastic_rs::chrono::NaiveDate;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::jiff::civil::date;
 use stochastic_rs::ndarray::Array1;
 use stochastic_rs::num_complex::Complex64;
 use stochastic_rs::num_traits::Zero;
@@ -44,9 +44,9 @@ fn reexported_rand_is_the_distribution_trait_of_the_api() {
 }
 
 #[test]
-fn reexported_chrono_is_the_date_type_of_the_api() {
-  let start = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
-  let end = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+fn reexported_jiff_is_the_date_type_of_the_api() {
+  let start = date(2026, 1, 1);
+  let end = date(2027, 1, 1);
   let tau = DayCountConvention::Actual365Fixed.year_fraction::<f64>(start, end);
   assert!((tau - 1.0).abs() < 1e-12);
 }

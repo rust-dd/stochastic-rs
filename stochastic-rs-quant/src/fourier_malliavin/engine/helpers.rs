@@ -48,7 +48,7 @@ impl<T: RealExt> FmVol<T> {
   /// `c_N = Nρ(n)`, `η(a) = r(a)(1 − r(a))/(2a²)`, `r(a) = a − ⌊a⌋`, rescaled to a period `T`:
   ///
   /// $$
-  /// K := \tfrac{1}{3}\cdot \tfrac{c_M^2}{2\pi}\,\bigl(1 + 2\eta(c_N/\pi)\bigr),\qquad
+  /// K := \tfrac{1}{3}\cdot \tfrac{c_M^2}{2\pi}\\,\bigl(1 + 2\eta(c_N/\pi)\bigr),\qquad
   /// K = \frac{M^2\rho(n)}{3T}\left(1 + 2\eta\left(\frac{2N\rho(n)}{T}\right)\right)
   /// $$
   ///
@@ -58,7 +58,7 @@ impl<T: RealExt> FmVol<T> {
     let three = T::from_f64_fast(3.0);
     let a = two * T::from_usize_(self.n_freq) * self.mesh / self.period;
     let r = a - a.floor();
-    let eta = if a.abs() > T::epsilon() {
+    let eta = if a.abs() > T::machine_epsilon() {
       r * (T::one() - r) / (two * a * a)
     } else {
       T::zero()

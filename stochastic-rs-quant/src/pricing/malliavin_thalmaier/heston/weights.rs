@@ -88,8 +88,8 @@ impl<T: FloatExt> MultiHestonPaths<T> {
   /// Exact conditional Skorohod Delta weights for `spots[p]`:
   ///
   /// $$
-  /// H_i = \frac{S_{T,p}}{S_{0,p}\,S_{T,i}}\bigl((A^{-1}I)_i + 1 - \delta_{ip}\bigr),\qquad
-  /// A_{ij} = R_{ij}\int\sqrt{V_iV_j}\,dt,\qquad I_j = \int\sqrt{V_j}\,dW_j^S
+  /// H\_i = \frac{S\_{T,p}}{S\_{0,p}\\,S\_{T,i}}\bigl((A^{-1}I)\_i + 1 - \delta\_{ip}\bigr),\qquad
+  /// A\_{ij} = R\_{ij}\int\sqrt{V\_iV\_j}\\,dt,\qquad I\_j = \int\sqrt{V\_j}\\,dW\_j^S
   /// $$
   ///
   /// `1 − δ_ip` is the divergence's product-rule term an Itô reading of the integrand would omit.
@@ -188,18 +188,11 @@ impl<T: FloatExt> MultiHestonPaths<T> {
     param_asset: usize,
     r: T,
     tau: T,
-    spots: &[T],
-  ) -> Vec<T> {
+    spots: ArrayView1<T>,
+  ) -> Array1<T> {
     self
-      .try_malliavin_weights(
-        gamma_inv,
-        param_asset,
-        r,
-        tau,
-        Array1::from_iter(spots.iter().copied()).view(),
-      )
+      .try_malliavin_weights(gamma_inv, param_asset, r, tau, spots)
       .unwrap_or_else(|e| panic!("{e}"))
-      .to_vec()
   }
 
   /// Inverse of the Malliavin covariance matrix. Requires LAPACK.

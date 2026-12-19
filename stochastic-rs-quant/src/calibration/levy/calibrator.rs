@@ -34,10 +34,12 @@ use crate::pricing::cf_quadrature::Walk;
 /// Reference: Marquardt (1963), J. Soc. Ind. Appl. Math. 11(2), 431–441, DOI 10.1137/0111030
 #[derive(Clone, Debug)]
 pub struct LevyCalibrator {
+  /// Family of Lévy dynamics being fitted.
   pub model_type: LevyModelType,
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from the model's default parameters.
   pub start: Option<LevyParams>,
@@ -60,14 +62,17 @@ impl LevyCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -82,6 +87,7 @@ impl LevyCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self

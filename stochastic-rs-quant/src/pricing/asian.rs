@@ -1,8 +1,8 @@
 //! Continuous geometric-average Asian option under Black–Scholes, by the law of the average.
 //!
 //! $$
-//! \ln G\sim N\!\left(\ln S+\tfrac12\bigl(b-\tfrac12\sigma^2\bigr)\tau,\ \tfrac13\sigma^2\tau\right),
-//! \qquad G=\exp\!\Bigl(\tfrac1\tau\int_0^\tau\ln S_t\,dt\Bigr),\qquad b=r-q
+//! \ln G\sim N\\!\left(\ln S+\tfrac12\bigl(b-\tfrac12\sigma^2\bigr)\tau,\ \tfrac13\sigma^2\tau\right),
+//! \qquad G=\exp\\!\Bigl(\tfrac1\tau\int_0^\tau\ln S_t\\,dt\Bigr),\qquad b=r-q
 //! $$
 //!
 //! Reference: Kemna & Vorst (1990), J. Banking & Finance 14(1), 113–129

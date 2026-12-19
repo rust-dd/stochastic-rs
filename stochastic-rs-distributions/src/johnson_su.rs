@@ -2,18 +2,18 @@
 //! (Johnson gives the third and fourth), the tails lighter than any power law.
 //!
 //! $$
-//! X = \xi + \lambda\sinh\!\left(\frac{Z - \gamma}{\delta}\right),\qquad Z \sim \mathcal N(0, 1),
+//! X = \xi + \lambda\sinh\\!\left(\frac{Z - \gamma}{\delta}\right),\qquad Z \sim \mathcal N(0, 1),
 //! $$
 //!
 //! $$
-//! f(x) = \frac{\delta}{\lambda\sqrt{2\pi}}\,\frac{1}{\sqrt{1 + y^2}}\,
-//! \exp\!\Bigl[-\tfrac12\bigl(\gamma + \delta\,\operatorname{asinh} y\bigr)^2\Bigr],\qquad
+//! f(x) = \frac{\delta}{\lambda\sqrt{2\pi}}\\,\frac{1}{\sqrt{1 + y^2}}\\,
+//! \exp\\!\Bigl\[-\tfrac12\bigl(\gamma + \delta\\,\operatorname{asinh} y\bigr)^2\Bigr\],\qquad
 //! F(x) = \Phi\bigl(\gamma + \delta\operatorname{asinh} y\bigr),\qquad y = \frac{x - \xi}{\lambda},
 //! $$
 //!
 //! $$
 //! \mathbb E X = \xi - \lambda\sqrt\omega\sinh\Omega,\quad
-//! \mathrm{Var}\,X = \tfrac12\lambda^2(\omega - 1)(\omega\cosh 2\Omega + 1),\quad
+//! \mathrm{Var}\\,X = \tfrac12\lambda^2(\omega - 1)(\omega\cosh 2\Omega + 1),\quad
 //! \omega = e^{1/\delta^2},\ \Omega = \gamma/\delta.
 //! $$
 //!
@@ -51,7 +51,7 @@ pub struct SimdJohnsonSu<T> {
 }
 
 impl<T: SimdFloatExt> SimdJohnsonSu<T> {
-  /// Construct a Johnson SU$(\gamma, \delta, \xi, \lambda)$.
+  /// Panics unless all four parameters are finite with positive shape δ and scale λ.
   pub fn new(gamma: T, delta: T, xi: T, lambda: T) -> Self {
     assert!(
       gamma.is_finite(),
@@ -255,7 +255,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdJohnsonSu<T> {
     Some(0.5 * lambda * lambda * (omega - 1.0) * (omega * (2.0 * big).cosh() + 1.0))
   }
 
-  /// $$-\lambda^3\sqrt\omega(\omega-1)^2[\omega(\omega+2)\sinh 3\Omega + 3\sinh\Omega]/(4\,\mathrm{Var}^{3/2})$$
+  /// $$-\lambda^3\sqrt\omega(\omega-1)^2\[\omega(\omega+2)\sinh 3\Omega + 3\sinh\Omega\]/(4\\,\mathrm{Var}^{3/2})$$
   fn skewness(&self) -> Option<f64> {
     let (_, _, _, lambda) = self.params();
     let (omega, big) = self.omegas();
@@ -272,8 +272,8 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdJohnsonSu<T> {
   /// Excess kurtosis:
   ///
   /// $$
-  /// \frac{\lambda^4(\omega-1)^2[\omega^2(\omega^4 + 2\omega^3 + 3\omega^2 - 3)\cosh 4\Omega +
-  /// 4\omega^2(\omega+2)\cosh 2\Omega + 3(2\omega+1)]}{8\,\mathrm{Var}^2} - 3.
+  /// \frac{\lambda^4(\omega-1)^2\[\omega^2(\omega^4 + 2\omega^3 + 3\omega^2 - 3)\cosh 4\Omega +
+  /// 4\omega^2(\omega+2)\cosh 2\Omega + 3(2\omega+1)\]}{8\\,\mathrm{Var}^2} - 3.
   /// $$
   fn kurtosis(&self) -> Option<f64> {
     let (_, _, _, lambda) = self.params();

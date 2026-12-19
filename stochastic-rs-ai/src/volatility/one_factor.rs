@@ -15,25 +15,34 @@ use super::common::TrainConfig;
 use super::common::TrainReport;
 use super::grid;
 
+/// Identifier written to the saved network specification.
 pub const MODEL_ID: &str = "one_factor";
+/// Number of model parameters per training row.
 pub const INPUT_DIM: usize = 4;
+/// Number of implied volatilities in one flattened surface.
 pub const OUTPUT_DIM: usize = grid::LEN;
+/// Width of the hidden layers when no custom width is requested.
 pub const DEFAULT_HIDDEN_DIM: usize = 30;
+/// Lower parameter limits in the network's input order.
 pub const PARAM_LB: [f32; INPUT_DIM] = [0.01, 0.5, 0.0, -1.0];
+/// Upper parameter limits in the network's input order.
 pub const PARAM_UB: [f32; INPUT_DIM] = [0.16, 4.0, 10.0, 0.0];
 
 /// `K / S0` of output column `i`, ascending.
 pub const STRIKES: [f64; grid::MONEYNESS.len()] = grid::MONEYNESS;
 
+/// One-factor Bergomi surrogate with flat initial forward variance.
 pub struct OneFactorNn {
   inner: StochVolNn,
 }
 
 impl OneFactorNn {
+  /// Initializes the default network on the requested device from the given seed.
   pub fn new(device: &Device, seed: u64) -> Result<Self> {
     Self::with_hidden(device, DEFAULT_HIDDEN_DIM, seed)
   }
 
+  /// Initializes the seeded network with a caller-selected hidden layer width.
   pub fn with_hidden(device: &Device, hidden_dim: usize, seed: u64) -> Result<Self> {
     let spec = StochVolModelSpec::new(
       MODEL_ID,
@@ -48,6 +57,7 @@ impl OneFactorNn {
     })
   }
 
+  /// Fits the network and records the error on both sides of the data split.
   pub fn train(
     &mut self,
     params: &Array2<f32>,
@@ -63,6 +73,7 @@ impl OneFactorNn {
     self.inner.predict_surface(params)
   }
 
+  /// Each input row is one parameter vector and each output row a flattened surface.
   pub fn predict_surfaces(&self, params: &Array2<f32>) -> Result<Array2<f32>> {
     self.inner.predict_surfaces(params)
   }
@@ -81,10 +92,12 @@ impl OneFactorNn {
       .predict_implied_vol_surface(params, spot, forwards)
   }
 
+  /// Writes the model weights and their grid specification to the supplied directory.
   pub fn save<P: AsRef<Path>>(&self, dir: P) -> Result<()> {
     self.inner.save(dir)
   }
 
+  /// Restores the weights and grid specification on the requested device.
   pub fn load<P: AsRef<Path>>(dir: P, device: &Device) -> Result<Self> {
     let inner = StochVolNn::load(MODEL_ID, dir, device)?;
     inner.spec().ensure_grid(&STRIKES, &grid::MATURITIES)?;

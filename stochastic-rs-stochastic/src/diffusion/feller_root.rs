@@ -1,7 +1,7 @@
 //! A logistic-type drift with a 3/2-power diffusion, in the three parameters `theta1..theta3`.
 //!
 //! $$
-//! dX_t=X_t(\theta_1 - X_t(\theta_3^3 - \theta_1\theta_2))\,dt+\theta_3 X_t^{3/2}\,dW_t
+//! dX_t=X_t(\theta_1 - X_t(\theta_3^3 - \theta_1\theta_2))\\,dt+\theta_3 X_t^{3/2}\\,dW_t
 //! $$
 //!
 
@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Logistic drift with diffusion proportional to the state raised to 3/2.
 #[derive(Debug, Clone, Copy)]
 pub struct FellerRoot<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Coefficient θ₁ setting the linear part of the drift

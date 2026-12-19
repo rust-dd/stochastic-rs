@@ -91,22 +91,22 @@ For longer paths ($n \geq 256$) the path computation dominates, so the speedup t
 
 ## Parallel sampling and determinism
 
-Each Rayon worker derives its own RNG from the process's seed source. The consequences depend on the seed strategy:
+For the built-in samplers on `Cpu`, replay starts from the process's seed state. Keep the build, target, floating-point type, parameters and call order fixed.
 
-- **`Deterministic` + `sample()` (serial)** — bit-for-bit reproducible. Repeated calls advance the seed, so successive paths differ.
-- **`Deterministic` + `sample_par` / `sample_map` (parallel)** — also bit-for-bit reproducible: the same seed and the same `m` give bit-identical output on any machine and under any Rayon thread-pool size, for every process. Each chunk's sampler is built sequentially before any work reaches Rayon, so scheduling cannot change which seed lands on which path. The one exception is a *backend*: `Fgn` / `Fbm` on `Accelerate` consume seeds independently of the thread count but do not give bit-identical *output*, because vDSP's arithmetic is not bit-stable across Apple Silicon's P-core / E-core scheduler.
-- **`Unseeded`** — every path is independently auto-seeded in either mode.
+- **`Deterministic` with `sample()`** reproduces a path when you start from the same seed state. Consecutive calls advance the stream.
+- **`Deterministic` with `sample_par` or `sample_map`** gives bit-identical paths across Rayon pool sizes for a fixed path count `m`. The process assigns seeds independently of worker scheduling.
+- **`Unseeded`** draws fresh seeds. Use `Deterministic` when you need to repeat a run.
 
-In every mode the seeds handed out are globally unique, so paths never collide on a repeated stream.
+A callback that reads external state or draws its own random numbers needs its own replay controls. In particular, a Python jump-size callback can ignore the process RNG.
 
-`Fgn::sample_pair` produces two independent paths from one FFT, half the cost of two `sample()` calls.
+`Fgn::sample_pair` produces two independent paths from one FFT.
 
 ### What reproducibility covers
 
-Three questions get confused, and only the first is a promise.
+The [replay guarantee](/docs/stability#8-replaying-a-simulation) depends on what you keep fixed.
 
-- **Same seed, same `m`, same backend, same build.** Bit-identical on every run, on any machine and under any Rayon thread-pool size, for every process on its default `Cpu` backend. `tests/reproducibility_all_processes.rs` checks every process under `sample` and under `sample_par`, at one and at several paths per chunk. No process is an exception: every implementor draws all of its randomness, jumps included, from its own seed.
-- **Same seed, different backend.** Never identical, by construction. The host draws from the crate's SIMD ziggurat, a device kernel draws its normals from Philox counters, and the fractional pipelines transform their noise in another order again. The two share the *law*, which is what the device-law suite compares: the terminal mean, the spread and the covariance, each against the host's own.
+- **Same CPU configuration.** The reproducibility suite checks serial and parallel paths, including batches with several paths per chunk.
+- **Different backends.** A process that falls back to the host can match `Cpu` exactly. Native device kernels can use different random streams or arithmetic. Compare means, spreads and covariances across backends.
 - **Same seed, different version of the crate.** Not promised. A sampler's stream is an implementation detail, and two things move it: a correctness fix, and a performance change that reorders how draws are assigned to paths. The second kind is named in the release notes with the backend and the processes it touches, so a stored result can be re-blessed deliberately. Within a release nothing moves.
 
 The backends other than `Cpu` carry a weaker, measured contract; [Sampling backends](/docs/concepts/backends#reproducibility-per-backend) tabulates it.

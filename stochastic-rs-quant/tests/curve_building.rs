@@ -1,7 +1,7 @@
 //! Curves and the instruments read off them: tenor-keyed forecast curves, `npv` beside `valuation`,
 //! one bootstrap entry and the flat zero rate below a curve's first pillar.
 
-use chrono::NaiveDate;
+use jiff::civil::date as d;
 use ndarray::Array1;
 use ndarray::array;
 use stochastic_rs_quant::QuantError;
@@ -20,7 +20,6 @@ use stochastic_rs_quant::curves::BootstrapSpec;
 use stochastic_rs_quant::curves::CurvePoint;
 use stochastic_rs_quant::curves::DiscountCurve;
 use stochastic_rs_quant::curves::InterpolationMethod;
-use stochastic_rs_quant::curves::IterativeOptions;
 use stochastic_rs_quant::curves::MultiCurve;
 use stochastic_rs_quant::curves::bootstrap;
 use stochastic_rs_quant::inflation::YearOnYearInflationSwap;
@@ -34,10 +33,6 @@ use stochastic_rs_quant::instruments::ForwardRateAgreement;
 use stochastic_rs_quant::instruments::fra::FraPosition;
 use stochastic_rs_quant::instruments::money_market::DepositValuation;
 use stochastic_rs_quant::instruments::option::cms::hagan_linear_tsr_convexity_adjustment;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat(rate: f64) -> DiscountCurve<f64> {
   DiscountCurve::from_zero_rates(
@@ -222,11 +217,7 @@ fn deposit(maturity: f64, rate: f64) -> BootstrapInstrument<f64> {
 }
 
 fn schedule_swap(rate: f64, fixed: &[f64], float: &[f64]) -> BootstrapInstrument<f64> {
-  BootstrapInstrument::SwapWithSchedule {
-    rate,
-    fixed_times: fixed.to_vec(),
-    float_times: float.to_vec(),
-  }
+  BootstrapInstrument::swap_on_times(rate, fixed.to_vec(), float.to_vec())
 }
 
 fn quarters(n: usize) -> Vec<f64> {
@@ -393,27 +384,13 @@ fn a_quote_that_gives_no_pillar_is_an_error_at_its_index() {
   let method = InterpolationMethod::LinearOnZeroRates;
   for (field, instrument) in bad {
     let quotes = [deposit(0.5, 0.03), instrument];
-    for spec in [
-      BootstrapSpec::new(&quotes, method),
-      BootstrapSpec::new(&quotes, method).iterative(IterativeOptions::default()),
-    ] {
-      match bootstrap(spec) {
-        Err(QuantError::InvalidQuote { index: 1, reason }) => {
-          assert!(reason.contains(field), "{:?}: {reason}", quotes[1])
-        }
-        other => panic!("{:?}: {other:?}", quotes[1]),
+    match bootstrap(BootstrapSpec::new(&quotes, method)) {
+      Err(QuantError::InvalidQuote { index: 1, reason }) => {
+        assert!(reason.contains(field), "{:?}: {reason}", quotes[1])
       }
+      other => panic!("{:?}: {other:?}", quotes[1]),
     }
   }
-  let lone = [BootstrapInstrument::Fra {
-    start: 0.25,
-    end: 0.5,
-    rate: 0.03,
-  }];
-  assert!(matches!(
-    bootstrap(BootstrapSpec::new(&lone, method)),
-    Err(QuantError::InvalidQuote { index: 0, .. })
-  ));
 
   let ois = flat(0.02);
   let dual_bad = [
@@ -455,7 +432,7 @@ fn a_solve_with_no_root_is_an_optimizer_error() {
       ..
     })
   ));
-  // A negative par rate puts the discount factor above one, outside the bisection's bracket.
+  // A negative par rate puts the discount factor above one, and the node there reprices it.
   let negative = [
     deposit(0.5, -0.004),
     BootstrapInstrument::Swap {
@@ -464,15 +441,10 @@ fn a_solve_with_no_root_is_an_optimizer_error() {
       frequency: Frequency::SemiAnnual,
     },
   ];
-  let direct = bootstrap(BootstrapSpec::new(&negative, method)).unwrap();
-  assert!(direct.discount_factor(1.0) > 1.0);
-  assert!(matches!(
-    bootstrap(BootstrapSpec::new(&negative, method).iterative(IterativeOptions::default())),
-    Err(QuantError::Optimizer {
-      what: "bootstrap",
-      ..
-    })
-  ));
+  let curve = bootstrap(BootstrapSpec::new(&negative, method)).unwrap();
+  assert!(curve.discount_factor(1.0) > 1.0);
+  let par = curve.par_rate(1.0, Frequency::SemiAnnual);
+  assert!((par + 0.005).abs() < 1e-15, "{par}");
 }
 
 #[test]

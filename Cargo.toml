@@ -17,10 +17,9 @@ rust-version = "1.89"
 
 [workspace.dependencies]
 anyhow = "1.0.89"
-basin = { version = "1.11.0", default-features = false }
-candle-core = "0.11.0"
-candle-nn = "0.11.0"
-chrono = "0.4.38"
+basin = { version = "4.1.0", default-features = false }
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
 criterion = { version = "0.8", features = ["html_reports"] }
 cudarc = { version = "0.19.2", features = ["cuda-12080", "cuda-version-from-build-system"] }
 faer = { version = "0.24.4", default-features = false, features = ["std", "rayon", "sparse-linalg"] }
@@ -28,6 +27,7 @@ faer-ext = { version = "0.8.0", features = ["ndarray"] }
 flate2 = "1.1.2"
 gauss-quad = "0.3.1"
 implied-vol = "2.1.0"
+jiff = { version = "1.1.1", default-features = false, features = ["std", "perf-inline"] }
 kendalls = "1.0.0"
 libm = "0.2.16"
 linreg = "0.2.0"
@@ -35,7 +35,7 @@ log = "0.4.34"
 metal-oxide = "=0.1.0-alpha.1"
 metal-oxide-device = "=0.1.0-alpha.1"
 ndarray = { version = "0.17.2", features = ["rayon", "matrixmultiply-threading"] }
-ndarray-npy = "0.10.0"
+ndarray-npy = { version = "0.10.0", default-features = false }
 ndrustfft = "0.6.2"
 num-complex = "0.4.6"
 num-traits = "0.2.19"
@@ -44,7 +44,7 @@ ordered-float = "5.0.0"
 owens-t = "0.1.5"
 parking_lot = "0.12.5"
 plotly = "0.14.1"
-pyo3 = { version = "0.29.3", features = ["chrono"] }
+pyo3 = "0.29.3"
 rand = "0.10.3"
 rand_distr = "0.6.0"
 rayon = "1.11.0"
@@ -59,7 +59,7 @@ stochastic-rs-distributions = { path = "stochastic-rs-distributions", version = 
 stochastic-rs-quant = { path = "stochastic-rs-quant", version = "=3.0.0-rc.5" }
 stochastic-rs-stats = { path = "stochastic-rs-stats", version = "=3.0.0-rc.5" }
 stochastic-rs-stochastic = { path = "stochastic-rs-stochastic", version = "=3.0.0-rc.5" }
-syn = { version = "3.0.3", default-features = false, features = ["full", "parsing"] }
+syn = { version = "3.0.6", default-features = false, features = ["full", "parsing"] }
 wide = "1.6.1"
 
 [package]
@@ -75,10 +75,10 @@ repository = "https://github.com/rust-dd/stochastic-rs"
 readme = "README.md"
 keywords = ["quantitative-finance", "option-pricing", "quantlib", "stochastic-processes", "monte-carlo"]
 categories = ["finance", "mathematics", "science", "simulation", "algorithms"]
-exclude = [ "**/*.tar.gz", "data/**", "trainsets/**", "notebooks/**", "src/ai/volatility/*TrainSet.txt.gz", ]
+include = ["/src/**/*.rs", "/examples/**/*.rs", "/docs/katex-header.html", "/README.md", "/LICENSE"]
 
 [dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 ndarray = { workspace = true }
 num-complex = { workspace = true }
 num-traits = { workspace = true }
