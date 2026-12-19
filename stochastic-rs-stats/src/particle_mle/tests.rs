@@ -25,13 +25,13 @@ fn simulate_sv(mu: f64, phi: f64, sigma_eta: f64, n: usize, seed: u64) -> Array1
   y
 }
 
-/// PF-MLE recovers the parameters of simulated SV data: `μ` is the best identified, `φ` and
-/// `σ_η` carry wider bands, and the tolerances are those of a 2000-point series.
+/// PF-MLE recovers the parameters of simulated SV data: `μ` is the best identified, and `φ` and
+/// `σ_η` carry wider bands.
 #[test]
 fn particle_mle_recovers_sv_params() {
   let (mu_t, phi_t, sig_t) = (-9.0, 0.9, 0.30);
-  let returns = simulate_sv(mu_t, phi_t, sig_t, 1500, 17);
-  let res = fit_sv_particle_mle(returns.view(), 600, 4242).unwrap();
+  let returns = simulate_sv(mu_t, phi_t, sig_t, 750, 17);
+  let res = fit_sv_particle_mle(returns.view(), 300, 4242).unwrap();
   assert!(res.converged, "PF-MLE optimiser must converge");
   assert_eq!(res.message, "converged");
   assert!(
@@ -129,8 +129,8 @@ fn particle_mle_rejects_a_short_series() {
   );
 }
 
-/// A step of `1e-6` moved the discrete resampling's value by whole units, a jump for each particle
-/// that changed its ancestor.
+/// A discrete resampling jumps by whole units at such steps, once for each particle that changes
+/// its ancestor.
 #[test]
 fn the_log_likelihood_is_continuous_at_a_fixed_seed() {
   let returns = simulate_sv(-9.0, 0.9, 0.3, 300, 5);
