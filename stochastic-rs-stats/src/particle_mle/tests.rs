@@ -8,6 +8,7 @@ use super::filter::resample;
 use super::reading::gains;
 use super::reading::stationary;
 use super::*;
+use crate::optim::certificate::bar;
 
 /// Simulate the SV model: AR(1) latent log-variance + conditionally
 /// Gaussian returns.
@@ -204,13 +205,31 @@ fn bowl(stream: u64, p: &[f64]) -> f64 {
 
 #[test]
 fn the_reading_passes_a_minimum_and_flags_a_point_beside_it() {
-  assert!(stationary(&bowl, &[1.0, -2.0], 0.1, 9, 1e300));
-  assert!(stationary(&bowl, &[1.04, -2.0], 0.1, 9, 1e300));
-  assert!(!stationary(&bowl, &[1.3, -2.0], 0.1, 9, 1e300));
-  assert!(!stationary(&bowl, &[1.0, -2.3], 0.1, 9, 1e300));
+  let clear = bar(3.0, 1_000);
+  assert!(stationary(&bowl, &[1.0, -2.0], 0.1, 9, 1e300, clear));
+  assert!(stationary(&bowl, &[1.04, -2.0], 0.1, 9, 1e300, clear));
+  assert!(!stationary(&bowl, &[1.3, -2.0], 0.1, 9, 1e300, clear));
+  assert!(!stationary(&bowl, &[1.0, -2.3], 0.1, 9, 1e300, clear));
   let steps = gains(&bowl, &[1.3, -2.0], 0.1, 9, 1e300).unwrap();
-  let ascents = steps.iter().filter(|step| step.ascends()).count();
+  let ascents = steps.iter().filter(|step| step.ascends(clear)).count();
   assert_eq!((steps.len(), ascents), (4, 1));
+}
+
+/// With no deviation every positive mean is significant, a rounding error among them: the bar
+/// alone keeps it from reading as an ascent.
+#[test]
+fn a_step_that_gains_a_rounding_on_every_stream_is_not_flagged() {
+  let tilted = |stream: u64, p: &[f64]| {
+    let level = 1.0 + (stream % 1024) as f64 / 1024.0;
+    if p[0] > 0.05 {
+      level - f64::powi(2.0, -40)
+    } else {
+      level
+    }
+  };
+  let clear = bar(1.0, 1_000);
+  assert!(stationary(&tilted, &[0.0, 0.0], 0.1, 9, 1e300, clear));
+  assert!(!stationary(&tilted, &[0.0, 0.0], 0.1, 9, 1e300, 0.0));
 }
 
 #[test]
@@ -218,5 +237,6 @@ fn a_step_without_a_value_is_left_out_and_a_point_without_one_is_not_stationary(
   let steps = gains(&bowl, &[4.95, -2.0], 0.1, 9, 1e300).unwrap();
   assert_eq!(steps.len(), 3);
   assert!(gains(&bowl, &[5.5, -2.0], 0.1, 9, 1e300).is_none());
-  assert!(!stationary(&bowl, &[5.5, -2.0], 0.1, 9, 1e300));
+  let clear = bar(3.0, 1_000);
+  assert!(!stationary(&bowl, &[5.5, -2.0], 0.1, 9, 1e300, clear));
 }

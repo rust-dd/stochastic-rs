@@ -19,9 +19,10 @@ pub(super) struct Gain {
 }
 
 impl Gain {
-  /// Whether the mean gain is above its standard error by the critical value.
-  pub(super) fn ascends(&self) -> bool {
-    self.mean * (STREAMS as f64).sqrt() > CRITICAL * self.deviation
+  /// Whether the mean gain clears `bar`, the sum's own rounding at the least, and is above its
+  /// standard error by the critical value.
+  pub(super) fn ascends(&self, bar: f64) -> bool {
+    self.mean > bar && self.mean * (STREAMS as f64).sqrt() > CRITICAL * self.deviation
   }
 }
 
@@ -62,14 +63,16 @@ pub(super) fn gains(
   Some(signed.filter_map(gain).collect())
 }
 
-/// Whether no signed step gains at the level; a point without a value is not read stationary.
+/// Whether no signed step gains above `bar` at the level; a point without a value is not read
+/// stationary.
 pub(super) fn stationary(
   cost: &dyn Fn(u64, &[f64]) -> f64,
   at: &[f64],
   step: f64,
   seed: u64,
   no_value: f64,
+  bar: f64,
 ) -> bool {
   let steps = gains(cost, at, step, seed, no_value);
-  steps.is_some_and(|steps| !steps.iter().any(Gain::ascends))
+  steps.is_some_and(|steps| !steps.iter().any(|step| step.ascends(bar)))
 }

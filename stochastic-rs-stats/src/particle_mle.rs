@@ -22,6 +22,7 @@ use crate::StatsError;
 use crate::input::reject_constant;
 use crate::input::validate;
 use crate::optim::certificate::Stop;
+use crate::optim::certificate::bar;
 use crate::optim::search::Coordinate;
 use crate::optim::search::NO_VALUE;
 use crate::optim::search::simplex_from;
@@ -107,9 +108,10 @@ pub fn fit_sv_particle_mle<T: FloatExt>(
 
   let coordinates = [(); 3].map(|()| Coordinate::free());
   let (at, iterations, capped) = simplex_from(&neg_ll, &start, &coordinates, STEP, CAP);
+  let cost = neg_ll(&at);
   let stop = if capped {
     Stop::Capped
-  } else if reading::stationary(&on, &at, STEP, seed, NO_VALUE) {
+  } else if reading::stationary(&on, &at, STEP, seed, NO_VALUE, bar(cost, y.len())) {
     Stop::Converged
   } else {
     Stop::NotStationary
@@ -120,7 +122,7 @@ pub fn fit_sv_particle_mle<T: FloatExt>(
     mu,
     phi,
     sigma_eta,
-    log_likelihood: -neg_ll(&at),
+    log_likelihood: -cost,
     iterations,
     converged: stop.converged(),
     message: stop.message(&[]),
