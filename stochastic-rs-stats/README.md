@@ -15,8 +15,8 @@ workspace. Every estimator is anchored to a published paper.
   variogram and Higuchi fractal dimension; `Whittle::fit` for the roughness
   of volatility from realized variance.
 - **Maximum likelihood** — 1-D diffusions with six transition-density
-  approximations, plus QMLE, GMM for CIR, Heston MLE, particle MLE and a
-  non-linear-marginal CEKF for Heston.
+  approximations, plus QMLE, GMM for CIR, Heston MLE, particle MLE and an
+  NMLE with a consistent EKF (NMLE-CEKF) for Heston.
 - **Realised measures** — realised variance, bipower variation, two-scale
   and pre-averaging estimators, realised kernels with BNHLS bandwidth, HAR.
 - **Stationarity** — ADF, KPSS, Phillips-Perron, ERS-DFGLS,

@@ -37,11 +37,12 @@ pub enum HestonJacobianMethod {
 #[non_exhaustive]
 pub enum HestonMleSeedMethod {
   #[default]
-  /// Nonlinear MLE based on square-root variance dynamics.
+  /// Normal MLE (NMLE) based on square-root variance dynamics.
   Nmle,
   /// Pseudo-MLE closed-form approximation.
   Pmle,
-  /// NMLE with consistent EKF latent-variance filtering.
+  /// NMLE on a variance path a consistent EKF filters from the prices; its parameters read the
+  /// filter back, not the series, and the seed takes the fit whether it converged or not.
   NmleCekf,
 }
 
