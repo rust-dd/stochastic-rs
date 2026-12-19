@@ -45,9 +45,8 @@ pub(crate) fn climb<L>(
   }
 }
 
-/// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
-/// `reach` either side and `most` in all, the two `4^k reach ≤ far` places off for `k ≥ 1`, and
-/// the `count` lowest dips of `held` within `far` places that neither read.
+/// The place of a round's lowest point: a climb from `nearest` (`reach` a side, `most` in all),
+/// rungs `4^k reach ≤ far` off for `k ≥ 1`, and `count` lowest unread dips of `held` within `far`.
 pub(crate) fn refit_round<L>(
   read: &mut [Option<(f64, L)>],
   nearest: usize,
