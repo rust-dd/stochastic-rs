@@ -1,4 +1,5 @@
 //! The damped, alternating batch estimator: filter the series, refresh the parameters, repeat.
+//! Wang et al.'s Table 1 refits at each step of one pass; the passes, damping and cap are added.
 
 use ndarray::Array1;
 use ndarray::ArrayView1;
@@ -91,7 +92,8 @@ impl Default for HestonNmleCekfConfig {
 /// Output of the alternating batch estimator (published API).
 #[derive(Clone, Debug)]
 pub struct HestonNmleCekfFit {
-  /// Model parameters associated with this evaluation.
+  /// The last iterate. A refit on a filtered path reads the filter's gain, its sign as `rho` and
+  /// its size as `sigma`, so those two do not estimate the data's.
   pub params: HestonMleFit,
   /// Reconstructed variance state at each observation.
   pub vol_path: Array1<f64>,

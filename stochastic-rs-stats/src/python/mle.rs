@@ -73,7 +73,8 @@ pub struct PyHestonNMLECEKF {
 
 #[pymethods]
 impl PyHestonNMLECEKF {
-  /// NMLE-CEKF (Wang et al. 2018) Heston estimator from spot path only.
+  /// NMLE-CEKF (Wang et al. 2018) Heston fit from a price path alone; its `sigma` and `rho` read
+  /// the filter's gain back, not the path's parameters.
   #[new]
   #[pyo3(signature = (s, r=0.0, delta=None, max_iters=12))]
   fn new<'py>(
