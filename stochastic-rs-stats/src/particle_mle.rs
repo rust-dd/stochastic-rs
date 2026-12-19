@@ -7,7 +7,13 @@
 //!
 //! $$
 //! \log p(y_t \mid h_t) = -\tfrac{1}{2}\bigl(h_t + y_t^2 e^{-h_t} + \ln 2\pi\bigr),\qquad
-//! \hat\ell(\mu, \phi, \sigma_\eta) = \sum_t \log \hat p(y_t \mid y_{1:t-1})
+//! \hat\ell(\mu, \phi, \sigma_\eta) = \sum_t \Bigl[\log \bar\omega_t +
+//! \frac{s_t^2}{2R\\,\bar\omega_t^2}\Bigr]
+//! $$
+//!
+//! $$
+//! \text{with } \bar\omega_t \text{ and } s_t^2 \text{ the mean and the sample variance of the }
+//! R \text{ weights } p(y_t \mid h_t^j)
 //! $$
 //!
 //! One filter seed across the evaluations and a continuous resampling keep the surface continuous.
@@ -54,8 +60,8 @@ pub struct ParticleMleFit {
   pub log_likelihood: f64,
   /// Nelder-Mead iterations.
   pub iterations: usize,
-  /// The simplex stopped within 250 iterations, and no step of 0.1 along a coordinate gains on
-  /// 32 other filter seeds: Student's `t` of the paired gains, one-sided 1 % over the six steps.
+  /// The simplex stopped within 250 iterations, and at its point no step of ±0.1 in `μ`, `atanh φ`
+  /// or `ln σ_η` gains on 32 other seeds (paired `t`, one-sided 1 % over the six): a local reading.
   pub converged: bool,
   /// `converged`, `not stationary` or `iteration cap reached`.
   pub message: String,

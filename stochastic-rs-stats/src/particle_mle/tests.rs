@@ -130,8 +130,7 @@ fn particle_mle_rejects_a_short_series() {
   );
 }
 
-/// A discrete resampling jumps by whole units at such steps, once for each particle that changes
-/// its ancestor.
+/// A discrete resampling jumps at such steps, once for each particle that changes its ancestor.
 #[test]
 fn the_log_likelihood_is_continuous_at_a_fixed_seed() {
   let returns = simulate_sv(-9.0, 0.9, 0.3, 300, 5);

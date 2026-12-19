@@ -5,6 +5,9 @@
 //! g_{d,s}=\hat\ell_s(\hat\theta+d)-\hat\ell_s(\hat\theta),\qquad
 //! t_d=\frac{\bar g_d}{\operatorname{sd}(g_d)/\sqrt S}>t_{S-1}\bigl(1-\tfrac{\alpha}{6}\bigr)
 //! $$
+//!
+//! Reference: Student (1908), Biometrika 6(1), 1-25, DOI: 10.1093/biomet/6.1.1
+//! Reference: Dunn (1961), JASA 56(293), 52-64, DOI: 10.1080/01621459.1961.10482090
 
 /// Streams a reading pairs its two points on.
 const STREAMS: u64 = 32;
