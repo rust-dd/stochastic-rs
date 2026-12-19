@@ -1,5 +1,5 @@
 //! The particle MLE's first-order reading: whether a step of the simplex's first size along a
-//! coordinate gains log-likelihood on filter streams the search did not use.
+//! coordinate gains more than the first-order check's bar on filter streams the search did not use.
 //!
 //! $$
 //! g_{d,s}=\hat\ell_s(\hat\theta+d)-\hat\ell_s(\hat\theta),\qquad
