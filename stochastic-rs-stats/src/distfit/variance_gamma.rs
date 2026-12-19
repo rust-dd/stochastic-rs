@@ -1,8 +1,6 @@
 //! Variance-gamma maximum likelihood through the Bessel-form density, searched in the law's
 //! deviation, its order `1/ν − ½`, its drift's share of the variance and its mean.
 
-use std::iter::successors;
-
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -32,8 +30,12 @@ use crate::optim::search::minimise;
 use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
-/// Searches after the first stage at most, then as many rounds of refits and a fifth read only to
-/// word a fit with a move left: a bound its last search named, or else `not stationary`.
+pub(super) mod refits;
+
+use refits::refit_round;
+
+/// Searches after the first stage at most, then as many rounds of refits a pass, each with a fifth
+/// read only to word a fit with a move left: a bound its last search named, or `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
@@ -47,6 +49,10 @@ const REACH: usize = 256;
 /// Seats either side of the lowest whose law a round of refits reads, four times as many in all
 /// at most; the seats four and sixteen times as far from the first are read besides.
 const REFITS: usize = 16;
+
+/// Dips of the held reading within `REACH` places that the last pass refits from a converged point:
+/// where observations crowd a seat both readings dip, past rises the climb does not cross.
+const SCREENED: usize = 4;
 
 /// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
 /// most two: the likelihood's curvature in `μ` has no bound at an observation.
@@ -90,7 +96,7 @@ pub struct VarianceGammaFit {
   /// Number of observations.
   pub nobs: usize,
   /// Refits are counted. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves
-  /// on, and a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
+  /// on, a screen 513, and a round refits up to 41 seats, 72 where its climb moves on: 700 a fit.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
   /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
@@ -196,72 +202,6 @@ pub(super) fn seat(
   (best.0, cusps[best.1])
 }
 
-/// The place of the lowest refit beside `centre`, each seat's read once by `refit` from its inner
-/// neighbour's: on from each lower one until `reach` are read on both its sides, or `most` here.
-pub(super) fn climb<L>(
-  read: &mut [Option<(f64, L)>],
-  centre: usize,
-  (reach, most): (usize, usize),
-  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
-) -> usize {
-  let last = read.len() - 1;
-  let (mut best, mut left) = (centre, most);
-  loop {
-    let (down, up) = (best.saturating_sub(reach), (best + reach).min(last));
-    let below = (down..best).rev().map(|place| (place, place + 1));
-    let above = (best + 1..=up).map(|place| (place, place - 1));
-    for (place, inner) in [(best, best)].into_iter().chain(below).chain(above) {
-      if read[place].is_some() {
-        continue;
-      }
-      if left == 0 {
-        break;
-      }
-      let fitted = refit(place, read[inner].as_ref().map(|(_, law)| (inner, law)));
-      read[place] = Some(fitted);
-      left -= 1;
-    }
-    let cost = |place: usize| {
-      read[place]
-        .as_ref()
-        .map_or(f64::INFINITY, |(cost, _)| *cost)
-    };
-    let next = (down..=up).fold(
-      best,
-      |low, place| if cost(place) < cost(low) { place } else { low },
-    );
-    if next == best || left == 0 {
-      return next;
-    }
-    best = next;
-  }
-}
-
-/// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
-/// `reach` either side and `most` in all, and the two `4^k reach ≤ far` places off for `k ≥ 1`.
-fn refit_round<L>(
-  read: &mut [Option<(f64, L)>],
-  nearest: usize,
-  (reach, most, far): (usize, usize, usize),
-  mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
-) -> usize {
-  let strides = successors(Some(4 * reach), |step| Some(4 * step));
-  let rungs = strides.take_while(|step| *step <= far).flat_map(|step| {
-    let above = Some(nearest + step).filter(|place| *place < read.len());
-    [nearest.checked_sub(step), above]
-  });
-  let rungs = rungs.flatten().collect::<Vec<_>>();
-  for place in &rungs {
-    if read[*place].is_none() {
-      read[*place] = Some(refit(*place, None));
-    }
-  }
-  let best = climb(read, nearest, (reach, most), &mut refit);
-  let low = |place: usize| read[place].as_ref().map_or(NO_VALUE, |(low, _)| *low);
-  let lower = |a: usize, b: usize| if low(b) < low(a) { b } else { a };
-  rungs.into_iter().fold(best, lower)
-}
-
 /// Variance-gamma maximum likelihood of `data` at unit scale; `Err` below 10 observations, on a
 /// non-finite one, a constant sample or an estimate past the double range.
 pub fn fit_variance_gamma<T: FloatExt>(
@@ -310,13 +250,16 @@ pub fn fit_variance_gamma<T: FloatExt>(
   // The first stage's starts in the held chart: where a seat's refit has no law to begin from.
   let cold = centre.iter().chain(&face).map(|start| start[..3].to_vec());
   let cold = cold.collect::<Vec<_>>();
-  // Each seat's refit that a round has read, its cost and its law: a seat is refitted once a fit.
+  // Each seat's lowest point a round has read, its cost and its law: a seat is refitted once a fit.
   let mut read = vec![None::<(f64, [f64; 3])>; cusps.len()];
   // The last search's stop, and what it held the location by.
   let (mut stop, mut last) = (None, None::<Location>);
-  // The searches as they end with the law held for a scan, then on from there with the seats
-  // compared by the law refitted at each: no round moves but to a lower point.
-  for refits in [false, true] {
+  // The searches with the law held for a scan, the refits on from their end, and the held reading's
+  // dips refitted on from a point the refits leave converged: no round moves but to a lower point.
+  for (refits, screened) in [(false, 0), (true, 0), (true, SCREENED)] {
+    if screened > 0 && !stop.as_ref().is_some_and(Stop::converged) {
+      break;
+    }
     let mut began = !refits;
     for round in 0..=ROUNDS {
       let here = cost(natural);
@@ -399,7 +342,18 @@ pub fn fit_variance_gamma<T: FloatExt>(
         if cusps[nearest] == mu {
           read[nearest] = Some((here, [sigma, nu, theta]));
         }
-        let place = refit_round(&mut read, nearest, (REFITS, 4 * REFITS, REACH), &mut fit);
+        // The dips widen `converged`'s claim; a point on a bound or with a move left makes none.
+        let dips = if stop.as_ref().is_some_and(Stop::converged) {
+          screened
+        } else {
+          0
+        };
+        let bound = (REFITS, 4 * REFITS, REACH, dips);
+        let reading = |place: usize| {
+          let [sigma, nu, theta, to] = moved(cusps[place]);
+          (cost([sigma, nu, theta, to]), [sigma, nu, theta])
+        };
+        let place = refit_round(&mut read, nearest, bound, reading, &mut fit);
         let (low, fitted) = read[place].expect("a seat read");
         (low, cusps[place], fitted, steps)
       });

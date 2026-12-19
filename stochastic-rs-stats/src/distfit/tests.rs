@@ -448,21 +448,87 @@ fn a_climb_refits_the_seats_beside_the_lowest_from_their_neighbours() {
   };
   let mut read = vec![None; 1_000];
   assert_eq!(
-    variance_gamma::climb(&mut read, 680, (16, 256), valley),
+    variance_gamma::refits::climb(&mut read, 680, (16, 256), valley),
     700
   );
   // Places 664 to 696, then on to 712 from 696, and to 716 from 700.
   assert_eq!(reads.get(), 716 - 664 + 1);
   assert_eq!(
-    variance_gamma::climb(&mut read, 690, (16, 256), valley),
+    variance_gamma::refits::climb(&mut read, 690, (16, 256), valley),
     700
   );
   assert_eq!(reads.get(), 716 - 664 + 1);
   let slope = |place: usize, _: Option<(usize, &usize)>| (-(place as f64), place);
   // Forty refits: 84 to 116, then seven of the sixteen past 116.
   let mut read = vec![None; 1_000];
-  assert_eq!(variance_gamma::climb(&mut read, 100, (16, 40), slope), 123);
+  assert_eq!(
+    variance_gamma::refits::climb(&mut read, 100, (16, 40), slope),
+    123
+  );
   assert_eq!(read.iter().flatten().count(), 40);
+}
+
+/// A held reading rising either side of place 500 with six dips planted, its law the place.
+fn planted(place: usize) -> (f64, usize) {
+  let dip = [300, 420, 505, 610, 700, 750].contains(&place);
+  (
+    place.abs_diff(500) as f64 - if dip { 30.0 } else { 0.0 },
+    place,
+  )
+}
+
+/// The read dip is left, the next four are taken lowest first, the lower place among equals, and
+/// the sixth is left; the lowest reading is the read one's; an end dips, a valueless place never.
+#[test]
+fn a_screen_takes_the_lowest_unread_dips_of_the_held_reading() {
+  let mut read = vec![None::<(f64, usize)>; 1_000];
+  read[500] = Some((0.0, 500));
+  read[505] = Some((0.0, 505));
+  let (dips, lowest) = variance_gamma::refits::dips(&read, 500, (256, 4), planted);
+  assert_eq!(
+    (dips, lowest),
+    (vec![420, 610, 300, 700], (505, (-25.0, 505)))
+  );
+  let rising = |place: usize| (place as f64, place);
+  assert_eq!(
+    variance_gamma::refits::dips(&read, 10, (20, 2), rising).0,
+    vec![0]
+  );
+  let valueless = |place: usize| (NO_VALUE, place);
+  assert!(
+    variance_gamma::refits::dips(&read, 10, (20, 2), valueless)
+      .0
+      .is_empty()
+  );
+}
+
+/// A round refits its climb's 33 seats, its four rungs and its screen's four dips, each once, and
+/// takes the lowest point read: a dip's refit, or a held reading under its climbed seat's refit.
+#[test]
+fn a_round_refits_its_climb_its_rungs_and_its_dips_and_takes_the_lowest() {
+  let refit = |deep: Option<usize>| {
+    move |place: usize, _: Option<(usize, &usize)>| {
+      let low = place.abs_diff(500) as f64 - if Some(place) == deep { 200.0 } else { 0.0 };
+      (low, place)
+    }
+  };
+  let mut read = vec![None; 1_000];
+  let place = variance_gamma::refits::refit_round(
+    &mut read,
+    500,
+    (16, 64, 256, 4),
+    planted,
+    refit(Some(610)),
+  );
+  assert_eq!(place, 610);
+  assert_eq!(read.iter().flatten().count(), 33 + 4 + 4);
+  let rungs_and_dips = [244, 436, 564, 756, 300, 420, 610, 700];
+  assert!(rungs_and_dips.iter().all(|place| read[*place].is_some()));
+  assert!(read[750].is_none());
+  let mut read = vec![None; 1_000];
+  let place =
+    variance_gamma::refits::refit_round(&mut read, 500, (16, 64, 256, 4), planted, refit(None));
+  assert_eq!((place, read[505]), (505, Some((-25.0, 505))));
 }
 
 #[test]
