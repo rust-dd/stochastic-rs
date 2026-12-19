@@ -170,7 +170,7 @@ In Python every quote is priced as the calibrator's `option_type` (`"call"` by d
 
 ## Estimate from data
 
-`HestonMLE.nmle(s, v, r)` and `HestonMLE.pmle(s, v, r)` estimate the parameters from observed price and variance series with the closed-form estimators of Wang et al. (2018). They take the sampling step as $1/(\text{len} - 1)$, a series spanning one unit of time; in Rust, `fit_heston_nmle_with_delta` and `fit_heston_pmle_with_delta` take the step explicitly. `HestonNMLECEKF(s, r, delta, max_iters)` works from prices alone, alternating a consistent extended Kalman filter for the variance with the NMLE update.
+`HestonMLE.nmle(s, v, r)` and `HestonMLE.pmle(s, v, r)` estimate the parameters from observed price and variance series with the closed-form estimators of Wang et al. (2018). They take the sampling step as $1/(\text{len} - 1)$, a series spanning one unit of time; in Rust, `fit_heston_nmle_with_delta` and `fit_heston_pmle_with_delta` take the step explicitly. For prices without a variance series there is `HestonNMLECEKF(s, r, delta, max_iters)`, described [below](#estimate-from-prices-alone).
 
 ```python
 import stochastic_rs as srs
@@ -183,6 +183,122 @@ print(round(est.sigma, 3), round(est.rho, 3))  # 0.304 -0.708
 ```
 
 A year of data pins down $\sigma$ and $\rho$; the mean reversion is identified by the length of the sample rather than its frequency, and the same run returns $\kappa \approx 5.5$ against a true 2.
+
+## Estimate from prices alone
+
+`fit_heston_nmle_cekf` (Python `HestonNMLECEKF`) takes a price series and no variance. It follows the NMLE-CEKF scheme of Wang et al. (2018): a consistent extended Kalman filter (CEKF) builds a variance path from the returns, the NMLE of the section above is refitted on that path, and the two alternate. On simulated prices it does not recover the parameters that drew them, and it reports that itself: `converged` is `false` on every fit of the table below. This section says how the estimator works, what its verdict means and what its numbers are. Where a variance series is observed, the NMLE or the PMLE on it is the tool.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/doctest_tutorials_heston_cekf.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+p = srs.PyHeston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
+                 n=253, s0=100.0, v0=0.04, t=1.0, seed=7)
+s, v = p.sample()                                    # one year of daily prices
+
+fit = srs.HestonNMLECEKF(s, r=0.03, delta=1 / 252)   # the prices alone
+print(fit.converged, fit.message, fit.iterations)    # False stopped at the bound of rho 12
+print(round(fit.kappa, 2), round(fit.theta, 3), round(fit.sigma, 2), round(fit.rho, 4))
+# 97.99 0.008 1.78 -0.9999
+
+est = srs.HestonMLE.nmle(s, v, 0.03)                 # with the variance observed
+print(round(est.kappa, 2), round(est.theta, 3), round(est.sigma, 3), round(est.rho, 3))
+# 7.53 0.019 0.294 -0.696
+```
+</Tab>
+</Tabs>
+
+Both run on one year of daily prices drawn at $\kappa = 2$, $\theta = 0.04$, $\sigma = 0.3$ and $\rho = -0.7$. From the prices alone the fit returns $\sigma = 1.78$ with $\rho$ on its bound, and says so; with the variance beside them the NMLE returns $\sigma = 0.294$ and $\rho = -0.696$.
+
+### The algorithm
+
+Write $\Delta$ for the sampling step (`delta`, in years), $z_k = \ln S_k - \ln S_{k-1}$ for the returns, and $(\kappa, \theta, \sigma, \rho)$ for the current iterate, which starts at `initial_params`. One pass has three parts.
+
+**The filter** runs over the whole series at the iterate. The model is the paper's discrete system (its eq. 24), with $w_1$, $w_2$ independent standard normals:
+
+$$
+\begin{aligned}
+V_k &= V_{k-1} + \kappa(\theta - V_{k-1})\Delta + \sigma\sqrt{V_{k-1}\Delta}\;w_{2,k} \\
+z_k &= \bigl(r - \tfrac12 V_k\bigr)\Delta + \sqrt{V_k\Delta}\,\bigl(\sqrt{1-\rho^2}\;w_{1,k} + \rho\,w_{2,k}\bigr)
+\end{aligned}
+$$
+
+The variance is the state and the return the measurement. Only the mean of the return is linearised in the variance, with slope $H = -\tfrac12\Delta$; the same $w_2$ drives both lines, so the two noises have the covariance $C_k$. From $\hat V_0$ = `initial_v0` and $P_0$ = `initial_p0`, each step predicts, weighs and updates (the paper's eq. 26 and Table 1, here with the default unit noise covariance):
+
+$$
+\begin{aligned}
+\bar V_k &= \hat V_{k-1} + \kappa(\theta - \hat V_{k-1})\Delta \\
+\bar P_k &= (1-\kappa\Delta)^2 P_{k-1} + \sigma^2\hat V_{k-1}\Delta + \Delta Q_k \\
+C_k &= \sigma\rho\,\Delta\sqrt{\hat V_{k-1}\bar V_k} \\
+K_k &= \frac{H\bar P_k + C_k}{H^2\bar P_k + \bar V_k\Delta + 2HC_k} \\
+e_k &= z_k - \bigl(r - \tfrac12\bar V_k\bigr)\Delta \\
+\hat V_k &= \bar V_k + K_k\,e_k \\
+P_k &= \bar P_k - K_k\bigl(H\bar P_k + C_k\bigr) + \Delta R_k
+\end{aligned}
+$$
+
+$\Delta Q_k$ and $\Delta R_k$ are the paper's consistent terms, which keep $P_k$ an upper bound of the error variance rather than an estimate of it; `correction: Traditional` sets both to zero, the default `IterateBounds` builds them from the iterate's own $\lvert 1-\kappa\Delta\rvert$, $\lvert\kappa\theta\rvert$ and $\lvert\sigma\rvert$, and `PriorBounds` from bounds the caller gives. A variance, a covariance bound or an innovation variance at or below $10^{-12}$ is lifted to $10^{-12}$.
+
+**The refit** is the NMLE (the paper's eqs. 19 to 21) on the prices and the filtered path $\hat V$, with its moment estimate of $\rho$ (eq. 23), held in $[-0.9999, 0.9999]$.
+
+**The damped move** takes the iterate a share `param_damping` (0.7 by default) of the way to the refit, parameter by parameter.
+
+The passes repeat until the verdict below, or `max_iters` (12 by default). The fit returns the last iterate, with the `vol_path` and `cov_path` of the pass at it. The Python class sets `r`, `delta` (1/252 when omitted) and `max_iters`, keeps every other setting at its default, and returns the parameters with `iterations`, `converged` and `message`.
+
+Where this differs from the paper:
+
+- **Whole passes, not one.** The paper's algorithm (its Table 1) goes through the series once and refits the parameters at every step, "synchronously in each step". The passes over the whole series, the damping, the cap and the verdict are this implementation's.
+- **$\rho$ is refitted.** Table 1 estimates $\rho$ by eq. (23) as the code does. In its own simulations with unknown volatility (its section 6.3) the paper does not: it holds $\rho$ at a prior value, because "the accumulated errors of both the states and parameters will lead to larger estimation bias for $\rho$", and holds the other three at their start over the first 1,000 of 2,000 steps.
+- **The residual.** Table 1 prints the update as $\hat V = \bar V + K[z - \tfrac12\bar V]$. The code uses the residual of the paper's eqs. (24) and (26), $e_k$ above; with the printed line every fit from the default start below fails its first refit.
+- **The consistent terms.** The paper prints the last sign of $\Delta Q_k$ as a plus where the code subtracts, so that $\bar P_k$ is the stated bound, and prints $\bar V_{k-1}$ in $\Delta R_k$ where the code uses $\bar V_k$. Both are floored at zero in the code.
+- **Floors and bounds.** The $10^{-12}$ floor and the bound $\pm 0.9999$ on $\rho$ are the code's; the paper prints neither.
+
+Each of these was measured in place of the code's form on the paths below. The one pass with a refit at every step and the printed consistent terms each leave at least one median error larger than the code's, the printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it.
+
+### `converged` and `message`
+
+Each pass reads how far the refit would move each parameter: as a share of the parameter for $\kappa$, $\theta$ and $\sigma$, and in absolute terms for $\rho$. With $m'$ the damped move the last pass applied and $m$ the one the refit at the returned parameters would apply, a map contracting at the rate $m/m'$ had $\lvert m'\rvert/(1 - m/m')$ left before its last move. That estimate, the largest over the four parameters, is what `tol` bounds.
+
+| `message` | `converged` | Meaning |
+|---|---|---|
+| `converged` | `true` | The distance left is under `tol` for every parameter, each rate inside $(-1, 1)$, and the refit does not hold $\rho$ on $\pm 0.9999$ |
+| `stopped at the bound of rho` | `false` | The refit at the returned parameters holds $\rho$ on $\pm 0.9999$, whether the other three have settled or the passes ran out |
+| `iteration cap reached` | `false` | `max_iters` damped moves were applied and the distance left is not under `tol`, or the refit at the cap fails |
+| `solver failed` | `false` | A refit returned a parameter that is not a number |
+
+`iterations` counts the damped moves applied. The estimate is exact for a map that contracts at one steady rate and is no bound otherwise. A fit is an `Err` on fewer than four prices, on a price that is not finite and positive, on a filter quantity that is not finite, on a refit that fails before the cap (a filtered path without mean reversion, for instance) and on an iterate that leaves `PriorBounds`.
+
+### What the fit reads
+
+The filter's update is $\hat V_k - \bar V_k = K_k e_k$: the filtered variance moves on the return's own surprise, scaled by the gain. With a small $\bar P_k$ the gain is $K_k \approx \sigma\rho - \bar P_k/(2\bar V_k)$. The refit then reads the filter back, not the data:
+
+- **$\hat\rho$ reads the sign of the gain.** Eq. (23) correlates the standardised return with the standardised variance increment, and on a filtered path both are the same $e_k$. The estimate is $\pm 1$ up to the variation of $K_k$ along the path.
+- **$\hat\sigma$ reads the size of the gain.** The NMLE's $\hat\sigma^2$ is the mean square of the filtered increments, which are $K_k e_k$. It follows the iterate's own $\sigma$ and $\rho$ and the filter's $P$, not how much the variance moved.
+- **The true parameters are not a fixed point.** One pass at them returns $\hat\rho = -1$ on 70 of the 100 paths below, and the damped move leaves.
+
+The linearised measurement carries almost nothing else: the variance enters the mean of a daily return through $-\tfrac12 V\Delta$, which at $V = 0.06$ is 0.8 % of the return's standard deviation. The squared return, where the information on the variance is, is not part of the filter.
+
+Measured on 100 simulated paths ($\kappa = 1.4$, $\theta = 0.06$, $\sigma = 0.28$, $\rho = -0.45$, a drift of 0.01, $\Delta = 1/252$, Euler steps; 50 seeds each of 250 and of 2,000 prices) with the default configuration:
+
+| What | Result |
+|---|---|
+| Fits at the default 12 passes | 78 read `stopped at the bound of rho` with $\rho = -0.9999$, 18 `iteration cap reached`, 4 are `Err`; none converges |
+| Medians of the 96 returned fits | $\kappa$ 5.4, $\theta$ 0.25, $\sigma$ 2.2 |
+| With `max_iters = 480` | 58 settle on the bound of $\rho$, with $\sigma$ between 0.43 and 4.7; 21 are on it at the cap, 16 read `iteration cap reached` with $\rho$ inside and 5 are `Err`; none converges |
+| $\hat\rho$ within 0.1 of $-0.45$: the NMLE on the true variance, and on one filter pass at the true parameters | 96 of 100, and 1 of 100 (70 on the hold $-1$) |
+| $\hat\sigma$ on one filter pass at the true parameters (2,000 prices, `initial_p0 = 4e-4`) | 0.155 at the median |
+| The damped map started at the true parameters, after 1,100 passes | 47 rest on the bound of $\rho$, 23 are on it without settling, 25 move on with $\rho$ inside and 5 fail a refit |
+| `vol_path` of the 96 returned fits against the simulated variance | Further from it, in root mean square, than a flat line at its mean on all 96 |
+
+The same holds in the paper's own setting ($\kappa = 1$, $\theta = 0.25$, $\sigma = 0.5$, $\Delta = 0.01$, $V_0 = 0.2$, $r = 0.005$, 2,000 steps of its Euler scheme (28)–(29), 50 seeds, $\rho = -0.8$ as its Fig. 4 shows, from its start $\kappa_0 = 3$, $\theta_0 = 0.15$, $\sigma_0 = 0.35$ with $\rho_0 = -0.8$): the 12 default passes return medians of $\kappa$ 7.4, $\theta$ 0.88 and $\sigma$ 5.2. The paper's step-by-step algorithm, run as a probe with $\rho$ held and its 1,000-step start, returns $\kappa$ 2.6, $\theta$ 0.20 and $\sigma$ 0.35 there, close to its start; from a far start on the first set of paths ($\kappa_0 = 10$, $\theta_0 = 0.3$) it returns $\kappa$ 9.8 and $\theta$ 0.31. It reads back its start where the batch runs on to the bound.
+
+### When the variance is observed
+
+With a variance series beside the prices, an implied or a realised one, `fit_heston_nmle` and `fit_heston_pmle` (Python `HestonMLE.nmle`, `HestonMLE.pmle`) estimate from it directly. On the 100 paths above, the NMLE on the simulated variance reads $\sigma$ within 1.7 % and $\rho$ within 0.021 at the median, and $\kappa$ within 83 % (38 % at 2,000 prices): the mean reversion needs a long sample, as in the section above. The [`realized` estimators](/docs/stats) build a daily variance from intraday returns.
 
 ## GPU sampling
 
