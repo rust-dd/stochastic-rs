@@ -186,7 +186,7 @@ A year of data pins down $\sigma$ and $\rho$; the mean reversion is identified b
 
 ## Estimate from prices alone
 
-`fit_heston_nmle_cekf` (Python `HestonNMLECEKF`) takes a price series and no variance. It follows the NMLE-CEKF scheme of Wang et al. (2018): a consistent extended Kalman filter (CEKF) builds a variance path from the returns, the NMLE of the section above is refitted on that path, and the two alternate. On simulated prices it does not recover the parameters that drew them, and it reports that itself: `converged` is `false` on every fit of the table below. This section says how the estimator works, what its verdict means and what its numbers are. Where a variance series is observed, the NMLE or the PMLE on it is the tool.
+`fit_heston_nmle_cekf` (Python `HestonNMLECEKF`) takes a price series and no variance. It follows the NMLE-CEKF scheme of Wang et al. (2018): a consistent extended Kalman filter (CEKF) builds a variance path from the returns, the NMLE of the section above is refitted on that path, and the two alternate. On simulated prices it does not recover the parameters that drew them. `converged` is `false` on every fit of the table below; where a fit does read `converged`, the passes have settled, not found the data's parameters. This section says how the estimator works, what its verdict means and what its numbers are. Where a variance series is observed, the NMLE or the PMLE on it is the tool.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -241,7 +241,7 @@ P_k &= \bar P_k - K_k\bigl(H\bar P_k + C_k\bigr) + \Delta R_k
 \end{aligned}
 $$
 
-$\Delta Q_k$ and $\Delta R_k$ are the paper's consistent terms, which keep $P_k$ an upper bound of the error variance rather than an estimate of it; `correction: Traditional` sets both to zero, the default `IterateBounds` builds them from the iterate's own $\lvert 1-\kappa\Delta\rvert$, $\lvert\kappa\theta\rvert$ and $\lvert\sigma\rvert$, and `PriorBounds` from bounds the caller gives. A variance, a covariance bound or an innovation variance at or below $10^{-12}$ is lifted to $10^{-12}$.
+$\Delta Q_k$ and $\Delta R_k$ are the paper's consistent terms, built to keep $P_k$ an upper bound of the error variance where the bounds they are given hold; `correction: Traditional` sets both to zero, the default `IterateBounds` builds them from the iterate's own $\lvert 1-\kappa\Delta\rvert$, $\lvert\kappa\theta\rvert$ and $\lvert\sigma\rvert$, and `PriorBounds` from bounds the caller gives. A variance, a covariance bound or an innovation variance at or below $10^{-12}$ is lifted to $10^{-12}$, and so is each product $V\Delta$ under a square root.
 
 **The refit** is the NMLE (the paper's eqs. 19 to 21) on the prices and the filtered path $\hat V$, with its moment estimate of $\rho$ (eq. 23), held in $[-0.9999, 0.9999]$.
 
@@ -255,10 +255,11 @@ Where this differs from the paper:
 - **$\rho$ is refitted.** Table 1 estimates $\rho$ by eq. (23) as the code does. In its own simulations with unknown volatility (its section 6.3) the paper does not: it holds $\rho$ at a prior value, because "the accumulated errors of both the states and parameters will lead to larger estimation bias for $\rho$", and holds the other three at their start over the first 1,000 of 2,000 steps.
 - **The return's index.** Under eq. (24) the paper writes $z_k = \ln S_{k+1} - \ln S_k$, the return that follows $k$. The code updates $\hat V_k$ with the return that ends at $k$, the pairing of the paper's own discretisation of eq. (22).
 - **The residual.** Table 1 prints the update as $\hat V = \bar V + K[z - \tfrac12\bar V]$. The code uses the residual of the paper's eqs. (24) and (26), $e_k$ above; with the printed line every fit from the default start below fails its first refit.
-- **The consistent terms.** The paper prints the last sign of $\Delta Q_k$ as a plus where the code subtracts, so that $\bar P_k$ is the stated bound, and prints $\bar V_{k-1}$ in $\Delta R_k$ where the code uses $\bar V_k$. Both are floored at zero in the code.
+- **The innovation variance.** Eq. (26) and Table 1 print the predicted bound of the step before, $\bar P_{k-1}$, in $H^2\bar P$; the code uses this step's $\bar P_k$, as the gain's numerator does.
+- **The consistent terms.** The paper prints the last sign of $\Delta Q_k$ as a plus where the code subtracts, so that $\bar P_k$ is the stated bound, and prints $\bar V_{k-1}$ in $\Delta R_k$ where the code uses $\bar V_k$. Both are floored at zero in the code. The paper does not say over what the maxima in $\Delta Q_k$ are taken; `IterateBounds` takes the iterate's own values, which bound the iterate alone.
 - **Floors and bounds.** The $10^{-12}$ floor and the bound $\pm 0.9999$ on $\rho$ are the code's; the paper prints neither.
 
-Each of these was measured in place of the code's form on the paths below. The one pass with a refit at every step, the printed return index and the printed consistent terms each leave at least one median error larger than the code's, the printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it.
+Each of the first six was measured in place of the code's form on the paths below, one at a time. The one pass with a refit at every step, the printed return index, the printed consistent terms and the printed bound each leave at least one median error larger than the code's. So does $\rho$ held in the passes, from the far start. The printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it. With the printed consistent terms (their sign, $\bar V_{k-1}$ and no floor) and the printed bound together, 77 of 100 fits from the default start are an `Err`.
 
 ### `converged` and `message`
 
@@ -273,12 +274,15 @@ Each pass reads how far the refit would move each parameter: as a share of the p
 
 `iterations` counts the damped moves applied. The estimate is exact for a map that contracts at one steady rate and is no bound otherwise. A fit is an `Err` on fewer than four prices, on a price that is not finite and positive, on a filter quantity that is not finite, on a refit that fails before the cap (a filtered path without mean reversion, for instance) and on an iterate that leaves `PriorBounds`.
 
+`converged` is a verdict on the passes, not on the estimate. In the paper's setting below, 2 of 50 fits with `max_iters = 480` read `converged`: at $\sigma$ 0.06 and 0.07 for 0.5, $\kappa$ 0.07 and 0.31 for 1, and $\rho$ $-0.46$ and $-0.58$ for $-0.8$.
+
 ### What the fit reads
 
 The filter's update is $\hat V_k - \bar V_k = K_k e_k$: the filtered variance moves on the return's own surprise, scaled by the gain. With a small $\bar P_k$ the gain is $K_k \approx \sigma\rho - \bar P_k/(2\bar V_k)$. The refit then reads the filter back, not the data:
 
-- **$\hat\rho$ reads the sign of the gain.** Eq. (23) correlates the standardised return with the standardised variance increment, and on a filtered path both are the same $e_k$. The estimate is $\pm 1$ up to the variation of $K_k$ along the path.
-- **$\hat\sigma$ reads the size of the gain.** The NMLE's $\hat\sigma^2$ is the mean square of the filtered increments, which are $K_k e_k$. It follows the iterate's own $\sigma$ and $\rho$ and the filter's $P$, not how much the variance moved.
+- **$\hat\rho$ reads the sign of the gain.** Eq. (23) averages the product of the standardised return and the standardised variance increment, and on a filtered path both are the same $e_k$. Up to the variation of $K_k$ along the path, the estimate is the gain's sign times $\sqrt{m}$, with $m$ the mean of $e_k^2/(\hat V_{k-1}\Delta)$: the returns' realised variance over the filtered level. Where the filtered level is at or below the returns' variance, $m \ge 1$ and the refit holds the estimate at $\pm 0.9999$. Where the filtered path lies above the returns' variance it is inside the bound, and still no reading of the path's correlation.
+- **$\hat\sigma$ reads the size of the gain.** The NMLE's $\hat\sigma^2$ is the mean square of the filtered increments, which are $K_k e_k$, so $\hat\sigma \approx \lvert K\rvert\sqrt{m}$. It follows the iterate's own $\sigma$ and $\rho$ and the filter's $P$, not how much the variance moved.
+- **$\hat\kappa$ and $\hat\theta$ read the iterate back.** The filtered path is $\hat V_k = \hat V_{k-1} + \kappa(\theta - \hat V_{k-1})\Delta + K_k e_k$, an Euler path with the iterate's own drift, and where no step is floored the refit returns that drift.
 - **The true parameters are not a fixed point.** One pass at them returns $\hat\rho = -1$ on 70 of the 100 paths below, and the damped move leaves.
 
 The linearised measurement carries almost nothing else: the variance enters the mean of a daily return through $-\tfrac12 V\Delta$, which at $V = 0.06$ is 0.8 % of the return's standard deviation. The squared return, where the information on the variance is, is not part of the filter.
@@ -291,15 +295,17 @@ Measured on 100 simulated paths ($\kappa = 1.4$, $\theta = 0.06$, $\sigma = 0.28
 | Medians of the 96 returned fits | $\kappa$ 5.4, $\theta$ 0.25, $\sigma$ 2.2 |
 | With `max_iters = 480` | 58 settle on the bound of $\rho$, with $\sigma$ between 0.43 and 4.7; 21 are on it at the cap, 16 read `iteration cap reached` with $\rho$ inside and 5 are `Err`; none converges |
 | $\hat\rho$ within 0.1 of $-0.45$: the NMLE on the true variance, and on one filter pass at the true parameters | 96 of 100, and 1 of 100 (70 on the hold $-1$) |
-| $\hat\sigma$ on one filter pass at the true parameters (2,000 prices, `initial_p0 = 4e-4`) | 0.155 at the median |
+| $\hat\sigma$ on one filter pass at the true parameters | 0.38 on 250 prices and 0.20 on 2,000 at the median, where the start-up gain adds to it; 0.14 and 0.155 with `initial_p0 = 4e-4` |
+| One filter pass at a far start ($\kappa_0 = 10$, $\theta_0 = 0.3$, $\sigma_0 = 1.5$, $\rho_0 = 0.6$) | $\hat\rho$ is $+0.45$ at the median and inside the bound on all 100; $\hat\kappa$ 9.5, $\hat\theta$ 0.31, $\hat\sigma$ 0.36 |
+| Fits from that start at the default 12 passes | 86 read `iteration cap reached` with $\rho$ inside, 14 are `Err`; medians $\kappa$ 11, $\theta$ 0.31, $\sigma$ 0.040, $\rho$ $-0.22$ |
 | The damped map started at the true parameters, after 1,100 passes | 47 rest on the bound of $\rho$, 23 are on it without settling, 25 move on with $\rho$ inside and 5 fail a refit |
 | `vol_path` of the 96 returned fits against the simulated variance | Further from it, in root mean square, than a flat line at its mean on all 96 |
 
-The same holds in the paper's own setting ($\kappa = 1$, $\theta = 0.25$, $\sigma = 0.5$, $\Delta = 0.01$, $V_0 = 0.2$, $r = 0.005$, 2,000 steps of its Euler scheme (28)–(29), 50 seeds, $\rho = -0.8$ as its Fig. 4 shows, from its start $\kappa_0 = 3$, $\theta_0 = 0.15$, $\sigma_0 = 0.35$ with $\rho_0 = -0.8$): the 12 default passes return medians of $\kappa$ 7.4, $\theta$ 0.88 and $\sigma$ 5.2. The paper's step-by-step algorithm, run as a probe with $\rho$ held and its 1,000-step start, returns $\kappa$ 2.6, $\theta$ 0.20 and $\sigma$ 0.35 there, close to its start; from a far start on the first set of paths ($\kappa_0 = 10$, $\theta_0 = 0.3$) it returns $\kappa$ 9.8 and $\theta$ 0.31. It reads back its start where the batch runs on to the bound.
+The same holds in the setting of the paper's section 6 ($\kappa = 1$, $\theta = 0.25$, $\sigma = 0.5$, $\Delta = 0.01$, $V_0 = 0.2$, $r = 0.005$; 2,000 steps of its Euler scheme (28)–(29), 50 seeds). The paper gives its runs with unknown volatility no $\rho$, $P_0$ or noise covariance: $\rho = -0.8$ here is the true line of its Fig. 4, a run with known volatility, and `initial_p0` and the noise covariance are the defaults. From the paper's start ($\kappa_0 = 3$, $\theta_0 = 0.15$, $\sigma_0 = 0.35$, with $\rho_0 = -0.8$ and `initial_v0` $= 0.2$) the 12 default passes return medians of $\kappa$ 7.4, $\theta$ 0.91 and $\sigma$ 5.3. The paper's step-by-step algorithm was run as a probe on the code's filter step, with $\rho$ held, the parameters held at their start over the first 1,000 steps and each later refit on the whole filtered path. It returns medians of $\kappa$ 2.6 and $\sigma$ 0.35, at their start, and $\theta$ 0.20, halfway to the truth; from a far start on the first set of paths ($\kappa_0 = 10$, $\theta_0 = 0.3$) it returns $\kappa$ 9.8 and $\theta$ 0.31. It reads back its start where the batch runs on to the bound. The probe does not reproduce the paper's Fig. 8, whose one path ends near the true $\kappa$ and $\sigma$: none of its 50 paths does.
 
 ### When the variance is observed
 
-With a variance series beside the prices, an implied or a realised one, `fit_heston_nmle` and `fit_heston_pmle` (Python `HestonMLE.nmle`, `HestonMLE.pmle`) estimate from it directly. On the 100 paths above, the NMLE on the simulated variance reads $\sigma$ within 1.7 % and $\rho$ within 0.021 at the median, and $\kappa$ within 83 % (38 % at 2,000 prices): the mean reversion needs a long sample, as in the section above. The [`realized` estimators](/docs/stats) build a daily variance from intraday returns.
+With a variance series beside the prices, an implied or a realised one, `fit_heston_nmle` and `fit_heston_pmle` (Python `HestonMLE.nmle`, `HestonMLE.pmle`) estimate from it directly. On the 100 paths above, the NMLE on the simulated variance itself reads $\sigma$ within 1.7 % and $\rho$ within 0.021 at the median, and $\kappa$ within 82 % (38 % at 2,000 prices): the mean reversion needs a long sample, as in the section above. A realised or an implied series adds its own error to $\hat\sigma$. The [`realized` estimators](/docs/stats) build a daily variance from intraday returns.
 
 ## GPU sampling
 
