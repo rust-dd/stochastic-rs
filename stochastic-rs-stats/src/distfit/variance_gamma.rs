@@ -34,8 +34,8 @@ pub(super) mod refits;
 
 use refits::refit_round;
 
-/// Searches after the first stage at most, then as many rounds of refits and a fifth read only to
-/// word a fit with a move left: a bound its last search named, or else `not stationary`.
+/// Searches after the first stage at most, then as many rounds of refits a pass, each with a fifth
+/// read only to word a fit with a move left: a bound its last search named, or `not stationary`.
 const ROUNDS: usize = 4;
 
 /// The order's logarithm within `ln(1/√ε)` of zero: below, `ν` is `2` to the rounding of the order
@@ -49,6 +49,10 @@ const REACH: usize = 256;
 /// Seats either side of the lowest whose law a round of refits reads, four times as many in all
 /// at most; the seats four and sixteen times as far from the first are read besides.
 const REFITS: usize = 16;
+
+/// Dips of the held reading within `REACH` places that the last pass refits from a converged point:
+/// where observations crowd a seat both readings dip, past rises the climb does not cross.
+const SCREENED: usize = 4;
 
 /// `ν` from which the density is not twice differentiable at `μ`, its power `2/ν − 1` there at
 /// most two: the likelihood's curvature in `μ` has no bound at an observation.
@@ -92,7 +96,7 @@ pub struct VarianceGammaFit {
   /// Number of observations.
   pub nobs: usize,
   /// Refits are counted. From `ν = ⅔` a scan reads 1,282 likelihoods besides, more where it moves
-  /// on, and a round refits the law at up to 37 seats, 68 where its climb moves on: 340 a fit.
+  /// on, a screen 513, and a round refits up to 41 seats, 72 where its climb moves on: 700 a fit.
   pub iterations: usize,
   /// No step of the deviation, the order, the drift's share or the location gains `1e-7`, no
   /// observation read or refitted at is a better `μ` where `ν ≥ ⅔`, and no limit fits as well.
@@ -246,13 +250,16 @@ pub fn fit_variance_gamma<T: FloatExt>(
   // The first stage's starts in the held chart: where a seat's refit has no law to begin from.
   let cold = centre.iter().chain(&face).map(|start| start[..3].to_vec());
   let cold = cold.collect::<Vec<_>>();
-  // Each seat's refit that a round has read, its cost and its law: a seat is refitted once a fit.
+  // Each seat's lowest point a round has read, its cost and its law: a seat is refitted once a fit.
   let mut read = vec![None::<(f64, [f64; 3])>; cusps.len()];
   // The last search's stop, and what it held the location by.
   let (mut stop, mut last) = (None, None::<Location>);
-  // The searches as they end with the law held for a scan, then on from there with the seats
-  // compared by the law refitted at each: no round moves but to a lower point.
-  for refits in [false, true] {
+  // The searches with the law held for a scan, the refits on from their end, and the held reading's
+  // dips refitted on from a point the refits leave converged: no round moves but to a lower point.
+  for (refits, screened) in [(false, 0), (true, 0), (true, SCREENED)] {
+    if screened > 0 && !stop.as_ref().is_some_and(Stop::converged) {
+      break;
+    }
     let mut began = !refits;
     for round in 0..=ROUNDS {
       let here = cost(natural);
@@ -335,7 +342,18 @@ pub fn fit_variance_gamma<T: FloatExt>(
         if cusps[nearest] == mu {
           read[nearest] = Some((here, [sigma, nu, theta]));
         }
-        let place = refit_round(&mut read, nearest, (REFITS, 4 * REFITS, REACH), &mut fit);
+        // The dips widen `converged`'s claim; a point on a bound or with a move left makes none.
+        let dips = if stop.as_ref().is_some_and(Stop::converged) {
+          screened
+        } else {
+          0
+        };
+        let bound = (REFITS, 4 * REFITS, REACH, dips);
+        let reading = |place: usize| {
+          let [sigma, nu, theta, to] = moved(cusps[place]);
+          (cost([sigma, nu, theta, to]), [sigma, nu, theta])
+        };
+        let place = refit_round(&mut read, nearest, bound, reading, &mut fit);
         let (low, fitted) = read[place].expect("a seat read");
         (low, cusps[place], fitted, steps)
       });

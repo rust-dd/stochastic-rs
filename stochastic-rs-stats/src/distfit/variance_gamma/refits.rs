@@ -46,11 +46,13 @@ pub(crate) fn climb<L>(
 }
 
 /// One round of refits: the place of the lowest among the seats a climb from `nearest` reads,
-/// `reach` either side and `most` in all, and the two `4^k reach ≤ far` places off for `k ≥ 1`.
+/// `reach` either side and `most` in all, the two `4^k reach ≤ far` places off for `k ≥ 1`, and
+/// the `count` lowest dips of `held` within `far` places that neither read.
 pub(crate) fn refit_round<L>(
   read: &mut [Option<(f64, L)>],
   nearest: usize,
-  (reach, most, far): (usize, usize, usize),
+  (reach, most, far, count): (usize, usize, usize, usize),
+  held: impl Fn(usize) -> (f64, L),
   mut refit: impl FnMut(usize, Option<(usize, &L)>) -> (f64, L),
 ) -> usize {
   let strides = successors(Some(4 * reach), |step| Some(4 * step));
@@ -65,7 +67,52 @@ pub(crate) fn refit_round<L>(
     }
   }
   let best = climb(read, nearest, (reach, most), &mut refit);
+  let mut compared = rungs;
+  if count > 0 {
+    let (screened, (lowest, reading)) = dips(read, nearest, (far, count), held);
+    for place in &screened {
+      read[*place] = Some(refit(*place, None));
+    }
+    // The lowest reading, a dip, is refitted from itself where unread; a read seat keeps the lower.
+    if read[lowest]
+      .as_ref()
+      .is_some_and(|(low, _)| reading.0 < *low)
+    {
+      read[lowest] = Some(reading);
+    }
+    compared.extend(screened);
+    compared.push(lowest);
+  }
   let low = |place: usize| read[place].as_ref().map_or(NO_VALUE, |(low, _)| *low);
   let lower = |a: usize, b: usize| if low(b) < low(a) { b } else { a };
-  rungs.into_iter().fold(best, lower)
+  compared.into_iter().fold(best, lower)
+}
+
+/// The `count` lowest unread places within `far` of `nearest` whose `held` reading has a value no
+/// higher than either neighbour's there, the lower first among equals; and the lowest reading.
+pub(crate) fn dips<L>(
+  read: &[Option<(f64, L)>],
+  nearest: usize,
+  (far, count): (usize, usize),
+  held: impl Fn(usize) -> (f64, L),
+) -> (Vec<usize>, (usize, (f64, L))) {
+  let (low, high) = (
+    nearest.saturating_sub(far),
+    (nearest + far).min(read.len() - 1),
+  );
+  let mut reading = (low..=high).map(held).collect::<Vec<_>>();
+  let at = |place: usize| reading[place - low].0;
+  let dip = |place: usize| {
+    let before = place == low || at(place) <= at(place - 1);
+    let after = place == high || at(place) <= at(place + 1);
+    at(place) < NO_VALUE && before && after
+  };
+  let mut dips = (low..=high)
+    .filter(|place| read[*place].is_none() && dip(*place))
+    .collect::<Vec<_>>();
+  dips.sort_by(|a, b| at(*a).total_cmp(&at(*b)).then(a.cmp(b)));
+  dips.truncate(count);
+  let lowest = (low..=high).min_by(|a, b| at(*a).total_cmp(&at(*b)));
+  let lowest = lowest.expect("a place within reach");
+  (dips, (lowest, reading.swap_remove(lowest - low)))
 }
