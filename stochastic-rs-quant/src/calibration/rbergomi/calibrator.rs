@@ -142,19 +142,18 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
     self
   }
 
-  /// Returns `L(theta)` and the per-maturity `W1` contributions, at a base the seed draws.
+  /// Mean and per-maturity Wasserstein losses. Non-finite trials give NaN at positive maturities.
   pub fn loss(&self, params: &RBergomiParams) -> (f64, Vec<(f64, f64)>) {
     self.loss_at(params, self.seed.clone().next_seed())
   }
 
   fn loss_at(&self, params: &RBergomiParams, base: u64) -> (f64, Vec<(f64, f64)>) {
-    let p = params.clone().projected();
     let mut per_maturity = Vec::with_capacity(self.market_slices.len());
 
     for (idx, slice) in self.market_slices.iter().enumerate() {
       let seed = Deterministic::new(slice_seed(base, idx, slice.tau));
       let model_samples = simulate_rbergomi_terminal_samples(
-        &p,
+        params,
         self.s,
         self.r,
         self.q,

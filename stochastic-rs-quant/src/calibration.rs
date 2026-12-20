@@ -149,6 +149,11 @@ where
   None
 }
 
+/// An invalid trial must reach the objective as NaN, even when a bound would absorb infinity.
+fn finite_or_nan(x: f64) -> f64 {
+  if x.is_finite() { x } else { f64::NAN }
+}
+
 /// A finite negative model price clipped to 0; NaN and ±∞ pass through, so the optimiser rejects
 /// the trial instead of reading a price.
 pub(crate) fn clip_negative(price: f64) -> f64 {

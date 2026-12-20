@@ -247,6 +247,8 @@ fn a_non_finite_parameter_reaches_the_residuals_as_nan() {
     (2, f64::NAN),
     (0, f64::INFINITY),
     (1, f64::INFINITY),
+    (2, f64::INFINITY),
+    (2, f64::NEG_INFINITY),
   ] {
     let mut x = DEFAULT_START.as_lm_vec();
     x[axis] = bad;
@@ -256,6 +258,19 @@ fn a_non_finite_parameter_reaches_the_residuals_as_nan() {
     assert!(residuals.iter().all(|r| r.is_nan()), "axis {axis}: {bad}");
     let jacobian = problem.jacobian().unwrap();
     assert!(jacobian.iter().all(|d| d.is_nan()), "axis {axis}: {bad}");
+  }
+}
+
+#[test]
+fn infinite_beta_and_rho_do_not_price_the_edge_of_the_box() {
+  for x in [f64::NEG_INFINITY, f64::INFINITY] {
+    let params = SabrParams {
+      beta: x,
+      rho: x,
+      ..DEFAULT_START
+    }
+    .projected();
+    assert!(params.beta.is_nan() && params.rho.is_nan());
   }
 }
 
