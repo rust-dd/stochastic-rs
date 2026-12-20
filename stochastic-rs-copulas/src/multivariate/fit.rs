@@ -105,7 +105,7 @@ fn tau_of(u: &[f64], v: &[f64]) -> f64 {
 }
 
 fn log_likelihood(pair: &PairCopula, u: &[f64], v: &[f64]) -> f64 {
-  u.iter().zip(v).map(|(&a, &b)| pair.log_density(a, b)).sum()
+  u.iter().zip(v).map(|(&a, &b)| pair.log_pdf(a, b)).sum()
 }
 
 /// Maximum-likelihood `family` on `(u, v)`; `None` for a non-candidate family, a Kendall start that
@@ -475,7 +475,7 @@ pub(crate) fn fit_dvine(
           left[i]
             .iter()
             .zip(&right[i])
-            .map(|(&a, &b)| tree[i].h(a, b))
+            .map(|(&a, &b)| tree[i].partial_derivative(a, b))
             .collect(),
         );
         // Right input: the right variable of edge i+1 conditioned on its left end.
@@ -483,7 +483,7 @@ pub(crate) fn fit_dvine(
           right[i + 1]
             .iter()
             .zip(&left[i + 1])
-            .map(|(&a, &b)| tree[i + 1].h(a, b))
+            .map(|(&a, &b)| tree[i + 1].partial_derivative(a, b))
             .collect(),
         );
       }
@@ -562,7 +562,7 @@ pub(crate) fn fit_cvine(
       let conditioned: Vec<f64> = column
         .iter()
         .zip(&root_values)
-        .map(|(&a, &b)| pair.h(a, b))
+        .map(|(&a, &b)| pair.partial_derivative(a, b))
         .collect();
       next_values.push((*j, conditioned));
       entries.push((*j, pair, family));

@@ -67,8 +67,7 @@ fn dvine(d: usize) -> DVine {
   DVine::new(d, trees).unwrap()
 }
 
-/// BB1 (Clayton–Gumbel) on the first tree: no Gumbel pair exists, and BB1's `h_inverse` is a Brent
-/// solve.
+/// BB1 (Clayton–Gumbel) on the first tree exercises the Brent solve in `percent_point`.
 fn cvine_bb1(d: usize) -> CVine {
   let trees = (0..d - 1)
     .map(|m| {

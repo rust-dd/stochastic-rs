@@ -34,6 +34,7 @@ use stochastic_rs_distributions::chi_square::SimdChiSquared;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::MultivariateFamily;
+use super::check_cube;
 use super::correlation_matrix::CorrelationMatrix;
 use super::correlation_matrix::shrink_to_spd;
 use super::genz::chi_scale;
@@ -209,15 +210,12 @@ impl MultivariateExt for TMultivariate {
     Ok(())
   }
 
-  fn check_fit(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
-    let dim = self.fitted()?.dim();
-    if x.ncols() != dim {
-      return Err(CopulaError::DimensionMismatch {
-        expected: dim,
-        got: x.ncols(),
-      });
-    }
-    check_unit(x)
+  fn check_fit(&self) -> Result<(), CopulaError> {
+    self.fitted().map(|_| ())
+  }
+
+  fn check_input(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
+    check_cube(x, self.fitted()?.dim())
   }
 
   fn pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
@@ -225,7 +223,7 @@ impl MultivariateExt for TMultivariate {
   }
 
   fn log_pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(x)?;
+    self.check_input(x)?;
     let out = LogDensity::new(self.fitted()?, self.nu).rows(x);
     Ok(on_open_cube(x, out))
   }
@@ -233,7 +231,7 @@ impl MultivariateExt for TMultivariate {
   /// `T_{R,ν}(t_ν⁻¹(u))` on the closed cube: a zero coordinate gives 0, a unit one drops out; two
   /// left are the bivariate closed form, more Genz–Bretz over Sobol points, prioritized.
   fn cdf(&self, uv: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(uv)?;
+    self.check_input(uv)?;
     let corr = self.fitted()?;
     let mut points = None;
     let d = corr.dim();

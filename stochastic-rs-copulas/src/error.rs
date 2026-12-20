@@ -32,8 +32,15 @@ pub enum CopulaError {
     /// Observed size of the supplied input.
     got: usize,
   },
-  /// A pseudo-observation outside `[0, 1]`.
-  MarginalOutOfRange,
+  /// A value outside `[0, 1]` or a NaN, including a NaN in raw marginal data.
+  MarginalOutOfRange {
+    /// Zero-based row within the supplied view.
+    row: usize,
+    /// Zero-based input column, or argument index for separate series.
+    column: usize,
+    /// The offending value, including any NaN payload.
+    value: f64,
+  },
   /// A pseudo-observation at 0 or 1, which every parametric fit and the gof test refuse, as ranks
   /// `k/(n + 1)` never reach an end; the empirical copula ranks raw series itself, so takes none.
   MarginalOnBoundary {
@@ -79,7 +86,10 @@ impl fmt::Display for CopulaError {
       CopulaError::InsufficientData { needed, got } => {
         write!(f, "too few observations: {got}, at least {needed} needed")
       }
-      CopulaError::MarginalOutOfRange => f.write_str("marginal values must lie in [0, 1]"),
+      CopulaError::MarginalOutOfRange { row, column, value } => write!(
+        f,
+        "marginal values must lie in [0, 1]: column {column} holds {value:?} at row {row}"
+      ),
       CopulaError::MarginalOnBoundary { row, column, value } => write!(
         f,
         "pseudo-observations must lie inside (0, 1): column {column} holds {value:?} at row {row}"

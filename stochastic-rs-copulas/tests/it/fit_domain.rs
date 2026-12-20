@@ -435,12 +435,7 @@ fn fit_rejects_a_value_outside_the_unit_interval() {
           let mut c = $copula;
           let before = c.theta();
           let got = c.fit(data.view());
-          assert_eq!(
-            got,
-            Err(CopulaError::MarginalOutOfRange),
-            "{:?} at {bad}",
-            c.family()
-          );
+          super::copula_error::assert_range_error(got.unwrap_err(), 7, column, bad);
           assert_eq!(c.theta(), before, "{:?} stored a theta", c.family());
         }};
       }
