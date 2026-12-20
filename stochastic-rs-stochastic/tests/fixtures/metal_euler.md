@@ -12,15 +12,15 @@ a u32 label length, UTF-8 label, u32 value count and f32 bits in plane/path/step
 order. It records every output bit, including signs of zero and any non-finite
 results from diagnostic shape combinations. Comparison accepts no tolerance.
 
-The fixture contains 1,748 cases and 2,476,012 bytes from the Euler kernels in
+The fixture contains 1,761 cases and 2,497,635 bytes from the Euler kernels in
 `MathMode::Fast` (relaxed math, fast fp32 functions, fast contraction). Its
 `.meta` sibling records revision, metal-oxide version, the artifact's
 `kernels.metallib` hash, GPU, operating system, Xcode/SDK and math mode.
 The current recording was replayed on classic Metal. Fast math can change
 the last bits across GPU models and compiler versions. To isolate a kernel
 change, record both revisions on the same device with the same toolchain.
-On the Apple Paravirtual device, the two recordings differed only in the
-13 Riemann–Liouville Heston cases. All 1,735 other cases matched exactly.
+On the Apple Paravirtual device, adding Lifted Heston preserved all 1,748
+existing cases bit for bit. The 13 new cases cover its two output planes.
 Record a new fixture only after the family law and edge tests pass.
 
 To record a new fixture with all other GPU work stopped:
