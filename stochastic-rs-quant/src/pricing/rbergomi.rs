@@ -127,11 +127,11 @@ impl<S: SeedExt> RBergomiPricer<S> {
         simulate_rbergomi_terminal_samples(&self.params, s, r, q, tau, paths, steps, terms, &seed);
       samples.iter().for_each(|&st| add(call(st)));
     }
-    McEstimate {
-      mean: discount * (sum / paths as f64),
-      std_err: discount * std_err_from_sums(sum, sum_sq, paths),
-      n_samples: paths,
-    }
+    McEstimate::new(
+      discount * (sum / paths as f64),
+      discount * std_err_from_sums(sum, sum_sq, paths),
+      paths,
+    )
   }
 }
 

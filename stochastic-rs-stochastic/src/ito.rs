@@ -45,6 +45,7 @@ impl fmt::Debug for Function2D {
 
 /// A simple result structure holding the drift and diffusion terms from the Ito transformation.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct ItoResult {
   /// Combined `dt`-coefficient `∂f/∂t + μ ∂f/∂x + ½σ² ∂²f/∂x²` from Ito's
   /// lemma applied to `f(t, X_t)`.

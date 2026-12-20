@@ -79,6 +79,7 @@ impl Default for GofConfig {
 
 /// Result of the bootstrap goodness-of-fit test.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GofResult {
   /// Statistic on the data.
   pub statistic: f64,

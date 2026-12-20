@@ -52,6 +52,7 @@ impl SurrogateModel for StochVolNn {
 
 /// Result of a surrogate calibration in the network's own parameter order.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SurrogateCalibrationResult {
   /// Calibrated parameters, in the surrogate's input order and units.
   pub params: Vec<f64>,
@@ -374,6 +375,7 @@ pub struct HestonSurrogateCalibrator<'m> {
 
 /// [`HestonSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonSurrogateResult {
   /// Heston parameters recovered from the fitted network inputs.
   pub params: HestonParams,
@@ -481,6 +483,7 @@ pub struct RBergomiSurrogateCalibrator<'m> {
 
 /// [`RBergomiSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RBergomiSurrogateResult {
   /// Rough Bergomi parameters recovered from the fitted network inputs.
   pub params: RBergomiParams,

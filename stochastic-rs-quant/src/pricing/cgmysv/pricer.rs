@@ -230,11 +230,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
     let mean = payoffs.iter().sum::<f64>() / np;
     let variance = payoffs.iter().map(|&p| (p - mean).powi(2)).sum::<f64>() / (np - 1.0);
 
-    McEstimate {
-      mean,
-      std_err: (variance / np).sqrt(),
-      n_samples: n,
-    }
+    McEstimate::new(mean, (variance / np).sqrt(), n)
   }
 
   /// Price an Asian option (arithmetic average) via Monte Carlo (Section 4.3); at `tau = 0` the
@@ -332,11 +328,11 @@ fn mc_stats(payoffs: &[f64], discount: f64) -> McEstimate<f64> {
   let n = payoffs.len() as f64;
   let mean = payoffs.iter().sum::<f64>() / n;
   let variance = payoffs.iter().map(|&p| (p - mean).powi(2)).sum::<f64>() / (n - 1.0);
-  McEstimate {
-    mean: discount * mean,
-    std_err: discount * (variance / n).sqrt(),
-    n_samples: payoffs.len(),
-  }
+  McEstimate::new(
+    discount * mean,
+    discount * (variance / n).sqrt(),
+    payoffs.len(),
+  )
 }
 
 #[cfg(test)]

@@ -23,17 +23,27 @@ use crate::traits::FloatExt;
 
 /// Result of a Monte Carlo estimation.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct McEstimate<T: FloatExt> {
   /// Estimated mean.
   pub mean: T,
-  /// Standard error of the estimate: the sample standard deviation (`n − 1`
-  /// denominator) over `√n`. `NaN` when fewer than two samples were used.
+  /// Sample standard deviation (`n − 1` denominator) over `√n`, or `NaN` for fewer than two
+  /// samples. An exact payoff without simulation has zero standard error.
   pub std_err: T,
   /// Number of samples used.
   pub n_samples: usize,
 }
 
 impl<T: FloatExt> McEstimate<T> {
+  /// Stores precomputed statistics verbatim, including zero sample counts and NaN estimates.
+  pub const fn new(mean: T, std_err: T, n_samples: usize) -> Self {
+    Self {
+      mean,
+      std_err,
+      n_samples,
+    }
+  }
+
   /// Symmetric confidence interval `[mean ± z · std_err]`.
   pub fn confidence_interval(&self, z: T) -> (T, T) {
     (self.mean - z * self.std_err, self.mean + z * self.std_err)

@@ -56,10 +56,7 @@ fn every_family_gates_tail_dependence_on_its_parameters() {
   assert!(BivariateFamily::ALL.iter().all(|f| covered.contains(f)));
   for c in &families {
     let want = if c.family() == BivariateFamily::Independence {
-      Ok(TailDependence {
-        lower: 0.0,
-        upper: 0.0,
-      })
+      Ok(TailDependence::new(0.0, 0.0))
     } else {
       Err(CopulaError::NotFitted)
     };

@@ -132,11 +132,7 @@ impl<S: SeedExt> McCliquetPricer<S> {
   /// negative or NaN `tau` or a NaN rate.
   pub fn price(&self, option: &CliquetOption, r: f64, q: f64, tau: f64) -> McEstimate<f64> {
     if tau.is_nan() || tau < 0.0 || r.is_nan() || q.is_nan() {
-      return McEstimate {
-        mean: f64::NAN,
-        std_err: f64::NAN,
-        n_samples: 0,
-      };
+      return McEstimate::new(f64::NAN, f64::NAN, 0);
     }
     let CliquetOption {
       notional,

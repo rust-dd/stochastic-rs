@@ -308,11 +308,11 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       sum_diff_sq += (up - dn) * (up - dn);
     }
 
-    McEstimate {
-      mean: discount * (sum_up - sum_dn) / (m * 2.0 * dv),
-      std_err: discount / (2.0 * dv) * std_err_from_sums(sum_diff, sum_diff_sq, self.n_paths),
-      n_samples: self.n_paths,
-    }
+    McEstimate::new(
+      discount * (sum_up - sum_dn) / (m * 2.0 * dv),
+      discount / (2.0 * dv) * std_err_from_sums(sum_diff, sum_diff_sq, self.n_paths),
+      self.n_paths,
+    )
   }
 }
 

@@ -126,11 +126,11 @@ impl BermudanLsmPricer {
       total += pv;
       total_sq += pv * pv;
     }
-    McEstimate {
-      mean: total / n_paths as f64,
-      std_err: std_err_from_sums(total, total_sq, n_paths),
-      n_samples: n_paths,
-    }
+    McEstimate::new(
+      total / n_paths as f64,
+      std_err_from_sums(total, total_sq, n_paths),
+      n_paths,
+    )
   }
 }
 

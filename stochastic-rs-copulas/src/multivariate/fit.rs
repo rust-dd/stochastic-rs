@@ -84,6 +84,7 @@ impl FitSummary {
 
 /// A fitted vine with its score sheet; the variable order lives on the vine (`vine.order()`).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VineFit {
   /// Fitted sequence of conditional pair copulas.
   pub vine: RVine,

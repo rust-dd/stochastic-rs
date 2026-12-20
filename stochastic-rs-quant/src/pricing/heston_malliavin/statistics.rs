@@ -35,11 +35,11 @@ impl OnlineScalar {
       });
     }
     let sample_variance = self.second_moment / (self.count - 1) as f64;
-    Ok(McEstimate {
-      mean: self.mean,
-      std_err: (sample_variance.max(0.0) / self.count as f64).sqrt(),
-      n_samples: self.count,
-    })
+    Ok(McEstimate::new(
+      self.mean,
+      (sample_variance.max(0.0) / self.count as f64).sqrt(),
+      self.count,
+    ))
   }
 }
 
@@ -72,11 +72,11 @@ pub(super) struct CovarianceSummary<const N: usize> {
 
 impl<const N: usize> CovarianceSummary<N> {
   pub(super) fn estimate(&self, index: usize) -> McEstimate<f64> {
-    McEstimate {
-      mean: self.mean[index],
-      std_err: self.estimator_covariance[index][index].max(0.0).sqrt(),
-      n_samples: self.independent_samples,
-    }
+    McEstimate::new(
+      self.mean[index],
+      self.estimator_covariance[index][index].max(0.0).sqrt(),
+      self.independent_samples,
+    )
   }
 }
 

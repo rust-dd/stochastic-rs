@@ -196,11 +196,7 @@ mod greeks_array_tests {
 
   impl GreeksExt for DeltaOnly {
     fn delta(&self) -> Option<McEstimate<f64>> {
-      Some(McEstimate {
-        mean: 0.5,
-        std_err: 0.01,
-        n_samples: 100,
-      })
+      Some(McEstimate::new(0.5, 0.01, 100))
     }
   }
 

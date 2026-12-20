@@ -32,17 +32,21 @@ QMC); Giles 2015 for MLMC.
 // stochastic-rs-stochastic/src/mc/mod.rs
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct McEstimate<T: FloatExt> {
     /// Estimated mean.
     pub mean: T,
-    /// Standard error of the estimate: the sample standard deviation (`n − 1`
-    /// denominator) over `√n`. `NaN` when fewer than two samples were used.
+    /// Sample standard deviation (`n − 1` denominator) over `√n`, or `NaN` for fewer than two
+    /// samples. An exact payoff without simulation has zero standard error.
     pub std_err: T,
     /// Number of samples used.
     pub n_samples: usize,
 }
 
 impl<T: FloatExt> McEstimate<T> {
+    /// Stores precomputed statistics verbatim, including zero sample counts and NaN estimates.
+    pub const fn new(mean: T, std_err: T, n_samples: usize) -> Self;
+
     /// Symmetric confidence interval `[mean ± z · std_err]`.
     pub fn confidence_interval(&self, z: T) -> (T, T);
     /// 95% confidence interval (z = 1.96).
