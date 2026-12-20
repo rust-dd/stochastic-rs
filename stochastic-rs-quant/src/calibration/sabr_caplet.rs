@@ -19,6 +19,7 @@ use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::Regularization;
+use crate::calibration::finite_or_nan;
 use crate::calibration::nelder_mead_fit;
 use crate::calibration::start_vertex;
 use crate::instruments::option::ShiftedSabrVolatility;
@@ -262,7 +263,7 @@ impl SabrCapletCost {
     SabrParams {
       alpha: x[0].abs().max_or_nan(1e-8),
       beta: self.beta,
-      rho: x[2].clamp(-0.9999, 0.9999),
+      rho: finite_or_nan(x[2]).clamp(-0.9999, 0.9999),
       nu: x[1].abs().max_or_nan(1e-8),
     }
   }

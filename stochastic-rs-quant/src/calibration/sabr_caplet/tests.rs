@@ -153,6 +153,8 @@ fn a_non_finite_vertex_costs_nan() {
     (2, f64::NAN),
     (0, f64::INFINITY),
     (1, f64::INFINITY),
+    (2, f64::INFINITY),
+    (2, f64::NEG_INFINITY),
   ] {
     let mut x = vec![0.03, 0.3, -0.1];
     x[axis] = bad;

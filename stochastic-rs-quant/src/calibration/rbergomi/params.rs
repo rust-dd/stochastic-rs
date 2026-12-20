@@ -1,9 +1,12 @@
+use stochastic_rs_distributions::RealExt;
+
 use super::ETA_MIN;
 use super::H_MAX;
 use super::H_MIN;
 use super::RHO_BOUND;
 use super::XI0_MIN;
 use crate::QuantError;
+use crate::calibration::finite_or_nan;
 
 /// Initial forward variance as a function of time to maturity.
 #[derive(Clone, Debug)]
@@ -32,23 +35,23 @@ pub enum RBergomiXi0 {
 }
 
 impl RBergomiXi0 {
-  /// Initial forward variance at the supplied time in years.
+  /// Forward variance at time `t` in years. A NaN in the evaluated variance propagates.
   pub fn value(&self, t: f64) -> f64 {
     match self {
-      Self::Constant(level) => level.max(XI0_MIN),
+      Self::Constant(level) => level.max_or_nan(XI0_MIN),
       Self::PiecewiseConstant { maturities, values } => {
         if maturities.len() < 2 || values.is_empty() {
           return XI0_MIN;
         }
         if t < maturities[0] {
-          return values[0].max(XI0_MIN);
+          return values[0].max_or_nan(XI0_MIN);
         }
         for i in 1..maturities.len() {
           if t < maturities[i] {
-            return values[i - 1].max(XI0_MIN);
+            return values[i - 1].max_or_nan(XI0_MIN);
           }
         }
-        values[values.len() - 1].max(XI0_MIN)
+        values[values.len() - 1].max_or_nan(XI0_MIN)
       }
       Self::NelsonSiegel {
         beta0,
@@ -56,9 +59,9 @@ impl RBergomiXi0 {
         beta2,
         tau,
       } => {
-        let tau = tau.abs().max(1e-6);
-        let x = (t.max(0.0)) / tau;
-        (beta0 + beta1 * (-x).exp() + beta2 * x * (-x).exp()).max(XI0_MIN)
+        let tau = tau.abs().max_or_nan(1e-6);
+        let x = (t.max_or_nan(0.0)) / tau;
+        (beta0 + beta1 * (-x).exp() + beta2 * x * (-x).exp()).max_or_nan(XI0_MIN)
       }
     }
   }
@@ -66,15 +69,15 @@ impl RBergomiXi0 {
   pub(super) fn project_in_place(&mut self) {
     match self {
       Self::Constant(level) => {
-        *level = level.abs().max(XI0_MIN);
+        *level = level.abs().max_or_nan(XI0_MIN);
       }
       Self::PiecewiseConstant { values, .. } => {
         for v in values.iter_mut() {
-          *v = v.abs().max(XI0_MIN);
+          *v = v.abs().max_or_nan(XI0_MIN);
         }
       }
       Self::NelsonSiegel { tau, .. } => {
-        *tau = tau.abs().max(1e-6);
+        *tau = tau.abs().max_or_nan(1e-6);
       }
     }
   }
@@ -221,18 +224,18 @@ impl RBergomiParams {
   /// `eta` is `|sigma|`, `xi0` a flat `|mu|` (a long-run variance proxy) and `rho` is `-0.7`.
   pub fn seed_from_fou(fou: stochastic_rs_stats::fou::FouFit) -> Self {
     Self {
-      hurst: fou.hurst.clamp(H_MIN, H_MAX),
+      hurst: finite_or_nan(fou.hurst).clamp(H_MIN, H_MAX),
       rho: -0.7,
-      eta: fou.sigma.abs().max(ETA_MIN),
-      xi0: RBergomiXi0::Constant(fou.mu.abs().max(1e-4)),
+      eta: fou.sigma.abs().max_or_nan(ETA_MIN),
+      xi0: RBergomiXi0::Constant(fou.mu.abs().max_or_nan(1e-4)),
     }
   }
 
-  /// Projects each parameter onto its allowed range in place.
+  /// Projects finite parameters into the fit box. Invalid coordinates remain non-finite.
   pub fn project_in_place(&mut self) {
-    self.hurst = self.hurst.clamp(H_MIN, H_MAX);
-    self.rho = self.rho.clamp(-RHO_BOUND, RHO_BOUND);
-    self.eta = self.eta.abs().max(ETA_MIN);
+    self.hurst = finite_or_nan(self.hurst).clamp(H_MIN, H_MAX);
+    self.rho = finite_or_nan(self.rho).clamp(-RHO_BOUND, RHO_BOUND);
+    self.eta = self.eta.abs().max_or_nan(ETA_MIN);
     self.xi0.project_in_place();
   }
 

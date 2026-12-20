@@ -15,6 +15,7 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
+use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
 use crate::calibration::least_squares::minimize;
@@ -53,9 +54,9 @@ pub struct BsmParams {
 
 impl BsmParams {
   /// Reflect `sigma` onto `[V_MIN, ∞)`, keeping the magnitude of a step that overshot below zero,
-  /// where it would price a finite put-shaped call; a NaN stays NaN.
+  /// where it would price a finite put-shaped call; a non-finite trial gives NaN.
   pub fn project_in_place(&mut self) {
-    self.sigma = self.sigma.abs().max_or_nan(V_MIN);
+    self.sigma = finite_or_nan(self.sigma).abs().max_or_nan(V_MIN);
   }
 
   /// [`project_in_place`](Self::project_in_place), by value.

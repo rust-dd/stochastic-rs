@@ -16,6 +16,7 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
+use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
 use crate::calibration::least_squares::minimize;
@@ -48,12 +49,12 @@ impl<D> ToModel for Calibrated<SabrParams, D> {
 }
 
 impl SabrParams {
-  /// Into the fit's box, `α = |α|` and `ν = |ν|` floored at `1e-6`; a NaN stays NaN.
+  /// Into the fit's box, `α = |α|` and `ν = |ν|` floored at `1e-6`; non-finite `β` or `ρ` gives NaN.
   pub fn project_in_place(&mut self) {
     self.alpha = self.alpha.abs().max_or_nan(ALPHA_MIN);
-    self.beta = self.beta.clamp(0.0, 1.0);
+    self.beta = finite_or_nan(self.beta).clamp(0.0, 1.0);
     self.nu = self.nu.abs().max_or_nan(NU_MIN);
-    self.rho = self.rho.clamp(-RHO_BOUND, RHO_BOUND);
+    self.rho = finite_or_nan(self.rho).clamp(-RHO_BOUND, RHO_BOUND);
   }
 
   /// Returns a copy projected onto the parameter bounds.

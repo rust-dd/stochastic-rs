@@ -186,15 +186,17 @@ fn sigma_is_reflected_not_clamped() {
   );
 }
 
-/// A NaN `sigma` projects to NaN, which prices NaN rows: no model, a step the solver rejects.
 #[test]
-fn a_nan_sigma_projects_to_nan_and_prices_nan_rows() {
-  assert!(BsmParams { sigma: f64::NAN }.projected().sigma.is_nan());
+fn a_non_finite_sigma_prices_nan_residuals_and_jacobian() {
   let cal = synthetic(0.2);
   let mut problem = BsmProblem::new(&cal, cal.start);
-  problem.set_params(Array1::from_vec(vec![f64::NAN]).view());
-  let rows = problem.residuals().unwrap();
-  assert!(rows.iter().all(|r| r.is_nan()), "{rows}");
+  for x in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+    problem.set_params(ndarray::array![x].view());
+    let rows = problem.residuals().unwrap();
+    assert!(rows.iter().all(|r| r.is_nan()), "{x}: {rows}");
+    assert!(problem.jacobian().unwrap().iter().all(|d| d.is_nan()));
+    assert!(BsmParams { sigma: x }.projected().sigma.is_nan());
+  }
 }
 
 /// The read path: the optimiser prices the start before it has a step to hand back.
