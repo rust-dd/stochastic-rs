@@ -33,6 +33,7 @@ impl Default for ChiSquareGofConfig {
 
 /// Pearson chi-square goodness-of-fit test (null: the given pmf), decided by its p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ChiSquareGofTest {
   /// The $\chi^2$ statistic.
   pub statistic: f64,

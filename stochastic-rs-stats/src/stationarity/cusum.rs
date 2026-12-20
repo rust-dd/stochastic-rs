@@ -69,6 +69,7 @@ impl Default for CusumConfig {
 
 /// CUSUM / CUSUMQ test (null: constant regression parameters), decided against `critical_boundary`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CusumTest {
   /// Maximum absolute excess of the cumulative path over its boundary —
   /// positive when the path exits the band, non-positive otherwise.

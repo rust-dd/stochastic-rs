@@ -31,6 +31,7 @@ use crate::traits::RealExt;
 /// Posterior means and equal-tailed 95 % intervals in the names of [`Ou`] and [`Cir`]: `theta` the
 /// speed, `mu` the level.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BayesianDiffusionFit {
   /// Over the QMLE's speed it grows with the span `θT` of the path: 0.5–0.7 at up to 8, 0.78 at
   /// 20, 0.91 at 38, 0.98–1.00 from 200.

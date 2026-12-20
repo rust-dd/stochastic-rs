@@ -32,6 +32,7 @@ use crate::input::validate;
 
 /// An fOU estimate; `From<(f64, f64, f64, f64)>` reads the tuple as `(hurst, sigma, mu, theta)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FouFit {
   /// Exponent governing the scaling of increments with time.
   pub hurst: f64,

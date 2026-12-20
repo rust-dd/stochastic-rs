@@ -35,6 +35,7 @@ pub const MONTHLY_LAGS: usize = 22;
 
 /// Result of fitting an HAR-RV regression by ordinary least squares.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HarFit {
   /// Intercept $c$.
   pub intercept: f64,
@@ -50,6 +51,29 @@ pub struct HarFit {
   pub nobs: usize,
   /// Coefficient of determination on the training window; NaN for a constant target (`0/0`).
   pub r_squared: f64,
+}
+
+impl HarFit {
+  /// Supply coefficients and fit statistics from an external regression for [`HarRv::forecast`].
+  pub const fn new(
+    intercept: f64,
+    beta_d: f64,
+    beta_w: f64,
+    beta_m: f64,
+    rss: f64,
+    nobs: usize,
+    r_squared: f64,
+  ) -> Self {
+    Self {
+      intercept,
+      beta_d,
+      beta_w,
+      beta_m,
+      rss,
+      nobs,
+      r_squared,
+    }
+  }
 }
 
 /// Fitted HAR-RV forecaster suitable for one-step-ahead prediction from a

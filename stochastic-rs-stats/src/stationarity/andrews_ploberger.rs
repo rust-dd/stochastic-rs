@@ -74,6 +74,7 @@ impl Default for AndrewsPlobergerConfig {
 /// Andrews / Andrews–Ploberger test (null: constant regression parameters); the table holds the
 /// 1 %, 5 % and 10 % levels for `pi0 = 0.15` and `1 <= k <= 5`, and is `None` off it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AndrewsPlobergerTest {
   /// Test statistic.
   pub statistic: f64,

@@ -95,6 +95,7 @@ pub struct HestonCekfState {
 
 /// Auditable intermediate quantities from one CEKF transition.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfStepDiagnostics {
   /// One-step estimate before conditioning on the current observation.
   pub predicted_variance: f64,
@@ -118,6 +119,7 @@ pub struct HestonCekfStepDiagnostics {
 
 /// Updated state and diagnostics for one observed log return.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfStepResult {
   /// Filter state after incorporating the observation.
   pub state: HestonCekfState,
@@ -127,6 +129,7 @@ pub struct HestonCekfStepResult {
 
 /// Fixed-parameter filter output aligned with the input price observations.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfFilterResult {
   /// Filtered variances in observation order.
   pub variance_path: Array1<f64>,

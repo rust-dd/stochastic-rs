@@ -44,6 +44,7 @@ use crate::traits::FloatExt;
 
 /// The two-step GMM fit of the CIR process, in [`Cir`]'s names: `theta` the speed, `mu` the level.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GmmCirFit {
   /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,

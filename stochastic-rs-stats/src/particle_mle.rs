@@ -49,6 +49,7 @@ const STEP: f64 = 0.1;
 
 /// Result of a particle-filter MLE fit of the SV model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ParticleMleFit {
   /// Long-run log-variance level $\mu$.
   pub mu: f64,

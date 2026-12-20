@@ -43,6 +43,7 @@ use crate::traits::RealExt;
 
 /// GPD maximum-likelihood fit to threshold excesses.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GpdFit {
   /// Scale $\hat\sigma$.
   pub sigma: f64,
@@ -73,6 +74,7 @@ pub struct GpdFit {
 /// Peaks-over-threshold tail model: a [`GpdFit`] on the excesses over
 /// `threshold` plus the exceedance rate that anchors the tail quantiles.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PotFit {
   /// Threshold $u$.
   pub threshold: f64,
@@ -195,6 +197,7 @@ pub fn fit_gpd<T: FloatExt>(exceedances: ArrayView1<T>) -> Result<GpdFit, StatsE
 
 /// Probability-weighted-moment estimate of the GPD (Hosking–Wallis 1987).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GpdPwmFit {
   /// Scale $\hat\sigma$.
   pub sigma: f64,

@@ -73,6 +73,7 @@ enum Location {
 
 /// Variance-gamma maximum-likelihood fit.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VarianceGammaFit {
   /// Volatility $\hat\sigma$.
   pub sigma: f64,

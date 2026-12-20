@@ -47,6 +47,7 @@ const RESEATS: usize = 3;
 
 /// Estimation result from the adapted Whittle estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FukasawaFit {
   /// Exponent governing the scaling of increments with time.
   pub hurst: f64,

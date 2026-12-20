@@ -11,6 +11,7 @@ use crate::StatsError;
 
 /// Causal Kalman filter outputs at fixed state-space parameters.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceFilterResult {
   /// Causal posterior log-state means aligned with input observations.
   pub filtered_log_variance_path: Vec<f64>,

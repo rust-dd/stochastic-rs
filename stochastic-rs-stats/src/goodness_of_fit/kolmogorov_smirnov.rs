@@ -41,6 +41,7 @@ impl Default for KolmogorovSmirnovConfig {
 
 /// One-sample Kolmogorov–Smirnov test (null: the given continuous `cdf`), decided by its p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KolmogorovSmirnovTest {
   /// The `D_n` statistic.
   pub statistic: f64,

@@ -57,6 +57,7 @@ impl Default for PhillipsPerronConfig {
 
 /// Phillips–Perron test (null: a unit root); `Rho` has no shipped table, so it carries no decision.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PhillipsPerronTest {
   /// PP statistic value.
   pub statistic: f64,

@@ -64,6 +64,7 @@ impl Default for ResetConfig {
 
 /// Ramsey RESET (null: a correct linear specification), decided by its F p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ResetTest {
   /// F-statistic for the joint restriction $\gamma_2 = \dots = \gamma_p = 0$.
   pub statistic: f64,

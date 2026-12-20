@@ -51,6 +51,7 @@ impl Default for LeybourneMcCabeConfig {
 
 /// Leybourne–McCabe test (null: stationarity), decided by its parametric-bootstrap p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LeybourneMcCabeTest {
   /// LM-style stationarity statistic.
   pub statistic: f64,

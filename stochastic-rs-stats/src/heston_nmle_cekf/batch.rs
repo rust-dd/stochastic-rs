@@ -92,6 +92,7 @@ impl Default for HestonNmleCekfConfig {
 
 /// Output of the alternating batch estimator (published API).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HestonNmleCekfFit {
   /// The last iterate, no estimate of the series' parameters: a refit on a filtered path reads the
   /// filter back (the gain's sign in `rho`, its size in `sigma`, the iterate's drift in the rest).

@@ -23,6 +23,7 @@ pub trait FractalDimEstimator<T: FloatExt> {
 /// Point estimate plus method-specific diagnostics for the fractal
 /// dimension `D`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FdFit<T: FloatExt = f64> {
   /// Point estimate of the fractal dimension.
   pub d: T,
@@ -30,6 +31,17 @@ pub struct FdFit<T: FloatExt = f64> {
   pub nobs: usize,
   /// Method-specific auxiliary information.
   pub diagnostic: FdDiagnostic<T>,
+}
+
+impl<T: FloatExt> FdFit<T> {
+  /// A custom [`FractalDimEstimator`] can pass [`FdDiagnostic::None`] without auxiliary data.
+  pub const fn new(d: T, nobs: usize, diagnostic: FdDiagnostic<T>) -> Self {
+    Self {
+      d,
+      nobs,
+      diagnostic,
+    }
+  }
 }
 
 /// Method-specific auxiliary information returned alongside the

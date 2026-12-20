@@ -42,6 +42,7 @@ const EULER_MASCHERONI: f64 = 0.577_215_664_901_532_9;
 
 /// GEV maximum-likelihood fit to block maxima.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GevFit {
   /// Location $\hat\mu$.
   pub mu: f64,

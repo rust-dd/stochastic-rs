@@ -80,12 +80,7 @@ mod tests {
 
   #[test]
   fn from_fou_estimate_maps_fields_directly() {
-    let est = stochastic_rs_stats::fou::FouFit {
-      hurst: 0.5,
-      sigma: 0.012,
-      mu: 0.035,
-      theta: 0.42,
-    };
+    let est = stochastic_rs_stats::fou::FouFit::from((0.5, 0.012, 0.035, 0.42));
     let v = Vasicek::from_fou_estimate(&est);
     assert_eq!(v.theta, 0.42);
     assert_eq!(v.mu, 0.035);

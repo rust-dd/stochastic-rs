@@ -39,6 +39,7 @@ impl Default for EngleGrangerConfig {
 /// Engle–Granger 2-step test for $y_t = a + \beta x_t + \varepsilon_t$ (null: no cointegration);
 /// the Phillips–Ouliaris table holds the 1 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EngleGrangerTest {
   /// ADF statistic computed on the residuals.
   pub statistic: f64,

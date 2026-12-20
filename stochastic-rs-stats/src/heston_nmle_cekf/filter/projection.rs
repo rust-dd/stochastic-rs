@@ -18,6 +18,7 @@ pub enum HestonCekfPositiveStatePolicy {
 
 /// One posterior variance-mean projection in variance units.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfVarianceProjection {
   /// Unconstrained estimate before projection.
   pub raw_variance: f64,
@@ -34,6 +35,7 @@ impl HestonCekfVarianceProjection {
 
 /// Projection aligned with its zero-based observation index.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfIndexedVarianceProjection {
   /// Position of the observation that triggered the correction.
   pub observation_index: usize,
@@ -45,6 +47,7 @@ pub struct HestonCekfIndexedVarianceProjection {
 
 /// Aggregate audit trail for a fixed or online filter pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfProjectionDiagnostics {
   /// Number of updates examined for projection.
   pub total_steps: usize,

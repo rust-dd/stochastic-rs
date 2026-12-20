@@ -43,6 +43,7 @@ impl Default for ShapiroFranciaConfig {
 
 /// Shapiro–Francia test (null: normality), decided by its parametric-bootstrap p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ShapiroFranciaTest {
   /// Shapiro-Francia W statistic.
   pub statistic: f64,

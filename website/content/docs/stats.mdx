@@ -324,6 +324,7 @@ Every hypothesis test that answers through `HypothesisTest` shares `statistic`, 
 
 ```rust
 // RescaledRange, Dfa, Gph, Wavelet, Variations all return this:
+#[non_exhaustive]
 pub struct HurstFit<T: FloatExt = f64> {
   pub hurst: T,
   pub std_err: Option<T>, // only Gph and Wavelet populate this
@@ -332,6 +333,7 @@ pub struct HurstFit<T: FloatExt = f64> {
 }
 
 // while every HypothesisTest leads with the four shared fields, then its own:
+#[non_exhaustive]
 pub struct AdfTest {
   pub statistic: f64,
   pub p_value: Option<f64>,                    // None: no p-value table is shipped
@@ -342,4 +344,4 @@ pub struct AdfTest {
 }
 ```
 
-docs.rs documents each estimator's result struct.
+Read result fields directly or include `..` when destructuring, as in `let HurstFit { hurst, nobs, .. } = fit;`. If you implement your own estimator, return `Ok(HurstFit::new(hurst, std_err, nobs, diagnostic))` or `Ok(FdFit::new(d, nobs, diagnostic))`. Use `HurstDiagnostic::None` or `FdDiagnostic::None` when the method has no diagnostics.

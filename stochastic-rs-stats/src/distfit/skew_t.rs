@@ -21,6 +21,7 @@ use crate::traits::FloatExt;
 
 /// Hansen skew-t maximum-likelihood fit with location and scale.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SkewTFit {
   /// Location $\hat\mu$.
   pub mu: f64,

@@ -33,6 +33,7 @@ pub const LEE_MYKLAND_C: f64 = std::f64::consts::FRAC_2_SQRT_PI / std::f64::cons
 
 /// Result of the Lee–Mykland jump test over a return series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LeeMyklandTest {
   /// Statistics $\mathcal L(i)$ aligned with the input; the first `window - 1` are NaN, their
   /// volatility window being incomplete.

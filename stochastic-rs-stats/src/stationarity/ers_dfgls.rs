@@ -46,6 +46,7 @@ impl Default for ErsConfig {
 
 /// ERS DF-GLS test (null: a unit root); the table holds the 1 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ErsTest {
   /// DF-GLS test statistic.
   pub statistic: f64,

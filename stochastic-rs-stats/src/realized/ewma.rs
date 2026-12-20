@@ -21,6 +21,7 @@ pub const RISKMETRICS_DAILY_LAMBDA: f64 = 0.94;
 
 /// Result of an EWMA variance pass over a return series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EwmaResult {
   /// Conditional variance series $\hat\sigma_t^2$, same length as the
   /// input; `variance[0] = r_0^2` is the seed.
