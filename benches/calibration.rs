@@ -5,7 +5,7 @@ use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
 
-#[path = "../tests/common/lm_calibration.rs"]
+#[path = "../tests/it/lm_calibration/fixtures.rs"]
 mod fixtures;
 
 fn calibration(c: &mut Criterion) {

@@ -2,6 +2,7 @@
 name = "stochastic-rs-distributions"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -34,11 +35,15 @@ stochastic-rs-core = { workspace = true }
 wide = { workspace = true }
 
 [dev-dependencies]
-# Dev-only, for `tests/distribution_ext_vs_reference.rs`; the library never delegates to statrs.
+# Dev-only, for `tests/it/distribution_ext_vs_reference.rs`; the library never delegates to statrs.
 statrs = { workspace = true }
 # A dev-only cycle (stats depends on this crate) for stats' shared goodness-of-fit tests; path-only,
 # as `cargo publish` strips a path-only dev-dependency but needs a versioned one on crates.io first.
 stochastic-rs-stats = { path = "../stochastic-rs-stats" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [package.metadata.docs.rs]
 features = ["unstable-dual-stream-rng"]

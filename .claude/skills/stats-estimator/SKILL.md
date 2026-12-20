@@ -103,7 +103,7 @@ impl crate::traits::HypothesisTest for FooTest {
 
 - Every test leads with the four shared fields, `statistic`, `p_value: Option<f64>`,
   `critical_values: Option<CriticalValues>` and `rejects_null`, and implements `HypothesisTest`.
-  `tests/test_results.rs` checks each test against the trait; add yours.
+  `tests/it/test_results.rs` checks each test against the trait; add yours.
 - A capability the method does not have is `None`; `Some(NaN)` means "computed, undefined here".
   A test that cannot decide off its table has `rejects_null: Option<bool>`.
 - `CriticalValues::new([(level, value), ..])` holds the table and `value_at(alpha)` reads the
@@ -184,9 +184,9 @@ mod tests {
   is discarded (`integration-test-writing` §1.1).
 - A statistical assertion asks the best of three pinned seeds, as a correct test rejects a true
   null at rate `alpha` and the SIMD stream differs by platform.
-- Pin the degenerate rows in `tests/degenerate_inputs/main.rs` (empty, a NaN at an index, a
+- Pin the degenerate rows in `tests/it/degenerate_inputs.rs` (empty, a NaN at an index, a
   constant series) and the refusal of an exact fit; pin scale and level invariance where the
-  statistic has them (`tests/stationarity_rescaling.rs`, `tests/fit_rescaling.rs`).
+  statistic has them (`tests/it/stationarity_rescaling.rs`, `tests/it/fit_rescaling.rs`).
 
 ## 7. Python wrapper
 

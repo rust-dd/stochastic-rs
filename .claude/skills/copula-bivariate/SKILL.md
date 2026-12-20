@@ -12,7 +12,7 @@ and implement `BivariateExt`, defined in
 (`grep -c '^pub mod ' stochastic-rs-copulas/src/bivariate.rs`); the four
 other `impl BivariateExt for` are test doubles: two in
 `traits/bivariate/tests.rs`, `Poisonable` in `gof.rs`'s tests and
-`Careless` in `tests/fit_domain.rs`.
+`Careless` in `tests/it/fit_domain.rs`.
 
 Read `stochastic-rs-copulas/src/bivariate.rs`'s module header before
 adding a family. It is current and it is the selection guide: which

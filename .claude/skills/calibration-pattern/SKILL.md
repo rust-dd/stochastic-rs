@@ -8,7 +8,7 @@ description: How to implement a model calibrator in stochastic-rs (BSM, Heston, 
 A calibrator in `stochastic-rs-quant` takes its market data in its constructor,
 fits a model from a start and returns a `Calibrated<Params, D>` or a `QuantError`.
 Seventeen quant calibrators share this one shape
-(`stochastic-rs-quant/tests/calibration_errors.rs` asserts `Send + Sync` for each);
+(`stochastic-rs-quant/tests/it/calibration_errors.rs` asserts `Send + Sync` for each);
 `ToModel` and `ToShortRateModel` bridge a result to the pricer or lattice model it
 determines.
 
@@ -378,10 +378,10 @@ fn optimizer_actually_runs() {
 }
 ```
 
-Then add the calibrator to `stochastic-rs-quant/tests/calibration_errors.rs` (its
+Then add the calibrator to `stochastic-rs-quant/tests/it/calibration_errors.rs` (its
 `TABLE` row answers no quote, a NaN price, a non-finite start, a negative spot and
 a carry no model can price; its `Send + Sync` list) and, for a Levenberg–Marquardt
-fit, a pull pin to `stochastic-rs-quant/tests/calibration_regularization.rs`.
+fit, a pull pin to `stochastic-rs-quant/tests/it/calibration_regularization.rs`.
 
 The progress test is the most important: `let _ = slsqp::minimize(...)` once
 compiled fine while a test asserting a non-empty output passed and the calibrator

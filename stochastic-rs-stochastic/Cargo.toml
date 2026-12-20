@@ -2,6 +2,7 @@
 name = "stochastic-rs-stochastic"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -42,6 +43,20 @@ metal-oxide = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+# This test changes process environment variables.
+[[test]]
+name = "device_handle_env"
+path = "tests/device_handle_env.rs"
+
+# This test installs a global logger and counts warnings.
+[[test]]
+name = "feller_warning_log"
+path = "tests/feller_warning_log.rs"
 
 [[bench]]
 name = "euler_metal"

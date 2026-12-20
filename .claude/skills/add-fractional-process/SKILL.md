@@ -254,7 +254,7 @@ mod tests {
     }
 
     /// 5. `sample_par(m)` bit-identical across rayon pool sizes; registered in
-    ///    `tests/reproducibility_all_processes.rs`.
+    ///    `tests/it/reproducibility_all_processes.rs`.
     #[test]
     fn sample_par_is_thread_count_stable() { }
 }

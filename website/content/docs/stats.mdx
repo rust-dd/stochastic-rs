@@ -33,7 +33,7 @@ The `stochastic-rs-stats` crate ships estimators for common quant-finance workfl
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_realized_variance.rs" />
+<RustExample path="tests/it/doctest_stats_realized_variance.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -55,7 +55,7 @@ The exponentially weighted recursion $\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_ewma.rs" />
+<RustExample path="tests/it/doctest_stats_ewma.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -75,7 +75,7 @@ Every return is standardised by a bipower estimate of the local volatility from 
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_lee_mykland.rs" />
+<RustExample path="tests/it/doctest_stats_lee_mykland.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -95,7 +95,7 @@ print("threshold on |L(i)|:", test.threshold)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_johansen.rs" />
+<RustExample path="tests/it/doctest_stats_johansen.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -118,7 +118,7 @@ print("gamma_1:", fit.gamma()[0])
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_garch.rs" />
+<RustExample path="tests/it/doctest_stats_garch.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -138,7 +138,7 @@ print("persistence:", fit.persistence, "log-likelihood:", fit.log_likelihood)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_evt.rs" />
+<RustExample path="tests/it/doctest_stats_evt.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -164,7 +164,7 @@ print("100-block return level:", gev.return_level(100.0))
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_distfit.rs" />
+<RustExample path="tests/it/doctest_stats_distfit.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -186,7 +186,7 @@ Null hypothesis: unit root (non-stationary). `adf_test` lives in the `stationari
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_adf.rs" />
+<RustExample path="tests/it/doctest_stats_adf.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -204,7 +204,7 @@ The `hurst` module unifies five estimators (rescaled-range, DFA, GPH, wavelet, v
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_hurst.rs" />
+<RustExample path="tests/it/doctest_stats_hurst.rs" />
 </Tab>
 <Tab value="Python">
 ```python

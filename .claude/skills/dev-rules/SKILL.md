@@ -70,7 +70,7 @@ distribution (`Normal`, `Exp`, `Gamma`, `Poisson`, `StandardNormal`, …) are
 reserved for `benches/`, where `rand_distr` is the umbrella's
 dev-dependency (the only crate that declares it) and the
 *baseline being measured*. The one exception outside `benches/` is the
-umbrella's `tests/rand_distr_jump_law.rs`, whose `rand_distr::Normal` in a
+umbrella's `tests/it/rand_distr_jump_law.rs`, whose `rand_distr::Normal` in a
 jump-size slot proves the dev-dependency pairs with the library's `rand`.
 The `rand` crate itself stays a dependency for its traits (`Rng`, `RngExt`,
 `rand::distr::Distribution`, `rand::seq::SliceRandom`).

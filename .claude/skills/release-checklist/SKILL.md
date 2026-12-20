@@ -55,7 +55,7 @@ features and build profile. Keep the two lockfiles and run in both checkouts:
 cargo test --locked --release -p stochastic-rs-quant --lib \
   calibration::least_squares::tests::two_pivoted_qr_fits_keep_their_iteration_and_evaluation_counts -- --exact
 cargo test --locked --release -p stochastic-rs-quant --lib vol_surface::sabr_smile::tests
-cargo test --locked --release -p stochastic-rs --test lm_calibration -- --nocapture
+cargo test --locked --release -p stochastic-rs --test it lm_calibration:: -- --nocapture
 cargo bench --locked -p stochastic-rs --bench calibration --no-run
 ```
 

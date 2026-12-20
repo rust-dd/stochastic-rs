@@ -32,7 +32,7 @@ volatility/common/
   plot.rs      write_surface_fit_plot_html     <- #[cfg(feature = "viz")]
 volatility/grid.rs     MONEYNESS, MATURITIES, LEN (shared grid)
 volatility/heston.rs | one_factor.rs | rbergomi.rs   <- the wrappers
-stochastic-rs-ai/tests/  real_trainsets.rs, saved_model_compat.rs, reproducible_training.rs, data/ (fixtures; excluded from the package)
+stochastic-rs-ai/tests/  it/{real_trainsets,saved_model_compat,reproducible_training}.rs, data/ (fixtures; excluded from the package)
 ```
 
 `FeedForwardNet` is `pub(super)` and fixed: **3 hidden ELU layers of

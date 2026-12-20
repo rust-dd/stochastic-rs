@@ -33,7 +33,7 @@ The sub-crate split is transparent to users: the umbrella keeps the
 existing public API, so a new module in `stochastic-rs-quant/src/foo.rs`
 is reachable as `stochastic_rs::quant::foo::…` with no umbrella edit at
 all. You only touch the umbrella when adding a **trait** (mirror it in
-`src/traits.rs` — `tests/prelude_completeness.rs` turns a dropped
+`src/traits.rs` — `tests/it/prelude_completeness.rs` turns a dropped
 re-export into a compile error) or a prelude item.
 
 ### Adding a submodule within an existing top-level module
@@ -248,7 +248,7 @@ Default features remain `default = []`.
 
 Every new module must include:
 
-1. **Comparison test** (`tests/my_module_test.rs`):
+1. **Comparison test** (`tests/it/my_module_test.rs`):
    - Validate output against reference (Python, R, MATLAB, or paper's tables/figures)
    - Test trait integrations (e.g., custom `CalendarExt` impl, `sample_par` correctness)
    - Test edge cases (zero maturity, degenerate parameters, boundary conditions)
