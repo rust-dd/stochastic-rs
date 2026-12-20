@@ -38,11 +38,7 @@ fn dataset(rows: usize) -> (Array2<f32>, Array2<f32>) {
 fn bench_ai_surrogate(c: &mut Criterion) {
   let device = Device::Cpu;
   let (params, surfaces) = dataset(2_048);
-  let cfg = TrainConfig {
-    epochs: 1,
-    batch_size: 64,
-    ..TrainConfig::default()
-  };
+  let cfg = TrainConfig::default().with_epochs(1).with_batch_size(64);
   let mut trained = StochVolNn::new(spec(), &device, 1).unwrap();
   trained.train(&params, &surfaces, &cfg).unwrap();
   let theta = (0..heston::INPUT_DIM)

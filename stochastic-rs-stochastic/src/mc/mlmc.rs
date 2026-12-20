@@ -22,6 +22,7 @@ use crate::traits::FloatExt;
 
 /// MLMC configuration.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Mlmc<T: FloatExt> {
   /// Target root-mean-square error.
   pub epsilon: T,
@@ -51,21 +52,62 @@ pub struct MlmcResult<T: FloatExt> {
 impl<T: FloatExt> Mlmc<T> {
   /// Configure an MLMC run; panics unless `epsilon > 0`, `l_max >= l_min` and `n0 >= 2`.
   pub fn new(epsilon: T, l_min: usize, l_max: usize, n0: usize) -> Self {
-    assert!(
-      epsilon > T::zero(),
-      "epsilon must satisfy `epsilon > T::zero()`, got epsilon = {epsilon:?}"
-    );
-    assert!(
-      l_max >= l_min,
-      "l_max must satisfy `l_max >= l_min`, got l_max = {l_max:?}, l_min = {l_min:?}"
-    );
-    assert!(n0 >= 2, "n0 must satisfy `n0 >= 2`, got n0 = {n0:?}");
+    Self::check_epsilon(epsilon);
+    Self::check_levels(l_min, l_max);
+    Self::check_n0(n0);
     Self {
       epsilon,
       l_min,
       l_max,
       n0,
     }
+  }
+
+  /// Sets the target root-mean-square error. Panics unless `epsilon > 0`.
+  #[must_use]
+  pub fn with_epsilon(mut self, epsilon: T) -> Self {
+    Self::check_epsilon(epsilon);
+    self.epsilon = epsilon;
+    self
+  }
+
+  /// Sets the starting level. Panics if it exceeds the maximum level.
+  #[must_use]
+  pub fn with_l_min(mut self, l_min: usize) -> Self {
+    Self::check_levels(l_min, self.l_max);
+    self.l_min = l_min;
+    self
+  }
+
+  /// Sets the maximum level. Panics if it falls below the starting level.
+  #[must_use]
+  pub fn with_l_max(mut self, l_max: usize) -> Self {
+    Self::check_levels(self.l_min, l_max);
+    self.l_max = l_max;
+    self
+  }
+
+  /// Sets the initial sample count per level. Panics unless `n0 >= 2`.
+  #[must_use]
+  pub fn with_n0(mut self, n0: usize) -> Self {
+    Self::check_n0(n0);
+    self.n0 = n0;
+    self
+  }
+
+  fn check_epsilon(epsilon: T) {
+    require!(epsilon > T::zero(), epsilon);
+  }
+
+  fn check_levels(l_min: usize, l_max: usize) {
+    assert!(
+      l_max >= l_min,
+      "l_max must satisfy `l_max >= l_min`, got l_max = {l_max:?}, l_min = {l_min:?}"
+    );
+  }
+
+  fn check_n0(n0: usize) {
+    require!(n0 >= 2, n0);
   }
 
   /// Run adaptive MLMC. `level_sampler(l, n)` returns `n` coupled differences `P_l − P_{l−1}`, or

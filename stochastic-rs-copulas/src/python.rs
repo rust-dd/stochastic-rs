@@ -493,10 +493,9 @@ pub fn copula_gof<'py>(
           gof_cramer_von_mises(
             &copula,
             data.view(),
-            GofConfig {
-              replications,
-              alpha,
-            },
+            GofConfig::default()
+              .with_replications(replications)
+              .with_alpha(alpha),
             &Deterministic::new(seed),
             |c, x| c.fit(x),
           )

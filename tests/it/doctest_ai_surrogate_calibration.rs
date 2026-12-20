@@ -57,10 +57,7 @@ fn calibrate_heston_on_a_surrogate() {
       .assign(&ndarray::Array1::from_vec(synthetic_surface(&theta)));
   }
   let mut model = HestonNn::new(&Device::Cpu, 7).unwrap();
-  let cfg = TrainConfig {
-    epochs: 30,
-    ..TrainConfig::default()
-  };
+  let cfg = TrainConfig::default().with_epochs(30);
   model.train(&params, &surfaces, &cfg).unwrap();
 
   // 2. Calibrate to a market surface on the grid at spot 100, strikes ascending (the generator

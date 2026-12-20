@@ -88,14 +88,13 @@ macro_rules! py_surrogate {
         seed: u64,
       ) -> PyResult<Bound<'py, PyDict>> {
         let (p, s) = (to_f32(params), to_f32(surfaces));
-        let cfg = TrainConfig {
-          test_ratio: test_ratio as f32,
-          batch_size,
-          epochs,
-          learning_rate,
-          random_seed: seed,
-          shuffle: true,
-        };
+        let cfg = TrainConfig::default()
+          .with_test_ratio(test_ratio as f32)
+          .with_batch_size(batch_size)
+          .with_epochs(epochs)
+          .with_learning_rate(learning_rate)
+          .with_random_seed(seed)
+          .with_shuffle(true);
         let report = self.inner.train(&p, &s, &cfg).map_err(err)?;
         report_dict(py, &report)
       }

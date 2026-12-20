@@ -23,10 +23,7 @@ fn predict_a_heston_surface_on_the_training_grid() {
   });
   let device = Device::Cpu;
   let mut model = HestonNn::new(&device, 7).unwrap();
-  let cfg = TrainConfig {
-    epochs: 2,
-    ..TrainConfig::default()
-  };
+  let cfg = TrainConfig::default().with_epochs(2);
   model.train(&params, &surfaces, &cfg).unwrap();
 
   // Save and reload the way a trained model travels: a directory, a device.
