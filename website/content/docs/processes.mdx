@@ -49,7 +49,7 @@ The textbook log-normal diffusion $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_gbm.rs" />
+<RustExample path="tests/it/doctest_processes_gbm.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -68,7 +68,7 @@ Two-factor model $dS_t = \mu S_t\,dt + \sqrt{V_t}\,S_t\,dW^1_t$, $dV_t = \kappa(
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston.rs" />
+<RustExample path="tests/it/doctest_processes_heston.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -85,7 +85,7 @@ s, v = p.sample()                   # both numpy arrays
 
 `sample()` integrates the variance with the **Euler** full-truncation scheme by default. For large `κ`, high `|ρ|` or long maturities Euler carries a noticeable discretisation bias; switch to the Andersen (2008) **Quadratic-Exponential (QE)** scheme with `.qe()`:
 
-<RustExample path="tests/doctest_processes_heston_qe.rs" />
+<RustExample path="tests/it/doctest_processes_heston_qe.rs" />
 
 The scheme is a zero-sized type parameter (`Heston<T, Sch, S, B>`), so the choice costs no per-step branch. QE is defined for the square-root (CIR) variance only, so keep `HestonPow::Sqrt`. Reference: Andersen, L. (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3). In Python, `PyHeston(..., scheme="qe")` selects it.
 
@@ -113,7 +113,7 @@ The Heston model under a leverage function $L(t, S)$ and a mixing fraction $\eta
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston_slv.rs" />
+<RustExample path="tests/it/doctest_processes_heston_slv.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -144,7 +144,7 @@ The model is simulated in full, not as the paper's affine approximation (which i
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston_hull_white_2f.rs" />
+<RustExample path="tests/it/doctest_processes_heston_hull_white_2f.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -163,7 +163,7 @@ discounted = s[:, -1] * np.exp(-integrated_rate[:, -1])
 </Tab>
 </Tabs>
 
-Reference: Grzelak, L. A., Oosterlee, C. W. and van Weeren, S. (2011), *The affine Heston model with correlated Gaussian interest rates for pricing hybrid derivatives*, Quantitative Finance 11(11), 1647-1663, doi:10.1080/14697688.2011.615216. `tests/heston_hull_white_2f_grzelak_tables.rs` holds the simulated implied volatilities to the paper's tables 3 and 4.
+Reference: Grzelak, L. A., Oosterlee, C. W. and van Weeren, S. (2011), *The affine Heston model with correlated Gaussian interest rates for pricing hybrid derivatives*, Quantitative Finance 11(11), 1647-1663, doi:10.1080/14697688.2011.615216. `tests/it/heston_hull_white_2f_grzelak_tables.rs` holds the simulated implied volatilities to the paper's tables 3 and 4.
 
 ### Fractional Brownian motion
 
@@ -171,7 +171,7 @@ Roughness controlled by the Hurst parameter $H \in (0, 1)$. $H = 0.5$ recovers s
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_fgn.rs" />
+<RustExample path="tests/it/doctest_processes_fgn.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -191,7 +191,7 @@ fbm = np.cumsum(increments)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_qmc.rs" />
+<RustExample path="tests/it/doctest_processes_qmc.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -214,7 +214,7 @@ print(sobol.sample(8)[:, 999])
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_multi_gbm.rs" />
+<RustExample path="tests/it/doctest_processes_multi_gbm.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -236,7 +236,7 @@ print(np.corrcoef(np.log(terminal).T))    # ≈ rho
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_wishart.rs" />
+<RustExample path="tests/it/doctest_processes_wishart.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -262,7 +262,7 @@ print(process.laplace_transform(v, 1.0))              # E[exp(Tr(v X_1))], eq. (
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_cheyette.rs" />
+<RustExample path="tests/it/doctest_processes_cheyette.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -347,7 +347,7 @@ The device seed is drawn from the process's own seed source (the same `Determini
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stochastic_euler_engine.rs" />
+<RustExample path="tests/it/doctest_stochastic_euler_engine.rs" />
 </Tab>
 <Tab value="Python">
 ```python

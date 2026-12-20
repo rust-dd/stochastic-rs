@@ -192,17 +192,21 @@ when someone ran with `--no-default-features`.
 Verification: the release-checklist mandates `cargo test --workspace
 --no-default-features` to catch missing gates.
 
-## 5. Tests in `tests/` vs in-module `#[cfg(test)]`
+## 5. Tests in `tests/it/` vs in-module `#[cfg(test)]`
 
 | Location | Use for |
 |---|---|
 | `src/foo.rs` `#[cfg(test)] mod tests { ... }` | Unit tests of the module's own functions |
-| `tests/foo_integration.rs` | Cross-crate / cross-module integration |
+| `tests/it/foo_integration.rs` | Cross-crate / cross-module integration |
 
-Workspace integration tests live in `tests/` directories at each
-sub-crate root and in the umbrella crate. They use only the public
-API (no `crate::` access) and exercise multi-module flows like
-"calibrate a Heston, build a vol surface, price a basket".
+Add new integration tests under `tests/it/` and register each top-level module
+in `tests/it/main.rs`. Cargo's test discovery is disabled in these manifests.
+Use the public API of the crate under test. Run a module with
+`cargo test -p <crate> --test it <module>::`.
+
+Tests that change the process environment (`device_handle_env`), install a
+global logger (`feller_warning_log`) or replace the allocator (`mc_memory`)
+have separate `[[test]]` entries. Keep their process state isolated.
 
 ## 6. Tolerance taxonomy
 
@@ -224,7 +228,7 @@ Either:
 
 ## 6b. Law tests: the model's own closed form
 
-`stochastic-rs-stochastic/tests/laws.rs` holds each process to what its
+`stochastic-rs-stochastic/tests/it/laws.rs` holds each process to what its
 source paper states, as opposed to `device_law`, which holds a device to
 this crate's CPU sampler. The distinction earns its keep: the two
 literature bugs of September 2026 (the fractional Brownian field's

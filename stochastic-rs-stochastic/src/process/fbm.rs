@@ -489,5 +489,5 @@ mod tests {
   }
 
   // `fbm_fractal_dimension_matches_theory` is in the stats crate's
-  // `tests/fractal_dim_validation.rs`, since it exercises the `FractalDim` estimator.
+  // `tests/it/fractal_dim_validation.rs`, since it exercises the `FractalDim` estimator.
 }

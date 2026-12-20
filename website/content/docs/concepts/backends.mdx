@@ -49,7 +49,7 @@ Bound on `Backend` to say "device-parameterised"; bound on a capability when the
 
 `Backend`, `Cpu`, `HostBackend`, `FgnBackend`, `SheetBackend` and `EulerBackend` are re-exported at `stochastic_rs::traits`; the device markers live under `stochastic_rs::stochastic::device` and **only exist when their feature is compiled**, so selecting an unavailable backend is a compile error.
 
-<RustExample path="tests/doctest_concepts_backends_import.rs" />
+<RustExample path="tests/it/doctest_concepts_backends_import.rs" />
 
 ## Which processes support it
 
@@ -106,7 +106,7 @@ A process is generic over its backend, so the type alone does not say what a `De
 | Backend | Same seed and same `m` |
 |---|---|
 | `Cpu` | Bit-identical across Rayon thread-pool sizes for a [fixed build and target](/docs/stability#8-replaying-a-simulation). |
-| `Accelerate` | **Not bit-identical, as measured.** Seed consumption (which derived basis feeds which path) is independent of the thread count, by the mechanism `Cpu` uses: `m` paths are split into `min(m, 64)` chunks with one basis per chunk. The output of `vDSP_fft_zip` is not bit-stable across otherwise identical calls: on an M4 Max, 400 repeated `Fgn` calls over varied `(n, m)` on an idle system showed no divergence, and the same sweep with every core saturated by unrelated work showed 21 of 400 configurations diverge (worst relative difference `2.08e-3`), consistent with the P-core / E-core scheduler sending the FFT to different core types. `Cpu` under the same load stayed bit-exact throughout. See `tests/deterministic_parallelism_accelerate.rs`. |
+| `Accelerate` | **Not bit-identical, as measured.** Seed consumption (which derived basis feeds which path) is independent of the thread count, by the mechanism `Cpu` uses: `m` paths are split into `min(m, 64)` chunks with one basis per chunk. The output of `vDSP_fft_zip` is not bit-stable across otherwise identical calls: on an M4 Max, 400 repeated `Fgn` calls over varied `(n, m)` on an idle system showed no divergence, and the same sweep with every core saturated by unrelated work showed 21 of 400 configurations diverge (worst relative difference `2.08e-3`), consistent with the P-core / E-core scheduler sending the FFT to different core types. `Cpu` under the same load stayed bit-exact throughout. See `tests/it/deterministic_parallelism_accelerate.rs`. |
 | `Cuda` / `Metal` | A batch takes one seed from the process. Philox uses the global position of each draw, so changing the host pool or splitting the batch preserves the random stream. Floating-point kernels can vary across hardware, drivers and runs. |
 
 Treat `Accelerate` and the GPUs as reproducible effort only. The seed a backend consumes is the calling process's, not the one inside an embedded `Fgn`, which is what makes a wrapper whose inner noise is `Unseeded` (`Fbm`, the `Fou` family) reproducible on a device too. On `Cpu`, `Fgn` derives one basis per path instead of per chunk: each path's FFT is itself a nested Rayon region, and grouping paths into chunks roughly doubled the wall time at `m = 1000`.

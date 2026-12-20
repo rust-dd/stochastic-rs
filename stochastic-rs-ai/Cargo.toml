@@ -2,6 +2,7 @@
 name = "stochastic-rs-ai"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -39,6 +40,10 @@ rand = { workspace = true }
 stochastic-rs-core = { workspace = true }
 stochastic-rs-distributions = { workspace = true }
 stochastic-rs-quant = { workspace = true, optional = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [package.metadata.docs.rs]
 features = ["quant", "viz"]

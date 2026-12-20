@@ -165,7 +165,7 @@ moment generating function — only if it exists.>
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_<name>_quickstart.rs" />
+<RustExample path="tests/it/doctest_<name>_quickstart.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -238,14 +238,14 @@ $$ \varphi(t) = \dots $$
 | Skewness      | $\dots$ (or "`None` — no closed form")            |
 | Excess kurtosis | $\dots$                                          |
 
-> **DistributionExt status note**: every method returns `Option`; `stochastic-rs-distributions/tests/distribution_ext_coverage.rs` is the authority on which cells are `Some` per type — read it instead of counting impls.
+> **DistributionExt status note**: every method returns `Option`; `stochastic-rs-distributions/tests/it/distribution_ext_coverage.rs` is the authority on which cells are `Some` per type — read it instead of counting impls.
 >
 > A moment with no closed form is `None`, never a silent zero; say so on the page.
 
 ## Examples
 
 <Tabs items={['Rust', 'Python']}>
-<Tab value="Rust"><RustExample path="tests/doctest_<dist>_quickstart.rs" /></Tab>
+<Tab value="Rust"><RustExample path="tests/it/doctest_<dist>_quickstart.rs" /></Tab>
 <Tab value="Python">
 ```python
 from stochastic_rs import <PyName>
@@ -266,7 +266,7 @@ xs = d.sample(10_000)
 
 ## KS-test reference
 
-<Cite the integration test file under `stochastic-rs-distributions/tests/` that
+<Cite the integration test file under `stochastic-rs-distributions/tests/it/` that
 validates the sampler against the analytic CDF.>
 
 ## References
@@ -309,7 +309,7 @@ references: [...]
 ## Examples
 
 <Tabs items={['Rust', 'Python']}>
-<Tab value="Rust"><RustExample path="tests/doctest_<pricer>_quickstart.rs" /></Tab>
+<Tab value="Rust"><RustExample path="tests/it/doctest_<pricer>_quickstart.rs" /></Tab>
 <Tab value="Python">...</Tab>
 </Tabs>
 
@@ -554,9 +554,9 @@ Required structure:
 
 A tutorial states numbers, so the rules are stricter than elsewhere:
 
-- Rust examples are doctest files `tests/doctest_tutorials_<slug>_<task>.rs`
+- Rust examples are doctest files `tests/it/doctest_tutorials_<slug>_<task>.rs`
   (first line `// docs: tutorials/<slug>`), each passing
-  `cargo test --test <file>`; reuse an existing `tests/doctest_*.rs` when it
+  `cargo test --test it <module>::`; reuse an existing `tests/it/doctest_*.rs` when it
   shows exactly the step.
 - Every Python block is executed before it is committed, and an output in a
   comment (`# 0.2064`) is one you observed with that seed.
@@ -653,7 +653,7 @@ path; an optional `highlight="1-3"` becomes the line-highlight meta). So the
 code reaches the HTML page, the page's Markdown twin and `llms-full.txt`
 alike, and a missing file fails the build. The contract:
 
-1. The referenced file must exist under `tests/doctest_*.rs` (or
+1. Register new test modules in `tests/it/main.rs`. The referenced file must exist under `tests/it/doctest_*.rs` (or
    `examples/`) and pass `cargo test --workspace`.
 2. The file's first comment line is `// docs: <slug>` — the audit script
    uses this to verify the page-to-test mapping.
@@ -693,10 +693,10 @@ in the audit script's stdout (§10 — nothing is written to disk).
 [ ] Examples: <Tabs> with Rust + Python (§3.x)
 [ ] Cross-links: §4 conventions
 [ ] Add the slug to the parent meta.json (§6)
-[ ] Optional: add a doctest under tests/doctest_<slug>.rs (§7)
+[ ] Optional: add a doctest under tests/it/doctest_<slug>.rs (§7)
 [ ] Run `bun lint:mdx` (frontmatter schema check)
 [ ] Run `bun build` (Fumadocs link check)
-[ ] If new doctest: `cargo test --test 'doctest_<slug>'`
+[ ] If new doctest: `cargo test --test it 'doctest_<slug>::'`
 ```
 
 ## 10. Audit script — what it enforces

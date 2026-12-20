@@ -216,7 +216,7 @@ fn fgn_lag1_correlation_sign_matches_hurst_regime() {
 }
 
 // `fbm_hurst_and_fractal_dimension_from_fgn_increments` is in
-// `stochastic-rs-stats/tests/fractal_dim_validation.rs`: it runs the stats crate's `FractalDim`.
+// `stochastic-rs-stats/tests/it/fractal_dim_validation.rs`: it runs the stats crate's `FractalDim`.
 
 fn cross_covariance(a: &[Vec<f64>], b: &[Vec<f64>], mean_a: f64, mean_b: f64) -> f64 {
   let mut s = 0.0;

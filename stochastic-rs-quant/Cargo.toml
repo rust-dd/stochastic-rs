@@ -2,6 +2,7 @@
 name = "stochastic-rs-quant"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -52,6 +53,15 @@ stochastic-rs-stochastic = { workspace = true }
 
 [dev-dependencies]
 syn = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+# This test measures allocations with its own global allocator.
+[[test]]
+name = "mc_memory"
+path = "tests/mc_memory.rs"
 
 [package.metadata.docs.rs]
 features = ["viz"]

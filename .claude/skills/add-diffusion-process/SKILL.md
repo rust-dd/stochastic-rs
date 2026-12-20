@@ -331,7 +331,7 @@ mod tests {
     }
 
     /// 1b. `sample_par(m)` is bit-identical across rayon pool sizes; register the
-    ///     process in `tests/reproducibility_all_processes.rs` as well.
+    ///     process in `tests/it/reproducibility_all_processes.rs` as well.
     #[test]
     fn sample_par_is_reproducible() { }
 

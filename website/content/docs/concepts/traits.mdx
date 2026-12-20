@@ -147,6 +147,6 @@ pub trait CalibrationResult {
 
 `GreeksExt` is a separate, narrower trait: nine accessors that return `Option<McEstimate<f64>>`, each estimate with its standard error (`delta` required, the other eight `None` unless the estimator exposes them), and an aggregating `greeks()` that writes each mean, NaN for a `None`, all taking `&self` and nothing else. Only the Monte Carlo Malliavin estimators (`GbmMalliavinGreeks`, `HestonMalliavinGreeks`) implement it; their `greeks()` runs one simulation, so the nine numbers come from the same paths. It is not in the prelude — import `stochastic_rs::traits::GreeksExt`.
 
-<RustExample path="tests/doctest_concepts_greeks_shape.rs" />
+<RustExample path="tests/it/doctest_concepts_greeks_shape.rs" />
 
 See [Quant](/docs/quant) for the pricers that expose Greeks.

@@ -83,7 +83,7 @@ Reach for a hand-written wrapper when the constructor takes something
 the macro cannot express — a Python callable, or a third type parameter
 like `Heston`'s scheme selector. Such a wrapper carries `#[doc(hidden)]` on the
 line above its `#[pyclass]` (and above a `pub use python::…` re-export of it);
-`tests/python_surface_hidden.rs` enforces both. A hand-written class on the macros'
+`tests/it/python_surface_hidden.rs` enforces both. A hand-written class on the macros'
 slots (`inner_f32`, `inner_f64`, `seeded_f32`, `seeded_f64`, and `device` for
 `py_device_dispatch`) writes only its `#[new]`, inside
 `py_process_methods!(PyX, <shape>, <dispatch>, { #[new] … })`
@@ -270,7 +270,7 @@ handles), add `unsendable`:
 
 Forgetting `unsendable` on a non-`Send` type triggers a compile error
 ("the trait `Send` is not implemented for `Rc<...>`"). Every quant calibrator is
-`Send + Sync` (`stochastic-rs-quant/tests/calibration_errors.rs` asserts it), so
+`Send + Sync` (`stochastic-rs-quant/tests/it/calibration_errors.rs` asserts it), so
 its wrapper needs no `unsendable`.
 
 ### 5.2. Numpy interop

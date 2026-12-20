@@ -20,7 +20,7 @@ use stochastic_rs::simd_rng::Unseeded;
 | **`Unseeded`**            | Auto-seeded from a globally unique sequence.    | Production sampling that need not be reproducible. |
 | **`Deterministic::new(u64)`** | Reproducible stream rooted at the seed.     | Unit tests, regression baselines, calibration sweeps. |
 
-<RustExample path="tests/doctest_concepts_seeding_gbm.rs" />
+<RustExample path="tests/it/doctest_concepts_seeding_gbm.rs" />
 
 ## Auto-seeding and contention
 
@@ -55,7 +55,7 @@ This is the whole-struct `Clone` a caller invokes from outside. It is unrelated 
 
 `SeedExt::reseed(seed)` resets a `Deterministic` source without rebuilding the process — for example a calibration loop that sweeps many seeds for one parameterised process:
 
-<RustExample path="tests/doctest_concepts_seeding_reseed.rs" />
+<RustExample path="tests/it/doctest_concepts_seeding_reseed.rs" />
 
 | Source           | `reseed(s)` behaviour                                         |
 |------------------|---------------------------------------------------------------|
@@ -95,7 +95,7 @@ Through the `rand::Rng` supertrait, any `SimdRngExt` (including `SimdRng`) works
 
 A seeded stream names its engine, `Seeded<D, R: SimdRngExt = SimdRng>`, so one stateless law serves both:
 
-<RustExample path="tests/doctest_concepts_seeding_dual_stream.rs" />
+<RustExample path="tests/it/doctest_concepts_seeding_dual_stream.rs" />
 
 ## `unstable-dual-stream-rng` feature
 
@@ -119,4 +119,4 @@ The feature is off by default and outside the stability promise. Enable it only 
 
 ## End-to-end example
 
-<RustExample path="tests/doctest_concepts_seeding_end_to_end.rs" />
+<RustExample path="tests/it/doctest_concepts_seeding_end_to_end.rs" />

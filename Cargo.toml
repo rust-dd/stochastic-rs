@@ -66,6 +66,7 @@ wide = "1.6.1"
 name = "stochastic-rs"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 description = "Quantitative finance in Rust: 130+ stochastic processes, option pricing, model calibration, volatility surfaces, fixed income, risk and copulas — SIMD/GPU accelerated, with Python bindings."
@@ -98,6 +99,10 @@ plotly = { workspace = true }
 rand = { workspace = true }
 rand_distr = { workspace = true }
 rayon = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [[bench]]
 name = "calibration"

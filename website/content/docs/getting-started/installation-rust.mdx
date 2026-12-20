@@ -18,7 +18,7 @@ stochastic-rs = "3.0.0-rc.5"
 
 Then:
 
-<RustExample path="tests/doctest_install_imports.rs" />
+<RustExample path="tests/it/doctest_install_imports.rs" />
 
 The umbrella re-exports the sub-crates as modules (`stochastic_rs::stochastic`, `stochastic_rs::quant`, …; `ai` with its feature) and `stochastic-rs-core`'s RNG module as `stochastic_rs::simd_rng`.
 
@@ -180,7 +180,7 @@ Cholesky, SVD, eigendecompositions and least squares run on the pure-Rust [`faer
 
 ## Verify the install
 
-<RustExample path="tests/doctest_install_verify.rs" />
+<RustExample path="tests/it/doctest_install_verify.rs" />
 
 The same check as a `src/main.rs` of your own crate:
 

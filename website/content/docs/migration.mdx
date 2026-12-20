@@ -33,7 +33,7 @@ Move the seed out of the distribution constructor. For a normal law, replace `Si
 
 For a scalar draw with your own RNG, import `stochastic_rs::rand::distr::Distribution`. For [closed-form queries](/docs/concepts/distribution-ext), rename `inv_cdf` to `quantile` and handle `Option` results. A missing formula gives `None`. Use `mu()` and `sigma()` to read the normal law's parameters directly.
 
-<RustExample path="tests/doctest_distributions_normal.rs" />
+<RustExample path="tests/it/doctest_distributions_normal.rs" />
 
 `SimdGeometric::new(p)` requires finite `0 < p <= 1`. A draw counts trials **including** the first success. For a count of preceding failures, subtract one. At `p = 1` every draw is one.
 
@@ -54,7 +54,7 @@ Keep the parameters on the pricer. Pass spot, strike, rate, dividend yield and t
 
 The builder removal also affects `FiniteDifferencePricer`, `SnellEnvelopePricer` and `BjerksundStensland2002Pricer`. Include the dividend yield in the finite-difference drift. For Heston, `greeks` now differentiates the requested option type, including puts.
 
-<RustExample path="tests/doctest_tutorials_heston_price.rs" />
+<RustExample path="tests/it/doctest_tutorials_heston_price.rs" />
 
 ### Calendar dates
 
@@ -70,7 +70,7 @@ Use `TimeExt` on `EuropeanOption` and `DigitalOption`. Read `maturity()` to dist
 
 Replace parallel vectors of market prices and strikes with a `Vec<OptionQuote>`. A quote contains the strike, maturity in years, present value and option type. A single list can mix maturities, calls and puts. Pass spot and rates once to `HestonCalibrator::new(s, r, q, quotes)`.
 
-<RustExample path="tests/doctest_tutorials_heston_calibrate.rs" />
+<RustExample path="tests/it/doctest_tutorials_heston_calibrate.rs" />
 
 Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed start. A successful call can still return a fit that stopped at a budget limit. Check `converged()`, `message()` and `rmse()` through `CalibrationResult` before using it. For Heston, import `ToModel` and replace `fit.to_model(r, q)` with `fit.to_model()` to get a `HestonFourier`. Supply rates on the pricing query.
 

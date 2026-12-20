@@ -2,6 +2,7 @@
 name = "stochastic-rs-core"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -23,6 +24,10 @@ unstable-dual-stream-rng = []
 ndarray = { workspace = true, optional = true }
 rand = { workspace = true }
 wide = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [package.metadata.docs.rs]
 features = ["unstable-dual-stream-rng"]
