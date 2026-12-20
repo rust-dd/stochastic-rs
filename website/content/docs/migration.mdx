@@ -123,7 +123,9 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 
 - Select `BivariateFamily::Bb1` or `BivariateFamily::Bb7` for the BB families. Import `BivariateExt` or `MultivariateExt` for the corresponding operations.
 - Pass a matrix view, for example `copula.pdf(x.view())`. Use one observation per row. Both traits take `ArrayView2<f64>` for `fit`, `pdf`, `log_pdf` and `cdf`. For sampling, pass the count and a seed reference to `sample(n, &seed)`.
-- Handle `CopulaError`. When a fit requires pseudo-observations strictly inside the unit interval, `MarginalOnBoundary { row, column, value }` identifies a zero or one. `MarginalOutOfRange` covers values outside the unit interval.
+- Match `CopulaError::MarginalOutOfRange { row, column, value }` for a probability outside the unit interval or a NaN. Use `{ .. }` if you only need the error kind. Rows and columns start at zero. A fit that requires strictly interior values reports a zero or one as `MarginalOnBoundary { row, column, value }`.
+- Replace `MultivariateExt::check_fit(x)` calls with `copula.check_input(x)` to check the model and the observations. Use `copula.check_fit()` to check the model alone on either trait. If you implement `MultivariateExt`, split the two checks accordingly.
+- On `PairCopula`, replace `h` with `partial_derivative`, `h_inverse` with `percent_point`, `density` with `pdf` and `log_density` with `log_pdf`. These methods still take two scalars. On `NestedArchimedean`, use `order()` in place of `index_order()`.
 - `Frank::new(0.0)` now represents independence. For a Student t copula use `TCopula::try_new(rho, nu)` to handle a rejected correlation or degrees of freedom. The endpoints `rho = -1` and `rho = 1` are invalid.
 - `Clayton::partial_derivative` now evaluates the conditional distribution (the h-function). Earlier versions returned zero for every input.
 
