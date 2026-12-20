@@ -294,11 +294,9 @@ fn every_malliavin_estimator_is_seeded_the_same_way() {
     dividend_yield: 0.0,
     tau: 1.0,
   };
-  let config = HestonMalliavinConfig {
-    paths: 1_000,
-    steps: 8,
-    ..HestonMalliavinConfig::default()
-  };
+  let config = HestonMalliavinConfig::default()
+    .with_paths(1_000)
+    .with_steps(8);
   let estimator = HestonMalliavinEstimator::new(model, config.with_seed(Deterministic::new(71)));
   let call = VanillaPortfolio::call(100.0);
   assert_eq!(

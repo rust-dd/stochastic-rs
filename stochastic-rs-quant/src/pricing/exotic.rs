@@ -3,6 +3,8 @@
 use ndarray::Array1;
 
 use crate::OptionType;
+use crate::error::check_finite;
+use crate::error::check_nonnegative;
 use crate::pricing::autocallable::KnockInStyle;
 use crate::pricing::barrier::BarrierType;
 use crate::pricing::compound::CompoundType;
@@ -117,11 +119,24 @@ pub struct CliquetOption {
 
 /// The long side receives `notional` times the realised variance less `strike_variance`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct VarianceSwapTerms {
   /// Fixed variance strike used to settle the swap.
   pub strike_variance: f64,
   /// Principal used to scale the cash flows.
   pub notional: f64,
+}
+
+impl VarianceSwapTerms {
+  /// Set the fixed variance and signed exposure. Panics on a negative strike or non-finite input.
+  pub fn new(strike_variance: f64, notional: f64) -> Self {
+    check_nonnegative("strike_variance", strike_variance);
+    check_finite("notional", notional);
+    Self {
+      strike_variance,
+      notional,
+    }
+  }
 }
 
 /// The barriers are fractions of the spot at inception; `coupon` is paid per period.
@@ -148,8 +163,5 @@ pub struct AutocallableNote {
 /// The single-volatility rule; at `sigma = 0` a closed form answers its deterministic limit or NaN.
 #[track_caller]
 pub(crate) fn assert_sigma(sigma: f64) {
-  assert!(
-    sigma.is_finite() && sigma >= 0.0,
-    "sigma must satisfy `sigma.is_finite() && sigma >= 0.0`, got sigma = {sigma:?}"
-  );
+  check_nonnegative("sigma", sigma);
 }

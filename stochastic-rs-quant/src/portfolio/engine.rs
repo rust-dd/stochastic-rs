@@ -18,9 +18,11 @@ use super::optimizers::OptimizerConfig;
 use super::optimizers::optimize_with_method;
 use super::types::OptimizerMethod;
 use super::types::PortfolioResult;
+use crate::error::check_finite;
 
 /// Runtime configuration for [`PortfolioEngine`].
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PortfolioEngineConfig {
   /// Optimizer used by [`PortfolioEngine::optimize`].
   pub optimizer: OptimizerMethod,
@@ -48,6 +50,53 @@ impl Default for PortfolioEngineConfig {
       allow_short: false,
       optimizer_config: OptimizerConfig::default(),
     }
+  }
+}
+
+impl PortfolioEngineConfig {
+  /// Choose the optimization method for the portfolio.
+  #[must_use]
+  pub fn with_optimizer(mut self, optimizer: OptimizerMethod) -> Self {
+    self.optimizer = optimizer;
+    self
+  }
+
+  /// Set the return constraint. Panics on a non-finite target.
+  #[must_use]
+  pub fn with_target_return(mut self, target_return: f64) -> Self {
+    check_finite("target_return", target_return);
+    self.target_return = target_return;
+    self
+  }
+
+  /// Set the risk-free rate used in scoring. Panics on a non-finite rate.
+  #[must_use]
+  pub fn with_r(mut self, r: f64) -> Self {
+    check_finite("r", r);
+    self.r = r;
+    self
+  }
+
+  /// Set the share of worst returns averaged for CVaR. Panics outside `(0, 0.5)`.
+  #[must_use]
+  pub fn with_cvar_alpha(mut self, cvar_alpha: f64) -> Self {
+    super::optimizers::check_cvar_alpha(cvar_alpha);
+    self.cvar_alpha = cvar_alpha;
+    self
+  }
+
+  /// Allow short positions for optimizers that support them.
+  #[must_use]
+  pub fn with_allow_short(mut self, allow_short: bool) -> Self {
+    self.allow_short = allow_short;
+    self
+  }
+
+  /// Use the supplied annualization and penalty parameters.
+  #[must_use]
+  pub fn with_optimizer_config(mut self, optimizer_config: OptimizerConfig) -> Self {
+    self.optimizer_config = optimizer_config;
+    self
   }
 }
 

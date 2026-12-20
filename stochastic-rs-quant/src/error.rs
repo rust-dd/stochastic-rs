@@ -88,6 +88,30 @@ impl QuantError {
   }
 }
 
+#[track_caller]
+pub(crate) fn check_finite(name: &str, value: f64) {
+  assert!(
+    value.is_finite(),
+    "{name} must satisfy `{name}.is_finite()`, got {name} = {value:?}"
+  );
+}
+
+#[track_caller]
+pub(crate) fn check_positive(name: &str, value: f64) {
+  assert!(
+    value.is_finite() && value > 0.0,
+    "{name} must satisfy `{name}.is_finite() && {name} > 0.0`, got {name} = {value:?}"
+  );
+}
+
+#[track_caller]
+pub(crate) fn check_nonnegative(name: &str, value: f64) {
+  assert!(
+    value.is_finite() && value >= 0.0,
+    "{name} must satisfy `{name}.is_finite() && {name} >= 0.0`, got {name} = {value:?}"
+  );
+}
+
 pub(crate) fn check_grid_shape(
   axes: [&'static str; 2],
   expected: (usize, usize),

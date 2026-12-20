@@ -22,14 +22,18 @@ use crate::risk::input::validate_samples;
 /// Tail mean of the losses `−returns` over their worst `alpha` share (not a confidence level);
 /// `InsufficientData` if empty, `InvalidInput` if not finite; panics unless `0 < alpha < 0.5`.
 pub fn empirical_cvar(returns: &mut [f64], alpha: f64) -> Result<f64, QuantError> {
-  assert!(
-    alpha > 0.0 && alpha < 0.5,
-    "alpha must satisfy `alpha > 0.0 && alpha < 0.5`, a tail proportion, not a confidence level, got alpha = {alpha:?}"
-  );
+  check_cvar_alpha(alpha);
   validate_samples(ArrayView1::from(&*returns), "empirical CVaR", 1)?;
   returns.sort_by(RealExt::nan_last);
   let w = returns.len() as f64 * alpha;
   Ok(tail_mean(returns.iter().map(|&r| -r), w))
+}
+
+pub(in crate::portfolio) fn check_cvar_alpha(alpha: f64) {
+  assert!(
+    alpha > 0.0 && alpha < 0.5,
+    "alpha must satisfy `alpha > 0.0 && alpha < 0.5`, a tail proportion, not a confidence level, got alpha = {alpha:?}"
+  );
 }
 
 /// The period count, `None` for no period or a non-finite return: the data `empirical_cvar`

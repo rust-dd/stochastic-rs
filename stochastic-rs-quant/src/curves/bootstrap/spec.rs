@@ -7,6 +7,7 @@ use crate::traits::RealExt;
 
 /// The quotes a curve is bootstrapped from and how.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BootstrapSpec<'a, T: RealExt> {
   /// Market instruments whose quotes determine the fitted curve.
   pub instruments: &'a [BootstrapInstrument<T>],

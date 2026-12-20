@@ -52,6 +52,15 @@ pub struct HestonInitialVarianceVegaDiagnostics {
   pub stability: HestonInitialVarianceVegaStability,
 }
 
+pub(super) fn check_relative_bump(relative: f64) {
+  assert!(
+    (0.0..1.0).contains(&relative),
+    "minimum_relative_initial_variance_bump must satisfy \
+     `(0.0..1.0).contains(&minimum_relative_initial_variance_bump)`, got \
+     minimum_relative_initial_variance_bump = {relative:?}"
+  );
+}
+
 /// The bump the CRN vega takes, `max(requested, relative · v0)`, on inputs its caller has checked.
 pub(super) fn effective_initial_variance_bump(
   initial_variance: f64,

@@ -53,6 +53,7 @@ const DEFAULT_LOG_SPOT_HALF_WIDTH: f64 = 3.401_197_381_662_155_4;
 /// The finite-volume solver's tuning. The defaults are the reference's
 /// scheme settings on a mesh half its size.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct FokkerPlanckMethod {
   /// Log-spot nodes; made odd so the spot is a node.
   pub log_spot_nodes: usize,

@@ -8,16 +8,17 @@ use stochastic_rs_stochastic::mc::McEstimate;
 
 use super::TerminalPayoff;
 use super::non_finite_payoff;
-use super::simulation::assert_config;
 use super::simulation::assert_model;
 use super::simulation::simulate_path;
 use super::statistics::OnlineCovariance;
 use super::statistics::OnlineScalar;
 use super::variance_vega::DEFAULT_MINIMUM_RELATIVE_BUMP;
 use super::variance_vega::HestonInitialVarianceVegaDiagnostics;
+use super::variance_vega::check_relative_bump;
 use super::variance_vega::classify_initial_variance_vega;
 use super::variance_vega::effective_initial_variance_bump;
 use crate::QuantError;
+use crate::error::check_positive;
 use crate::pricing::heston::HestonParams;
 
 pub(super) const OBSERVABLES: usize = 4;
@@ -40,6 +41,7 @@ pub struct HestonModel {
 
 /// Monte Carlo controls for the Malliavin estimator.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct HestonMalliavinConfig<S: SeedExt = Unseeded> {
   /// Total raw path count, which must be even for antithetic pairing.
   pub paths: usize,
@@ -76,6 +78,125 @@ impl Default for HestonMalliavinConfig {
 }
 
 impl<S: SeedExt> HestonMalliavinConfig<S> {
+  /// Set the path count. Panics unless it is even and at least four.
+  #[must_use]
+  pub fn with_paths(mut self, paths: usize) -> Self {
+    Self::check_paths(paths);
+    self.paths = paths;
+    self
+  }
+
+  /// Set the number of log-Euler steps. Panics on zero.
+  #[must_use]
+  pub fn with_steps(mut self, steps: usize) -> Self {
+    Self::check_steps(steps);
+    self.steps = steps;
+    self
+  }
+
+  /// Set the absolute variance bump. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_variance_bump(mut self, initial_variance_bump: f64) -> Self {
+    check_positive("initial_variance_bump", initial_variance_bump);
+    self.initial_variance_bump = initial_variance_bump;
+    self
+  }
+
+  /// Set the bump floor as a fraction of initial variance. Panics outside `[0, 1)`.
+  #[must_use]
+  pub fn with_minimum_relative_initial_variance_bump(
+    mut self,
+    minimum_relative_initial_variance_bump: f64,
+  ) -> Self {
+    check_relative_bump(minimum_relative_initial_variance_bump);
+    self.minimum_relative_initial_variance_bump = minimum_relative_initial_variance_bump;
+    self
+  }
+
+  /// Set the integrated variance floor. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_minimum_integrated_variance(mut self, minimum_integrated_variance: f64) -> Self {
+    check_positive("minimum_integrated_variance", minimum_integrated_variance);
+    self.minimum_integrated_variance = minimum_integrated_variance;
+    self
+  }
+
+  /// Set the conditional log-spot variance floor. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_minimum_conditional_variance(mut self, minimum_conditional_variance: f64) -> Self {
+    check_positive("minimum_conditional_variance", minimum_conditional_variance);
+    self.minimum_conditional_variance = minimum_conditional_variance;
+    self
+  }
+
+  /// Set the floor for `1 - rho²`. Panics outside `(0, 1)`.
+  #[must_use]
+  pub fn with_minimum_orthogonal_variance_fraction(
+    mut self,
+    minimum_orthogonal_variance_fraction: f64,
+  ) -> Self {
+    Self::check_fraction(minimum_orthogonal_variance_fraction);
+    self.minimum_orthogonal_variance_fraction = minimum_orthogonal_variance_fraction;
+    self
+  }
+
+  fn check(&self, model: HestonModel) {
+    Self::check_paths(self.paths);
+    Self::check_steps(self.steps);
+    check_positive("initial_variance_bump", self.initial_variance_bump);
+    check_relative_bump(self.minimum_relative_initial_variance_bump);
+    let effective = effective_initial_variance_bump(
+      model.params.v0,
+      self.initial_variance_bump,
+      self.minimum_relative_initial_variance_bump,
+    );
+    assert!(
+      effective < model.params.v0,
+      "the effective initial-variance bump must satisfy `max(initial_variance_bump, \
+       minimum_relative_initial_variance_bump * v0) < v0`, got {effective:?} against v0 = {:?}",
+      model.params.v0
+    );
+    check_positive(
+      "minimum_integrated_variance",
+      self.minimum_integrated_variance,
+    );
+    check_positive(
+      "minimum_conditional_variance",
+      self.minimum_conditional_variance,
+    );
+    let fraction = self.minimum_orthogonal_variance_fraction;
+    Self::check_fraction(fraction);
+    let rho = model.params.rho;
+    assert!(
+      1.0 - rho.powi(2) >= fraction,
+      "rho must satisfy `1.0 - rho.powi(2) >= minimum_orthogonal_variance_fraction`, got rho = \
+       {rho:?} against minimum_orthogonal_variance_fraction = {fraction:?}"
+    );
+  }
+
+  fn check_paths(paths: usize) {
+    assert!(
+      paths >= 4 && paths.is_multiple_of(2),
+      "paths must satisfy `paths >= 4 && paths.is_multiple_of(2)`, got paths = {paths:?}"
+    );
+  }
+
+  fn check_steps(steps: usize) {
+    assert!(
+      steps >= 1,
+      "steps must satisfy `steps >= 1`, got steps = {steps:?}"
+    );
+  }
+
+  fn check_fraction(fraction: f64) {
+    assert!(
+      fraction > 0.0 && fraction < 1.0,
+      "minimum_orthogonal_variance_fraction must satisfy `minimum_orthogonal_variance_fraction > \
+       0.0 && minimum_orthogonal_variance_fraction < 1.0`, got \
+       minimum_orthogonal_variance_fraction = {fraction:?}"
+    );
+  }
+
   /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinConfig<S2> {
     HestonMalliavinConfig {
@@ -159,7 +280,7 @@ impl<S: SeedExt> HestonMalliavinEstimator<S> {
   /// `1 − rho² ≥ minimum_orthogonal_variance_fraction`.
   pub fn new(model: HestonModel, config: HestonMalliavinConfig<S>) -> Self {
     assert_model(model);
-    assert_config(model, &config);
+    config.check(model);
     Self { model, config }
   }
 

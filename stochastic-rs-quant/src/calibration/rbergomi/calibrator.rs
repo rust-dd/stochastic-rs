@@ -62,31 +62,7 @@ impl RBergomiCalibrator {
     config: RBergomiCalibrationConfig,
   ) -> Self {
     assert_spot_and_rates(s, r, q);
-    for (name, count) in [
-      ("config.paths", config.paths),
-      ("config.steps_per_year", config.steps_per_year),
-      ("config.msoe_terms", config.msoe_terms),
-    ] {
-      assert!(
-        count > 0,
-        "{name} must satisfy `{name} > 0`, got {name} = {count}"
-      );
-    }
-    let rate = config.learning_rate;
-    assert!(
-      rate.is_finite() && rate > 0.0,
-      "config.learning_rate must satisfy `config.learning_rate.is_finite() && config.learning_rate > 0.0`, got config.learning_rate = {rate:?}"
-    );
-    let eps = config.finite_diff_eps;
-    assert!(
-      eps.is_finite() && eps > 0.0,
-      "config.finite_diff_eps must satisfy `config.finite_diff_eps.is_finite() && config.finite_diff_eps > 0.0`, got config.finite_diff_eps = {eps:?}"
-    );
-    let tol = config.improvement_tol;
-    assert!(
-      tol.is_finite() && tol >= 0.0,
-      "config.improvement_tol must satisfy `config.improvement_tol.is_finite() && config.improvement_tol >= 0.0`, got config.improvement_tol = {tol:?}"
-    );
+    config.check();
     market_slices.sort_by(|a, b| a.tau.nan_last(&b.tau));
     Self {
       s,

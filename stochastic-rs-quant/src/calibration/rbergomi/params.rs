@@ -7,6 +7,8 @@ use super::RHO_BOUND;
 use super::XI0_MIN;
 use crate::QuantError;
 use crate::calibration::finite_or_nan;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 
 /// Initial forward variance as a function of time to maturity.
 #[derive(Clone, Debug)]
@@ -340,6 +342,7 @@ impl RBergomiMarketSlice {
 
 /// Simulation settings used to compare rough Bergomi parameters on the same quotes.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RBergomiCalibrationConfig {
   /// Monte Carlo path count per maturity in each objective evaluation.
   pub paths: usize,
@@ -377,5 +380,111 @@ impl Default for RBergomiCalibrationConfig {
       stop_loss: None,
       improvement_tol: 1e-6,
     }
+  }
+}
+
+impl RBergomiCalibrationConfig {
+  /// Set the number of paths per maturity. Panics on zero.
+  #[must_use]
+  pub fn with_paths(mut self, paths: usize) -> Self {
+    Self::check_count("config.paths", paths);
+    self.paths = paths;
+    self
+  }
+
+  /// Choose the number of time steps per year. Panics on zero.
+  #[must_use]
+  pub fn with_steps_per_year(mut self, steps_per_year: usize) -> Self {
+    Self::check_count("config.steps_per_year", steps_per_year);
+    self.steps_per_year = steps_per_year;
+    self
+  }
+
+  /// Choose the number of exponentials in the kernel approximation. Panics on zero.
+  #[must_use]
+  pub fn with_msoe_terms(mut self, msoe_terms: usize) -> Self {
+    Self::check_count("config.msoe_terms", msoe_terms);
+    self.msoe_terms = msoe_terms;
+    self
+  }
+
+  /// Set the projected Adam learning rate. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_learning_rate(mut self, learning_rate: f64) -> Self {
+    check_positive("config.learning_rate", learning_rate);
+    self.learning_rate = learning_rate;
+    self
+  }
+
+  /// Set the relative gradient bump. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_finite_diff_eps(mut self, finite_diff_eps: f64) -> Self {
+    check_positive("config.finite_diff_eps", finite_diff_eps);
+    self.finite_diff_eps = finite_diff_eps;
+    self
+  }
+
+  /// Set the first moment decay. Panics outside `[0, 1)`.
+  #[must_use]
+  pub fn with_adam_beta1(mut self, adam_beta1: f64) -> Self {
+    assert!(
+      (0.0..1.0).contains(&adam_beta1),
+      "adam_beta1 must satisfy `(0.0..1.0).contains(&adam_beta1)`, got adam_beta1 = {adam_beta1:?}"
+    );
+    self.adam_beta1 = adam_beta1;
+    self
+  }
+
+  /// Set the second moment decay. Panics outside `[0, 1)`.
+  #[must_use]
+  pub fn with_adam_beta2(mut self, adam_beta2: f64) -> Self {
+    assert!(
+      (0.0..1.0).contains(&adam_beta2),
+      "adam_beta2 must satisfy `(0.0..1.0).contains(&adam_beta2)`, got adam_beta2 = {adam_beta2:?}"
+    );
+    self.adam_beta2 = adam_beta2;
+    self
+  }
+
+  /// Set the denominator offset. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_adam_eps(mut self, adam_eps: f64) -> Self {
+    check_positive("config.adam_eps", adam_eps);
+    self.adam_eps = adam_eps;
+    self
+  }
+
+  /// Set or clear the loss level for early stopping. Panics on a negative or non-finite target.
+  #[must_use]
+  pub fn with_stop_loss(mut self, stop_loss: Option<f64>) -> Self {
+    if let Some(stop_loss) = stop_loss {
+      check_nonnegative("stop_loss", stop_loss);
+    }
+    self.stop_loss = stop_loss;
+    self
+  }
+
+  /// Set the absolute improvement threshold. Panics on a negative or non-finite value.
+  #[must_use]
+  pub fn with_improvement_tol(mut self, improvement_tol: f64) -> Self {
+    check_nonnegative("config.improvement_tol", improvement_tol);
+    self.improvement_tol = improvement_tol;
+    self
+  }
+
+  pub(super) fn check(&self) {
+    Self::check_count("config.paths", self.paths);
+    Self::check_count("config.steps_per_year", self.steps_per_year);
+    Self::check_count("config.msoe_terms", self.msoe_terms);
+    check_positive("config.learning_rate", self.learning_rate);
+    check_positive("config.finite_diff_eps", self.finite_diff_eps);
+    check_nonnegative("config.improvement_tol", self.improvement_tol);
+  }
+
+  fn check_count(name: &str, count: usize) {
+    assert!(
+      count > 0,
+      "{name} must satisfy `{name} > 0`, got {name} = {count}"
+    );
   }
 }

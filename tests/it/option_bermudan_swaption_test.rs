@@ -259,13 +259,13 @@ fn calendar_bermudan_matches_manual_levels() {
   let exercise_dates: Vec<Date> = (1..=4).map(|i| d(2024 + i, 1, 15)).collect();
   let coupon_dates: Vec<Date> = (1..=5).map(|i| d(2024 + i, 1, 15)).collect();
   let accrual_factors = vec![1.0_f64; coupon_dates.len()];
-  let dates = BermudanDates {
-    valuation_date: valuation,
-    day_count: DayCountConvention::Actual365Fixed,
+  let dates = BermudanDates::new(
+    valuation,
+    DayCountConvention::Actual365Fixed,
     exercise_dates,
     coupon_dates,
     accrual_factors,
-  };
+  );
   let swpn_cal = BermudanSwaption::from_dates(SwaptionDirection::Payer, 0.04_f64, 1.0, &dates, dt);
   let price_cal = swpn_cal.npv(&tree);
   assert!(price_cal >= 0.0 && price_cal.is_finite());
