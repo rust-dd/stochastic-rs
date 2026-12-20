@@ -17,6 +17,7 @@ mod fourier_accuracy;
 mod fourier_drift;
 mod helper_axis;
 mod heston_head;
+mod heston_mle_seed;
 mod heston_share_measure;
 mod maturity_and_views;
 mod mc_seeds;
