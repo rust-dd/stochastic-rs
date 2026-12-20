@@ -14,6 +14,12 @@ def _fitted_clayton(tau: float):
     return c
 
 
+def test_clayton_reports_the_cell_in_the_supplied_view():
+    data = np.array([[1.25, 0.3], [0.4, 0.5], [0.6, 0.7]])
+    with pytest.raises(ValueError, match=r"column 1 holds 1\.25 at row 2"):
+        sr.Clayton(theta=2.0).pdf(data[::-1, ::-1])
+
+
 def test_clayton_seed_determinism():
     a = _fitted_clayton(0.5).sample(1000, seed=42)
     b = _fitted_clayton(0.5).sample(1000, seed=42)

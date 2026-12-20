@@ -69,7 +69,9 @@ Zero tails in both directions do not imply radial symmetry: `Amh` (below $\theta
 
 ### What fit expects
 
-Both columns are pseudo-observations strictly inside $(0, 1)$: normalised ranks (`gof::pseudo_observations`) or a fitted marginal cdf (`GaussianUnivariate`). A value outside $[0, 1]$ or a NaN is `MarginalOutOfRange`; a 0 or a 1 is `MarginalOnBoundary`, naming its row, column and value, since ranks $k/(n + 1)$ never reach either end. The uniformity of the columns is not tested: `check_marginal` is a separate diagnostic that no fit runs. `pdf`, `cdf`, `partial_derivative` and `percent_point` share the range rule, and the densities are NaN at exactly 0 or 1.
+Supply two columns of pseudo-observations strictly inside $(0, 1)$. Use normalised ranks (`gof::pseudo_observations`) or a fitted marginal cdf (`GaussianUnivariate`). A fit reports `MarginalOutOfRange` for a value outside $[0, 1]$ or a NaN and `MarginalOnBoundary` for 0 or 1. Both errors give the zero-based row and column in the supplied view and the offending value. With separate series, column 0 is the first argument and column 1 is the second. A single series uses column 0.
+
+`check_marginal` is a separate uniformity diagnostic. Fits skip it. The same range check applies to `pdf`, `cdf`, `partial_derivative` and `percent_point`. Densities are NaN at exactly 0 or 1.
 
 ### The conditioning convention
 
@@ -87,6 +89,10 @@ Both columns are pseudo-observations strictly inside $(0, 1)$: normalised ranks 
 | CVine                | Vine, PCC           | Canonical vine — genuine pair-copula construction        |
 | DVine                | Vine, PCC           | D-vine — genuine pair-copula construction                |
 | RVine                | Vine, PCC           | Regular vine — graph-theoretic generalisation of C-/D-vine |
+
+On both `BivariateExt` and `MultivariateExt`, `check_fit()` checks the model parameters. Use `MultivariateExt::check_input(x)` to check the model, then the column count and the range of the observations. These checks use the original data columns before any vine permutation.
+
+`order()` lists the data columns in vine order or, for `NestedArchimedean`, in leaf order. A vine edge's `PairCopula` takes two scalars for `partial_derivative(u, v)`, `percent_point(p, v)`, `pdf(u, v)` and `log_pdf(u, v)`.
 
 Every multivariate `cdf` is deterministic: Genz's separation of variables over a Sobol set for the Gaussian, t and vine copulas (exact closed forms for the bivariate Gaussian and t), and a closed form for the nested Archimedean copula.
 

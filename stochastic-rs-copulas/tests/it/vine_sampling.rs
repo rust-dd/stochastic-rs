@@ -93,9 +93,9 @@ fn dvine_recursion(vine: &DVine, x: &[f64]) -> (f64, Vec<f64>) {
   for tree in vine.pair_copulas() {
     let (mut next_a, mut next_b) = (Vec::new(), Vec::new());
     for (e, pair) in tree.iter().enumerate() {
-      log_c += pair.log_density(a[e], b[e + 1]);
-      next_a.push(pair.h(a[e], b[e + 1]));
-      next_b.push(pair.h(b[e + 1], a[e]));
+      log_c += pair.log_pdf(a[e], b[e + 1]);
+      next_a.push(pair.partial_derivative(a[e], b[e + 1]));
+      next_b.push(pair.partial_derivative(b[e + 1], a[e]));
     }
     z.push(next_b[0]);
     a = next_a;
@@ -114,8 +114,8 @@ fn cvine_recursion(vine: &CVine, x: &[f64]) -> (f64, Vec<f64>) {
     let root = g[t];
     for (e, pair) in tree.iter().enumerate() {
       let k = t + 1 + e;
-      log_c += pair.log_density(root, g[k]);
-      g[k] = pair.h(g[k], root);
+      log_c += pair.log_pdf(root, g[k]);
+      g[k] = pair.partial_derivative(g[k], root);
     }
     z.push(g[t + 1]);
   }
@@ -182,11 +182,11 @@ fn dvine_pairs_given_their_neighbour_follow_the_second_tree() {
   for i in 0..2 {
     let a = rows
       .iter()
-      .map(|r| t1[i].h(r[i], r[i + 1]))
+      .map(|r| t1[i].partial_derivative(r[i], r[i + 1]))
       .collect::<Vec<_>>();
     let b = rows
       .iter()
-      .map(|r| t1[i + 1].h(r[i + 2], r[i + 1]))
+      .map(|r| t1[i + 1].partial_derivative(r[i + 2], r[i + 1]))
       .collect::<Vec<_>>();
     let pair = format!("(U{i}, U{} | U{})", i + 2, i + 1);
     assert_tau(&pair, &a, &b, TAU_CLAYTON, ZETA1_CLAYTON);
@@ -207,11 +207,14 @@ fn cvine_pairs_given_the_root_follow_the_second_tree() {
   let vine = root_cvine();
   let t1 = &vine.pair_copulas()[0];
   let rows = draws(&vine, 7);
-  let a = rows.iter().map(|r| t1[0].h(r[1], r[0])).collect::<Vec<_>>();
+  let a = rows
+    .iter()
+    .map(|r| t1[0].partial_derivative(r[1], r[0]))
+    .collect::<Vec<_>>();
   for k in 2..4 {
     let b = rows
       .iter()
-      .map(|r| t1[k - 1].h(r[k], r[0]))
+      .map(|r| t1[k - 1].partial_derivative(r[k], r[0]))
       .collect::<Vec<_>>();
     let pair = format!("(U1, U{k} | U0)");
     assert_tau(&pair, &a, &b, TAU_CLAYTON, ZETA1_CLAYTON);

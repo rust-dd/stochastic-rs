@@ -17,10 +17,10 @@ use stochastic_rs_distributions::uniform::SimdUniform;
 
 use crate::bivariate::BivariateFamily;
 use crate::bivariate::conditional::ABSOLUTE_TOLERANCE;
-use crate::bivariate::conditional::check_lengths;
 use crate::bivariate::conditional::check_open;
 use crate::bivariate::conditional::check_pairs;
-use crate::bivariate::conditional::check_unit;
+use crate::bivariate::conditional::check_quantiles;
+use crate::bivariate::conditional::check_unit_column;
 use crate::bivariate::conditional::inside;
 use crate::correlation::kendall_tau_b;
 use crate::error::CopulaError;
@@ -101,7 +101,7 @@ pub trait BivariateExt {
   /// Archimedean generator $\varphi$ of $C(u,v) = \varphi^{-1}(\varphi(u) + \varphi(v))$:
   /// `MarginalOutOfRange` off `[0, 1]` or at NaN, else the family's own or `Unsupported`.
   fn generator(&self, t: ArrayView1<f64>) -> Result<Array1<f64>, CopulaError> {
-    check_unit(t)?;
+    check_unit_column(t, 0)?;
     self.generator_unchecked(t).unwrap_or_else(|| {
       Err(CopulaError::Unsupported(format!(
         "{:?} is not Archimedean: no generator",
@@ -176,7 +176,7 @@ pub trait BivariateExt {
   /// Kolmogorov–Smirnov uniformity test of one margin at the bound `1.627/√n` (nominally 1 %), so a
   /// valid sample fails it by chance: a diagnostic, which `fit` does not run.
   fn check_marginal(&self, u: ArrayView1<f64>) -> Result<(), CopulaError> {
-    check_unit(u)?;
+    check_unit_column(u, 0)?;
 
     let mut empirical_cdf = u.to_vec();
     empirical_cdf.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Greater));
@@ -232,8 +232,7 @@ pub trait BivariateExt {
     v: ArrayView1<f64>,
   ) -> Result<Array1<f64>, CopulaError> {
     self.check_fit()?;
-    check_lengths(y, v)?;
-    check_unit(y.iter().chain(v))?;
+    check_quantiles(y, v)?;
     numerical_inverse(self, y, v)
   }
 
@@ -273,8 +272,7 @@ pub(crate) fn checked_percent_point<C: BivariateExt + ?Sized>(
   inverse: impl FnOnce(&C, ArrayView1<f64>, ArrayView1<f64>) -> Result<Array1<f64>, CopulaError>,
 ) -> Result<Array1<f64>, CopulaError> {
   copula.check_fit()?;
-  check_lengths(y, v)?;
-  check_unit(y.iter().chain(v))?;
+  check_quantiles(y, v)?;
   inverse(copula, y, v)
 }
 

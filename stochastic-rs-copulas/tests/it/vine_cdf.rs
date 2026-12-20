@@ -360,11 +360,11 @@ fn zero_and_unit_coordinates() {
   ] {
     assert!(matches!(
       d.cdf(bad.view()),
-      Err(CopulaError::MarginalOutOfRange)
+      Err(CopulaError::MarginalOutOfRange { .. })
     ));
     assert!(matches!(
       c.cdf(bad.view()),
-      Err(CopulaError::MarginalOutOfRange)
+      Err(CopulaError::MarginalOutOfRange { .. })
     ));
   }
 }

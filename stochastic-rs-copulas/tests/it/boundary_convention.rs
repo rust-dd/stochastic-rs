@@ -40,6 +40,8 @@ use stochastic_rs_copulas::traits::BivariateExt;
 use stochastic_rs_copulas::traits::MultivariateExt;
 use stochastic_rs_core::simd_rng::Deterministic;
 
+use super::copula_error::assert_range_error;
+
 /// NaN, the two sides of `[0, 1]` and the two infinities.
 const BAD: [f64; 5] = [f64::NAN, -0.5, 1.5, f64::NEG_INFINITY, f64::INFINITY];
 
@@ -100,7 +102,7 @@ fn bivariate(copula: &dyn BivariateExt) {
     "{h} {u}"
   );
   for bad in BAD {
-    for row in [[bad, 0.5], [0.5, bad]] {
+    for (column, row) in [[bad, 0.5], [0.5, bad]].into_iter().enumerate() {
       let x = array![[0.3, 0.6], row];
       let answers = [
         copula.pdf(x.view()),
@@ -109,11 +111,13 @@ fn bivariate(copula: &dyn BivariateExt) {
         copula.partial_derivative(x.view()),
         copula.percent_point(x.column(0), x.column(1)),
         copula.percent_point_numerical(x.column(0), x.column(1)),
-        copula.generator(ndarray::aview1(&row)),
       ];
       for answer in answers {
-        assert_eq!(answer, Err(CopulaError::MarginalOutOfRange), "{row:?}");
+        assert_range_error(answer.unwrap_err(), 1, column, bad);
       }
+      let margin = ndarray::aview1(&row);
+      assert_range_error(copula.generator(margin).unwrap_err(), column, 0, bad);
+      assert_range_error(copula.check_marginal(margin).unwrap_err(), column, 0, bad);
     }
   }
 }
@@ -157,6 +161,8 @@ fn multivariate(copula: &impl MultivariateExt) {
     [0.3, 0.6, 0.0],
     [1.0, 1.0, 1.0]
   ];
+  assert_eq!(copula.check_fit(), Ok(()));
+  assert_eq!(copula.check_input(rows.view()), Ok(()));
   for values in [copula.pdf(rows.view()), copula.log_pdf(rows.view())] {
     let values = values.unwrap();
     assert!(values[0].is_finite(), "{values}");
@@ -169,7 +175,7 @@ fn multivariate(copula: &impl MultivariateExt) {
       copula.log_pdf(x.view()),
       copula.cdf(x.view()),
     ] {
-      assert_eq!(answer, Err(CopulaError::MarginalOutOfRange), "{bad}");
+      assert_range_error(answer.unwrap_err(), 1, 1, bad);
     }
   }
 }
@@ -246,10 +252,8 @@ fn assert_fit_rule(fit: impl Fn(ArrayView2<f64>) -> Result<(), CopulaError>, col
     assert_eq!(got, Err(want.clone()), "{value}");
     assert!(want.to_string().contains("(0, 1)"), "{want}");
   }
-  assert_eq!(
-    fit(data(columns, (7, 0), 1.5).view()),
-    Err(CopulaError::MarginalOutOfRange)
-  );
+  let err = fit(data(columns, (7, 0), 1.5).view()).unwrap_err();
+  assert_range_error(err, 7, 0, 1.5);
   assert_eq!(fit(data(columns, (7, 0), 0.5).view()), Ok(()));
 }
 
@@ -291,12 +295,7 @@ fn every_bivariate_fit_rejects_a_zero_or_one() {
       assert_eq!(got, Err(want), "{:?}", copula.family());
     }
     let got = copula.fit(data(2, (7, 0), 1.5).view());
-    assert_eq!(
-      got,
-      Err(CopulaError::MarginalOutOfRange),
-      "{:?}",
-      copula.family()
-    );
+    assert_range_error(got.unwrap_err(), 7, 0, 1.5);
   }
 }
 
@@ -369,12 +368,9 @@ fn the_empirical_copula_follows_the_boundary_convention() {
     array![0.0, 1.0]
   );
   for bad in BAD {
-    for row in [[bad, 0.5], [0.5, bad]] {
-      assert_eq!(
-        copula.cdf(array![[0.3, 0.6], row].view()),
-        Err(CopulaError::MarginalOutOfRange),
-        "{row:?}"
-      );
+    for (column, row) in [[bad, 0.5], [0.5, bad]].into_iter().enumerate() {
+      let err = copula.cdf(array![[0.3, 0.6], row].view()).unwrap_err();
+      assert_range_error(err, 1, column, bad);
     }
   }
 }

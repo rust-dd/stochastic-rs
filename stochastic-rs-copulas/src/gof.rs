@@ -470,7 +470,11 @@ mod tests {
     for outside in [1.5, -0.1, f64::NAN] {
       let mut bad = data.clone();
       bad[(3, 1)] = outside;
-      assert_eq!(err(bad.view()), CopulaError::MarginalOutOfRange);
+      assert!(matches!(
+        err(bad.view()),
+        CopulaError::MarginalOutOfRange { row: 3, column: 1, value }
+          if value.to_bits() == outside.to_bits()
+      ));
     }
   }
 

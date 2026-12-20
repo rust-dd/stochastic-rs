@@ -520,7 +520,7 @@ fn the_vine_fits_check_columns_rows_range_candidates_then_tau() {
   let name = |e: CopulaError| match e {
     CopulaError::InvalidStructure(_) => "InvalidStructure",
     CopulaError::InsufficientData { .. } => "InsufficientData",
-    CopulaError::MarginalOutOfRange => "MarginalOutOfRange",
+    CopulaError::MarginalOutOfRange { .. } => "MarginalOutOfRange",
     CopulaError::Unsupported(_) => "Unsupported",
     other => panic!("{other:?}"),
   };

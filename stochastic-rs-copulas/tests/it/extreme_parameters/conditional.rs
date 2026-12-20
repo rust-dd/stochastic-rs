@@ -270,8 +270,7 @@ fn the_t_h_keeps_the_plain_form_at_small_rho() {
   }
 }
 
-/// The vine pairs are their families' kernels, strongly dependent and on the open grid: `h` is
-/// `partial_derivative`, `h⁻¹` `percent_point`, `log_density` `log_pdf`.
+/// Strong dependence on the open grid exercises each pair's scalar and batch kernels.
 #[test]
 fn vine_pairs_are_their_bivariate_kernels() {
   let cases: Vec<(PairCopula, Box<dyn BivariateExt>)> = vec![
@@ -364,10 +363,16 @@ fn vine_pairs_are_their_bivariate_kernels() {
         .percent_point(array![u].view(), array![v].view())
         .unwrap()[0];
       let ln_c = family.log_pdf(x.view()).unwrap()[0];
-      assert!(same(pair.h(u, v), inside(h)), "{pair:?} h({u:e} | {v:e})");
-      assert!(same(pair.h_inverse(u, v), q), "{pair:?} h⁻¹({u:e} | {v:e})");
       assert!(
-        same(pair.log_density(u, v), ln_c),
+        same(pair.partial_derivative(u, v), inside(h)),
+        "{pair:?} h({u:e} | {v:e})"
+      );
+      assert!(
+        same(pair.percent_point(u, v), q),
+        "{pair:?} h⁻¹({u:e} | {v:e})"
+      );
+      assert!(
+        same(pair.log_pdf(u, v), ln_c),
         "{pair:?} ln c({u:e}, {v:e})"
       );
     }

@@ -4,25 +4,11 @@
 //! Reference: Aas et al. (2009), 44(2), 182–198, DOI 10.1016/j.insmatheco.2007.02.001.
 
 use ndarray::Array1;
-use ndarray::Array2;
 use ndarray::ArrayView1;
 use ndarray::ArrayView2;
-use rand::Rng;
-use rand::RngExt;
-use stochastic_rs_core::simd_rng::SeedExt;
 
-use super::MultivariateFamily;
-use super::fit::SelectionCriterion;
-use super::fit::fit_dvine;
-use super::rosenblatt;
 use super::rosenblatt::Rosenblatt;
-use super::vine_order::VineOrder;
-use crate::bivariate::BivariateFamily;
-use crate::bivariate::conditional::check_unit;
-use crate::bivariate::conditional::inside;
-use crate::error::CopulaError;
-use crate::multivariate::on_open_cube;
-use crate::traits::MultivariateExt;
+use super::vine::Vine;
 
 pub mod pair_copula;
 
@@ -31,137 +17,51 @@ pub use pair_copula::PairCopula;
 /// D-vine over `dim` marginals: `pair_copulas[m][i]` is the [`PairCopula`] on edge `i` of tree `m`,
 /// for `m = 0..d-1` and `i = 0..d-1-m`.
 #[derive(Debug, Clone)]
-pub struct DVine {
-  dim: usize,
-  order: VineOrder,
-  /// `pair_copulas[m][i]` is the edge $(i,\\,i+m+1\mid i+1,\dots,i+m)$ of
-  /// tree $T_{m+1}$. Outer length = $d-1$; tree $m$ has length $d-1-m$.
-  pair_copulas: Vec<Vec<PairCopula>>,
-}
+pub struct DVine(pub(super) Vine);
 
 impl DVine {
-  /// A D-vine on `dim` margins from its `dim − 1` trees, tree `m` holding `dim − 1 − m` pairs:
-  /// `InvalidStructure` for another shape, a pair's `InvalidParameter` outside its family's domain.
-  pub fn new(dim: usize, pair_copulas: Vec<Vec<PairCopula>>) -> Result<Self, CopulaError> {
-    if dim < 2 {
-      return Err(CopulaError::InvalidStructure(format!(
-        "a D-vine needs dim >= 2, got {dim}"
-      )));
-    }
-    if pair_copulas.len() != dim - 1 {
-      return Err(CopulaError::InvalidStructure(format!(
-        "expected {} trees for dim {dim}, got {}",
-        dim - 1,
-        pair_copulas.len()
-      )));
-    }
-    for (m, tree) in pair_copulas.iter().enumerate() {
-      let expected = dim - 1 - m;
-      if tree.len() != expected {
-        return Err(CopulaError::InvalidStructure(format!(
-          "tree T_{} should have {expected} edges, got {}",
-          m + 1,
-          tree.len()
-        )));
-      }
-    }
-    pair_copula::check_parameters(&pair_copulas)?;
-    Ok(Self {
-      dim,
-      order: VineOrder::identity(dim),
-      pair_copulas,
-    })
-  }
-
-  /// Which data column each vine variable reads; panics unless `order` is a permutation of
-  /// `0..dim`.
-  pub fn with_order(mut self, order: Vec<usize>) -> Self {
-    self.order = VineOrder::new(order, self.dim);
-    self
-  }
-
-  /// Data column of each vine variable.
-  pub fn order(&self) -> &[usize] {
-    self.order.as_slice()
-  }
-
-  /// An all-independence D-vine of `dim` marginals, the product copula.
-  pub fn independence(dim: usize) -> Result<Self, CopulaError> {
-    // `new` names a `dim` below 2; the trees of such a `dim` are empty.
-    let pair_copulas: Vec<Vec<PairCopula>> = (0..dim.saturating_sub(1))
-      .map(|m| vec![PairCopula::Independence; dim - 1 - m])
-      .collect();
-    Self::new(dim, pair_copulas)
-  }
-
-  /// Dimensionality (number of marginals).
-  pub fn dim(&self) -> usize {
-    self.dim
-  }
-
-  /// Borrowed view of the pair-copula tree.
-  pub fn pair_copulas(&self) -> &[Vec<PairCopula>] {
-    &self.pair_copulas
-  }
-
-  fn sample_with<R: Rng + ?Sized>(&self, n: usize, rng: &mut R) -> Array2<f64> {
-    let d = self.dim;
-    let mut out = Array2::<f64>::zeros((n, d));
-    let mut w = vec![0.0_f64; d + 1];
-    let mut v = self.workspace();
-    for mut x in out.rows_mut() {
-      for wi in &mut w[1..] {
-        *wi = rng.random::<f64>();
-      }
-      self.walk(&mut v, |i, _| Some(w[i]));
-      for i in 1..=d {
-        x[i - 1] = inside(v[i][1]);
-      }
-    }
-    out
-  }
-
   /// Log-density of one observation by Aas et al. (2009) Algorithm 4, `v[j][i]` holding $v_{j,i}$
   /// (row 0 is the data).
   fn log_density_one(&self, x: ArrayView1<f64>, v: &mut [Vec<f64>]) -> f64 {
-    let n = self.dim;
-    let theta = |j: usize, i: usize| self.pair_copulas[j - 1][i - 1];
+    let n = self.dim();
+    let theta = |j: usize, i: usize| self.pair_copulas()[j - 1][i - 1];
     let mut log_c = 0.0_f64;
     for i in 1..=n {
       v[0][i] = x[i - 1];
     }
     for i in 1..n {
-      log_c += theta(1, i).log_density(v[0][i], v[0][i + 1]);
+      log_c += theta(1, i).log_pdf(v[0][i], v[0][i + 1]);
     }
     if n == 2 {
       return log_c;
     }
-    v[1][1] = theta(1, 1).h(v[0][1], v[0][2]);
+    v[1][1] = theta(1, 1).partial_derivative(v[0][1], v[0][2]);
     for k in 1..=n - 3 {
-      v[1][2 * k] = theta(1, k + 1).h(v[0][k + 2], v[0][k + 1]);
-      v[1][2 * k + 1] = theta(1, k + 1).h(v[0][k + 1], v[0][k + 2]);
+      v[1][2 * k] = theta(1, k + 1).partial_derivative(v[0][k + 2], v[0][k + 1]);
+      v[1][2 * k + 1] = theta(1, k + 1).partial_derivative(v[0][k + 1], v[0][k + 2]);
     }
-    v[1][2 * n - 4] = theta(1, n - 1).h(v[0][n], v[0][n - 1]);
+    v[1][2 * n - 4] = theta(1, n - 1).partial_derivative(v[0][n], v[0][n - 1]);
     for j in 2..n {
       for i in 1..=n - j {
-        log_c += theta(j, i).log_density(v[j - 1][2 * i - 1], v[j - 1][2 * i]);
+        log_c += theta(j, i).log_pdf(v[j - 1][2 * i - 1], v[j - 1][2 * i]);
       }
       if j == n - 1 {
         break;
       }
-      v[j][1] = theta(j, 1).h(v[j - 1][1], v[j - 1][2]);
+      v[j][1] = theta(j, 1).partial_derivative(v[j - 1][1], v[j - 1][2]);
       for i in 1..=n - j - 2 {
-        v[j][2 * i] = theta(j, i + 1).h(v[j - 1][2 * i + 2], v[j - 1][2 * i + 1]);
-        v[j][2 * i + 1] = theta(j, i + 1).h(v[j - 1][2 * i + 1], v[j - 1][2 * i + 2]);
+        v[j][2 * i] = theta(j, i + 1).partial_derivative(v[j - 1][2 * i + 2], v[j - 1][2 * i + 1]);
+        v[j][2 * i + 1] =
+          theta(j, i + 1).partial_derivative(v[j - 1][2 * i + 1], v[j - 1][2 * i + 2]);
       }
       v[j][2 * n - 2 * j - 2] =
-        theta(j, n - j).h(v[j - 1][2 * n - 2 * j], v[j - 1][2 * n - 2 * j - 1]);
+        theta(j, n - j).partial_derivative(v[j - 1][2 * n - 2 * j], v[j - 1][2 * n - 2 * j - 1]);
     }
     log_c
   }
 
-  fn log_density_rows(&self, x: ArrayView2<f64>) -> Array1<f64> {
-    let mut v = vec![vec![0.0_f64; 2 * self.dim]; self.dim];
+  pub(super) fn log_density_rows(&self, x: ArrayView2<f64>) -> Array1<f64> {
+    let mut v = vec![vec![0.0_f64; 2 * self.dim()]; self.dim()];
     x.rows()
       .into_iter()
       .map(|row| self.log_density_one(row, &mut v))
@@ -169,61 +69,16 @@ impl DVine {
   }
 }
 
-impl MultivariateExt for DVine {
-  fn family(&self) -> MultivariateFamily {
-    MultivariateFamily::DVine
-  }
-
-  fn sample<S: SeedExt>(&self, n: usize, seed: &S) -> Result<Array2<f64>, CopulaError> {
-    Ok(self.order.to_data(self.sample_with(n, &mut seed.rng())))
-  }
-
-  /// Dißmann et al. (2013) over `BivariateFamily::VINE_CANDIDATES` by AIC; `fit_vine` exposes the
-  /// candidates and the criterion.
-  fn fit(&mut self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
-    let (vine, _) = fit_dvine(x, BivariateFamily::VINE_CANDIDATES, SelectionCriterion::Aic)?;
-    *self = vine;
-    Ok(())
-  }
-
-  fn check_fit(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
-    if x.ncols() != self.dim {
-      return Err(CopulaError::DimensionMismatch {
-        expected: self.dim,
-        got: x.ncols(),
-      });
-    }
-    check_unit(x)
-  }
-
-  fn pdf(&self, uv: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    Ok(self.log_pdf(uv)?.mapv_into(f64::exp))
-  }
-
-  fn log_pdf(&self, uv: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(uv)?;
-    let x = self.order.to_vine(uv);
-    Ok(on_open_cube(uv, self.log_density_rows(x.view())))
-  }
-
-  /// Genz's separation of variables through the Rosenblatt map `sample` walks, averaged over 4096
-  /// Sobol points; a zero coordinate gives 0 and a unit one contributes `F(1 | ·) = 1` exactly.
-  fn cdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(x)?;
-    Ok(rosenblatt::cdf(self, self.order.to_vine(x).view()))
-  }
-}
-
 impl Rosenblatt for DVine {
   fn workspace(&self) -> Vec<Vec<f64>> {
-    vec![vec![0.0; 2 * self.dim]; self.dim + 1]
+    vec![vec![0.0; 2 * self.dim()]; self.dim() + 1]
   }
 
   /// Aas et al. (2009) Algorithm 2 with `target(i, v)` in place of `w_i`, leaving $x_i = v_{i,1}$
   /// in `v[i][1]`.
   fn walk(&self, v: &mut [Vec<f64>], mut target: impl FnMut(usize, &[Vec<f64>]) -> Option<f64>) {
-    let n = self.dim;
-    let theta = |j: usize, i: usize| self.pair_copulas[j - 1][i - 1];
+    let n = self.dim();
+    let theta = |j: usize, i: usize| self.pair_copulas()[j - 1][i - 1];
     let Some(p) = target(1, v) else {
       return;
     };
@@ -231,30 +86,30 @@ impl Rosenblatt for DVine {
     let Some(p) = target(2, v) else {
       return;
     };
-    v[2][1] = theta(1, 1).h_inverse(p, v[1][1]);
+    v[2][1] = theta(1, 1).percent_point(p, v[1][1]);
     if n == 2 {
       return;
     }
-    v[2][2] = theta(1, 1).h(v[1][1], v[2][1]);
+    v[2][2] = theta(1, 1).partial_derivative(v[1][1], v[2][1]);
     for i in 3..=n {
       let Some(p) = target(i, v) else {
         return;
       };
       v[i][1] = p;
       for k in (2..i).rev() {
-        v[i][1] = theta(k, i - k).h_inverse(v[i][1], v[i - 1][2 * k - 2]);
+        v[i][1] = theta(k, i - k).percent_point(v[i][1], v[i - 1][2 * k - 2]);
       }
-      v[i][1] = theta(1, i - 1).h_inverse(v[i][1], v[i - 1][1]);
+      v[i][1] = theta(1, i - 1).percent_point(v[i][1], v[i - 1][1]);
       if i == n {
         return;
       }
-      v[i][2] = theta(1, i - 1).h(v[i - 1][1], v[i][1]);
-      v[i][3] = theta(1, i - 1).h(v[i][1], v[i - 1][1]);
+      v[i][2] = theta(1, i - 1).partial_derivative(v[i - 1][1], v[i][1]);
+      v[i][3] = theta(1, i - 1).partial_derivative(v[i][1], v[i - 1][1]);
       for j in 2..=i - 2 {
-        v[i][2 * j] = theta(j, i - j).h(v[i - 1][2 * j - 2], v[i][2 * j - 1]);
-        v[i][2 * j + 1] = theta(j, i - j).h(v[i][2 * j - 1], v[i - 1][2 * j - 2]);
+        v[i][2 * j] = theta(j, i - j).partial_derivative(v[i - 1][2 * j - 2], v[i][2 * j - 1]);
+        v[i][2 * j + 1] = theta(j, i - j).partial_derivative(v[i][2 * j - 1], v[i - 1][2 * j - 2]);
       }
-      v[i][2 * i - 2] = theta(i - 1, 1).h(v[i - 1][2 * i - 4], v[i][2 * i - 3]);
+      v[i][2 * i - 2] = theta(i - 1, 1).partial_derivative(v[i - 1][2 * i - 4], v[i][2 * i - 3]);
     }
   }
 
@@ -264,9 +119,9 @@ impl Rosenblatt for DVine {
     if i == 1 {
       return u;
     }
-    let tree_1 = self.pair_copulas[0][i - 2].h(u, v[i - 1][1]);
+    let tree_1 = self.pair_copulas()[0][i - 2].partial_derivative(u, v[i - 1][1]);
     (2..i).fold(tree_1, |t, k| {
-      self.pair_copulas[k - 1][i - k - 1].h(t, v[i - 1][2 * k - 2])
+      self.pair_copulas()[k - 1][i - k - 1].partial_derivative(t, v[i - 1][2 * k - 2])
     })
   }
 }
@@ -281,6 +136,7 @@ mod tests {
   use crate::bivariate::frank::Frank;
   use crate::bivariate::gaussian::GaussianCopula;
   use crate::traits::BivariateExt;
+  use crate::traits::MultivariateExt;
 
   /// All-Independence D-vine in d=3 must produce uniform marginals and
   /// independence (sample-correlation ≈ 0).
