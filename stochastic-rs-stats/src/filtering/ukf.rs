@@ -240,6 +240,7 @@ where
   })
 }
 
+#[track_caller]
 fn assert_alpha(alpha: f64) {
   assert!(
     alpha.is_finite(),
@@ -251,6 +252,7 @@ fn assert_alpha(alpha: f64) {
   );
 }
 
+#[track_caller]
 fn assert_beta(beta: f64) {
   assert!(
     beta.is_finite(),
@@ -258,6 +260,7 @@ fn assert_beta(beta: f64) {
   );
 }
 
+#[track_caller]
 fn assert_kappa(kappa: f64) {
   assert!(
     kappa.is_finite(),
