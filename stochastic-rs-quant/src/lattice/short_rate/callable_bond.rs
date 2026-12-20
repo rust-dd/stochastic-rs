@@ -74,6 +74,7 @@ impl<T: RealExt> CallableBondSpec<T> {
 /// Prices with and without the options: `call_value` is straight minus calls-only, `put_value`
 /// puts-only minus straight, and `price` carries both schedules.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CallableBondPrice<T> {
   /// Bond price after accounting for the embedded exercise rights.
   pub price: T,

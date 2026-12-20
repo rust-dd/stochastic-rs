@@ -18,6 +18,7 @@ use crate::stationarity::common::reject_exact_fit;
 
 /// Granger-causality F-test (null: `x` does not Granger-cause `y`), decided by its p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GrangerTest {
   /// $F$ statistic.
   pub statistic: f64,

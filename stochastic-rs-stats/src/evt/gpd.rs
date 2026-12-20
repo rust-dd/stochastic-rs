@@ -43,6 +43,7 @@ use crate::traits::RealExt;
 
 /// GPD maximum-likelihood fit to threshold excesses.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GpdFit {
   /// Scale $\hat\sigma$.
   pub sigma: f64,
@@ -73,6 +74,7 @@ pub struct GpdFit {
 /// Peaks-over-threshold tail model: a [`GpdFit`] on the excesses over
 /// `threshold` plus the exceedance rate that anchors the tail quantiles.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PotFit {
   /// Threshold $u$.
   pub threshold: f64,
@@ -86,7 +88,42 @@ pub struct PotFit {
   pub exceedance_rate: f64,
 }
 
+fn assert_threshold(threshold: f64) {
+  assert!(
+    threshold.is_finite(),
+    "threshold must satisfy `threshold.is_finite()`, got threshold = {threshold:?}"
+  );
+}
+
 impl PotFit {
+  /// Anchor a [`fit_gpd`] estimate at the threshold using the full sample size `nobs`.
+  /// Panics unless `threshold` is finite and `0 < gpd.nobs <= nobs`.
+  pub fn from_gpd(threshold: f64, gpd: GpdFit, nobs: usize) -> Self {
+    assert_threshold(threshold);
+    assert!(
+      gpd.nobs > 0,
+      "gpd.nobs must satisfy `gpd.nobs > 0`, got gpd.nobs = {}",
+      gpd.nobs
+    );
+    assert!(
+      nobs >= gpd.nobs,
+      "nobs must satisfy `nobs >= gpd.nobs` ({}), got nobs = {nobs}",
+      gpd.nobs
+    );
+    Self::from_validated_parts(threshold, gpd, nobs)
+  }
+
+  fn from_validated_parts(threshold: f64, gpd: GpdFit, nobs: usize) -> Self {
+    let n_exceedances = gpd.nobs;
+    Self {
+      threshold,
+      gpd,
+      n_exceedances,
+      nobs,
+      exceedance_rate: n_exceedances as f64 / nobs as f64,
+    }
+  }
+
   /// Tail quantile $\widehat{\mathrm{VaR}}_p$ (McNeil–Frey–Embrechts eq. 5.18), meaningful for
   /// $p > 1 - n_u/n$; NaN unless `0 < p < 1`.
   pub fn quantile(&self, p: f64) -> f64 {
@@ -195,6 +232,7 @@ pub fn fit_gpd<T: FloatExt>(exceedances: ArrayView1<T>) -> Result<GpdFit, StatsE
 
 /// Probability-weighted-moment estimate of the GPD (Hosking–Wallis 1987).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GpdPwmFit {
   /// Scale $\hat\sigma$.
   pub sigma: f64,
@@ -248,10 +286,7 @@ pub fn fit_gpd_pwm<T: FloatExt>(exceedances: ArrayView1<T>) -> Result<GpdPwmFit,
 /// Peaks-over-threshold fit of losses `data` above `threshold`; `Err` on a non-finite observation,
 /// below 10 exceedances or as [`fit_gpd`] on them, and panics unless `threshold` is finite.
 pub fn fit_pot<T: FloatExt>(data: ArrayView1<T>, threshold: f64) -> Result<PotFit, StatsError> {
-  assert!(
-    threshold.is_finite(),
-    "threshold must satisfy `threshold.is_finite()`, got threshold = {threshold:?}"
-  );
+  assert_threshold(threshold);
   let x = data
     .iter()
     .map(|v| v.to_f64().unwrap())
@@ -270,13 +305,7 @@ pub fn fit_pot<T: FloatExt>(data: ArrayView1<T>, threshold: f64) -> Result<PotFi
     });
   }
   let gpd = fit_gpd(exceedances.view())?;
-  Ok(PotFit {
-    threshold,
-    gpd,
-    n_exceedances,
-    nobs: data.len(),
-    exceedance_rate: n_exceedances as f64 / data.len() as f64,
-  })
+  Ok(PotFit::from_validated_parts(threshold, gpd, data.len()))
 }
 
 /// Mean excess $e(u) = \mathbb E\[X - u \mid X > u\]$ at each threshold, the mean-residual-life plot

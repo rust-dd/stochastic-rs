@@ -85,6 +85,7 @@ impl Default for PeriodogramConfig {
 
 /// Periodogram output.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PeriodogramResult {
   /// Frequency bins in Hz.
   pub frequencies: Vec<f64>,
@@ -100,6 +101,7 @@ pub struct PeriodogramResult {
 
 /// Single spectral peak.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SpectrumPeak {
   /// Bin index in the periodogram output.
   pub index: usize,

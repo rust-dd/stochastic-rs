@@ -149,4 +149,6 @@ pub trait CalibrationResult {
 
 <RustExample path="tests/it/doctest_concepts_greeks_shape.rs" />
 
+Use `Greeks::new(delta, gamma, vega, theta, rho, vanna, charm, volga, veta)` to return a full set. For a partial result, start with `let mut g = Greeks::nan();` and assign the available fields. `g.components()` yields each `(name, value)` in declaration order, including unavailable values.
+
 See [Quant](/docs/quant) for the pricers that expose Greeks.

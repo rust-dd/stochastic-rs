@@ -53,6 +53,7 @@ pub trait HurstEstimator<T: FloatExt> {
 /// Point estimate plus method-specific diagnostics for the Hurst
 /// exponent.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HurstFit<T: FloatExt = f64> {
   /// Point estimate of the Hurst exponent.
   pub hurst: T,
@@ -67,6 +68,21 @@ pub struct HurstFit<T: FloatExt = f64> {
 }
 
 impl<T: FloatExt> HurstFit<T> {
+  /// A custom [`HurstEstimator`] can report an unclamped estimate and omit the standard error.
+  pub const fn new(
+    hurst: T,
+    std_err: Option<T>,
+    nobs: usize,
+    diagnostic: HurstDiagnostic<T>,
+  ) -> Self {
+    Self {
+      hurst,
+      std_err,
+      nobs,
+      diagnostic,
+    }
+  }
+
   /// Fractional Gaussian noise at this `hurst`; chain `.with_backend(handle)` for a device. Panics
   /// where `Fgn::new` does, so on a `hurst` outside `[0, 1]`, which an unclamped `2 − D` can give.
   pub fn to_fgn<S: SeedExt>(&self, n: usize, t: Option<T>, seed: S) -> Fgn<T, S, Cpu> {

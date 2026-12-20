@@ -113,7 +113,7 @@ fn the_report_builds_the_calibrated_fit() {
       problem.x.to_vec(),
       &[1.0, 2.0],
       &[1.5, 2.0],
-      &LossMetric::ALL,
+      LossMetric::ALL,
       vec![],
     )
     .unwrap();
@@ -195,7 +195,7 @@ fn an_iteration_cap_below_the_budget_stops_the_fit() {
   assert!(report.evaluations < free_report.evaluations);
   assert!(distance_to_optimum(capped.x.view()) > distance_to_optimum(free.x.view()));
   let fit = report
-    .calibrated(capped.x.to_vec(), &[1.0], &[1.0], &LossMetric::ALL, vec![])
+    .calibrated(capped.x.to_vec(), &[1.0], &[1.0], LossMetric::ALL, vec![])
     .unwrap();
   assert!(fit.iterations.unwrap() <= 2, "{:?}", fit.iterations);
   assert!(fit.iterations.unwrap() < report.evaluations);

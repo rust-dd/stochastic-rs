@@ -115,6 +115,7 @@ impl Default for LjungBoxConfig {
 
 /// Ljung–Box portmanteau test (null: no autocorrelation up to `lags`), decided by its p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LjungBoxTest {
   /// Q test statistic.
   pub statistic: f64,

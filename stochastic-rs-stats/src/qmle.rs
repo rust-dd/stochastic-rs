@@ -51,6 +51,7 @@ pub enum DiffusionKind {
 /// A fit of `dX = θ(μ − X) dt + …` in the names of [`Ou`] and [`Cir`]: `theta` the speed, `mu` the
 /// level.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct QmleFit {
   /// Estimated rate of reversion toward the long-run level.
   pub theta: f64,

@@ -23,6 +23,7 @@ impl Display for CrossCurrencySwapDirection {
 
 /// Standard vanilla IRS valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SwapValuation<T: RealExt> {
   /// Present value of the fixed leg.
   pub fixed_leg_npv: T,
@@ -42,6 +43,7 @@ pub struct SwapValuation<T: RealExt> {
 
 /// Basis-swap valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BasisSwapValuation<T: RealExt> {
   /// Present value of the pay leg.
   pub pay_leg_npv: T,
@@ -61,6 +63,7 @@ pub struct BasisSwapValuation<T: RealExt> {
 
 /// Cross-currency basis-swap valuation summary in domestic currency terms.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CrossCurrencyBasisSwapValuation<T: RealExt> {
   /// Present value of the domestic leg in domestic currency.
   pub domestic_leg_npv: T,

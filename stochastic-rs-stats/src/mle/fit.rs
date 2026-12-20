@@ -18,6 +18,7 @@ use crate::optim::lbfgsb;
 
 /// Result of maximum likelihood estimation.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MleFit {
   /// Estimated parameter vector.
   pub params: Array1<f64>,

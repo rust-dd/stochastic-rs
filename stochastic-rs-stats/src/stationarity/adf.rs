@@ -46,6 +46,7 @@ impl Default for AdfConfig {
 
 /// Augmented Dickey–Fuller test (null: a unit root); the table holds the 1 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AdfTest {
   /// ADF t-statistic for the lagged level coefficient.
   pub statistic: f64,

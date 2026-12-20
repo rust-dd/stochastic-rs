@@ -33,6 +33,7 @@ const BRANCH_FOLDS: f64 = 18.0;
 
 /// Johnson SU maximum-likelihood fit.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JohnsonSuFit {
   /// Skew shape $\hat\gamma$.
   pub gamma: f64,

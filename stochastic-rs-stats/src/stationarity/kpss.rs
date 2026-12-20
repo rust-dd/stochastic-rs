@@ -41,6 +41,7 @@ impl Default for KpssConfig {
 
 /// KPSS test (null: stationarity); the table holds the upper-tail 1 %, 2.5 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KpssTest {
   /// KPSS LM statistic.
   pub statistic: f64,

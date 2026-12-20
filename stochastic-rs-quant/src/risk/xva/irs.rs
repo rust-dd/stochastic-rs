@@ -24,6 +24,7 @@ fn zero_drift(_t: f64) -> f64 {
 
 /// Payer swap exposure under a Hull–White short rate calibrated to `curve`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HullWhiteSwapExposure {
   /// Hull–White mean-reversion speed `a`.
   pub mean_reversion: f64,

@@ -31,6 +31,7 @@ pub struct Deposit<T: RealExt> {
 
 /// Deposit valuation breakdown.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct DepositValuation<T: RealExt> {
   /// Accrual factor from value date to maturity.
   pub accrual_factor: T,

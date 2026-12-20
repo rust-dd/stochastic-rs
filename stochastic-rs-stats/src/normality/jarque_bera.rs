@@ -29,6 +29,7 @@ impl Default for JarqueBeraConfig {
 
 /// Jarque–Bera test (null: normality), decided by its chi-square(2) p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JarqueBeraTest {
   /// JB test statistic.
   pub statistic: f64,

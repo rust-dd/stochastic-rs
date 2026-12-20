@@ -2,6 +2,7 @@ use crate::traits::RealExt;
 
 /// Dirty / clean bond price decomposition.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BondPrice<T: RealExt> {
   /// Present value including accrued interest.
   pub dirty_price: T,
@@ -14,6 +15,7 @@ pub struct BondPrice<T: RealExt> {
 /// Fixed-rate bond analytics; the yield, both durations and the convexity are `NaN` when no
 /// yield reproduces `dirty_price`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BondAnalytics<T: RealExt> {
   /// Dirty price including accrued interest.
   pub dirty_price: T,

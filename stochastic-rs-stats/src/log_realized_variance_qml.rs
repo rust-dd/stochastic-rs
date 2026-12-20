@@ -25,6 +25,7 @@ pub use fit::fit_log_realized_variance_qml;
 
 /// Exact mean and variance of `ln(chi_squared(m) / m)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogChiSquareMoments {
   /// Bias `E[ln(chi_squared(m) / m)]` subtracted from log RV.
   pub log_bias: f64,
@@ -107,6 +108,7 @@ pub struct LogRealizedVarianceParameters {
 
 /// Deterministic multi-start optimiser and innovation diagnostics.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceQmlDiagnostics {
   /// Exact log-chi-square bias removed from every observation.
   pub log_measurement_bias: f64,
@@ -133,6 +135,7 @@ pub struct LogRealizedVarianceQmlDiagnostics {
 
 /// Structural-bound proximity flags in natural parameter coordinates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceParameterBoundaryFlags {
   /// Whether the fitted `mu` reached its lower search bound.
   pub mu_at_lower_bound: bool,
@@ -162,6 +165,7 @@ impl LogRealizedVarianceParameterBoundaryFlags {
 
 /// Numerical observed-information uncertainty in `[mu, phi, q]` order.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceParameterUncertainty {
   /// Central-difference observed information, absent if it is not finite.
   pub observed_information: Option<[[f64; 3]; 3]>,
@@ -187,6 +191,7 @@ pub struct LogRealizedVarianceParameterUncertainty {
 
 /// Statistical quality gates for accepting a fitted model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceQmlQuality {
   /// The selected start's search converged, as `diagnostics.converged`.
   pub optimizer_converged: bool,
@@ -204,6 +209,7 @@ pub struct LogRealizedVarianceQmlQuality {
 
 /// Fitted state, causal filter paths, and arithmetic-variance forecasts.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceQmlFit {
   /// Selected QML parameters.
   pub parameters: LogRealizedVarianceParameters,

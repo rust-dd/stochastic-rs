@@ -20,6 +20,7 @@ use crate::traits::RealExt;
 
 /// Exposure profile on a date grid.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ExposureProfile {
   /// Exposure dates in years, increasing and positive.
   pub times: Vec<f64>,

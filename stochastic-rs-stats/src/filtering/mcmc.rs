@@ -19,6 +19,7 @@ use crate::traits::SimdFloatExt;
 
 /// Result of a Metropolis-Hastings run.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MhResult {
   /// Sampled chain after burn-in (rows = iterations, cols = parameter dims).
   pub samples: Array2<f64>,

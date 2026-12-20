@@ -276,7 +276,7 @@ fn the_cumulant_table() {
 
 #[test]
 fn the_width_helper_counts_an_absent_or_unusable_c4_as_zero_and_is_nan_without_a_variance() {
-  let cumulants = |c2, c4| Cumulants { c1: 0.0, c2, c4 };
+  let cumulants = |c2, c4| Cumulants::new(0.0, c2, c4);
   let w = cumulants(0.04, Some(0.0016)).truncation_half_width(10.0);
   assert!((w - 10.0 * (0.04_f64 + 0.04).sqrt()).abs() < 1e-15, "{w}");
   for c4 in [None, Some(f64::NAN), Some(-1.0), Some(f64::INFINITY)] {

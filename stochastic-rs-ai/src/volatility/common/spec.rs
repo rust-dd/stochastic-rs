@@ -35,6 +35,7 @@ impl Default for TrainConfig {
 
 /// Training and held-out errors after one pass over the training set.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct EpochMetrics {
   /// Position of this pass in the training history.
   pub epoch: usize,
@@ -46,6 +47,7 @@ pub struct EpochMetrics {
 
 /// Error history in training order.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TrainReport {
   /// Per-epoch metrics in training order.
   pub epochs: Vec<EpochMetrics>,

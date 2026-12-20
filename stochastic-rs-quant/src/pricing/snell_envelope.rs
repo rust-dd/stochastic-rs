@@ -25,6 +25,7 @@ use crate::traits::ModelPricer;
 
 /// Value with early exercise compared with the corresponding European price.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SnellEnvelopeResult {
   /// Option value allowing exercise at the permitted stopping times.
   pub price: f64,

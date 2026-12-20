@@ -2,7 +2,6 @@ use super::*;
 use crate::calendar::Maturity;
 use crate::instruments::equity::EuropeanOption;
 use crate::pricing::engines::AnalyticHestonEngine;
-use crate::traits::Greeks;
 use crate::traits::PricingEngine;
 use crate::traits::PricingResult;
 
@@ -186,7 +185,7 @@ fn heston_greeks_match_engine_bumps() {
 fn heston_greeks_all_finite() {
   let (s, k, r, q, tau) = ATM_QUERY;
   let g = atm_pricer().greeks(s, k, r, q, tau, OptionType::Call);
-  for (name, v) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
+  for (name, v) in g.components() {
     assert!(v.is_finite(), "{name} is not finite: {v}");
   }
   assert!(g.gamma > 0.0, "gamma should be positive: {}", g.gamma);
@@ -370,14 +369,13 @@ fn heston_model_pricer_matches_pre_refactor_goldens() {
   ];
   // Finite-difference stencils amplify the price's last bits past `TOL`, and an independent
   // reference moves as much, so every Greek but the analytic `vega` gets the wider band.
-  let got = m.greeks(s, k, r, q, tau, ot).as_array();
-  for (i, name) in Greeks::COMPONENT_NAMES.iter().enumerate() {
-    let tol = if *name == "vega" { TOL } else { 1e-7 };
+  let got = m.greeks(s, k, r, q, tau, ot).components();
+  assert_eq!(got.len(), want.len());
+  for ((name, value), expected) in got.zip(want) {
+    let tol = if name == "vega" { TOL } else { 1e-7 };
     assert!(
-      (got[i] - want[i]).abs() < tol,
-      "{name}: got {}, want {}",
-      got[i],
-      want[i]
+      (value - expected).abs() < tol,
+      "{name}: got {value}, want {expected}"
     );
   }
 }

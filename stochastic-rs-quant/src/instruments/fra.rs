@@ -59,6 +59,7 @@ pub struct ForwardRateAgreement<T: RealExt, I: RateIndex<T>> {
 
 /// Valuation breakdown for a FRA.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct FraValuation<T: RealExt> {
   /// Forward rate from the forecast curve.
   pub forward_rate: T,

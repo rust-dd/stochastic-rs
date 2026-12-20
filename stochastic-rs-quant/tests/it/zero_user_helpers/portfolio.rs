@@ -38,15 +38,15 @@ fn align_return_series_by_index_takes_each_window_at_its_offset() {
   assert!(align_return_series_by_index(&series, &[2], 2).is_err());
 }
 
-fn estimate(i: usize) -> AssetModelEstimate {
-  AssetModelEstimate {
-    ticker: format!("T{i:02}"),
-    annualized_return: 0.02 + 0.01 * i as f64,
-    implied_vol: 0.2,
-    model_label: "gbm".to_string(),
-    calibration_window: 63,
-    rolling_error: 0.0,
-  }
+fn estimate(i: usize, annualized_return: f64, implied_vol: f64) -> AssetModelEstimate {
+  AssetModelEstimate::new(
+    format!("T{i:02}"),
+    annualized_return,
+    implied_vol,
+    "gbm",
+    63,
+    0.0,
+  )
 }
 
 /// Twelve assets fall into ten buckets, best score first: the first `12 mod 10` hold two, and
@@ -58,7 +58,9 @@ fn momentum_deciles_split_the_ranked_scores_into_ten_buckets() {
     r: risk_free,
     ..PortfolioEngineConfig::default()
   });
-  let estimates = (0..12).map(estimate).collect::<Vec<_>>();
+  let estimates = (0..12)
+    .map(|i| estimate(i, 0.02 + 0.01 * i as f64, 0.2))
+    .collect::<Vec<_>>();
   let buckets = engine.momentum_deciles(&estimates);
   let sizes = buckets.iter().map(|b| b.tickers.len()).collect::<Vec<_>>();
   assert_eq!(sizes, [2, 2, 1, 1, 1, 1, 1, 1, 1, 1]);
@@ -79,13 +81,7 @@ fn scores() -> Vec<MomentumScore> {
   let estimates = [(0.10, 0.1), (0.08, 0.2), (0.06, 0.4)]
     .iter()
     .enumerate()
-    .map(
-      |(i, &(annualized_return, implied_vol))| AssetModelEstimate {
-        annualized_return,
-        implied_vol,
-        ..estimate(i)
-      },
-    )
+    .map(|(i, &(ret, vol))| estimate(i, ret, vol))
     .collect::<Vec<_>>();
   compute_scores(&estimates, 0.0)
 }

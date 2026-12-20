@@ -45,7 +45,7 @@ Keep the parameters on the pricer. Pass spot, strike, rate, dividend yield and t
 | --- | --- |
 | `HestonPricer::builder(…).tau(tau).build()` | `HestonPricer::new(params)` with `pricing::heston::HestonParams`. Use `.with_vol_risk_premium(lambda)` for a nonzero premium. |
 | `calculate_price()` | `price_call(s, k, r, q, tau)` for a call, or `price_put(s, k, r, q, tau)` for a put. |
-| `let (call, put) = p.calculate_call_put()` | `let CallPut { call, put } = p.price_call_put(s, k, r, q, tau)` on Heston, Merton 1976, Heston stochastic correlation and GBM Malliavin pricers. |
+| `let (call, put) = p.calculate_call_put()` | `let CallPut { call, put, .. } = p.price_call_put(s, k, r, q, tau)` on Heston, Merton 1976, Heston stochastic correlation and GBM Malliavin pricers. |
 | `BSMPricer` and `AsianPricer` | Construct `BsmPricer::new(sigma, carry)` with a `BsmCoc` convention or `AsianPricer::new(sigma)`. Use `ModelPricer` on both. |
 | Digital options | Use `ModelPricer` on `CashOrNothingPricer`, `AssetOrNothingPricer`, `GapPricer` and `SuperSharePricer`. |
 | Zero-coupon bonds | Import `stochastic_rs::traits::ShortRatePricer` for `zero_coupon_price(r0, tau)` and `zero_yield(r0, tau)` on the Vasicek, CIR and Hull–White bond models. |
@@ -95,7 +95,7 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 
 `calibrate_leverage` takes a local-volatility `Grid2D<f64>`, snapshot maturities and a `ParticleMethod`, and returns `Result<ParticleCalibration, QuantError>`. Use the result's leverage surface in place of the previously returned bare surface. The particle estimator uses the reference kernel and bandwidth, so recalibration can change existing numerical results.
 
-`HestonSlvCalibrator` replaces `calibrate_from_dupire`. Supply spot, rates and the market call grid. Select particles or the Fokker–Planck solver with `LeverageMethod`. `HestonSlvPricer` reads leverage at each step's start. See [Heston SLV calibration](/docs/quant#heston-slv-leverage-calibration) for the Rust and Python interfaces.
+`HestonSlvCalibrator` replaces `calibrate_from_dupire`. Supply spot, rates and the market call grid. Select particles or the Fokker–Planck solver with `LeverageMethod`. To supply a start to `calibrate(Some(guess))`, build `guess` with `HestonSlvFit::new(params, leverage, r, q)`. Only `params.heston` seeds the fit. `HestonSlvPricer` reads leverage at each step's start. See [Heston SLV calibration](/docs/quant#heston-slv-leverage-calibration) for the Rust and Python interfaces.
 
 ## Optimizers and Rust version
 
@@ -128,6 +128,19 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 - On `PairCopula`, replace `h` with `partial_derivative`, `h_inverse` with `percent_point`, `density` with `pdf` and `log_density` with `log_pdf`. These methods still take two scalars. On `NestedArchimedean`, use `order()` in place of `index_order()`.
 - `Frank::new(0.0)` now represents independence. For a Student t copula use `TCopula::try_new(rho, nu)` to handle a rejected correlation or degrees of freedom. The endpoints `rho = -1` and `rho = 1` are invalid.
 - `Clayton::partial_derivative` now evaluates the conditional distribution (the h-function). Earlier versions returned zero for every input.
+
+## Result structs
+
+Pricing, estimation, simulation, copula and AI results now use `#[non_exhaustive]`. Fields stay public. Include `..` when unpacking a result, for example `let CallPut { call, put, .. } = pair;`. To construct a result outside its crate, use the producer or a constructor.
+
+| Task | Rust API |
+| --- | --- |
+| Supply prices or cumulants | `CallPut::new(call, put)`, `Cumulants::new(c1, c2, c4)` |
+| Implement a pricing engine | `StandardResult::npv_only`, `StandardResult::with_greeks` or `StandardResult::mc`. Use `Greeks::new` for all sensitivities or assign individual fields on `Greeks::nan()`. |
+| Iterate over sensitivities | Replace `greeks.as_array()` with `greeks.components()` for `(name, value)` pairs or `greeks.components().map(\|(_, v)\| v)` for values. `Greeks::COMPONENT_NAMES` and `LossMetric::ALL` are already slices. |
+| Return a custom estimate | `HurstFit::new`, `FdFit::new`, `McEstimate::new` or `TailDependence::new` |
+| Reuse fitted parameters | `HarFit::new`, `FouFit::from((hurst, sigma, mu, theta))` or `PotFit::from_gpd(threshold, gpd, nobs)` |
+| Supply a tree valuation, strategy decision or portfolio input | `BermudanSwaptionValuation::new`, `StrategyAction::new`, `AssetModelEstimate::new` or `MomentumScore::new` |
 
 ## Exhaustive matches
 

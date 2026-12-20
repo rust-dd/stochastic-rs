@@ -95,6 +95,7 @@ pub fn tripower_quarticity<T: FloatExt>(returns: ArrayView1<T>) -> T {
 
 /// BNS jump test in Huang–Tauchen's ratio form (null: no jump), decided by its normal p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BnsJumpTest {
   /// Standardised log-difference $\sqrt n\\,(\ln RV - \ln BV) / \sqrt{\theta\\,\max(1, TPQ / BV^2)}$,
   /// $\theta = (\pi/2)^2 + \pi - 5$.

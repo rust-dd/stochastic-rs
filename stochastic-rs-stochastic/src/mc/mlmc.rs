@@ -35,6 +35,7 @@ pub struct Mlmc<T: FloatExt> {
 
 /// Result of an MLMC estimation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MlmcResult<T: FloatExt> {
   /// Estimated mean.
   pub mean: T,

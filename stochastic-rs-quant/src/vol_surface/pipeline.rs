@@ -18,6 +18,7 @@ use crate::traits::ToModel;
 
 /// Result of the full vol-surface pipeline.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VolSurfaceResult {
   /// Implied volatility surface from market data
   pub iv_surface: ImpliedVolSurface,

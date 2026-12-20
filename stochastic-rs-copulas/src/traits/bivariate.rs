@@ -28,11 +28,19 @@ use crate::error::CopulaError;
 /// Upper- and lower-tail dependence; every [`BivariateExt`] impl in this crate is `f64`-based.
 /// $$\lambda_L = \lim_{u\to0^+} \frac{C(u,u)}{u},\qquad \lambda_U = \lim_{u\to1^-} \frac{1 - 2u + C(u,u)}{1 - u}$$
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct TailDependence<T> {
   /// Lower-tail dependence coefficient.
   pub lower: T,
   /// Upper-tail dependence coefficient.
   pub upper: T,
+}
+
+impl<T> TailDependence<T> {
+  /// Stores the coefficients supplied by a copula without rounding or clamping them.
+  pub const fn new(lower: T, upper: T) -> Self {
+    Self { lower, upper }
+  }
 }
 
 /// Every batch method answers `DimensionMismatch` off two columns, then `MarginalOutOfRange` off

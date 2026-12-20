@@ -24,6 +24,7 @@ const SCALED_PASS_MIN_PROBABILITY: f64 = 1.1941367950549688e-146;
 
 /// Result of a Baum-Welch training pass.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HmmFit {
   /// EM updates applied to the model.
   pub iterations: usize,

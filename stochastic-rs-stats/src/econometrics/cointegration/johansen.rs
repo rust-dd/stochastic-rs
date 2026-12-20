@@ -65,6 +65,7 @@ const MAX_EIG_CRITICAL_5PCT: [f64; 12] = [
 
 /// Result of the Johansen trace and maximum-eigenvalue rank tests.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JohansenTest {
   /// Eigenvalues $\hat\lambda_1 \ge \dots \ge \hat\lambda_K$.
   pub eigenvalues: Array1<f64>,
@@ -91,6 +92,7 @@ pub struct JohansenTest {
 
 /// Maximum-likelihood VECM estimate at a fixed cointegrating rank.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VecmFit {
   /// Cointegrating rank $r$.
   pub rank: usize,

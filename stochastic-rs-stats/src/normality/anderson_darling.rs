@@ -34,6 +34,7 @@ impl Default for AndersonDarlingConfig {
 
 /// Anderson–Darling test (null: normality), decided by Stephens' (1986) p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AndersonDarlingTest {
   /// Raw A^2 statistic, the sample standardised by its `n − 1` deviation, as nortest's `sd`.
   pub statistic: f64,

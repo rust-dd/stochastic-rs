@@ -42,6 +42,7 @@ impl Default for HestonVanillaCfVegaConfig {
 
 /// Deterministic Heston CF initial-variance derivative and bump provenance.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonVanillaCfVegaEstimate {
   /// Characteristic-function value of the portfolio at the unbumped state.
   pub base_price: f64,

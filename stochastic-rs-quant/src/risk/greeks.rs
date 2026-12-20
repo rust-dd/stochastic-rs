@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 
 /// Aggregate sensitivities container.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sensitivities<T: RealExt> {
   /// Per-pillar DV01 (e.g. PnL per 1 bp parallel bump at each pillar).
   pub bucket_dv01: Array1<T>,

@@ -22,6 +22,7 @@ use crate::traits::RealExt;
 
 /// Result of the Hill estimator.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HillFit {
   /// Tail index $\hat\xi_k$.
   pub xi: f64,

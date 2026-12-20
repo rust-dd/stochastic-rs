@@ -19,6 +19,7 @@ use crate::traits::FloatExt;
 
 /// Result of a CUSUM control-chart pass.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ChangepointCusumResult {
   /// Upper-side CUSUM statistic $S_t^+$.
   pub upper: Array1<f64>,
@@ -80,6 +81,7 @@ pub fn cusum<T: FloatExt>(
 
 /// Result of a PELT pass.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PeltResult {
   /// Sorted changepoint indices (exclusive end of each segment, except the
   /// last which is `n`).

@@ -53,15 +53,9 @@ fn main() {
     greeks.vanna, greeks.charm, greeks.volga, greeks.veta
   );
 
-  let arr = greeks.as_array();
-  println!(
-    "\nGreeks::as_array (length = {}, COMPONENT_NAMES order):",
-    arr.len()
-  );
-  for (name, value) in stochastic_rs::quant::traits::Greeks::COMPONENT_NAMES
-    .iter()
-    .zip(arr.iter())
-  {
+  let components = greeks.components();
+  println!("\nGreeks by name ({} components)", components.len());
+  for (name, value) in components {
     println!("  {name:<6} = {value:+.4}");
   }
 }

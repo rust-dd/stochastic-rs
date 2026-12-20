@@ -18,6 +18,7 @@ use crate::traits::RealExt;
 
 /// Result of the Ledoit-Wolf shrinkage estimator.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LedoitWolfResult<T: RealExt> {
   /// Shrinkage estimator $\hat\Sigma_{LW}$.
   pub covariance: Array2<T>,

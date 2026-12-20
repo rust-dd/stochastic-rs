@@ -50,6 +50,7 @@ impl Default for LoMacKinlayConfig {
 
 /// Lo–MacKinlay variance-ratio test (null: a random walk), decided by the two-sided normal p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LoMacKinlayTest {
   /// Lo-MacKinlay M2 statistic — heteroskedasticity-robust; NaN when $\phi^\*(q)$ is zero.
   pub statistic: f64,

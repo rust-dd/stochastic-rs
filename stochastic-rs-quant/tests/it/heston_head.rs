@@ -234,7 +234,7 @@ fn the_call_tends_to_the_spot_until_the_expected_variance_overflows() {
   }
   let pricer = HestonPricer::new(P).with_vol_risk_premium(-800.0);
   for k in [80.0, 100.0, 120.0] {
-    let CallPut { call, put } = pricer.price_call_put(100.0, k, 0.05, 0.0, 1.0);
+    let CallPut { call, put, .. } = pricer.price_call_put(100.0, k, 0.05, 0.0, 1.0);
     assert!(call.is_nan() && put.is_nan(), "k = {k}: {call}, {put}");
   }
 }

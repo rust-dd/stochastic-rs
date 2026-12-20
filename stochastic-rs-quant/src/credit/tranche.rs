@@ -56,6 +56,7 @@ pub struct CdoTranche {
 
 /// Tranche valuation per unit of pool notional.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TrancheValuation {
   /// Expected tranche loss at each payment time, per unit of pool notional.
   pub expected_loss: Vec<f64>,

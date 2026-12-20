@@ -1,6 +1,9 @@
-use stochastic_rs::copulas::gof::GofResult;
+use ndarray::array;
+use stochastic_rs::copulas::bivariate::independence::Independence;
+use stochastic_rs::copulas::gof::gof_cramer_von_mises;
 use stochastic_rs::prelude::HypothesisTest;
-use stochastic_rs::stats::normality::jarque_bera::JarqueBeraTest;
+use stochastic_rs::simd_rng::Deterministic;
+use stochastic_rs::stats::normality::jarque_bera::jarque_bera_test;
 
 fn answers<T: HypothesisTest>(result: &T) -> (f64, Option<bool>) {
   (result.statistic(), result.null_rejected())
@@ -8,21 +11,19 @@ fn answers<T: HypothesisTest>(result: &T) -> (f64, Option<bool>) {
 
 #[test]
 fn a_stats_and_a_copula_result_answer_through_one_trait() {
-  let jb = JarqueBeraTest {
-    statistic: 7.5,
-    p_value: Some(0.02),
-    critical_values: None,
-    rejects_null: true,
-    skewness: 0.4,
-    excess_kurtosis: 1.1,
-  };
-  let gof = GofResult {
-    statistic: 0.042,
-    p_value: 0.31,
-    replications: 200,
-    alpha: 0.05,
-    rejects_null: false,
-  };
-  assert_eq!(answers(&jb), (7.5, Some(true)));
-  assert_eq!(answers(&gof), (0.042, Some(false)));
+  let skewed = array![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+  let jb = jarque_bera_test(skewed.view(), Default::default()).unwrap();
+
+  // With two rows the opposite ranks attain the smallest bootstrap statistic.
+  let ranks = array![[1.0 / 3.0, 2.0 / 3.0], [2.0 / 3.0, 1.0 / 3.0]];
+  let gof = gof_cramer_von_mises(
+    &Independence::new(),
+    ranks.view(),
+    Default::default(),
+    &Deterministic::new(42),
+    |_, _| Ok(()),
+  )
+  .unwrap();
+  assert_eq!(answers(&jb), (jb.statistic, Some(true)));
+  assert_eq!(answers(&gof), (gof.statistic, Some(false)));
 }

@@ -198,6 +198,7 @@ impl<T: RealExt> Scenario<T> {
 
 /// Outcome of a single scenario evaluation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ScenarioResult<T: RealExt> {
   /// Scenario name.
   pub name: String,

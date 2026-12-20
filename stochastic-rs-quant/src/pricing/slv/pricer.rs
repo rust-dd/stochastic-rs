@@ -152,11 +152,11 @@ impl<S: SeedExt> HestonSlvPricer<S> {
     }
 
     let discount = (-r * tau).exp();
-    McEstimate {
-      mean: discount * payoff_sum / self.n_paths as f64,
-      std_err: discount * std_err_from_sums(payoff_sum, payoff_sq_sum, self.n_paths),
-      n_samples: self.n_paths,
-    }
+    McEstimate::new(
+      discount * payoff_sum / self.n_paths as f64,
+      discount * std_err_from_sums(payoff_sum, payoff_sq_sum, self.n_paths),
+      self.n_paths,
+    )
   }
 }
 

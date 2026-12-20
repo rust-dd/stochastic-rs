@@ -25,7 +25,7 @@ fn kirk_spread_call_atm() {
     0.35, // v2
     0.90, // corr
   );
-  let CallPut { call, put } = pricer.spread_call_put(
+  let CallPut { call, put, .. } = pricer.spread_call_put(
     35.0, // f1 (electricity)
     34.0, // f2 (gas * heat rate)
     3.0,  // x (VOM)
@@ -47,7 +47,7 @@ fn kirk_spread_put_call_parity() {
   let tau = 0.5;
 
   let pricer = KirkSpreadPricer::new(0.30, 0.25, 0.7);
-  let CallPut { call, put } = pricer.spread_call_put(f1, f2, x, r, tau);
+  let CallPut { call, put, .. } = pricer.spread_call_put(f1, f2, x, r, tau);
 
   let parity_diff = call - put;
   let expected = (f1 - f2 - x) * (-r * tau).exp();

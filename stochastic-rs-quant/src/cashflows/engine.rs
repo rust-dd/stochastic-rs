@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 
 /// Dirty / clean PV breakdown.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CashflowSummary<T: RealExt> {
   /// Present value including accrued interest.
   pub dirty_npv: T,

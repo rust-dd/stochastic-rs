@@ -3,6 +3,7 @@ use crate::pricing::heston::HestonParams;
 /// Cumulants of $X_T = \ln(S_T/F_T)$ under the model's own `chf`, so `c1` holds no carry
 /// `(r − q)T`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cumulants {
   /// First cumulant, the mean of $\ln(S_T/F_T)$.
   pub c1: f64,
@@ -13,6 +14,11 @@ pub struct Cumulants {
 }
 
 impl Cumulants {
+  /// Supply the first two log-return cumulants and the fourth when available.
+  pub const fn new(c1: f64, c2: f64, c4: Option<f64>) -> Self {
+    Self { c1, c2, c4 }
+  }
+
   /// Fang & Oosterlee (2008) half-width `l·√(c2 + √c4)`, `c4` counted as 0 when `None`, not finite
   /// or negative; NaN unless `c2` is finite and positive.
   pub fn truncation_half_width(&self, l: f64) -> f64 {

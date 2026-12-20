@@ -161,6 +161,7 @@ impl GarchSpec {
 
 /// A fitted GARCH-family model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GarchFit {
   /// The specification that was fitted.
   pub spec: GarchSpec,

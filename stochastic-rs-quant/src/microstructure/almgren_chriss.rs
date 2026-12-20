@@ -71,6 +71,7 @@ impl<T: RealExt> AlmgrenChrissParams<T> {
 /// Result of an Almgren-Chriss schedule; a buy's three series are a sell's sign reversed
 /// (Almgren–Chriss 2001, §2), so its inventory runs from $-X$ up to $0$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AlmgrenChrissPlan<T: RealExt> {
   /// Inventory holdings $x_k$ at the end of each interval. For Sell:
   /// $x_0 = +X, \dots, x_N = 0$. For Buy: $x_0 = -X, \dots, x_N = 0$.

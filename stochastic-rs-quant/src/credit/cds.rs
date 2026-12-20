@@ -50,6 +50,7 @@ impl Display for CdsPosition {
 
 /// Full CDS valuation breakdown.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CdsValuation<T: RealExt> {
   /// Discounted expected protection payment (present value of $N(1-R)$ on
   /// default).

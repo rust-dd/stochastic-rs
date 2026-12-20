@@ -87,6 +87,7 @@ impl<I: Instrument + ?Sized> InstrumentExt for I {}
 /// The default [`PricingResult`]: closed-form engines fill `npv` and `greeks`, Monte Carlo engines
 /// `error_estimate` as well.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct StandardResult {
   /// Discounted value of the instrument at the valuation date.
   pub npv: f64,
