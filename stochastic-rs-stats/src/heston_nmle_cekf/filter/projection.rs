@@ -2,6 +2,7 @@
 
 /// Policy for finite posterior variance means outside the positive state set.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub enum HestonCekfPositiveStatePolicy {
   /// Returns a typed error when the posterior variance reaches the floor.
   #[default]

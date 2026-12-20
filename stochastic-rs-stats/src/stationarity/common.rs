@@ -26,6 +26,7 @@ pub(crate) use scale::unit_scaled;
 
 /// Deterministic terms of a unit-root or stationarity regression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Trend {
   /// Regression without a deterministic term.
   None,

@@ -12,6 +12,7 @@ const RESOLUTION_STANDARD_ERRORS: f64 = 2.0;
 
 /// Reliability classification for the CRN initial-variance finite difference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HestonInitialVarianceVegaStability {
   /// The main and half-sized bumps agree and the main estimate resolves zero.
   Stable,

@@ -129,7 +129,13 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 
 ## Exhaustive matches
 
-Add a wildcard arm to downstream matches on `#[non_exhaustive]` types, including `BivariateFamily`, `CopulaError`, `HazardInterpolation` and `DayCountConvention`. `OptionType`, `OptionStyle` and `Moneyness` remain exhaustive.
+Add a wildcard arm to matches on `#[non_exhaustive]` enums, including `BivariateFamily`, `CopulaError`, `HazardInterpolation` and `DayCountConvention`. If your pricer handles only `OptionStyle::European` and `OptionStyle::American`, use the wildcard arm to report an unsupported exercise style. `OptionType` and `Moneyness` remain exhaustive.
+
+The same rule applies to these enums, even where only one variant exists today.
+
+- Payoffs and quotes — `DigitalKind`, `RainbowPayoff` and `VolatilityQuoteKind`.
+- Heston simulation and sensitivities — `HestonPow`, `HestonMalliavinSpotProvenance`, `HestonVanillaCfVegaMethod` and `HestonInitialVarianceVegaStability`.
+- Estimation — `Trend`, `HestonCekfCorrection`, `HestonCekfPositiveStatePolicy` and `HestonNmleCekfCorrection`.
 
 ## Parameter checks and panic messages
 
