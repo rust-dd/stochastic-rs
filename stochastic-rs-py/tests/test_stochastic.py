@@ -276,6 +276,38 @@ def test_heston_slv_callback_failures_are_runtime_errors(operation):
             process.sample_par(3)
 
 
+@pytest.mark.parametrize("dtype, expected", [("f32", np.float32), ("f64", np.float64)])
+def test_lifted_heston_returns_seeded_spot_and_variance(dtype, expected):
+    def model():
+        return sr.PyLiftedHeston(
+            0.1, 100.0, 0.04, 1.5, 0.04, 0.3, -0.7, 0.02, 33,
+            t=0.5, factors=8, ratio=2.0, seed=7, dtype=dtype, device="cpu",
+        )
+
+    spot, variance = model().sample()
+    assert spot.shape == variance.shape == (33,)
+    assert spot.dtype == variance.dtype == expected
+    assert spot[0] == 100.0 and variance[0] == expected(0.04)
+    assert np.all(spot > 0.0) and np.all(np.isfinite(variance))
+    again = model().sample()
+    assert np.array_equal(spot, again[0]) and np.array_equal(variance, again[1])
+    spots, variances = model().sample_par(4)
+    assert spots.shape == variances.shape == (4, 33)
+    assert np.all(spots[:, 0] == 100.0) and np.all(variances[:, 0] == expected(0.04))
+    assert not np.array_equal(spots[0], spots[1])
+
+
+def test_lifted_heston_checks_the_grid_and_reports_device_capacity():
+    def model(**kwargs):
+        return sr.PyLiftedHeston(0.1, 1.0, 0.04, 1.5, 0.04, 0.3, -0.7, 0.0, 17, **kwargs)
+
+    assert model().device_ready()
+    assert model(factors=177, ratio=1.1).device_fallback() is not None
+    for bad in ({"factors": 0}, {"ratio": 1.0}, {"t": -1.0}):
+        with pytest.raises(ValueError):
+            model(**bad)
+
+
 def _heston(**kwargs):
     return sr.PyHeston(1.5, 0.04, 0.5, -0.7, 0.02, 53, s0=100.0, v0=0.04, t=1.0, **kwargs)
 

@@ -15,11 +15,11 @@ function workspaceVersion(): string {
 export const FACTS = {
   /** `[workspace.package] version` in the root `Cargo.toml`, read at build time. */
   version: workspaceVersion(),
-  /** Root `CLAUDE.md`, `ProcessExt`: 140 implementors over 130 processes. */
-  processes: 130,
+  /** Root `CLAUDE.md`, `ProcessExt`: 141 implementors over 131 processes. */
+  processes: 131,
   /** `EulerSpec`'s variants, and the processes they carry (`concepts/gpu-support.mdx`). */
-  deviceFamilies: 134,
-  processesOnEngine: 128,
+  deviceFamilies: 135,
+  processesOnEngine: 129,
   /** The `Simd*` samplers; neither `ComplexDistribution` nor `doctest_seals.rs`'s `Mine` is one. */
   distributions: 35,
   /** 15 bivariate + 6 multivariate `BivariateExt` / `MultivariateExt` implementors. */
@@ -27,7 +27,7 @@ export const FACTS = {
   /** `impl Calibrator for` in stochastic-rs-quant. */
   calibrators: 16,
   /** `public/python-parity.json` count minus the four `ai`-feature registrations. */
-  pythonEntries: 307,
+  pythonEntries: 308,
   /** `#[test]` functions across the workspace, rounded down. */
   testsFloor: 3000,
 } as const;

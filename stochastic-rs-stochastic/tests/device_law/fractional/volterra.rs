@@ -3,6 +3,7 @@ use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_distributions::special::gamma;
 use stochastic_rs_stochastic::euler::EulerBackend;
+use stochastic_rs_stochastic::rough::LiftedHeston;
 use stochastic_rs_stochastic::rough::kernel::RlKernel;
 use stochastic_rs_stochastic::rough::rl_bs::RlBlackScholes;
 use stochastic_rs_stochastic::rough::rl_fbm::RlFbm;
@@ -499,4 +500,73 @@ fn a_longer_polynomial_keeps_the_process_on_the_host() {
     )
   };
   assert_eq!(build().on::<Device>().sample_par(8), build().sample_par(8));
+}
+
+fn lifted_heston(nu: f32) -> LiftedHeston<f32, Deterministic> {
+  LiftedHeston::new(
+    0.12,
+    100.0,
+    0.025,
+    1.8,
+    0.065,
+    nu,
+    -0.75,
+    0.08,
+    65,
+    Some(0.75),
+    20,
+    2.5,
+    Deterministic::new(73),
+  )
+}
+
+#[test]
+fn lifted_heston_matches_the_signed_variance_and_spot_law() {
+  use super::super::common::means_agree_values;
+
+  let build = || lifted_heston(0.25);
+  let device = build().on::<Device>();
+  assert!(device.device_ready());
+  let paths = device.try_sample_par(5 * M).unwrap();
+  let host = build().sample_par(5 * M);
+  assert_eq!(paths.len(), host.len());
+  assert!(paths.iter().all(|[s, v]| s[0] == 100.0 && v[0] == 0.025));
+  assert!(paths.iter().any(|[_, v]| v.iter().any(|&x| x < 0.0)));
+  let moments = |paths: &[[Array1<f32>; 2]]| {
+    let mut values = [(); 5].map(|_| Vec::with_capacity(paths.len()));
+    for [s, v] in paths {
+      let x = (f64::from(s[64]) / 100.0).ln();
+      let y = f64::from(v[64]) - 0.05;
+      for (slot, value) in values.iter_mut().zip([x, y, x * x, y * y, x * y]) {
+        slot.push(value);
+      }
+    }
+    values
+  };
+  for ((a, b), what) in moments(&host).iter().zip(moments(&paths)).zip([
+    "log spot",
+    "variance",
+    "log spot squared",
+    "variance squared",
+    "cross moment",
+  ]) {
+    means_agree_values(a, &b, what);
+  }
+}
+
+#[test]
+fn lifted_heston_keeps_the_input_curve_and_global_path_number() {
+  let [_, expected] = lifted_heston(0.0).sample();
+  let [_, actual] = lifted_heston(0.0).on::<Device>().try_sample().unwrap();
+  for (x, y) in actual.iter().zip(&expected) {
+    assert!((x - y).abs() < 8.0 * f32::EPSILON, "variance {x} vs {y}");
+  }
+  let paths = lifted_heston(0.25)
+    .on::<Device>()
+    .try_sample_par(35)
+    .unwrap();
+  let budget = 7 * 2 * 65 * size_of::<f32>();
+  let model = lifted_heston(0.25).with_backend(Device::default().with_batch_budget(budget));
+  assert_eq!(paths, model.try_sample_par(35).unwrap());
+  assert_ne!(paths, model.try_sample_par(35).unwrap());
 }

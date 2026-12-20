@@ -5,6 +5,7 @@ use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use stochastic_rs::simd_rng::Unseeded;
+use stochastic_rs::stochastic::rough::LiftedHeston;
 use stochastic_rs::stochastic::rough::rl_bs::RlBlackScholes;
 use stochastic_rs::stochastic::rough::rl_fbm::RlFbm;
 use stochastic_rs::stochastic::rough::rl_fou::RlFou;
@@ -62,6 +63,19 @@ fn bench_rl_fou_and_bs(c: &mut Criterion) {
     let p = RlBlackScholes::new(0.3_f64, 100.0, 0.05, 0.2, n, Some(0.5), None, Unseeded);
     b.iter(|| black_box(p.sample()));
   });
+}
+
+fn bench_lifted_heston(c: &mut Criterion) {
+  let mut group = c.benchmark_group("LiftedHeston");
+  for factors in [4, 20, 64] {
+    let model = LiftedHeston::new(
+      0.1_f64, 100.0, 0.04, 1.0, 0.04, 0.15, -0.7, 0.0, 252, None, factors, 2.5, Unseeded,
+    );
+    group.bench_function(BenchmarkId::from_parameter(factors), |b| {
+      b.iter(|| black_box(model.sample()));
+    });
+  }
+  group.finish();
 }
 
 fn bench_rl_heston(c: &mut Criterion) {
@@ -153,6 +167,7 @@ criterion_group!(
   bench_rl_fbm_by_size,
   bench_rl_fbm_by_hurst,
   bench_rl_fou_and_bs,
+  bench_lifted_heston,
   bench_rl_heston,
   bench_rl_fbm_throughput,
   bench_rl_heston_throughput
