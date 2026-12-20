@@ -86,10 +86,12 @@ impl fmt::Display for CopulaError {
       CopulaError::InsufficientData { needed, got } => {
         write!(f, "too few observations: {got}, at least {needed} needed")
       }
-      CopulaError::MarginalOutOfRange { row, column, value } => write!(
-        f,
-        "marginal values must lie in [0, 1]: column {column} holds {value:?} at row {row}"
-      ),
+      CopulaError::MarginalOutOfRange { row, column, value } => {
+        if !value.is_nan() {
+          f.write_str("marginal values must lie in [0, 1]: ")?;
+        }
+        write!(f, "column {column} holds {value:?} at row {row}")
+      }
       CopulaError::MarginalOnBoundary { row, column, value } => write!(
         f,
         "pseudo-observations must lie inside (0, 1): column {column} holds {value:?} at row {row}"

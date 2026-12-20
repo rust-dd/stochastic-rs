@@ -170,8 +170,12 @@ fn paired_series_check_the_first_argument_before_the_second() {
 
   let x = array![-4.0, 7.0, f64::NAN];
   for (a, row, column) in [(x.view(), 2, 0), (p.view(), 0, 1)] {
-    let empirical = EmpiricalCopula2D::new(a, v.view());
-    assert_range_error(empirical.unwrap_err(), row, column, f64::NAN);
+    let err = EmpiricalCopula2D::new(a, v.view()).unwrap_err();
+    assert_eq!(
+      err.to_string(),
+      format!("column {column} holds NaN at row {row}")
+    );
+    assert_range_error(err, row, column, f64::NAN);
     let coupled = couple_marginals(a, v.view(), &copula, &Deterministic::new(1));
     assert_range_error(coupled.unwrap_err(), row, column, f64::NAN);
   }
