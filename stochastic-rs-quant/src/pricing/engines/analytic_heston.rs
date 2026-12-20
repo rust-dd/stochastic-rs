@@ -242,8 +242,8 @@ mod tests {
       Maturity::Tau(0.0),
     ));
     assert_eq!(res.npv(), 10.0);
-    let greeks = res.greeks().unwrap().as_array();
-    assert!(greeks.iter().all(|g| g.is_nan()), "{greeks:?}");
+    let greeks = res.greeks().unwrap();
+    assert!(greeks.components().all(|(_, v)| v.is_nan()), "{greeks:?}");
   }
 
   #[test]

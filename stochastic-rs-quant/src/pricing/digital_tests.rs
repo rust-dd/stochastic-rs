@@ -107,8 +107,8 @@ fn digital_greeks_aggregates_match_their_accessors() {
   assert_eq!(g.delta, con.delta(s, k, r, q, tau, ot));
   assert_eq!(g.gamma, con.gamma(s, k, r, q, tau, ot));
   assert_eq!(g.vega, con.vega(s, k, r, q, tau, ot));
-  for (name, value) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
-    let exposed = matches!(*name, "delta" | "gamma" | "vega");
+  for (name, value) in g.components() {
+    let exposed = matches!(name, "delta" | "gamma" | "vega");
     assert_eq!(
       value.is_nan(),
       !exposed,
@@ -119,10 +119,10 @@ fn digital_greeks_aggregates_match_their_accessors() {
   let aon = AssetOrNothingPricer::new(0.25);
   let g = aon.greeks(s, k, r, q, tau, ot);
   assert_eq!(g.delta, aon.delta(s, k, r, q, tau, ot));
-  for (name, value) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
+  for (name, value) in g.components() {
     assert_eq!(
       value.is_nan(),
-      *name != "delta",
+      name != "delta",
       "asset-or-nothing {name} = {value}"
     );
   }

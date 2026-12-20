@@ -13,6 +13,7 @@ use crate::traits::RealExt;
 
 /// Result of a PCA factor decomposition.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PcaResult {
   /// Singular values $\sigma_1 \ge \sigma_2 \ge \ldots$ of the centred matrix.
   pub singular_values: Array1<f64>,

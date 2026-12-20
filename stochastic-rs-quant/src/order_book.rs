@@ -45,6 +45,7 @@ pub struct Order {
 
 /// Executed trade (taker × maker).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Trade {
   /// Aggressing side of the trade.
   pub taker_side: Side,
@@ -69,6 +70,7 @@ pub struct Level {
 
 /// What a limit order did on arrival: its id and the trades it crossed into.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Placement {
   /// Identifier assigned to the incoming order.
   pub order_id: u64,
@@ -78,6 +80,7 @@ pub struct Placement {
 
 /// What a market order did: its id, its trades and the size the book could not fill.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Execution {
   /// Identifier assigned to the incoming order.
   pub order_id: u64,
@@ -89,6 +92,7 @@ pub struct Execution {
 
 /// Both sides of the book, each from its best price outwards.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Depth {
   /// Resting buy orders by price level.
   pub bids: Vec<Level>,

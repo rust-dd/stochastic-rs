@@ -153,6 +153,7 @@ impl<S: SeedExt> ParticleMethod<S> {
 /// The leverage surface and the cloud's spots at each requested maturity, in the given order: the
 /// particles the surface was read off, so the target grid prices without a second simulation.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ParticleCalibration {
   /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,

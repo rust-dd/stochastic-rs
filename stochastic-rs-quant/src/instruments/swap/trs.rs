@@ -58,6 +58,7 @@ pub struct TotalReturnSwap<T: RealExt> {
 
 /// Valuation summary for a TRS.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TrsValuation<T: RealExt> {
   /// PV of the equity total-return leg (positive value to the receiver).
   pub equity_leg_pv: T,

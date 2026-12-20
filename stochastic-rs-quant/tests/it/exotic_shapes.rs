@@ -45,50 +45,46 @@ const R: f64 = 0.05;
 const Q: f64 = 0.02;
 const TAU: f64 = 0.75;
 
-const fn pair(call: f64, put: f64) -> CallPut {
-  CallPut { call, put }
-}
-
-const HESTON_LAMBDA: CallPut = pair(5.081933443026998, 7.706153343407024);
+const HESTON_LAMBDA: CallPut = CallPut::new(5.081933443026998, 7.706153343407024);
 const HESTON_VEGA: f64 = 51.66113364237551;
-const MERTON: CallPut = pair(7.15321711897312, 9.777437019353142);
-const HSCM: CallPut = pair(5.383063358956783, 8.007283259336816);
-const MALLIAVIN: CallPut = pair(5.747134860337733, 8.371354760717765);
-const MALLIAVIN_LOCALIZED: CallPut = pair(6.4057386359588495, 9.029958536338881);
-const KIRK: CallPut = pair(8.547483131757428, 3.6709335716157754);
-const SABR: CallPut = pair(5.633121359954366, 8.257341260334393);
-const SABR_BETA: CallPut = pair(5.529815233702159, 8.154035134082179);
-const BACHELIER: CallPut = pair(5.425620481356887, 8.049840381736892);
-const ASIAN: CallPut = pair(3.153366046571449, 7.259388579304414);
-const QUANTO: CallPut = pair(8.111646452569918, 12.84376640716852);
-const BS2002: CallPut = pair(7.35628449811837, 10.292928328280922);
+const MERTON: CallPut = CallPut::new(7.15321711897312, 9.777437019353142);
+const HSCM: CallPut = CallPut::new(5.383063358956783, 8.007283259336816);
+const MALLIAVIN: CallPut = CallPut::new(5.747134860337733, 8.371354760717765);
+const MALLIAVIN_LOCALIZED: CallPut = CallPut::new(6.4057386359588495, 9.029958536338881);
+const KIRK: CallPut = CallPut::new(8.547483131757428, 3.6709335716157754);
+const SABR: CallPut = CallPut::new(5.633121359954366, 8.257341260334393);
+const SABR_BETA: CallPut = CallPut::new(5.529815233702159, 8.154035134082179);
+const BACHELIER: CallPut = CallPut::new(5.425620481356887, 8.049840381736892);
+const ASIAN: CallPut = CallPut::new(3.153366046571449, 7.259388579304414);
+const QUANTO: CallPut = CallPut::new(8.111646452569918, 12.84376640716852);
+const BS2002: CallPut = CallPut::new(7.35628449811837, 10.292928328280922);
 const LAMBDA_CALL: f64 = 6.625327774385489;
 const LAMBDA_PUT: f64 = -4.987062420615437;
 const BSM: [(BsmCoc, CallPut, CallPut); 5] = [
   (
     BsmCoc::Bsm1973,
-    pair(8.113484530210712, 9.248898390896997),
-    pair(0.0, 5.0),
+    CallPut::new(8.113484530210712, 9.248898390896997),
+    CallPut::new(0.0, 5.0),
   ),
   (
     BsmCoc::Merton1973,
-    pair(7.356284457997674, 9.980504358377694),
-    pair(0.0, 5.0),
+    CallPut::new(7.356284457997674, 9.980504358377694),
+    CallPut::new(0.0, 5.0),
   ),
   (
     BsmCoc::Black1976,
-    pair(6.317127602016328, 11.133099690620426),
-    pair(0.0, 5.0),
+    CallPut::new(6.317127602016328, 11.133099690620426),
+    CallPut::new(0.0, 5.0),
   ),
   (
     BsmCoc::Asay1982,
-    pair(6.317127602016328, 11.133099690620426),
-    pair(0.0, 5.0),
+    CallPut::new(6.317127602016328, 11.133099690620426),
+    CallPut::new(0.0, 5.0),
   ),
   (
     BsmCoc::GarmanKohlhagen1983,
-    pair(7.356284457997674, 9.980504358377694),
-    pair(0.0, 5.0),
+    CallPut::new(7.356284457997674, 9.980504358377694),
+    CallPut::new(0.0, 5.0),
   ),
 ];
 
@@ -107,7 +103,7 @@ fn legs(model: &impl ModelPricer, tau: f64) -> CallPut {
   assert_eq!(model.price_option(S, K, R, Q, tau, OptionType::Call), call);
   let put = model.price_put(S, K, R, Q, tau);
   assert_eq!(model.price_option(S, K, R, Q, tau, OptionType::Put), put);
-  pair(call, put)
+  CallPut::new(call, put)
 }
 
 /// A pinned value went through libm, whose last bits differ between platforms; each leg is held at
@@ -198,19 +194,19 @@ fn a_chain_quote_names_its_option_type() {
 #[test]
 fn one_computation_answers_a_named_pair() {
   let heston = heston();
-  let heston_pair = pair(5.164008255606973, 7.7882281559869995);
+  let heston_pair = CallPut::new(5.164008255606973, 7.7882281559869995);
   let named = heston.price_call_put(S, K, R, Q, TAU);
   assert_eq!(named, legs(&heston, TAU));
   assert_pinned(named, heston_pair, "heston");
   assert_pinned(
     heston.price_call_put(S, K, R, Q, 0.0),
-    pair(0.0, 5.0),
+    CallPut::new(0.0, 5.0),
     "heston at expiry",
   );
-  let CallPut { call, put } = heston
+  let CallPut { call, put, .. } = heston
     .with_vol_risk_premium(0.1)
     .price_call_put(S, K, R, Q, TAU);
-  assert_pinned(pair(call, put), HESTON_LAMBDA, "heston lambda");
+  assert_pinned(CallPut::new(call, put), HESTON_LAMBDA, "heston lambda");
   let vega = heston.initial_variance_vega(S, K, R, Q, TAU);
   assert_pinned_value(vega, HESTON_VEGA, "heston vega");
 
@@ -231,7 +227,7 @@ fn one_computation_answers_a_named_pair() {
   let localized = malliavin.price_call_put_localized(S, K, R, Q, TAU);
   assert_pinned(localized, MALLIAVIN_LOCALIZED, "malliavin localized");
   let expired = malliavin.price_call_put(S, K, R, Q, 0.0);
-  assert_pinned(expired, pair(0.0, 5.0), "malliavin at expiry");
+  assert_pinned(expired, CallPut::new(0.0, 5.0), "malliavin at expiry");
 
   let kirk = KirkSpreadPricer::new(0.30, 0.25, 0.7);
   let named = kirk.spread_call_put(100.0, 90.0, 5.0, 0.05, 0.5);
@@ -266,13 +262,13 @@ fn a_closed_form_prices_each_leg_through_the_trait() {
 #[test]
 fn the_other_carries_and_the_edges_keep_their_values() {
   let at = |model: &dyn ModelPricer, s, k, r, q, tau| {
-    pair(
+    CallPut::new(
       model.price_call(s, k, r, q, tau),
       model.price_put(s, k, r, q, tau),
     )
   };
-  let no_dividend = pair(7.905150880530156, 9.040564741216432);
-  let futures = pair(6.127093624624524, 10.943065713228627);
+  let no_dividend = CallPut::new(7.905150880530156, 9.040564741216432);
+  let futures = CallPut::new(6.127093624624524, 10.943065713228627);
   for (coc, pinned) in [
     (BsmCoc::Bsm1973, no_dividend),
     (BsmCoc::Black1976, futures),
@@ -286,9 +282,9 @@ fn the_other_carries_and_the_edges_keep_their_values() {
   }
   let merton = Merton1976Pricer::new(0.25, 1.0, 0.4, 50, BsmCoc::Merton1973);
   let expired = merton.price_call_put(S, K, R, Q, 0.0);
-  assert_pinned(expired, pair(0.0, 5.0), "merton at expiry");
+  assert_pinned(expired, CallPut::new(0.0, 5.0), "merton at expiry");
   let no_jumps = Merton1976Pricer::new(0.25, 0.0, 0.4, 50, BsmCoc::Merton1973);
-  let black_scholes = pair(7.356284457997674, 9.980504358377694);
+  let black_scholes = CallPut::new(7.356284457997674, 9.980504358377694);
   assert_pinned(
     no_jumps.price_call_put(S, K, R, Q, TAU),
     black_scholes,
@@ -298,7 +294,7 @@ fn the_other_carries_and_the_edges_keep_their_values() {
   let below_zero = at(&BachelierPricer::new(20.0), -5.0, 2.0, R, Q, TAU);
   assert_pinned(
     below_zero,
-    pair(3.7831765246338898, 10.635125058090846),
+    CallPut::new(3.7831765246338898, 10.635125058090846),
     "bachelier",
   );
   let in_the_money = at(
@@ -311,7 +307,7 @@ fn the_other_carries_and_the_edges_keep_their_values() {
   );
   assert_pinned(
     in_the_money,
-    pair(5.286858855569344, 4.361461686435224),
+    CallPut::new(5.286858855569344, 4.361461686435224),
     "bs2002",
   );
   let malliavin = GbmMalliavinPricer::new(0.2, 400, 64, 0.25).with_seed(Deterministic::new(7));
@@ -324,7 +320,7 @@ fn the_other_carries_and_the_edges_keep_their_values() {
   let far_out = hscm.price_call_put(S, 400.0, R, Q, 0.05);
   assert_pinned(
     far_out,
-    pair(3.3428110535475566e-13, 299.10119897564687),
+    CallPut::new(3.3428110535475566e-13, 299.10119897564687),
     "hscm",
   );
 }

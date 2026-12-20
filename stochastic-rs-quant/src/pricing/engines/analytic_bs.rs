@@ -222,7 +222,7 @@ mod tests {
       0.75,
       OptionType::Put,
     );
-    assert_eq!(got.as_array(), want.as_array());
+    assert_eq!(got, want);
   }
 
   /// 2026-01-02 → 2027-01-02 is 365 days, so Act/365F gives τ = 1.0 exactly.
@@ -286,7 +286,7 @@ mod tests {
         res.npv()
       );
       assert!(
-        res.greeks().unwrap().as_array().iter().all(|g| g.is_nan()),
+        res.greeks().unwrap().components().all(|(_, v)| v.is_nan()),
         "handle {missing}: greeks must be all-NaN"
       );
       let d = PricingEngine::<DigitalOption>::calculate(&engine, &digital).npv();
@@ -305,9 +305,9 @@ mod tests {
       for sigma in [-0.2, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
         let engine = AnalyticBsEngine::with_constants(110.0, sigma, 0.05, 0.02);
         let res = engine.calculate(&call);
-        let greeks = res.greeks().unwrap().as_array();
+        let greeks = res.greeks().unwrap();
         assert!(
-          res.npv().is_nan() && greeks.iter().all(|g| g.is_nan()),
+          res.npv().is_nan() && greeks.components().all(|(_, v)| v.is_nan()),
           "{sigma}, {tau}: {} {greeks:?}",
           res.npv()
         );
@@ -328,8 +328,8 @@ mod tests {
       Maturity::Tau(0.0),
     ));
     assert_eq!(res.npv(), 10.0);
-    let greeks = res.greeks().unwrap().as_array();
-    assert!(greeks.iter().all(|g| g.is_nan()), "{greeks:?}");
+    let greeks = res.greeks().unwrap();
+    assert!(greeks.components().all(|(_, v)| v.is_nan()), "{greeks:?}");
     let put = EuropeanOption::new(100.0, OptionType::Put, Maturity::Tau(0.0));
     assert_eq!(engine.calculate(&put).npv(), 0.0);
     let digital =

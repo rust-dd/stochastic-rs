@@ -292,8 +292,8 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
   let strikes = Array1::linspace(80.0, 120.0, 9).to_vec();
   let maturities = vec![0.25, 0.5, 1.0];
   let calls = heston_surface(&strikes, &maturities);
-  let guess = HestonSlvFit {
-    params: HestonSlvParams {
+  let guess = HestonSlvFit::new(
+    HestonSlvParams {
       heston: HestonParams {
         v0: 0.05,
         kappa: 1.5,
@@ -303,10 +303,10 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
       },
       eta: 1.0,
     },
-    leverage: unit_leverage(),
-    r: R,
-    q: Q,
-  };
+    unit_leverage(),
+    R,
+    Q,
+  );
   let options = crate::calibration::CalibrationOptions::default().with_record_history(true);
   let result = HestonSlvCalibrator::new(S, R, Q, strikes, maturities, calls)
     .with_particle_method(method().with_particles(2_000))

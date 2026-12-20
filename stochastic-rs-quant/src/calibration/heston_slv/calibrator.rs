@@ -27,6 +27,7 @@ use crate::traits::ToModel;
 
 /// The calibrated model: the parameters and the leverage that makes them reprice the surface.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HestonSlvFit {
   /// Model parameters associated with this evaluation.
   pub params: HestonSlvParams,
@@ -36,6 +37,19 @@ pub struct HestonSlvFit {
   pub r: f64,
   /// Continuous dividend yield used to construct the forward.
   pub q: f64,
+}
+
+impl HestonSlvFit {
+  /// Combine parameters and a leverage surface with the rates used to build it.
+  /// As a starting point for [`HestonSlvCalibrator`], only `params.heston` seeds the fit.
+  pub fn new(params: HestonSlvParams, leverage: LeverageSurface, r: f64, q: f64) -> Self {
+    Self {
+      params,
+      leverage,
+      r,
+      q,
+    }
+  }
 }
 
 impl ToModel for Calibrated<HestonSlvFit, Option<Calibrated<HestonParams>>> {
@@ -480,12 +494,7 @@ impl<S: SeedExt> Calibrator for HestonSlvCalibrator<S> {
     let (leverage, model) = self.leverage_and_model_prices(&params, &local_vol)?;
     let market = self.calls.iter().copied().collect::<Vec<_>>();
     let leverage_finite = leverage.values().iter().all(|l| l.is_finite());
-    let fit = HestonSlvFit {
-      params,
-      leverage,
-      r: self.r,
-      q: self.q,
-    };
+    let fit = HestonSlvFit::new(params, leverage, self.r, self.q);
     let mut fit = Calibrated::repriced(fit, &market, &model, self.options.loss_metrics, true);
     let stalled = heston_fit.as_ref().filter(|f| !f.converged);
     let inner = stalled.map(|heston| heston.message.as_deref().unwrap_or("not converged"));

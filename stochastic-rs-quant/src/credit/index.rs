@@ -34,6 +34,7 @@ pub struct IndexName {
 
 /// Index valuation from the protection buyer's side.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct IndexValuation {
   /// Present value of the contingent credit protection payments.
   pub protection_leg_npv: f64,

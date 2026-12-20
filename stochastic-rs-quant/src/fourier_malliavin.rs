@@ -228,6 +228,7 @@ pub fn try_optimal_cutting_frequency(
 }
 
 /// Result of [`optimal_cutting_frequency`].
+#[non_exhaustive]
 pub struct OptimalCuttingResult {
   /// Optimal primary cutting frequency *N*.
   pub n_opt: usize,

@@ -306,7 +306,7 @@ pub fn calibrate_svi<T: RealExt>(
   let names = ["a", "b", "rho", "m", "sigma"];
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
   report
-    .fit(params, &result.ws, &model, &LossMetric::ALL, Vec::new())
+    .fit(params, &result.ws, &model, LossMetric::ALL, Vec::new())
     .projected(&names, (&before, &after), &result.ws)
 }
 

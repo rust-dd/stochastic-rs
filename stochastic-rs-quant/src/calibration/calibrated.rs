@@ -237,7 +237,7 @@ impl Default for CalibrationOptions {
       tolerance: None,
       patience: 100,
       record_history: false,
-      loss_metrics: &LossMetric::ALL,
+      loss_metrics: LossMetric::ALL,
       regularization: None,
     }
   }

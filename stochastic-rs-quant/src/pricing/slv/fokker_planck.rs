@@ -216,6 +216,7 @@ impl FokkerPlanckMethod {
 /// The log-spot density at the snapshot maturities, with the mass and variance mean carried there:
 /// the diagnostics the reference judges the scheme by.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FokkerPlanckDensity {
   /// The log-spot nodes.
   pub log_spots: Array1<f64>,
@@ -258,6 +259,7 @@ impl FokkerPlanckDensity {
 /// What the finite-volume calibration produces: the leverage surface on the
 /// log-spot mesh, and the density diagnostics at the snapshot maturities.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FokkerPlanckCalibration {
   /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,

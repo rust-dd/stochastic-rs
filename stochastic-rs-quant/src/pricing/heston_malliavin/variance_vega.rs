@@ -32,6 +32,7 @@ impl HestonInitialVarianceVegaStability {
 
 /// Provenance and stability evidence for the CRN initial-variance derivative.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonInitialVarianceVegaDiagnostics {
   /// Absolute bump requested in [`super::HestonMalliavinConfig`].
   pub requested_bump: f64,

@@ -69,7 +69,7 @@ fn heston() -> HestonPricer {
 }
 
 fn assert_all_nan(greeks: Greeks, what: &str) {
-  for (name, value) in Greeks::COMPONENT_NAMES.iter().zip(greeks.as_array()) {
+  for (name, value) in greeks.components() {
     assert!(value.is_nan(), "{what}: {name} must be NaN, got {value}");
   }
 }
@@ -216,16 +216,16 @@ fn prices_at_zero_maturity_are_intrinsic_and_greeks_are_nan() {
   let heston = heston();
   let k = 100.0;
   for s in SPOTS {
-    let bsm_pair = CallPut {
-      call: bsm.price_call(s, k, R, Q, 0.0),
-      put: bsm.price_put(s, k, R, Q, 0.0),
-    };
+    let bsm_pair = CallPut::new(
+      bsm.price_call(s, k, R, Q, 0.0),
+      bsm.price_put(s, k, R, Q, 0.0),
+    );
     let prices = [
       ("bsm", bsm_pair),
       ("merton", merton.price_call_put(s, k, R, Q, 0.0)),
       ("heston", heston.price_call_put(s, k, R, Q, 0.0)),
     ];
-    for (name, CallPut { call, put }) in prices {
+    for (name, CallPut { call, put, .. }) in prices {
       assert_eq!(call, (s - k).max(0.0), "{name} call at s = {s}");
       assert_eq!(put, (k - s).max(0.0), "{name} put at s = {s}");
     }
@@ -428,7 +428,7 @@ fn an_expired_gap_pays_strictly_past_its_trigger_and_a_supershare_on_its_closed_
 fn heston_answers_nan_before_expiry_and_at_a_nan_tau() {
   let heston = heston();
   for tau in [-1e-9, -1.0, f64::NAN] {
-    let CallPut { call, put } = heston.price_call_put(110.0, 100.0, R, Q, tau);
+    let CallPut { call, put, .. } = heston.price_call_put(110.0, 100.0, R, Q, tau);
     assert!(
       call.is_nan() && put.is_nan(),
       "tau = {tau}: ({call}, {put})"

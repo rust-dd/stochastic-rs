@@ -99,6 +99,7 @@ pub fn max_peak_to_recovery_duration<T: RealExt>(
 
 /// Full drawdown statistics for an equity series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DrawdownStats<T: RealExt> {
   /// Running drawdown series.
   pub series: Array1<T>,

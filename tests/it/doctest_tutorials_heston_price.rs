@@ -20,7 +20,7 @@ fn heston_call_two_ways() {
     sigma: 0.3,
     rho: -0.7,
   });
-  let CallPut { call, put } = model.price_call_put(s, k, r, q, tau);
+  let CallPut { call, put, .. } = model.price_call_put(s, k, r, q, tau);
   let parity = s * (-q * tau).exp() - k * (-r * tau).exp();
   assert!((call - put - parity).abs() < 1e-8);
 

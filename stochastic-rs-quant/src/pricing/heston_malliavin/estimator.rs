@@ -94,6 +94,7 @@ impl<S: SeedExt> HestonMalliavinConfig<S> {
 /// Joint price and state-Greek estimate; each standard error is over the antithetic pairs, which
 /// its `n_samples` counts.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct HestonMalliavinEstimate {
   /// Discounted option value.
   pub price: McEstimate<f64>,
@@ -117,6 +118,7 @@ pub struct HestonMalliavinEstimate {
 
 /// Raw path contribution for diagnostics and later conditional regressions.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonMalliavinPathContribution {
   /// Identifier shared by the two antithetic paths.
   pub antithetic_pair: usize,

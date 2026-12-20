@@ -1,21 +1,14 @@
 // docs: concepts/traits#greeksext-and-the-greeks-aggregator
 //! Backs the `Greeks` field list on the traits-overview concept page; `Greeks` is a plain `f64`
-//! struct (not generic over `T`), verified by constructing it with exactly the 9 named fields.
+//! struct (not generic over `T`), with named fields available to callers.
 
 use stochastic_rs::traits::Greeks;
 
 #[test]
 fn greeks_has_the_nine_documented_fields() {
-  let g = Greeks {
-    delta: 0.5,
-    gamma: 0.1,
-    vega: 0.2,
-    theta: -0.05,
-    rho: 0.3,
-    vanna: 0.4,
-    charm: 0.05,
-    volga: 0.6,
-    veta: -0.02,
-  };
-  assert_eq!(g.as_array().len(), 9);
+  let g = Greeks::new(0.5, 0.1, 0.2, -0.05, 0.3, 0.4, 0.05, 0.6, -0.02);
+  let fields = [
+    g.delta, g.gamma, g.vega, g.theta, g.rho, g.vanna, g.charm, g.volga, g.veta,
+  ];
+  assert!(g.components().map(|(_, v)| v).eq(fields));
 }

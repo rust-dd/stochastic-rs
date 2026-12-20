@@ -26,6 +26,7 @@ pub enum HestonMalliavinSpotProvenance {
 
 /// Joint price, spot delta, and spot gamma estimate without bumped Heston paths.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct HestonMalliavinSpotEstimate {
   /// Discounted option value.
   pub price: McEstimate<f64>,

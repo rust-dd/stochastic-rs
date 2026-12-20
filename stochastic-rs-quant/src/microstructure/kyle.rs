@@ -20,6 +20,7 @@ use crate::traits::RealExt;
 
 /// Equilibrium quantities of a single round of trading.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct KyleEquilibrium<T: RealExt> {
   /// Insider trading intensity $\beta$.
   pub beta: T,

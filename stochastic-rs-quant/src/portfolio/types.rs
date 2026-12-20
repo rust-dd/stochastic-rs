@@ -47,6 +47,7 @@ impl std::str::FromStr for OptimizerMethod {
 
 /// Output of a portfolio optimization run.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct PortfolioResult {
   /// Final portfolio weights.
   pub weights: Vec<f64>,

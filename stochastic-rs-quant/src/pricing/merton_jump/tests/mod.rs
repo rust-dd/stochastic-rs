@@ -1,7 +1,6 @@
 use super::*;
 use crate::OptionType;
 use crate::pricing::bsm::BsmPricer;
-use crate::traits::Greeks;
 
 mod construction;
 mod degenerate;
@@ -114,7 +113,7 @@ fn merton_greeks_match_finite_difference() {
 fn merton_greeks_all_finite() {
   let m = merton(0.5, 0.3, 20);
   let g = m.greeks(S, K, R, Q, TAU, OT);
-  for (name, v) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
+  for (name, v) in g.components() {
     assert!(v.is_finite(), "{name} is not finite: {v}");
   }
   assert!(g.gamma > 0.0, "gamma should be positive: {}", g.gamma);
@@ -131,7 +130,7 @@ fn merton_greeks_all_finite() {
 fn merton_greeks_finite_at_m50() {
   let m = merton(0.5, 0.3, 50);
   let g = m.greeks(S, K, R, Q, TAU, OT);
-  for (name, v) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
+  for (name, v) in g.components() {
     assert!(v.is_finite(), "{name} is not finite at m=50: {v}");
   }
   // The pair must survive `m = 50` as well.
@@ -193,8 +192,8 @@ fn zero_tau_prices_the_payoff_and_no_greek() {
         put: (k - S).max(0.0)
       }
     );
-    let greeks = m.greeks(S, k, R, Q, 0.0, OT).as_array();
-    for (greek, v) in Greeks::COMPONENT_NAMES.iter().zip(greeks) {
+    let greeks = m.greeks(S, k, R, Q, 0.0, OT).components();
+    for (greek, v) in greeks {
       assert!(v.is_nan(), "k = {k}: {greek} must be NaN, got {v}");
     }
   }
@@ -260,14 +259,13 @@ fn merton_pins_the_reference_price_and_greeks() {
     3.6913241421551275,
     -30.536697719973912,
   ];
-  let got = m.greeks(S, K, R, Q, TAU, OT).as_array();
-  for (i, name) in Greeks::COMPONENT_NAMES.iter().enumerate() {
-    let tolerance = if *name == "veta" { 1e-8 } else { TOL };
+  let got = m.greeks(S, K, R, Q, TAU, OT).components();
+  assert_eq!(got.len(), want.len());
+  for ((name, value), expected) in got.zip(want) {
+    let tolerance = if name == "veta" { 1e-8 } else { TOL };
     assert!(
-      (got[i] - want[i]).abs() < tolerance,
-      "{name}: got {}, want {}",
-      got[i],
-      want[i]
+      (value - expected).abs() < tolerance,
+      "{name}: got {value}, want {expected}"
     );
   }
 }

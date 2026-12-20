@@ -17,11 +17,19 @@ pub enum OptionType {
 
 /// A call and a put that one computation yields together.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct CallPut {
   /// Value of the call side at the shared strike and expiry.
   pub call: f64,
   /// Value of the put side at the shared strike and expiry.
   pub put: f64,
+}
+
+impl CallPut {
+  /// Pair the call and put values at one strike and expiry.
+  pub const fn new(call: f64, put: f64) -> Self {
+    Self { call, put }
+  }
 }
 
 /// European or American exercise.
@@ -89,7 +97,7 @@ pub enum LossMetric {
 
 impl LossMetric {
   /// Metrics evaluated when a fit requests the complete set of loss measures.
-  pub const ALL: [Self; 9] = [
+  pub const ALL: &'static [Self] = &[
     Self::Mae,
     Self::Mse,
     Self::Rmse,
@@ -118,6 +126,7 @@ impl LossMetric {
 
 /// Holds calibration loss metrics as a `HashMap<LossMetric, f64>`.
 #[derive(Default, Debug, Clone)]
+#[non_exhaustive]
 pub struct CalibrationLossScore {
   /// Error values keyed by the requested loss measures.
   pub scores: HashMap<LossMetric, f64>,
@@ -126,7 +135,7 @@ pub struct CalibrationLossScore {
 impl CalibrationLossScore {
   /// Compute all loss metrics.
   pub fn compute(market: &[f64], model: &[f64]) -> Self {
-    Self::compute_selected(market, model, &LossMetric::ALL)
+    Self::compute_selected(market, model, LossMetric::ALL)
   }
 
   /// Compute only the selected metrics.

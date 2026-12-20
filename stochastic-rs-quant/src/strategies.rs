@@ -19,11 +19,22 @@ pub struct MarketBar {
 /// What [`Strategy::on_bar`] returns: `target_position` is the signed units to hold after the
 /// bar (the [`Backtest`] trades the difference), and `signal` an optional tag for telemetry.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct StrategyAction {
   /// Desired signed inventory after applying the signal.
   pub target_position: f64,
   /// Trading decision derived from the current observations.
   pub signal: Option<String>,
+}
+
+impl StrategyAction {
+  /// Set the desired position after a bar and an optional signal label.
+  pub const fn new(target_position: f64, signal: Option<String>) -> Self {
+    Self {
+      target_position,
+      signal,
+    }
+  }
 }
 
 /// Trading strategy: it keeps its own state (rolling statistics, prior signals, fitted
@@ -41,6 +52,7 @@ pub trait Strategy {
 /// Result of a [`Backtest`]: `equity` is the running cash plus position × price, and
 /// `positions` the signed position held after each bar.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BacktestResult {
   /// Marked portfolio value after each trading step.
   pub equity: Vec<f64>,

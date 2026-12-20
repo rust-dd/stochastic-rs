@@ -64,6 +64,7 @@ impl Display for VolatilityQuoteKind {
 
 /// Cap / Floor valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CapFloorValuation<T: RealExt> {
   /// Total dirty present value.
   pub npv: T,
@@ -79,6 +80,7 @@ pub struct CapFloorValuation<T: RealExt> {
 
 /// Collar valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CollarValuation<T: RealExt> {
   /// Total net present value (long cap minus long floor, or vice versa).
   pub npv: T,
@@ -90,6 +92,7 @@ pub struct CollarValuation<T: RealExt> {
 
 /// European swaption valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SwaptionValuation<T: RealExt> {
   /// Present value at the valuation date.
   pub npv: T,
@@ -107,11 +110,22 @@ pub struct SwaptionValuation<T: RealExt> {
 
 /// Bermudan swaption valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanSwaptionValuation<T: RealExt> {
   /// Present value at the tree root.
   pub npv: T,
   /// Number of exercise dates considered.
   pub exercise_count: usize,
+}
+
+impl<T: RealExt> BermudanSwaptionValuation<T> {
+  /// Report the root value and number of exercise dates evaluated by the tree.
+  pub const fn new(npv: T, exercise_count: usize) -> Self {
+    Self {
+      npv,
+      exercise_count,
+    }
+  }
 }
 
 /// Exercise schedule for a Bermudan swaption expressed as tree levels.

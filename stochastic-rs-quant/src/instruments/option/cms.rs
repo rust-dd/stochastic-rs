@@ -79,6 +79,7 @@ pub fn hagan_linear_tsr_convexity_adjustment<T: RealExt>(
 
 /// A CMS caplet's or floorlet's value with the rate it is priced on.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CmsValuation<T: RealExt> {
   /// Forward swap rate before the adjustment.
   pub forward_swap_rate: T,

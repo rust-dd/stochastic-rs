@@ -28,6 +28,7 @@ mod pricer_registry;
 mod quadrature_acceptance;
 mod rate_index_axis;
 mod realext_door;
+mod result_construction;
 mod review_pricing_regressions;
 mod rough_heston_mc;
 mod tree_branching;

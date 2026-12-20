@@ -50,6 +50,7 @@ impl SabrSmileQuotes {
 /// The strikes a smile fit solves for: ATM (the forward) and the 25-delta risk-reversal and
 /// butterfly call/put pairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SmileStrikes {
   /// Strike corresponding to the chosen at-the-money convention.
   pub k_atm: f64,
