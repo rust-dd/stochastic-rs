@@ -11,6 +11,8 @@
 //!
 //! Reference: Fukasawa et al. (2019), §§2.2, 3.2, Appendices D, I, arXiv:1905.04852
 
+mod config;
+
 use std::convert::Infallible;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
@@ -68,6 +70,7 @@ pub struct FukasawaFit {
 /// For daily log RV from `m` returns the search spans `0.001 ≤ H ≤ 0.99` and, for `δ ≤ 1`,
 /// `0.1 δ^0.99 ≤ ν ≤ 10 δ^0.001`. For `δ > 1` the two powers exchange places.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Whittle {
   /// Number of intraday observations per day.
   pub m: usize,
@@ -117,7 +120,7 @@ impl Whittle {
     run_estimate(&log_rv, *self)
   }
 
-  /// [`Whittle::new`]'s checks and `psi`'s, which `fit` answers for a struct literal.
+  /// Direct field edits are checked again by `fit`, which returns a typed error.
   fn check_config(&self) -> Result<(), StatsError> {
     let Self { m, delta, psi, .. } = *self;
     let invalid = |name, value, constraint| {
@@ -143,19 +146,9 @@ impl Whittle {
   #[track_caller]
   pub(crate) fn assert_config(&self) {
     let Self { m, delta, psi, .. } = *self;
-    assert!(m >= 1, "m must satisfy `m >= 1`, got m = {m:?}");
-    assert!(
-      delta.is_finite(),
-      "delta must satisfy `delta.is_finite()`, got delta = {delta:?}"
-    );
-    assert!(
-      delta > 0.0,
-      "delta must satisfy `delta > 0.0`, got delta = {delta:?}"
-    );
-    assert!(
-      psi > 0.0 && psi < PI,
-      "psi must satisfy `0.0 < psi < {PI:?}`, got psi = {psi:?}"
-    );
+    config::assert_m(m);
+    config::assert_delta(delta);
+    config::assert_psi(psi);
   }
 }
 

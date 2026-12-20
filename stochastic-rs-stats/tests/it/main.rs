@@ -1,4 +1,5 @@
 mod adf_lag_selection;
+mod configuration;
 mod degenerate_inputs;
 mod engle_granger_coint;
 mod error_type;

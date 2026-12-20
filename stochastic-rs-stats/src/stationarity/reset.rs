@@ -45,6 +45,7 @@ fn f_upper_tail(x: f64, d1: f64, d2: f64) -> f64 {
 
 /// Configuration of the RESET test, which panics unless `max_power >= 2` and `0 < alpha < 1`.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ResetConfig {
   /// Highest power of $\hat y$ added to the augmented regression. Must be
   /// $\ge 2$. Default `3` ($\hat y^2$ and $\hat y^3$).
@@ -59,6 +60,24 @@ impl Default for ResetConfig {
       max_power: 3,
       alpha: 0.05,
     }
+  }
+}
+
+impl ResetConfig {
+  /// Sets the largest fitted-value power in the auxiliary regression. Panics below two.
+  #[must_use]
+  pub fn with_max_power(mut self, max_power: usize) -> Self {
+    assert_max_power(max_power);
+    self.max_power = max_power;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 
@@ -97,11 +116,7 @@ pub fn reset_test(
   x: ArrayView2<f64>,
   cfg: ResetConfig,
 ) -> Result<ResetTest, StatsError> {
-  assert!(
-    cfg.max_power >= 2,
-    "max_power must satisfy `max_power >= 2`, got max_power = {:?}",
-    cfg.max_power
-  );
+  assert_max_power(cfg.max_power);
   assert_alpha(cfg.alpha);
   if x.nrows() != y.len() {
     return Err(StatsError::DimensionMismatch {
@@ -175,6 +190,14 @@ fn standardised(v: &[f64]) -> Vec<f64> {
   } else {
     deviations
   }
+}
+
+fn assert_max_power(max_power: usize) {
+  assert!(
+    max_power >= 2,
+    "max_power must satisfy `max_power >= 2`, got max_power = {:?}",
+    max_power
+  );
 }
 
 #[cfg(test)]

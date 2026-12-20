@@ -14,7 +14,7 @@ impl PyJarqueBera {
   #[pyo3(signature = (sample, alpha=0.05))]
   fn new<'py>(sample: PyReadonlyArray1<'py, f64>, alpha: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let cfg = crate::normality::jarque_bera::JarqueBeraConfig { alpha };
+      let cfg = crate::normality::jarque_bera::JarqueBeraConfig::default().with_alpha(alpha);
       let view = sample.as_array();
       let inner =
         crate::normality::jarque_bera::jarque_bera_test(view, cfg).map_err(stats_error)?;
@@ -59,7 +59,8 @@ impl PyAndersonDarling {
   #[pyo3(signature = (sample, alpha=0.05))]
   fn new<'py>(sample: PyReadonlyArray1<'py, f64>, alpha: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let cfg = crate::normality::anderson_darling::AndersonDarlingConfig { alpha };
+      let cfg =
+        crate::normality::anderson_darling::AndersonDarlingConfig::default().with_alpha(alpha);
       let view = sample.as_array();
       let inner = crate::normality::anderson_darling::anderson_darling_normal_test(view, cfg)
         .map_err(stats_error)?;
@@ -104,11 +105,10 @@ impl PyShapiroFrancia {
     bootstrap_seed: u64,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let cfg = crate::normality::shapiro_francia::ShapiroFranciaConfig {
-        alpha,
-        bootstrap_samples,
-        bootstrap_seed,
-      };
+      let cfg = crate::normality::shapiro_francia::ShapiroFranciaConfig::default()
+        .with_alpha(alpha)
+        .with_bootstrap_samples(bootstrap_samples)
+        .with_bootstrap_seed(bootstrap_seed);
       let view = sample.as_array();
       let inner =
         crate::normality::shapiro_francia::shapiro_francia_test(view, cfg).map_err(stats_error)?;

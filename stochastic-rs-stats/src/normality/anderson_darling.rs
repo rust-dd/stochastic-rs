@@ -21,6 +21,7 @@ use crate::traits::RealExt;
 
 /// Configuration for the Anderson-Darling normality test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AndersonDarlingConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -29,6 +30,16 @@ pub struct AndersonDarlingConfig {
 impl Default for AndersonDarlingConfig {
   fn default() -> Self {
     Self { alpha: 0.05 }
+  }
+}
+
+impl AndersonDarlingConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

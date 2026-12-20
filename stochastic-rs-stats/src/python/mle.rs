@@ -85,12 +85,11 @@ impl PyHestonNMLECEKF {
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       let default_cfg = crate::heston_nmle_cekf::HestonNmleCekfConfig::default();
-      let cfg = crate::heston_nmle_cekf::HestonNmleCekfConfig {
-        r,
-        delta: delta.unwrap_or(default_cfg.delta),
-        max_iters,
-        ..default_cfg
-      };
+      let delta = delta.unwrap_or(default_cfg.delta);
+      let cfg = default_cfg
+        .with_r(r)
+        .with_delta(delta)
+        .with_max_iters(max_iters);
       let arr = s.as_array();
       Ok(Self {
         inner: crate::heston_nmle_cekf::fit_heston_nmle_cekf(arr, cfg).map_err(stats_error)?,

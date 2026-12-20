@@ -26,6 +26,7 @@ use crate::traits::FloatExt;
 
 /// Detrended fluctuation analysis Hurst estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Dfa {
   /// Polynomial detrending order (1 = linear, 2 = quadratic, …).
   pub order: usize,
@@ -64,6 +65,48 @@ impl Dfa {
       order,
       ..Self::default()
     }
+  }
+
+  /// Sets the polynomial degree for detrending within each window.
+  #[must_use]
+  pub fn with_order(mut self, order: usize) -> Self {
+    self.order = order;
+    self
+  }
+
+  /// Sets the smallest window in the log-log regression.
+  #[must_use]
+  pub fn with_min_window(mut self, min_window: usize) -> Self {
+    self.min_window = min_window;
+    self
+  }
+
+  /// Caps the regression window. Pass `None` to choose it from the sample length.
+  #[must_use]
+  pub fn with_max_window(mut self, max_window: Option<usize>) -> Self {
+    self.max_window = max_window;
+    self
+  }
+
+  /// Sets the number of log-spaced window sizes to try.
+  #[must_use]
+  pub fn with_n_windows(mut self, n_windows: usize) -> Self {
+    self.n_windows = n_windows;
+    self
+  }
+
+  /// Sets the fraction shared by adjacent windows, from zero up to but excluding one.
+  #[must_use]
+  pub fn with_overlap_pct(mut self, overlap_pct: f64) -> Self {
+    self.overlap_pct = overlap_pct;
+    self
+  }
+
+  /// Skips cumulative summation when the input is already a walk.
+  #[must_use]
+  pub fn with_assume_integrated(mut self, assume_integrated: bool) -> Self {
+    self.assume_integrated = assume_integrated;
+    self
   }
 }
 

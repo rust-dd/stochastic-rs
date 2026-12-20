@@ -26,10 +26,10 @@ impl PyGarchFit {
     mean: &str,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let kind = match kind.to_ascii_lowercase().as_str() {
-        "garch" => GarchKind::Garch,
-        "gjr" | "gjr-garch" | "gjrgarch" => GarchKind::GjrGarch,
-        "egarch" => GarchKind::Egarch,
+      let spec = match kind.to_ascii_lowercase().as_str() {
+        "garch" => GarchSpec::garch(p, q),
+        "gjr" | "gjr-garch" | "gjrgarch" => GarchSpec::gjr(p, q),
+        "egarch" => GarchSpec::egarch(p, q),
         other => {
           return Err(PyValueError::new_err(format!(
             "kind must be one of garch/gjr/egarch, got '{other}'"
@@ -45,7 +45,7 @@ impl PyGarchFit {
           )));
         }
       };
-      let spec = GarchSpec { kind, p, q, mean };
+      let spec = spec.with_mean(mean);
       Ok(Self {
         inner: crate::garch::fit_garch(returns.as_array(), spec).map_err(stats_error)?,
       })

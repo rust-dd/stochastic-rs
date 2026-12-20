@@ -86,10 +86,7 @@ impl PyPeriodogramFFT {
   #[pyo3(signature = (signal, sampling_rate=1.0))]
   fn new<'py>(signal: PyReadonlyArray1<'py, f64>, sampling_rate: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let cfg = crate::spectral::PeriodogramConfig {
-        sampling_rate,
-        ..crate::spectral::PeriodogramConfig::default()
-      };
+      let cfg = crate::spectral::PeriodogramConfig::default().with_sampling_rate(sampling_rate);
       Ok(Self {
         inner: crate::spectral::periodogram_fft(signal.as_array(), cfg).map_err(stats_error)?,
       })

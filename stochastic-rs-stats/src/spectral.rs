@@ -55,6 +55,7 @@ pub enum SpectrumScaling {
 
 /// Configuration for periodogram estimation.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct PeriodogramConfig {
   /// Sampling frequency in Hz.
   pub sampling_rate: f64,
@@ -80,6 +81,51 @@ impl Default for PeriodogramConfig {
       onesided: true,
       scaling: SpectrumScaling::Density,
     }
+  }
+}
+
+impl PeriodogramConfig {
+  /// Sets the sample rate in hertz. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_sampling_rate(mut self, sampling_rate: f64) -> Self {
+    assert_sampling_rate(sampling_rate);
+    self.sampling_rate = sampling_rate;
+    self
+  }
+
+  /// Sets the FFT length. Pass `None` to pad to the next power of two.
+  #[must_use]
+  pub fn with_nfft(mut self, nfft: Option<usize>) -> Self {
+    self.nfft = nfft;
+    self
+  }
+
+  /// Selects the trend removed before windowing.
+  #[must_use]
+  pub fn with_detrend(mut self, detrend: DetrendMethod) -> Self {
+    self.detrend = detrend;
+    self
+  }
+
+  /// Selects the taper applied before the FFT.
+  #[must_use]
+  pub fn with_window(mut self, window: WindowFunction) -> Self {
+    self.window = window;
+    self
+  }
+
+  /// Folds negative-frequency power onto the positive frequencies when enabled.
+  #[must_use]
+  pub fn with_onesided(mut self, onesided: bool) -> Self {
+    self.onesided = onesided;
+    self
+  }
+
+  /// Selects power per bin or power spectral density.
+  #[must_use]
+  pub fn with_scaling(mut self, scaling: SpectrumScaling) -> Self {
+    self.scaling = scaling;
+    self
   }
 }
 
@@ -115,6 +161,7 @@ pub struct SpectrumPeak {
 
 /// Configuration for FFT-based peak search.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SpectrumSearchConfig {
   /// Periodogram configuration used internally.
   pub periodogram: PeriodogramConfig,
@@ -140,6 +187,51 @@ impl Default for SpectrumSearchConfig {
       min_separation_bins: 2,
       exclude_dc: true,
     }
+  }
+}
+
+impl SpectrumSearchConfig {
+  /// Supplies the FFT, windowing and scaling settings used to find peaks.
+  #[must_use]
+  pub fn with_periodogram(mut self, periodogram: PeriodogramConfig) -> Self {
+    self.periodogram = periodogram;
+    self
+  }
+
+  /// Limits the number of peaks returned. Panics unless `top_k >= 1`.
+  #[must_use]
+  pub fn with_top_k(mut self, top_k: usize) -> Self {
+    assert_top_k(top_k);
+    self.top_k = top_k;
+    self
+  }
+
+  /// Sets the inclusive lower cutoff in hertz. Pass `None` to remove it.
+  #[must_use]
+  pub fn with_min_frequency_hz(mut self, min_frequency_hz: Option<f64>) -> Self {
+    self.min_frequency_hz = min_frequency_hz;
+    self
+  }
+
+  /// Sets the inclusive upper cutoff in hertz. Pass `None` to remove it.
+  #[must_use]
+  pub fn with_max_frequency_hz(mut self, max_frequency_hz: Option<f64>) -> Self {
+    self.max_frequency_hz = max_frequency_hz;
+    self
+  }
+
+  /// Sets the minimum distance between selected peaks in FFT bins.
+  #[must_use]
+  pub fn with_min_separation_bins(mut self, min_separation_bins: usize) -> Self {
+    self.min_separation_bins = min_separation_bins;
+    self
+  }
+
+  /// Skips the zero-frequency bin when selecting peaks if enabled.
+  #[must_use]
+  pub fn with_exclude_dc(mut self, exclude_dc: bool) -> Self {
+    self.exclude_dc = exclude_dc;
+    self
   }
 }
 
@@ -206,11 +298,7 @@ pub fn periodogram_fft(
   signal: ArrayView1<f64>,
   cfg: PeriodogramConfig,
 ) -> Result<PeriodogramResult, StatsError> {
-  assert!(
-    cfg.sampling_rate.is_finite() && cfg.sampling_rate > 0.0,
-    "sampling_rate must satisfy `sampling_rate.is_finite() && sampling_rate > 0.0`, got sampling_rate = {:?}",
-    cfg.sampling_rate
-  );
+  assert_sampling_rate(cfg.sampling_rate);
   let n = signal.len();
   if let Some(nfft) = cfg.nfft {
     assert!(
@@ -277,11 +365,7 @@ pub fn fft_spectrum_search(
   signal: ArrayView1<f64>,
   cfg: SpectrumSearchConfig,
 ) -> Result<Vec<SpectrumPeak>, StatsError> {
-  assert!(
-    cfg.top_k >= 1,
-    "top_k must satisfy `top_k >= 1`, got top_k = {:?}",
-    cfg.top_k
-  );
+  assert_top_k(cfg.top_k);
 
   let pg = periodogram_fft(signal, cfg.periodogram)?;
   let n = pg.spectrum.len();
@@ -371,6 +455,22 @@ pub fn dominant_frequency_fft(
 ) -> Result<Option<SpectrumPeak>, StatsError> {
   cfg.top_k = 1;
   Ok(fft_spectrum_search(signal, cfg)?.into_iter().next())
+}
+
+fn assert_sampling_rate(sampling_rate: f64) {
+  assert!(
+    sampling_rate.is_finite() && sampling_rate > 0.0,
+    "sampling_rate must satisfy `sampling_rate.is_finite() && sampling_rate > 0.0`, got sampling_rate = {:?}",
+    sampling_rate
+  );
+}
+
+fn assert_top_k(top_k: usize) {
+  assert!(
+    top_k >= 1,
+    "top_k must satisfy `top_k >= 1`, got top_k = {:?}",
+    top_k
+  );
 }
 
 #[cfg(test)]

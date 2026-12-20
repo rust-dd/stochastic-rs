@@ -22,6 +22,7 @@ use crate::traits::RealExt;
 
 /// Configuration for the Shapiro-Francia normality test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ShapiroFranciaConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -38,6 +39,31 @@ impl Default for ShapiroFranciaConfig {
       bootstrap_samples: 512,
       bootstrap_seed: 42,
     }
+  }
+}
+
+impl ShapiroFranciaConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  /// Sets the number of bootstrap replications. Panics on zero.
+  #[must_use]
+  pub fn with_bootstrap_samples(mut self, bootstrap_samples: usize) -> Self {
+    crate::input::assert_bootstrap_samples(bootstrap_samples);
+    self.bootstrap_samples = bootstrap_samples;
+    self
+  }
+
+  /// Fixes the pseudo-random stream used for the bootstrap p-value.
+  #[must_use]
+  pub fn with_bootstrap_seed(mut self, bootstrap_seed: u64) -> Self {
+    self.bootstrap_seed = bootstrap_seed;
+    self
   }
 }
 
@@ -106,11 +132,7 @@ pub fn shapiro_francia_test(
   cfg: ShapiroFranciaConfig,
 ) -> Result<ShapiroFranciaTest, StatsError> {
   assert_alpha(cfg.alpha);
-  assert!(
-    cfg.bootstrap_samples >= 1,
-    "bootstrap_samples must satisfy `bootstrap_samples >= 1`, got bootstrap_samples = {:?}",
-    cfg.bootstrap_samples
-  );
+  crate::input::assert_bootstrap_samples(cfg.bootstrap_samples);
   let sample = as_slice_or_copy(sample);
   validate(&sample, 8)?;
 

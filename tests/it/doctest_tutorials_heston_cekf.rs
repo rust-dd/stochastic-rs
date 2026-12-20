@@ -31,11 +31,7 @@ fn heston_from_prices_alone_and_with_the_variance() {
   let [s, v] = heston.sample();
 
   // Prices alone: 12 passes of the filter and the refit by default.
-  let config = HestonNmleCekfConfig {
-    r,
-    delta,
-    ..HestonNmleCekfConfig::default()
-  };
+  let config = HestonNmleCekfConfig::default().with_r(r).with_delta(delta);
   let fit = fit_heston_nmle_cekf(s.view(), config).unwrap();
   // `stopped at the bound of rho` after 12 passes: sigma 1.78 for 0.3, rho -0.9999 for -0.7.
   println!("{} after {}", fit.message, fit.iterations);

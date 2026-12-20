@@ -94,6 +94,7 @@ pub fn pacf<T: FloatExt>(x: ArrayView1<T>, max_lag: usize) -> Result<Array1<T>, 
 
 /// Configuration for [`ljung_box`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct LjungBoxConfig {
   /// Autocorrelation lags in the statistic.
   pub lags: usize,
@@ -110,6 +111,30 @@ impl Default for LjungBoxConfig {
       fit_df: 0,
       alpha: 0.05,
     }
+  }
+}
+
+impl LjungBoxConfig {
+  /// Sets the last autocorrelation lag. The test requires more lags than fitted parameters.
+  #[must_use]
+  pub fn with_lags(mut self, lags: usize) -> Self {
+    self.lags = lags;
+    self
+  }
+
+  /// Subtracts this many fitted degrees of freedom from the lag count.
+  #[must_use]
+  pub fn with_fit_df(mut self, fit_df: usize) -> Self {
+    self.fit_df = fit_df;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

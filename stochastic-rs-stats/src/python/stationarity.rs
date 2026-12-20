@@ -48,12 +48,11 @@ impl PyADFTest {
           }
         },
       };
-      let cfg = crate::stationarity::adf::AdfConfig {
-        trend,
-        lag_selection: sel,
-        max_lags,
-        alpha,
-      };
+      let cfg = crate::stationarity::adf::AdfConfig::default()
+        .with_trend(trend)
+        .with_lag_selection(sel)
+        .with_max_lags(max_lags)
+        .with_alpha(alpha);
       let view = y.as_array();
       Ok(Self {
         inner: crate::stationarity::adf::adf_test(view, cfg).map_err(stats_error)?,
@@ -118,11 +117,10 @@ impl PyKPSSTest {
           )));
         }
       };
-      let cfg = crate::stationarity::kpss::KpssConfig {
-        trend: t,
-        lags,
-        alpha,
-      };
+      let cfg = crate::stationarity::kpss::KpssConfig::default()
+        .with_trend(t)
+        .with_lags(lags)
+        .with_alpha(alpha);
       let view = y.as_array();
       Ok(Self {
         inner: crate::stationarity::kpss::kpss_test(view, cfg).map_err(stats_error)?,
@@ -185,12 +183,11 @@ impl PyPhillipsPerronTest {
           )));
         }
       };
-      let cfg = crate::stationarity::phillips_perron::PhillipsPerronConfig {
-        trend,
-        test_type: tt,
-        lags,
-        alpha,
-      };
+      let cfg = crate::stationarity::phillips_perron::PhillipsPerronConfig::default()
+        .with_trend(trend)
+        .with_test_type(tt)
+        .with_lags(lags)
+        .with_alpha(alpha);
       Ok(Self {
         inner: crate::stationarity::phillips_perron::phillips_perron_test(y.as_array(), cfg)
           .map_err(stats_error)?,
@@ -256,12 +253,11 @@ impl PyERSTest {
           }
         },
       };
-      let cfg = crate::stationarity::ers_dfgls::ErsConfig {
-        trend: tr,
-        lag_selection: sel,
-        max_lags,
-        alpha,
-      };
+      let cfg = crate::stationarity::ers_dfgls::ErsConfig::default()
+        .with_trend(tr)
+        .with_lag_selection(sel)
+        .with_max_lags(max_lags)
+        .with_alpha(alpha);
       Ok(Self {
         inner: crate::stationarity::ers_dfgls::ers_dfgls_test(y.as_array(), cfg)
           .map_err(stats_error)?,
@@ -319,13 +315,12 @@ impl PyLeybourneMcCabeTest {
           )));
         }
       };
-      let cfg = crate::stationarity::leybourne_mccabe::LeybourneMcCabeConfig {
-        trend: tr,
-        ar_lags,
-        bootstrap_samples,
-        bootstrap_seed,
-        alpha,
-      };
+      let cfg = crate::stationarity::leybourne_mccabe::LeybourneMcCabeConfig::default()
+        .with_trend(tr)
+        .with_ar_lags(ar_lags)
+        .with_bootstrap_samples(bootstrap_samples)
+        .with_bootstrap_seed(bootstrap_seed)
+        .with_alpha(alpha);
       Ok(Self {
         inner: crate::stationarity::leybourne_mccabe::leybourne_mccabe_test(y.as_array(), cfg)
           .map_err(stats_error)?,

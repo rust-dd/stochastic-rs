@@ -56,10 +56,7 @@ fn rescaled_range_within_tolerance_on_fbm() {
 
 #[test]
 fn dfa_within_tolerance_on_fbm() {
-  let est = Dfa {
-    assume_integrated: true,
-    ..Default::default()
-  };
+  let est = Dfa::default().with_assume_integrated(true);
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);
@@ -98,7 +95,7 @@ fn wavelet_within_tolerance_on_fbm() {
 
 #[test]
 fn higuchi_via_hurst_trait_within_tolerance_on_fbm() {
-  let est = Higuchi { kmax: 32 };
+  let est = Higuchi::new(32);
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);
@@ -111,7 +108,7 @@ fn higuchi_via_hurst_trait_within_tolerance_on_fbm() {
 
 #[test]
 fn variogram_via_hurst_trait_within_tolerance_on_fbm() {
-  let est = Variogram { p: 2.0 };
+  let est = Variogram::new(2.0);
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);
@@ -124,9 +121,7 @@ fn variogram_via_hurst_trait_within_tolerance_on_fbm() {
 
 #[test]
 fn variations_central_diff_within_tolerance_on_fbm() {
-  let est = Variations {
-    kind: VariationKind::CentralDiff,
-  };
+  let est = Variations::new(VariationKind::CentralDiff);
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);
@@ -139,9 +134,7 @@ fn variations_central_diff_within_tolerance_on_fbm() {
 
 #[test]
 fn variations_daubechies_within_tolerance_on_fbm() {
-  let est = Variations {
-    kind: VariationKind::Daubechies,
-  };
+  let est = Variations::new(VariationKind::Daubechies);
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);
@@ -154,9 +147,7 @@ fn variations_daubechies_within_tolerance_on_fbm() {
 
 #[test]
 fn variations_power_variation_within_tolerance_on_fbm() {
-  let est = Variations {
-    kind: VariationKind::PowerVariation { k: 2, p: 2.0 },
-  };
+  let est = Variations::new(VariationKind::PowerVariation { k: 2, p: 2.0 });
   for &h in &H_VALUES {
     let paths = fbm_paths(h);
     let h_est = mean_h_over_paths(&est, &paths);

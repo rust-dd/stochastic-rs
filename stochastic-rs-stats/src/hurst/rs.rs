@@ -33,6 +33,7 @@ use crate::traits::FloatExt;
 
 /// Rescaled-range Hurst estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RescaledRange {
   /// Apply the Anis-Lloyd (1976) bias correction.
   pub anis_lloyd: bool,
@@ -64,6 +65,41 @@ impl RescaledRange {
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Applies the Anis–Lloyd finite-sample correction to the rescaled range.
+  #[must_use]
+  pub fn with_anis_lloyd(mut self, anis_lloyd: bool) -> Self {
+    self.anis_lloyd = anis_lloyd;
+    self
+  }
+
+  /// Differences a walk before estimation. Use `false` for stationary increments.
+  #[must_use]
+  pub fn with_take_differences(mut self, take_differences: bool) -> Self {
+    self.take_differences = take_differences;
+    self
+  }
+
+  /// Sets the smallest window in the log-log regression.
+  #[must_use]
+  pub fn with_min_window(mut self, min_window: usize) -> Self {
+    self.min_window = min_window;
+    self
+  }
+
+  /// Caps the regression window. Pass `None` to choose it from the sample length.
+  #[must_use]
+  pub fn with_max_window(mut self, max_window: Option<usize>) -> Self {
+    self.max_window = max_window;
+    self
+  }
+
+  /// Sets the number of log-spaced window sizes to try.
+  #[must_use]
+  pub fn with_n_windows(mut self, n_windows: usize) -> Self {
+    self.n_windows = n_windows;
+    self
   }
 }
 

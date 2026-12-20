@@ -15,10 +15,7 @@ fn rescaled_range_recovers_true_h_from_fgn_increments() {
 
   // `path` is already the stationary fGn increment series, so disable the
   // estimator's default first-differencing (meant for an fBM-like walk).
-  let estimator = RescaledRange {
-    take_differences: false,
-    ..RescaledRange::default()
-  };
+  let estimator = RescaledRange::default().with_take_differences(false);
   let res = estimator.estimate(path.view()).unwrap();
   assert!(
     (res.hurst - true_h).abs() < 0.1,

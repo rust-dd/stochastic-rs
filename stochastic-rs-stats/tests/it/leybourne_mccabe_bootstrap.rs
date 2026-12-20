@@ -33,16 +33,14 @@ fn cases() -> impl Iterator<Item = Case> {
       .map(|(s, p)| (s.parse().unwrap(), p.parse().unwrap()));
     Case {
       label: fields[0],
-      cfg: LeybourneMcCabeConfig {
-        trend: if trend == "trend" {
+      cfg: LeybourneMcCabeConfig::default()
+        .with_trend(if trend == "trend" {
           Trend::ConstantTrend
         } else {
           Trend::Constant
-        },
-        ar_lags: ar_lags.parse().unwrap(),
-        bootstrap_samples: PATHS,
-        ..LeybourneMcCabeConfig::default()
-      },
+        })
+        .with_ar_lags(ar_lags.parse().unwrap())
+        .with_bootstrap_samples(PATHS),
       answer,
       y: fields[3].split(' ').map(|v| v.parse().unwrap()).collect(),
     }

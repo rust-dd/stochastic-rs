@@ -28,6 +28,7 @@ use crate::stationarity::common::about_mean;
 
 /// Configuration for the Lo-MacKinlay variance-ratio test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct LoMacKinlayConfig {
   /// Aggregation horizon $q \ge 2$. Typical choices: 2, 4, 8, 16.
   pub q: usize,
@@ -45,6 +46,31 @@ impl Default for LoMacKinlayConfig {
       alpha: 0.05,
       input_is_log_prices: true,
     }
+  }
+}
+
+impl LoMacKinlayConfig {
+  /// Sets the aggregation horizon for the variance ratio. Panics unless `q >= 2`.
+  #[must_use]
+  pub fn with_q(mut self, q: usize) -> Self {
+    assert_q(q);
+    self.q = q;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  /// Differences log prices once. Use `false` when supplying returns.
+  #[must_use]
+  pub fn with_input_is_log_prices(mut self, input_is_log_prices: bool) -> Self {
+    self.input_is_log_prices = input_is_log_prices;
+    self
   }
 }
 
@@ -88,7 +114,7 @@ pub fn lo_mackinlay_test(
   series: ArrayView1<f64>,
   cfg: LoMacKinlayConfig,
 ) -> Result<LoMacKinlayTest, StatsError> {
-  assert!(cfg.q >= 2, "q must satisfy `q >= 2`, got q = {:?}", cfg.q);
+  assert_q(cfg.q);
   assert_alpha(cfg.alpha);
   let raw = as_slice_or_copy(series);
   let returns: Vec<f64> = if cfg.input_is_log_prices {
@@ -176,6 +202,10 @@ pub fn lo_mackinlay_test(
     p_value_iid,
     rejects_null_iid: p_value_iid < cfg.alpha,
   })
+}
+
+fn assert_q(q: usize) {
+  assert!(q >= 2, "q must satisfy `q >= 2`, got q = {:?}", q);
 }
 
 #[cfg(test)]

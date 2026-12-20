@@ -18,6 +18,8 @@
 //! Reference: Andrews & Ploberger (1994), Econometrica 62(6), 1383-1414, DOI: 10.2307/2951753
 //! Reference: Hansen (1997), J. Bus. Econ. Stat. 15(1), 60-67, DOI: 10.1080/07350015.1997.10524687
 
+mod config;
+
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -51,6 +53,7 @@ pub enum AndrewsPlobergerStatistic {
 /// Configuration of the Andrews / Andrews–Ploberger test, which panics unless `0 < pi0 < 0.5`,
 /// `0 < alpha < 1` (`alpha >= 0.01` on its table) and `x` has a column.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AndrewsPlobergerConfig {
   /// Aggregation choice.
   pub statistic: AndrewsPlobergerStatistic,
@@ -110,11 +113,7 @@ pub fn andrews_ploberger_test(
   x: ArrayView2<f64>,
   cfg: AndrewsPlobergerConfig,
 ) -> Result<AndrewsPlobergerTest, StatsError> {
-  assert!(
-    cfg.pi0 > 0.0 && cfg.pi0 < 0.5,
-    "pi0 must satisfy `0.0 < pi0 < 0.5`, got pi0 = {:?}",
-    cfg.pi0
-  );
+  config::assert_pi0(cfg.pi0);
   assert_alpha(cfg.alpha);
   let k = x.ncols();
   assert!(

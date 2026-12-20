@@ -81,12 +81,11 @@ fn the_lag_choice_matches_statsmodels() {
     let y = series(kind, seed);
     for (trend, row) in trends.into_iter().zip(lags) {
       for (lag_selection, want) in selections.into_iter().zip(row) {
-        let cfg = AdfConfig {
-          trend,
-          lag_selection,
-          max_lags: Some(16),
-          alpha: 0.05,
-        };
+        let cfg = AdfConfig::default()
+          .with_trend(trend)
+          .with_lag_selection(lag_selection)
+          .with_max_lags(Some(16))
+          .with_alpha(0.05);
         let got = adf_test(ArrayView1::from(&y), cfg).unwrap().used_lags;
         if got != want {
           differ.push(format!(

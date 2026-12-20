@@ -28,6 +28,7 @@ use crate::traits::RealExt;
 /// Configuration of the batch estimator: `r` finite; `delta`, `tol`, `initial_v0`, `initial_p0`
 /// finite, positive; `max_iters > 0`; `q11, q22 >= 0` with `q11 q22 >= q12²`; bounds non-negative.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HestonNmleCekfConfig {
   /// Risk-free rate in the observation equation.
   pub r: f64,
@@ -87,6 +88,107 @@ impl Default for HestonNmleCekfConfig {
       q22: 1.0,
       correction: HestonNmleCekfCorrection::IterateBounds,
     }
+  }
+}
+
+impl HestonNmleCekfConfig {
+  /// Sets the risk-free rate in the observation equation. Panics unless `r` is finite.
+  #[must_use]
+  pub fn with_r(mut self, r: f64) -> Self {
+    assert_finite("r", r);
+    self.r = r;
+    self
+  }
+
+  /// Sets the time step in years. Panics unless `delta` is finite and positive.
+  #[must_use]
+  pub fn with_delta(mut self, delta: f64) -> Self {
+    assert_positive("delta", delta);
+    self.delta = delta;
+    self
+  }
+
+  /// Limits parameter refits. Panics unless `max_iters > 0`.
+  #[must_use]
+  pub fn with_max_iters(mut self, max_iters: usize) -> Self {
+    assert_max_iters(max_iters);
+    self.max_iters = max_iters;
+    self
+  }
+
+  /// Sets the tolerance on the distance left to convergence. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_tol(mut self, tol: f64) -> Self {
+    assert_positive("tol", tol);
+    self.tol = tol;
+    self
+  }
+
+  /// Sets the weight on each refit. Panics unless `0 <= param_damping <= 1`.
+  #[must_use]
+  pub fn with_param_damping(mut self, param_damping: f64) -> Self {
+    assert_param_damping(param_damping);
+    self.param_damping = param_damping;
+    self
+  }
+
+  /// Sets the variance at the start of each pass. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_v0(mut self, initial_v0: f64) -> Self {
+    assert_positive("initial_v0", initial_v0);
+    self.initial_v0 = initial_v0;
+    self
+  }
+
+  /// Sets the initial covariance bound for each pass. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_p0(mut self, initial_p0: f64) -> Self {
+    assert_positive("initial_p0", initial_p0);
+    self.initial_p0 = initial_p0;
+    self
+  }
+
+  /// Sets the first iterate. Panics unless all values are finite, `kappa`, `theta` and
+  /// `sigma` are positive and `|rho| <= 0.9999`.
+  #[must_use]
+  pub fn with_initial_params(mut self, initial_params: HestonNmleCekfParams) -> Self {
+    assert_initial_params(initial_params);
+    self.initial_params = initial_params;
+    self
+  }
+
+  /// Sets the first noise variance. Panics unless finite and nonnegative.
+  #[must_use]
+  pub fn with_q11(mut self, q11: f64) -> Self {
+    assert_nonnegative("q11", q11);
+    self.q11 = q11;
+    self
+  }
+
+  /// Sets the noise cross term. Panics unless finite. The filter checks the determinant.
+  #[must_use]
+  pub fn with_q12(mut self, q12: f64) -> Self {
+    assert_finite("q12", q12);
+    self.q12 = q12;
+    self
+  }
+
+  /// Sets the second noise variance. Panics unless finite and nonnegative.
+  #[must_use]
+  pub fn with_q22(mut self, q22: f64) -> Self {
+    assert_nonnegative("q22", q22);
+    self.q22 = q22;
+    self
+  }
+
+  /// Selects the batch correction. Panics on non-finite or negative prior bounds.
+  #[must_use]
+  pub fn with_correction(mut self, correction: HestonNmleCekfCorrection) -> Self {
+    if let HestonNmleCekfCorrection::PriorBounds(bounds) = correction {
+      bounds.assert_valid();
+    }
+    self.correction = correction;
+    self
   }
 }
 
@@ -281,21 +383,38 @@ fn blend_params(
 fn validate_batch_config(config: &HestonNmleCekfConfig) {
   assert_finite("r", config.r);
   assert_positive("delta", config.delta);
-  assert!(
-    config.max_iters > 0,
-    "max_iters must satisfy `max_iters > 0`, got max_iters = {:?}",
-    config.max_iters
-  );
+  assert_max_iters(config.max_iters);
   assert_positive("tol", config.tol);
-  assert_finite("param_damping", config.param_damping);
-  assert!(
-    (0.0..=1.0).contains(&config.param_damping),
-    "param_damping must satisfy `0.0 <= param_damping <= 1.0`, got param_damping = {:?}",
-    config.param_damping
-  );
+  assert_param_damping(config.param_damping);
   assert_positive("initial_v0", config.initial_v0);
   assert_positive("initial_p0", config.initial_p0);
   let initial = config.initial_params;
+  assert_initial_params(initial);
+  assert_noise(config.q11, config.q12, config.q22);
+  if let HestonNmleCekfCorrection::PriorBounds(bounds) = config.correction {
+    bounds.assert_valid();
+    validate_parameters(initial, &filter_config(initial, config));
+  }
+}
+
+fn assert_max_iters(max_iters: usize) {
+  assert!(
+    max_iters > 0,
+    "max_iters must satisfy `max_iters > 0`, got max_iters = {:?}",
+    max_iters
+  );
+}
+
+fn assert_param_damping(param_damping: f64) {
+  assert_finite("param_damping", param_damping);
+  assert!(
+    (0.0..=1.0).contains(&param_damping),
+    "param_damping must satisfy `0.0 <= param_damping <= 1.0`, got param_damping = {:?}",
+    param_damping
+  );
+}
+
+fn assert_initial_params(initial: HestonNmleCekfParams) {
   assert_positive("initial_params.kappa", initial.kappa);
   assert_positive("initial_params.theta", initial.theta);
   assert_positive("initial_params.sigma", initial.sigma);
@@ -305,11 +424,4 @@ fn validate_batch_config(config: &HestonNmleCekfConfig) {
     "initial_params.rho must satisfy `-{BATCH_RHO_MAX:?} <= initial_params.rho <= {BATCH_RHO_MAX:?}`, got initial_params.rho = {:?}",
     initial.rho
   );
-  assert_noise(config.q11, config.q12, config.q22);
-  if let HestonNmleCekfCorrection::PriorBounds(bounds) = config.correction {
-    assert_nonnegative("max_abs_state_transition", bounds.max_abs_state_transition);
-    assert_nonnegative("max_abs_kappa_theta", bounds.max_abs_kappa_theta);
-    assert_nonnegative("max_abs_sigma", bounds.max_abs_sigma);
-    validate_parameters(initial, &filter_config(initial, config));
-  }
 }

@@ -38,10 +38,7 @@ fn the_normality_tests_answer_one_way_at_every_power_of_two() {
     )
   });
   assert_no_bit_moves(&sample, "Shapiro–Francia", |x| {
-    let cfg = ShapiroFranciaConfig {
-      bootstrap_samples: 99,
-      ..ShapiroFranciaConfig::default()
-    };
+    let cfg = ShapiroFranciaConfig::default().with_bootstrap_samples(99);
     format!("{:?}", shapiro_francia_test(x.view(), cfg))
   });
 }
@@ -70,10 +67,7 @@ fn lo_mackinlay_answers_one_way_at_every_power_of_two() {
   let returns = normals(13, 800, 0.01);
   for input_is_log_prices in [false, true] {
     assert_no_bit_moves(&returns, "Lo–MacKinlay", |x| {
-      let cfg = LoMacKinlayConfig {
-        input_is_log_prices,
-        ..LoMacKinlayConfig::default()
-      };
+      let cfg = LoMacKinlayConfig::default().with_input_is_log_prices(input_is_log_prices);
       format!("{:?}", lo_mackinlay_test(x.view(), cfg))
     });
   }
@@ -214,10 +208,7 @@ fn the_location_free_tests_read_neighbouring_doubles_as_their_integers() {
   let n = 256;
   let bound = (n * n) as f64 * f64::EPSILON * 20.0;
   let answers = |x: &Array1<f64>, ulp: f64| {
-    let cfg = LoMacKinlayConfig {
-      input_is_log_prices: false,
-      ..LoMacKinlayConfig::default()
-    };
+    let cfg = LoMacKinlayConfig::default().with_input_is_log_prices(false);
     [
       anderson_darling_normal_test(x.view(), AndersonDarlingConfig::default())
         .unwrap()

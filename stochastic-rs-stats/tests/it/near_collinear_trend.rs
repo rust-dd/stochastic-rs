@@ -20,10 +20,7 @@ fn normals() -> Vec<f64> {
 }
 
 fn z_tau(y: &Array1<f64>) -> Result<f64, StatsError> {
-  let cfg = PhillipsPerronConfig {
-    trend: Trend::ConstantTrend,
-    ..PhillipsPerronConfig::default()
-  };
+  let cfg = PhillipsPerronConfig::default().with_trend(Trend::ConstantTrend);
   phillips_perron_test(y.view(), cfg).map(|r| r.statistic)
 }
 

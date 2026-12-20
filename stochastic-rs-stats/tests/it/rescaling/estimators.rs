@@ -168,10 +168,7 @@ fn the_regression_tests_answer_one_way_at_every_power_of_two_of_y_and_of_a_regre
       (design(&x, 1.0), design(&x, power)),
     ] {
       for variant in [CusumVariant::Cusum, CusumVariant::Cusumq] {
-        let cfg = CusumConfig {
-          variant,
-          ..CusumConfig::default()
-        };
+        let cfg = CusumConfig::default().with_variant(variant);
         let (here, there) = (
           cusum_test(at.view(), here_x.view(), cfg).unwrap(),
           cusum_test(twin.view(), there_x.view(), cfg).unwrap(),

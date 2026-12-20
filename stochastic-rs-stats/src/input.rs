@@ -115,3 +115,11 @@ pub(crate) fn assert_alpha(alpha: f64) {
     "alpha must satisfy `0.0 < alpha < 1.0`, got alpha = {alpha:?}"
   );
 }
+
+pub(crate) fn assert_bootstrap_samples(bootstrap_samples: usize) {
+  assert!(
+    bootstrap_samples >= 1,
+    "bootstrap_samples must satisfy `bootstrap_samples >= 1`, got bootstrap_samples = {:?}",
+    bootstrap_samples
+  );
+}
