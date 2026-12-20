@@ -16,6 +16,7 @@ use crate::stationarity::common::about_mean;
 
 /// Configuration for the Jarque-Bera normality test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct JarqueBeraConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -24,6 +25,16 @@ pub struct JarqueBeraConfig {
 impl Default for JarqueBeraConfig {
   fn default() -> Self {
     Self { alpha: 0.05 }
+  }
+}
+
+impl JarqueBeraConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

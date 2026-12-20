@@ -24,6 +24,7 @@ use crate::input::assert_alpha;
 /// Configuration of the Leybourne–McCabe test, which panics unless `trend != Trend::None`,
 /// `ar_lags >= 1`, `bootstrap_samples >= 1` and `0 < alpha < 1`.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct LeybourneMcCabeConfig {
   /// Null deterministic structure: `Constant` (level) or `ConstantTrend`.
   pub trend: Trend,
@@ -46,6 +47,47 @@ impl Default for LeybourneMcCabeConfig {
       bootstrap_seed: 1234,
       alpha: 0.05,
     }
+  }
+}
+
+impl LeybourneMcCabeConfig {
+  /// Selects a level or a linear trend. Panics on [`Trend::None`].
+  #[must_use]
+  pub fn with_trend(mut self, trend: Trend) -> Self {
+    super::common::assert_trend(trend);
+    self.trend = trend;
+    self
+  }
+
+  /// Sets the order of the prewhitening regression. Panics unless `ar_lags >= 1`.
+  #[must_use]
+  pub fn with_ar_lags(mut self, ar_lags: usize) -> Self {
+    assert_ar_lags(ar_lags);
+    self.ar_lags = ar_lags;
+    self
+  }
+
+  /// Sets the number of bootstrap replications. Panics on zero.
+  #[must_use]
+  pub fn with_bootstrap_samples(mut self, bootstrap_samples: usize) -> Self {
+    crate::input::assert_bootstrap_samples(bootstrap_samples);
+    self.bootstrap_samples = bootstrap_samples;
+    self
+  }
+
+  /// Fixes the pseudo-random stream used for the bootstrap p-value.
+  #[must_use]
+  pub fn with_bootstrap_seed(mut self, bootstrap_seed: u64) -> Self {
+    self.bootstrap_seed = bootstrap_seed;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 
@@ -133,21 +175,9 @@ pub fn leybourne_mccabe_test(
   y: ArrayView1<f64>,
   cfg: LeybourneMcCabeConfig,
 ) -> Result<LeybourneMcCabeTest, StatsError> {
-  assert!(
-    cfg.trend != Trend::None,
-    "trend must satisfy `trend != Trend::None`, got trend = {:?}",
-    cfg.trend
-  );
-  assert!(
-    cfg.ar_lags >= 1,
-    "ar_lags must satisfy `ar_lags >= 1`, got ar_lags = {:?}",
-    cfg.ar_lags
-  );
-  assert!(
-    cfg.bootstrap_samples >= 1,
-    "bootstrap_samples must satisfy `bootstrap_samples >= 1`, got bootstrap_samples = {:?}",
-    cfg.bootstrap_samples
-  );
+  super::common::assert_trend(cfg.trend);
+  assert_ar_lags(cfg.ar_lags);
+  crate::input::assert_bootstrap_samples(cfg.bootstrap_samples);
   assert_alpha(cfg.alpha);
   let needed = 40
     .max(cfg.ar_lags.saturating_add(15))
@@ -188,6 +218,14 @@ pub fn leybourne_mccabe_test(
     rejects_null: p_value < cfg.alpha,
     ar_lags: cfg.ar_lags,
   })
+}
+
+fn assert_ar_lags(ar_lags: usize) {
+  assert!(
+    ar_lags >= 1,
+    "ar_lags must satisfy `ar_lags >= 1`, got ar_lags = {:?}",
+    ar_lags
+  );
 }
 
 #[cfg(test)]

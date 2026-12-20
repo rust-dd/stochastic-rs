@@ -322,6 +322,10 @@ Neither test corrects for parameters fitted from the sample under test. A fitted
 
 ## Common pattern
 
+In Rust, start with a configuration's defaults and chain `with_*` calls. For example, `AdfConfig::default().with_max_lags(Some(12)).with_alpha(0.1)` limits the automatic lag search to 12. Pass `None` to `with_max_lags` to restore the sample-based limit. Fields remain public. Include `..` when matching a configuration.
+
+Choose the GARCH family and lag orders with `GarchSpec::garch(p, q)`, `GarchSpec::gjr(p, q)` or `GarchSpec::egarch(p, q)`. For a CEKF correction with prior bounds, supply the upper limits on `|1 − κΔ|`, `|κθ|` and `|σ|` to `HestonCekfConsistencyBounds::new` in that order. Each bound must be finite and nonnegative.
+
 Every hypothesis test that answers through `HypothesisTest` shares `statistic`, `p_value: Option<f64>`, `critical_values: Option<CriticalValues>` and `rejects_null`; `JohansenTest`, which tests every cointegrating rank, and `LeeMyklandTest`, which tests every return, carry their own fields instead. Estimates keep **estimator-specific** fields, not a uniform `point`/`se` pair. For example:
 
 ```rust

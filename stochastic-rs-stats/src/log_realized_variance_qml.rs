@@ -42,6 +42,7 @@ pub fn log_chi_square_moments(block_degrees_of_freedom: usize) -> LogChiSquareMo
 /// Bounds of the QML search: `min_mu < max_mu` with a finite difference,
 /// `-1 < min_phi < max_phi < 1` and `0 < min_q < max_q < ∞`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceQmlBounds {
   /// Smallest admissible stationary mean log variance.
   pub min_mu: f64,
@@ -70,9 +71,54 @@ impl Default for LogRealizedVarianceQmlBounds {
   }
 }
 
+impl LogRealizedVarianceQmlBounds {
+  /// Sets the lower search bound on the stationary mean log variance.
+  #[must_use]
+  pub fn with_min_mu(mut self, min_mu: f64) -> Self {
+    self.min_mu = min_mu;
+    self
+  }
+
+  /// Sets the upper search bound on the stationary mean log variance.
+  #[must_use]
+  pub fn with_max_mu(mut self, max_mu: f64) -> Self {
+    self.max_mu = max_mu;
+    self
+  }
+
+  /// Sets the lower search bound on the stationary AR coefficient.
+  #[must_use]
+  pub fn with_min_phi(mut self, min_phi: f64) -> Self {
+    self.min_phi = min_phi;
+    self
+  }
+
+  /// Sets the upper search bound on the stationary AR coefficient.
+  #[must_use]
+  pub fn with_max_phi(mut self, max_phi: f64) -> Self {
+    self.max_phi = max_phi;
+    self
+  }
+
+  /// Sets the lower search bound on the latent innovation variance.
+  #[must_use]
+  pub fn with_min_q(mut self, min_q: f64) -> Self {
+    self.min_q = min_q;
+    self
+  }
+
+  /// Sets the upper search bound on the latent innovation variance.
+  #[must_use]
+  pub fn with_max_q(mut self, max_q: f64) -> Self {
+    self.max_q = max_q;
+    self
+  }
+}
+
 /// Fit controls and parameter bounds: `block_degrees_of_freedom > 0`, `minimum_observations >= 4`
 /// and `max_iterations_per_start > 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceQmlConfig {
   /// Effective chi-square degrees of freedom in each non-overlapping RV block.
   pub block_degrees_of_freedom: usize,
@@ -92,6 +138,40 @@ impl Default for LogRealizedVarianceQmlConfig {
       max_iterations_per_start: 1_000,
       bounds: LogRealizedVarianceQmlBounds::default(),
     }
+  }
+}
+
+impl LogRealizedVarianceQmlConfig {
+  /// Sets the degrees of freedom per realized variance block. Panics on zero.
+  #[must_use]
+  pub fn with_block_degrees_of_freedom(mut self, block_degrees_of_freedom: usize) -> Self {
+    math::assert_block_size(block_degrees_of_freedom);
+    self.block_degrees_of_freedom = block_degrees_of_freedom;
+    self
+  }
+
+  /// Sets the minimum block count for a fit. Panics unless at least four.
+  #[must_use]
+  pub fn with_minimum_observations(mut self, minimum_observations: usize) -> Self {
+    math::assert_minimum_observations(minimum_observations);
+    self.minimum_observations = minimum_observations;
+    self
+  }
+
+  /// Limits each simplex run separately. Panics on zero.
+  #[must_use]
+  pub fn with_max_iterations_per_start(mut self, max_iterations_per_start: usize) -> Self {
+    math::assert_max_iterations_per_start(max_iterations_per_start);
+    self.max_iterations_per_start = max_iterations_per_start;
+    self
+  }
+
+  /// Panics if the supplied intervals violate [`LogRealizedVarianceQmlBounds`].
+  #[must_use]
+  pub fn with_bounds(mut self, bounds: LogRealizedVarianceQmlBounds) -> Self {
+    math::validate_bounds(bounds);
+    self.bounds = bounds;
+    self
   }
 }
 

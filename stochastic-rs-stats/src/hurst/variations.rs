@@ -49,6 +49,7 @@ pub enum VariationKind {
 /// Variations-ratio Hurst estimator, in the three flavours of [`VariationKind`]; it allocates
 /// nothing beyond the filter buffer.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Variations {
   /// Variation statistic used to estimate roughness.
   pub kind: VariationKind,
@@ -67,6 +68,13 @@ impl Variations {
   #[must_use]
   pub fn new(kind: VariationKind) -> Self {
     Self { kind }
+  }
+
+  /// Selects the difference filter or power variation used at the two resolutions.
+  #[must_use]
+  pub fn with_kind(mut self, kind: VariationKind) -> Self {
+    self.kind = kind;
+    self
   }
 }
 

@@ -32,8 +32,7 @@ pub enum StatsError {
   },
   /// The data carry nothing the method can use: a constant series, zero variance, no valid scales.
   DegenerateData(&'static str),
-  /// A configuration value outside its range, for estimators built by struct literal and checked
-  /// at `estimate`.
+  /// A configuration value outside its range when the estimator checks its inputs.
   InvalidParameter {
     /// Parameter that failed validation.
     name: &'static str,

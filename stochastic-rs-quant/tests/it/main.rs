@@ -4,6 +4,7 @@ mod brent_zero;
 mod calibration_errors;
 mod calibration_layout;
 mod calibration_regularization;
+mod config_construction;
 mod cumulant_table;
 mod curve_building;
 mod curve_interpolation;

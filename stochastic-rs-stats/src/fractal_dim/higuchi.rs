@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 
 /// Higuchi fractal-dimension estimator.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Higuchi {
   /// Maximum `k` in the Higuchi curve-length method.
   pub kmax: usize,
@@ -39,6 +40,13 @@ impl Higuchi {
   #[must_use]
   pub fn new(kmax: usize) -> Self {
     Self { kmax }
+  }
+
+  /// Sets the longest curve-length lag. The estimate requires at least two scales.
+  #[must_use]
+  pub fn with_kmax(mut self, kmax: usize) -> Self {
+    self.kmax = kmax;
+    self
   }
 }
 

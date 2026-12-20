@@ -40,11 +40,7 @@ fn assert_set_trains(
   }
   assert!(surfaces.iter().all(|v| v.is_finite() && *v > 0.0));
 
-  let cfg = TrainConfig {
-    epochs: 10,
-    batch_size: 64,
-    ..TrainConfig::default()
-  };
+  let cfg = TrainConfig::default().with_epochs(10).with_batch_size(64);
   let head = s![..2_000, ..];
   let report = train(
     &params.slice(head).to_owned(),

@@ -1,6 +1,7 @@
 //! Inputs and outputs of the momentum signals, weighting schemes and portfolio engine.
 
 use crate::error::QuantError;
+use crate::error::check_finite;
 
 /// Generic model output contract for momentum and portfolio construction.
 pub trait ModelEstimate {
@@ -192,6 +193,7 @@ pub struct DecileBucket {
 
 /// Build-time options for momentum portfolio construction.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MomentumBuildConfig {
   /// Number of long names.
   pub long_n: usize,
@@ -211,5 +213,38 @@ impl Default for MomentumBuildConfig {
       weighting: WeightScheme::Equal,
       target_return: None,
     }
+  }
+}
+
+impl MomentumBuildConfig {
+  /// Choose how many of the highest ranked assets to buy.
+  #[must_use]
+  pub fn with_long_n(mut self, long_n: usize) -> Self {
+    self.long_n = long_n;
+    self
+  }
+
+  /// Choose how many of the lowest ranked assets to short. Zero disables the short basket.
+  #[must_use]
+  pub fn with_short_n(mut self, short_n: usize) -> Self {
+    self.short_n = short_n;
+    self
+  }
+
+  /// Choose how to allocate weights within each basket.
+  #[must_use]
+  pub fn with_weighting(mut self, weighting: WeightScheme) -> Self {
+    self.weighting = weighting;
+    self
+  }
+
+  /// Set the optimizer target or clear it with `None`. Panics on a non-finite return.
+  #[must_use]
+  pub fn with_target_return(mut self, target_return: Option<f64>) -> Self {
+    if let Some(target_return) = target_return {
+      check_finite("target_return", target_return);
+    }
+    self.target_return = target_return;
+    self
   }
 }

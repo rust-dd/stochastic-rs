@@ -25,6 +25,7 @@ use crate::stationarity::common::reject_exact_fit;
 
 /// Configuration for [`engle_granger_test`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct EngleGrangerConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -33,6 +34,16 @@ pub struct EngleGrangerConfig {
 impl Default for EngleGrangerConfig {
   fn default() -> Self {
     Self { alpha: 0.05 }
+  }
+}
+
+impl EngleGrangerConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

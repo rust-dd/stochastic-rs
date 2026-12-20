@@ -58,6 +58,7 @@ pub struct ItoResult {
 /// Applies Itô's lemma to `function` along the SDE `process`, with partial derivatives by central
 /// differences of step `h`; it also simulates the SDE's paths.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct ItoCalculator {
   /// The underlying SDE's drift/diffusion/jump functions being
   /// transformed by Ito's lemma.
@@ -78,6 +79,27 @@ impl ItoCalculator {
       function,
       h,
     }
+  }
+
+  /// Replaces the SDE while keeping the transformation and difference step.
+  #[must_use]
+  pub fn with_process(mut self, process: DiffusionProcessFn) -> Self {
+    self.process = process;
+    self
+  }
+
+  /// Replaces the transformation applied to the process.
+  #[must_use]
+  pub fn with_function(mut self, function: Function2D) -> Self {
+    self.function = function;
+    self
+  }
+
+  /// Sets the central-difference step, unchecked as in [`Self::new`].
+  #[must_use]
+  pub fn with_h(mut self, h: f64) -> Self {
+    self.h = h;
+    self
   }
 
   /// `∂f/∂x` by the central difference `(f(t, x + h) − f(t, x − h)) / 2h`.

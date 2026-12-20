@@ -360,10 +360,7 @@ fn gof(c: &mut Criterion) {
       gof_cramer_von_mises(
         &fitted,
         pairs.view(),
-        GofConfig {
-          replications: 10,
-          alpha: 0.05,
-        },
+        GofConfig::default().with_replications(10).with_alpha(0.05),
         &Deterministic::new(100),
         |c, x| c.fit(x),
       )

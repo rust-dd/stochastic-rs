@@ -366,10 +366,7 @@ pub fn estimators_b() -> Vec<Entry> {
     (
       "fit_heston_nmle_cekf",
       err(|x| {
-        let cfg = HestonNmleCekfConfig {
-          max_iters: 2,
-          ..HestonNmleCekfConfig::default()
-        };
+        let cfg = HestonNmleCekfConfig::default().with_max_iters(2);
         fit_heston_nmle_cekf(prices(x).view(), cfg)
       }),
       None,

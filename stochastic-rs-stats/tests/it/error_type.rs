@@ -1,5 +1,4 @@
-//! Data-dependent failures and unchecked struct-literal fields are `Err`; validated configuration
-//! panics.
+//! Estimators return typed errors for invalid data and unchecked settings. Preconditions panic.
 
 use ndarray::Array1;
 use stochastic_rs_stats::StatsError;
@@ -53,7 +52,7 @@ fn a_short_path_is_insufficient_data() {
 #[test]
 fn a_bad_estimator_configuration_is_invalid_parameter() {
   let x = Array1::<f64>::linspace(0.0, 1.0, 64);
-  let err = FractalDimEstimator::<f64>::estimate(&Higuchi { kmax: 1 }, x.view()).unwrap_err();
+  let err = FractalDimEstimator::<f64>::estimate(&Higuchi::new(1), x.view()).unwrap_err();
   assert!(
     matches!(err, StatsError::InvalidParameter { name: "kmax", .. }),
     "{err}"
@@ -88,10 +87,8 @@ fn a_non_finite_log_return_is_an_invalid_observation() {
 #[test]
 #[should_panic(expected = "delta must satisfy `delta > 0.0`")]
 fn a_bad_filter_configuration_panics() {
-  let cfg = HestonCekfFilterConfig {
-    delta: -1.0,
-    ..HestonCekfFilterConfig::default()
-  };
+  let mut cfg = HestonCekfFilterConfig::default();
+  cfg.delta = -1.0;
   let previous = HestonCekfState {
     variance: 0.04,
     error_covariance_bound: 0.0004,

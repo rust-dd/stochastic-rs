@@ -49,6 +49,7 @@ There is no `StochVolMLP` type. The engine is `StochVolNn`.
 // stochastic-rs-ai/src/volatility/common/spec.rs
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct StochVolModelSpec {
   pub model_id: String,      // "heston", "rbergomi", … — checked on load
   pub hidden_dim: usize,     // uniform width of all 3 hidden layers
@@ -68,6 +69,10 @@ impl StochVolModelSpec {
   pub fn output_dim(&self) -> usize  // strikes.len() * maturities.len()
 }
 ```
+
+Outside the crate, build the spec with `StochVolModelSpec::new(...)?`.
+To change the input dimension, use `spec.with_param_bounds(lower, upper)?`
+so the two vectors are validated together.
 
 The bounds are `f32`, the grid `f64`. The spec carries the grid, so
 `input_dim()` and `output_dim()` are derived and the spec cannot disagree
@@ -273,10 +278,9 @@ must too. The shape (see `heston.rs`'s test module):
    the generated set. Heston's tolerance is `max_diff < 1e-4`.
 
 It catches missing scaler statistics in the metadata, `f32`/`f64` drift,
-and mismatched hyperparameters. `TrainConfig::default()` is
-`test_ratio 0.15, batch_size 32, epochs 200, learning_rate 1e-3,
-random_seed 42, shuffle true` — override `epochs` down for the test
-rather than relying on the default.
+and mismatched hyperparameters. Use
+`TrainConfig::default().with_epochs(10).with_random_seed(42)` for a short,
+reproducible test. The default training run uses 200 epochs.
 
 ## 9. Fit plot (optional, `viz`-gated)
 

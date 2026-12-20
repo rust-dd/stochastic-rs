@@ -130,6 +130,7 @@ impl<T: RealExt> BermudanSwaptionValuation<T> {
 
 /// Exercise schedule for a Bermudan swaption expressed as tree levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ExerciseSchedule {
   /// Sorted, unique tree levels at which the holder may exercise.
   pub levels: Vec<usize>,
@@ -151,6 +152,7 @@ impl ExerciseSchedule {
 
 /// Fixed coupon schedule for a tree-priced swaption expressed as tree levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TreeCouponSchedule<T: RealExt> {
   /// Tree levels at which fixed-leg coupons are paid.
   pub levels: Vec<usize>,

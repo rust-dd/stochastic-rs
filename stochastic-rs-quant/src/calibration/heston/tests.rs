@@ -221,13 +221,13 @@ fn test_heston_calibrate_with_nmle_cekf_seed() {
       .with_method(HestonMleSeedMethod::NmleCekf)
       .with_r(0.01)
       .with_delta(t / (n - 1) as f64)
-      .with_nmle_cekf_config(HestonNmleCekfConfig {
-        max_iters: 6,
-        tol: 1e-5,
-        param_damping: 0.6,
-        initial_v0: v0,
-        ..HestonNmleCekfConfig::default()
-      }),
+      .with_nmle_cekf_config(
+        HestonNmleCekfConfig::default()
+          .with_max_iters(6)
+          .with_tol(1e-5)
+          .with_param_damping(0.6)
+          .with_initial_v0(v0),
+      ),
   );
 
   calibrator.calibrate(None).unwrap();

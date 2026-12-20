@@ -5,6 +5,7 @@ use ndarray::ArrayView2;
 
 /// Optimizer settings and the seeded split between training and validation.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TrainConfig {
   /// Fraction of the observations held out of training.
   pub test_ratio: f32,
@@ -33,6 +34,50 @@ impl Default for TrainConfig {
   }
 }
 
+impl TrainConfig {
+  /// Sets the held-out fraction. Training accepts values in `[0, 1)`.
+  #[must_use]
+  pub fn with_test_ratio(mut self, test_ratio: f32) -> Self {
+    self.test_ratio = test_ratio;
+    self
+  }
+
+  /// Sets the number of examples per update. Training requires a nonzero batch size.
+  #[must_use]
+  pub fn with_batch_size(mut self, batch_size: usize) -> Self {
+    self.batch_size = batch_size;
+    self
+  }
+
+  /// Sets the number of passes over the training data.
+  #[must_use]
+  pub fn with_epochs(mut self, epochs: usize) -> Self {
+    self.epochs = epochs;
+    self
+  }
+
+  /// Sets the optimizer's step scale.
+  #[must_use]
+  pub fn with_learning_rate(mut self, learning_rate: f64) -> Self {
+    self.learning_rate = learning_rate;
+    self
+  }
+
+  /// Seeds the split and the order of the training examples.
+  #[must_use]
+  pub fn with_random_seed(mut self, random_seed: u64) -> Self {
+    self.random_seed = random_seed;
+    self
+  }
+
+  /// Chooses whether to shuffle the training examples between passes.
+  #[must_use]
+  pub fn with_shuffle(mut self, shuffle: bool) -> Self {
+    self.shuffle = shuffle;
+    self
+  }
+}
+
 /// Training and held-out errors after one pass over the training set.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -56,6 +101,7 @@ pub struct TrainReport {
 /// The contract of a surrogate: the parameter box and the strike-maturity grid its output is laid
 /// out on.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct StochVolModelSpec {
   /// Identifier used to associate saved weights with the model specification.
   pub model_id: String,
@@ -81,30 +127,9 @@ impl StochVolModelSpec {
     strikes: Vec<f64>,
     maturities: Vec<f64>,
   ) -> Result<Self> {
-    if param_lb.is_empty() || param_lb.len() != param_ub.len() {
-      bail!("param_lb and param_ub must be non-empty and of equal length");
-    }
-    if hidden_dim == 0 {
-      bail!("hidden_dim must be > 0");
-    }
-    for (i, (lb, ub)) in param_lb.iter().zip(&param_ub).enumerate() {
-      if !lb.is_finite() || !ub.is_finite() {
-        bail!("parameter bounds must be finite");
-      }
-      if ub <= lb {
-        bail!("param_ub[{i}] must be greater than param_lb[{i}]");
-      }
-    }
-    if strikes.is_empty() || strikes.iter().any(|k| !k.is_finite() || *k <= 0.0) {
-      bail!("strikes must be non-empty, finite and positive");
-    }
-    let mut sorted = strikes.clone();
-    sorted.sort_by(f64::total_cmp);
-    check_ascending("strikes", &sorted)?;
-    if maturities.is_empty() || maturities.iter().any(|t| !t.is_finite() || *t <= 0.0) {
-      bail!("maturities must be non-empty, finite and positive");
-    }
-    check_ascending("maturities", &maturities)?;
+    Self::check_inputs(hidden_dim, &param_lb, &param_ub)?;
+    Self::check_strikes(&strikes)?;
+    Self::check_maturities(&maturities)?;
     Ok(Self {
       model_id: model_id.into(),
       hidden_dim,
@@ -113,6 +138,77 @@ impl StochVolModelSpec {
       strikes,
       maturities,
     })
+  }
+
+  /// Changes the identifier used to associate saved weights with this specification.
+  #[must_use]
+  pub fn with_model_id(mut self, model_id: impl Into<String>) -> Self {
+    self.model_id = model_id.into();
+    self
+  }
+
+  /// Sets the hidden layer width. A zero width is an error.
+  pub fn with_hidden_dim(mut self, hidden_dim: usize) -> Result<Self> {
+    Self::check_inputs(hidden_dim, &self.param_lb, &self.param_ub)?;
+    self.hidden_dim = hidden_dim;
+    Ok(self)
+  }
+
+  /// Replaces both sides of the parameter box together, allowing its dimension to change.
+  /// Both vectors must be nonempty and finite, with one lower bound below each upper bound.
+  pub fn with_param_bounds(mut self, param_lb: Vec<f32>, param_ub: Vec<f32>) -> Result<Self> {
+    Self::check_inputs(self.hidden_dim, &param_lb, &param_ub)?;
+    self.param_lb = param_lb;
+    self.param_ub = param_ub;
+    Ok(self)
+  }
+
+  /// Sets distinct, positive, finite strikes in the network's column order.
+  pub fn with_strikes(mut self, strikes: Vec<f64>) -> Result<Self> {
+    Self::check_strikes(&strikes)?;
+    self.strikes = strikes;
+    Ok(self)
+  }
+
+  /// Sets positive, finite maturities in strictly ascending order.
+  pub fn with_maturities(mut self, maturities: Vec<f64>) -> Result<Self> {
+    Self::check_maturities(&maturities)?;
+    self.maturities = maturities;
+    Ok(self)
+  }
+
+  fn check_inputs(hidden_dim: usize, param_lb: &[f32], param_ub: &[f32]) -> Result<()> {
+    if param_lb.is_empty() || param_lb.len() != param_ub.len() {
+      bail!("param_lb and param_ub must be non-empty and of equal length");
+    }
+    if hidden_dim == 0 {
+      bail!("hidden_dim must be > 0");
+    }
+    for (i, (lb, ub)) in param_lb.iter().zip(param_ub).enumerate() {
+      if !lb.is_finite() || !ub.is_finite() {
+        bail!("parameter bounds must be finite");
+      }
+      if ub <= lb {
+        bail!("param_ub[{i}] must be greater than param_lb[{i}]");
+      }
+    }
+    Ok(())
+  }
+
+  fn check_strikes(strikes: &[f64]) -> Result<()> {
+    if strikes.is_empty() || strikes.iter().any(|k| !k.is_finite() || *k <= 0.0) {
+      bail!("strikes must be non-empty, finite and positive");
+    }
+    let mut sorted = strikes.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    check_ascending("strikes", &sorted)
+  }
+
+  fn check_maturities(maturities: &[f64]) -> Result<()> {
+    if maturities.is_empty() || maturities.iter().any(|t| !t.is_finite() || *t <= 0.0) {
+      bail!("maturities must be non-empty, finite and positive");
+    }
+    check_ascending("maturities", maturities)
   }
 
   /// `Err` unless the grid is exactly `strikes` and `maturities`: a wrapper's own constants.

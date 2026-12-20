@@ -51,6 +51,7 @@ pub enum CusumVariant {
 
 /// Configuration for the CUSUM / CUSUMQ test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CusumConfig {
   /// Test variant.
   pub variant: CusumVariant,
@@ -64,6 +65,23 @@ impl Default for CusumConfig {
       variant: CusumVariant::Cusum,
       alpha: 0.05,
     }
+  }
+}
+
+impl CusumConfig {
+  /// Selects cumulative recursive residuals or their squares.
+  #[must_use]
+  pub fn with_variant(mut self, variant: CusumVariant) -> Self {
+    self.variant = variant;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

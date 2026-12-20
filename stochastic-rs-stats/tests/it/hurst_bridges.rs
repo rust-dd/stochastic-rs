@@ -8,10 +8,7 @@ use stochastic_rs_stochastic::noise::fgn::Fgn;
 use stochastic_rs_stochastic::traits::ProcessExt;
 
 fn rescaled_range() -> RescaledRange {
-  RescaledRange {
-    take_differences: false,
-    ..RescaledRange::default()
-  }
+  RescaledRange::default().with_take_differences(false)
 }
 
 #[test]

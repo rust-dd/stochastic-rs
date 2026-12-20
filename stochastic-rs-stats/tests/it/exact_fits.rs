@@ -100,12 +100,10 @@ fn adf_and_df_gls_refuse_an_exact_fit_at_every_scale() {
           .zip(first)
           .filter(|(_, f)| reaches(lag_selection, *f))
         {
-          let cfg = AdfConfig {
-            trend,
-            lag_selection,
-            max_lags: Some(4),
-            ..AdfConfig::default()
-          };
+          let cfg = AdfConfig::default()
+            .with_trend(trend)
+            .with_lag_selection(lag_selection)
+            .with_max_lags(Some(4));
           let got = adf_test(y.view(), cfg).map(|r| r.statistic);
           assert!(
             refused(&got, lag_selection),
@@ -118,12 +116,10 @@ fn adf_and_df_gls_refuse_an_exact_fit_at_every_scale() {
           .zip(&first[3..])
           .filter(|(_, f)| reaches(lag_selection, **f))
         {
-          let cfg = ErsConfig {
-            trend,
-            lag_selection,
-            max_lags: Some(4),
-            ..ErsConfig::default()
-          };
+          let cfg = ErsConfig::default()
+            .with_trend(trend)
+            .with_lag_selection(lag_selection)
+            .with_max_lags(Some(4));
           let got = ers_dfgls_test(y.view(), cfg).map(|r| r.statistic);
           assert!(
             refused(&got, lag_selection),
@@ -165,10 +161,7 @@ fn leybourne_mccabe_refuses_an_exact_ar_fit_at_every_scale() {
     let z = normals(seed, 80);
     Array1::from_iter((0..80).map(|t| size * if t % 2 == 0 { 1.0 } else { -1.0 } + noise * z[t]))
   };
-  let cfg = LeybourneMcCabeConfig {
-    bootstrap_samples: 19,
-    ..LeybourneMcCabeConfig::default()
-  };
+  let cfg = LeybourneMcCabeConfig::default().with_bootstrap_samples(19);
   for (what, y) in [
     ("alternating", alternating(1.0, 0.0, 5)),
     ("alternating + 1e-15 z", alternating(1.0, 1e-15, 5)),
@@ -229,18 +222,14 @@ fn an_exact_fit_on_an_ill_conditioned_design_is_refused_at_every_scale() {
       let y = y.mapv(|v| v * c);
       let lag_selection = LagSelection::Fixed(lag);
       let got = if ers {
-        let cfg = ErsConfig {
-          trend,
-          lag_selection,
-          ..ErsConfig::default()
-        };
+        let cfg = ErsConfig::default()
+          .with_trend(trend)
+          .with_lag_selection(lag_selection);
         ers_dfgls_test(y.view(), cfg).map(|r| r.statistic)
       } else {
-        let cfg = AdfConfig {
-          trend,
-          lag_selection,
-          ..AdfConfig::default()
-        };
+        let cfg = AdfConfig::default()
+          .with_trend(trend)
+          .with_lag_selection(lag_selection);
         adf_test(y.view(), cfg).map(|r| r.statistic)
       };
       assert!(
@@ -262,11 +251,9 @@ fn leybourne_mccabe_keeps_a_persistent_walk_at_ar_lags_four() {
     level += step;
     level
   }));
-  let cfg = LeybourneMcCabeConfig {
-    ar_lags: 4,
-    bootstrap_samples: 19,
-    ..LeybourneMcCabeConfig::default()
-  };
+  let cfg = LeybourneMcCabeConfig::default()
+    .with_ar_lags(4)
+    .with_bootstrap_samples(19);
   let got = leybourne_mccabe_test(y.view(), cfg).map(|r| r.statistic);
   assert!(
     got
@@ -281,12 +268,10 @@ fn leybourne_mccabe_keeps_a_persistent_walk_at_ar_lags_four() {
 fn leybourne_mccabe_refuses_an_exact_ar_fit_of_order_three_at_every_scale() {
   let y = Array1::from_iter((0..100).map(|t| (t * t) as f64));
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let cfg = LeybourneMcCabeConfig {
-      trend,
-      ar_lags: 3,
-      bootstrap_samples: 19,
-      ..LeybourneMcCabeConfig::default()
-    };
+    let cfg = LeybourneMcCabeConfig::default()
+      .with_trend(trend)
+      .with_ar_lags(3)
+      .with_bootstrap_samples(19);
     for c in SCALES {
       let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg).map(|r| r.statistic);
       assert!(
@@ -301,11 +286,9 @@ fn leybourne_mccabe_refuses_an_exact_ar_fit_of_order_three_at_every_scale() {
 #[test]
 fn leybourne_mccabe_with_a_trend_keeps_the_alternating_series_statistic() {
   let y = Array1::from_iter((0..80).map(|t| if t % 2 == 0 { 1.0 } else { -1.0 }));
-  let cfg = LeybourneMcCabeConfig {
-    trend: Trend::ConstantTrend,
-    bootstrap_samples: 19,
-    ..LeybourneMcCabeConfig::default()
-  };
+  let cfg = LeybourneMcCabeConfig::default()
+    .with_trend(Trend::ConstantTrend)
+    .with_bootstrap_samples(19);
   let unit = leybourne_mccabe_test(y.view(), cfg).unwrap().statistic;
   for c in SCALES {
     let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg)

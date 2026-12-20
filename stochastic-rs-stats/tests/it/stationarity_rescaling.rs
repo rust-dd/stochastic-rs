@@ -77,11 +77,9 @@ const FAR_SCALES: [f64; 9] = [
 fn adf_and_df_gls_keep_their_statistic_under_rescaling() {
   for lag_selection in [LagSelection::Aic, LagSelection::Bic, LagSelection::TStat] {
     for trend in [Trend::None, Trend::Constant, Trend::ConstantTrend] {
-      let cfg = AdfConfig {
-        trend,
-        lag_selection,
-        ..AdfConfig::default()
-      };
+      let cfg = AdfConfig::default()
+        .with_trend(trend)
+        .with_lag_selection(lag_selection);
       assert_rescaled(
         &format!("ADF {trend:?} {lag_selection:?}"),
         |y| adf_test(y.view(), cfg).unwrap().statistic,
@@ -89,11 +87,9 @@ fn adf_and_df_gls_keep_their_statistic_under_rescaling() {
       );
     }
     for trend in [Trend::Constant, Trend::ConstantTrend] {
-      let cfg = ErsConfig {
-        trend,
-        lag_selection,
-        ..ErsConfig::default()
-      };
+      let cfg = ErsConfig::default()
+        .with_trend(trend)
+        .with_lag_selection(lag_selection);
       assert_rescaled(
         &format!("ERS {trend:?} {lag_selection:?}"),
         |y| ers_dfgls_test(y.view(), cfg).unwrap().statistic,
@@ -124,10 +120,7 @@ fn engle_granger_keeps_its_statistic_under_rescaling() {
 #[test]
 fn kpss_keeps_its_statistic_under_rescaling() {
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let cfg = KpssConfig {
-      trend,
-      ..KpssConfig::default()
-    };
+    let cfg = KpssConfig::default().with_trend(trend);
     assert_rescaled(
       &format!("KPSS {trend:?}"),
       |y| kpss_test(y.view(), cfg).unwrap().statistic,
@@ -140,11 +133,9 @@ fn kpss_keeps_its_statistic_under_rescaling() {
 fn phillips_perron_keeps_its_statistics_under_rescaling() {
   for trend in [Trend::None, Trend::Constant, Trend::ConstantTrend] {
     for test_type in [PpTestType::Tau, PpTestType::Rho] {
-      let cfg = PhillipsPerronConfig {
-        trend,
-        test_type,
-        ..PhillipsPerronConfig::default()
-      };
+      let cfg = PhillipsPerronConfig::default()
+        .with_trend(trend)
+        .with_test_type(test_type);
       assert_rescaled(
         &format!("PP {test_type:?} {trend:?}"),
         |y| phillips_perron_test(y.view(), cfg).unwrap().statistic,
@@ -159,11 +150,9 @@ fn phillips_perron_keeps_its_statistics_under_rescaling() {
 fn leybourne_mccabe_keeps_its_statistic_and_p_value_under_rescaling() {
   let scales = [1e-300, 1e-160, 1e-5, 1e-6, 1e-7, 1e7, 1e154, 1e300];
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let cfg = LeybourneMcCabeConfig {
-      trend,
-      bootstrap_samples: 99,
-      ..LeybourneMcCabeConfig::default()
-    };
+    let cfg = LeybourneMcCabeConfig::default()
+      .with_trend(trend)
+      .with_bootstrap_samples(99);
     let lm = |y: &Array1<f64>| leybourne_mccabe_test(y.view(), cfg).unwrap();
     assert_rescaled(&format!("LM {trend:?}"), |y| lm(y).statistic, &scales);
     for seed in SEEDS {
@@ -186,10 +175,7 @@ fn kpss_keeps_its_statistic_from_1e_minus_300_to_1e300() {
     1e-300, 1e-200, 1e-162, 1e-160, 1e-156, 1e-150, 1e150, 1e154, 1e200, 1e300,
   ];
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let cfg = KpssConfig {
-      trend,
-      ..KpssConfig::default()
-    };
+    let cfg = KpssConfig::default().with_trend(trend);
     assert_rescaled(
       &format!("KPSS {trend:?}"),
       |y| kpss_test(y.view(), cfg).unwrap().statistic,
@@ -203,14 +189,8 @@ fn kpss_keeps_its_statistic_from_1e_minus_300_to_1e300() {
 fn a_finite_series_near_the_largest_double_is_centred_after_it_is_scaled() {
   let scale = 1e306;
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let pp = PhillipsPerronConfig {
-      trend,
-      ..PhillipsPerronConfig::default()
-    };
-    let kpss = KpssConfig {
-      trend,
-      ..KpssConfig::default()
-    };
+    let pp = PhillipsPerronConfig::default().with_trend(trend);
+    let kpss = KpssConfig::default().with_trend(trend);
     let shifted = |f: &dyn Fn(&Array1<f64>) -> f64| {
       let unit = f(&series(7).mapv(|v| v + 5.0));
       let big = f(&series(7).mapv(|v| (v + 5.0) * scale));
@@ -237,10 +217,7 @@ fn a_flat_or_linear_lagged_level_is_degenerate_data_whatever_the_last_point() {
       3.0 + 0.37 * t as f64
     }
   }));
-  let pp = |trend| PhillipsPerronConfig {
-    trend,
-    ..PhillipsPerronConfig::default()
-  };
+  let pp = |trend| PhillipsPerronConfig::default().with_trend(trend);
   let zero = StatsError::DegenerateData("zero residual variance");
   for (what, y, trend) in [
     (
@@ -276,14 +253,8 @@ fn an_exact_fit_is_degenerate_data_at_every_level_and_scale() {
   let line = |level: f64| Array1::from_iter((0..30).map(|t| level + t as f64));
   let power = Array1::from_iter((0..80).map(|t| 1.5f64.powi(t)));
   let square = Array1::from_iter((0..100).map(|t| (t * t) as f64));
-  let pp = |trend| PhillipsPerronConfig {
-    trend,
-    ..PhillipsPerronConfig::default()
-  };
-  let kpss = KpssConfig {
-    trend: Trend::ConstantTrend,
-    ..KpssConfig::default()
-  };
+  let pp = |trend| PhillipsPerronConfig::default().with_trend(trend);
+  let kpss = KpssConfig::default().with_trend(Trend::ConstantTrend);
   let zero = StatsError::DegenerateData("zero residual variance");
   for c in [1e-6, 1.0, 1e6] {
     for level in [0.0, 1e5] {
@@ -384,10 +355,7 @@ fn a_level_far_above_the_variation_keeps_the_statistic() {
   let y = Array1::from_iter(noise.iter().map(|e| 1e8 + 1e-7 * e));
   let w = y.mapv(|v| v - 1e8);
   for trend in [Trend::Constant, Trend::ConstantTrend] {
-    let cfg = PhillipsPerronConfig {
-      trend,
-      ..PhillipsPerronConfig::default()
-    };
+    let cfg = PhillipsPerronConfig::default().with_trend(trend);
     let (at_level, less_level) = (
       phillips_perron_test(y.view(), cfg).map(|r| r.statistic),
       phillips_perron_test(w.view(), cfg).unwrap().statistic,
@@ -398,10 +366,7 @@ fn a_level_far_above_the_variation_keeps_the_statistic() {
         .is_ok_and(|s| (s - less_level).abs() <= 1e-12 * less_level.abs()),
       "PP {trend:?}: {at_level:?} at 1e8 against {less_level}"
     );
-    let cfg = KpssConfig {
-      trend,
-      ..KpssConfig::default()
-    };
+    let cfg = KpssConfig::default().with_trend(trend);
     let (at_level, less_level) = (
       kpss_test(y.view(), cfg).unwrap().statistic,
       kpss_test(w.view(), cfg).unwrap().statistic,
@@ -411,11 +376,9 @@ fn a_level_far_above_the_variation_keeps_the_statistic() {
       "KPSS {trend:?}: {at_level} at 1e8 against {less_level}"
     );
     for lag_selection in [LagSelection::Aic, LagSelection::Fixed(2)] {
-      let cfg = AdfConfig {
-        trend,
-        lag_selection,
-        ..AdfConfig::default()
-      };
+      let cfg = AdfConfig::default()
+        .with_trend(trend)
+        .with_lag_selection(lag_selection);
       let (at_level, less_level) = (
         adf_test(y.view(), cfg).map(|r| r.statistic),
         adf_test(w.view(), cfg).unwrap().statistic,
@@ -443,11 +406,9 @@ fn ers_and_leybourne_mccabe_keep_the_statistic_at_a_level_from_1e3_to_1e8() {
     let w = y.mapv(|v| v - level);
     for trend in [Trend::Constant, Trend::ConstantTrend] {
       for lag_selection in [LagSelection::Aic, LagSelection::Fixed(2)] {
-        let cfg = ErsConfig {
-          trend,
-          lag_selection,
-          ..ErsConfig::default()
-        };
+        let cfg = ErsConfig::default()
+          .with_trend(trend)
+          .with_lag_selection(lag_selection);
         let (at_level, less_level) = (
           ers_dfgls_test(y.view(), cfg).map(|r| r.statistic),
           ers_dfgls_test(w.view(), cfg).unwrap().statistic,
@@ -460,11 +421,9 @@ fn ers_and_leybourne_mccabe_keep_the_statistic_at_a_level_from_1e3_to_1e8() {
         );
       }
       for ar_lags in [1, 2] {
-        let cfg = LeybourneMcCabeConfig {
-          trend,
-          ar_lags,
-          ..LeybourneMcCabeConfig::default()
-        };
+        let cfg = LeybourneMcCabeConfig::default()
+          .with_trend(trend)
+          .with_ar_lags(ar_lags);
         let (at_level, less_level) = (
           leybourne_mccabe_test(y.view(), cfg).map(|r| (r.statistic, r.p_value.unwrap())),
           leybourne_mccabe_test(w.view(), cfg).unwrap(),

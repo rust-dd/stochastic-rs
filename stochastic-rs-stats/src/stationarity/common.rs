@@ -461,6 +461,14 @@ pub(crate) fn fit_ar(y: &[f64], lags: usize) -> Result<OlsResult, StatsError> {
   ols(&lhs, &rhs)
 }
 
+pub(super) fn assert_trend(trend: Trend) {
+  assert!(
+    trend != Trend::None,
+    "trend must satisfy `trend != Trend::None`, got trend = {:?}",
+    trend
+  );
+}
+
 #[cfg(test)]
 mod tests {
   use super::least_criterion;

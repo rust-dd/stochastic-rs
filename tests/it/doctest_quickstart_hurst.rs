@@ -13,10 +13,7 @@ fn estimate_hurst_from_a_fractional_brownian_path() {
   let fgn = Fgn::<f64, _>::new(0.3, 4096, Some(1.0), Deterministic::new(7));
   let path = fgn.sample();
 
-  let estimator = RescaledRange {
-    take_differences: false,
-    ..RescaledRange::default()
-  };
+  let estimator = RescaledRange::default().with_take_differences(false);
   let est = estimator.estimate(path.view()).unwrap();
   assert!((est.hurst - 0.3).abs() < 0.1, "H = {:.3}", est.hurst);
 }

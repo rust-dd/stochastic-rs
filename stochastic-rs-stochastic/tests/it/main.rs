@@ -58,6 +58,7 @@ mod with_setters_hkde;
 mod with_setters_hull_white;
 mod with_setters_lmm;
 mod with_setters_merton;
+mod with_setters_numerics;
 mod with_setters_ou;
 mod with_setters_poisson;
 mod with_setters_rbergomi;

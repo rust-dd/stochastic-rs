@@ -6,9 +6,13 @@
 //!
 use crate::Moneyness;
 use crate::OptionType;
+use crate::error::check_finite;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 
 /// The option being hedged and the moneyness thresholds that classify it.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct DeltaHedgeSpec {
   /// Current option value used by strategy/PnL routines.
   pub c: f64,
@@ -32,8 +36,89 @@ pub struct DeltaHedgeSpec {
   pub ditm_threshold: f64,
   /// At-the-money threshold
   pub atm_threshold: f64,
-  /// In-the-money threshold
+  /// Center of the ATM band, applied after the ITM checks.
   pub itm_threshold: f64,
+}
+
+impl DeltaHedgeSpec {
+  /// Open at spot `s` and premium `c` with deep OTM and deep ITM cutoffs of 0.9 and 1.1.
+  /// The default ATM interval is `[0.99, 1]`. Ratios above 1 are classified as ITM first.
+  /// Panics on non-finite inputs or non-positive strike, spot or contract size.
+  pub fn new(
+    option_type: OptionType,
+    k: f64,
+    contract_size: f64,
+    s: f64,
+    c: f64,
+    c_delta: f64,
+  ) -> Self {
+    check_positive("k", k);
+    check_positive("contract_size", contract_size);
+    check_positive("s", s);
+    check_finite("c", c);
+    check_finite("c_delta", c_delta);
+    Self {
+      c,
+      c_premium: c,
+      c_delta,
+      k,
+      s,
+      s0: s,
+      contract_size,
+      option_type,
+      dotm_threshold: 0.9,
+      ditm_threshold: 1.1,
+      atm_threshold: 0.99,
+      itm_threshold: 1.0,
+    }
+  }
+
+  /// Supply the original spot and premium for an existing position.
+  /// Panics on non-finite inputs or a non-positive entry spot.
+  #[must_use]
+  pub fn with_entry(mut self, s0: f64, c_premium: f64) -> Self {
+    check_positive("s0", s0);
+    check_finite("c_premium", c_premium);
+    self.s0 = s0;
+    self.c_premium = c_premium;
+    self
+  }
+
+  /// Set the deep out-of-the-money cutoff. Panics on a negative or non-finite ratio.
+  #[must_use]
+  pub fn with_dotm_threshold(mut self, dotm_threshold: f64) -> Self {
+    check_nonnegative("dotm_threshold", dotm_threshold);
+    self.dotm_threshold = dotm_threshold;
+    self
+  }
+
+  /// Set the deep in-the-money cutoff. Panics on a negative or non-finite ratio.
+  #[must_use]
+  pub fn with_ditm_threshold(mut self, ditm_threshold: f64) -> Self {
+    check_nonnegative("ditm_threshold", ditm_threshold);
+    self.ditm_threshold = ditm_threshold;
+    self
+  }
+
+  /// Set the ATM half-width to `1 - atm_threshold`. Panics outside `[0, 1]`.
+  #[must_use]
+  pub fn with_atm_threshold(mut self, atm_threshold: f64) -> Self {
+    assert!(
+      (0.0..=1.0).contains(&atm_threshold),
+      "atm_threshold must satisfy `(0.0..=1.0).contains(&atm_threshold)`, got atm_threshold = {atm_threshold:?}"
+    );
+    self.atm_threshold = atm_threshold;
+    self
+  }
+
+  /// Set the center of the ATM band. Ratios above 1 still count as ITM or deep ITM.
+  /// Panics on a negative or non-finite ratio.
+  #[must_use]
+  pub fn with_itm_threshold(mut self, itm_threshold: f64) -> Self {
+    check_nonnegative("itm_threshold", itm_threshold);
+    self.itm_threshold = itm_threshold;
+    self
+  }
 }
 
 /// Delta hedge of one option position: `c_delta · contract_size` shares against the premium.

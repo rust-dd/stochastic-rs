@@ -190,13 +190,12 @@ impl PyRescaledRange {
     n_windows: usize,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::hurst::RescaledRange {
-        anis_lloyd,
-        take_differences,
-        min_window,
-        max_window,
-        n_windows,
-      },
+      inner: crate::hurst::RescaledRange::default()
+        .with_anis_lloyd(anis_lloyd)
+        .with_take_differences(take_differences)
+        .with_min_window(min_window)
+        .with_max_window(max_window)
+        .with_n_windows(n_windows),
     })
   }
 
@@ -228,14 +227,12 @@ impl PyDfa {
     assume_integrated: bool,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::hurst::Dfa {
-        order,
-        min_window,
-        max_window,
-        n_windows,
-        overlap_pct,
-        assume_integrated,
-      },
+      inner: crate::hurst::Dfa::new(order)
+        .with_min_window(min_window)
+        .with_max_window(max_window)
+        .with_n_windows(n_windows)
+        .with_overlap_pct(overlap_pct)
+        .with_assume_integrated(assume_integrated),
     })
   }
 
@@ -260,10 +257,9 @@ impl PyGph {
   #[pyo3(signature = (bandwidth_alpha=0.6, take_differences=true))]
   fn new(bandwidth_alpha: f64, take_differences: bool) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::hurst::Gph {
-        bandwidth_alpha,
-        take_differences,
-      },
+      inner: crate::hurst::Gph::default()
+        .with_bandwidth_alpha(bandwidth_alpha)
+        .with_take_differences(take_differences),
     })
   }
 
@@ -288,12 +284,11 @@ impl PyWavelet {
   #[pyo3(signature = (take_differences=true, j_min=2, j_max=None))]
   fn new(take_differences: bool, j_min: usize, j_max: Option<usize>) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::hurst::Wavelet {
-        wavelet: crate::hurst::WaveletKind::Daubechies4,
-        take_differences,
-        j_min,
-        j_max,
-      },
+      inner: crate::hurst::Wavelet::default()
+        .with_wavelet(crate::hurst::WaveletKind::Daubechies4)
+        .with_take_differences(take_differences)
+        .with_j_min(j_min)
+        .with_j_max(j_max),
     })
   }
 
@@ -376,7 +371,7 @@ impl PyHiguchi {
   #[pyo3(signature = (kmax=32))]
   fn new(kmax: usize) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::fractal_dim::Higuchi { kmax },
+      inner: crate::fractal_dim::Higuchi::new(kmax),
     })
   }
 
@@ -412,7 +407,7 @@ impl PyVariogram {
   #[pyo3(signature = (p=2.0))]
   fn new(p: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::fractal_dim::Variogram { p },
+      inner: crate::fractal_dim::Variogram::new(p),
     })
   }
 
@@ -448,14 +443,10 @@ impl PyWhittle {
   #[pyo3(signature = (m=1, delta=1.0/250.0, psi=1e-5, k_trunc=500, j_max=20))]
   fn new(m: usize, delta: f64, psi: f64, k_trunc: usize, j_max: usize) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let inner = crate::hurst::Whittle {
-        m,
-        delta,
-        psi,
-        k_trunc,
-        j_max,
-      };
-      inner.assert_config();
+      let inner = crate::hurst::Whittle::new(m, delta)
+        .with_psi(psi)
+        .with_k_trunc(k_trunc)
+        .with_j_max(j_max);
       Self { inner }
     })
   }
@@ -493,7 +484,7 @@ impl PyVariations {
         }
       };
       Ok(Self {
-        inner: crate::hurst::Variations { kind },
+        inner: crate::hurst::Variations::new(kind),
       })
     })?
   }

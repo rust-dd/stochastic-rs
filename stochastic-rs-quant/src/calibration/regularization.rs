@@ -13,6 +13,7 @@ use ndarray::Array2;
 
 /// Quadratic pull `Σ_j λ_j (θ_j − θ_j⁰)²` toward `anchor` with weights `λ`.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Regularization {
   /// Anchor `θ⁰` in the calibrator's natural parameter order.
   pub anchor: Vec<f64>,

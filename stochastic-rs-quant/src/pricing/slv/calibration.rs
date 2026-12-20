@@ -55,6 +55,7 @@ const WINDOW_MASS: f64 = 1e-5;
 /// The particle method's tuning; the defaults are Guyon–Henry-Labordère's bandwidth constants and a
 /// cloud large enough for a production surface.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ParticleMethod<S: SeedExt = Unseeded> {
   /// Particles in the cloud, $N$.
   pub n_particles: usize,

@@ -22,6 +22,7 @@ use crate::input::assert_alpha;
 
 /// Configuration for the Augmented Dickey-Fuller unit-root test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AdfConfig {
   /// Deterministic terms included in the test regression.
   pub trend: Trend,
@@ -41,6 +42,37 @@ impl Default for AdfConfig {
       max_lags: None,
       alpha: 0.05,
     }
+  }
+}
+
+impl AdfConfig {
+  /// Selects the deterministic terms included in the test regression.
+  #[must_use]
+  pub fn with_trend(mut self, trend: Trend) -> Self {
+    self.trend = trend;
+    self
+  }
+
+  /// Selects a fixed lag or the rule used to choose one.
+  #[must_use]
+  pub fn with_lag_selection(mut self, lag_selection: LagSelection) -> Self {
+    self.lag_selection = lag_selection;
+    self
+  }
+
+  /// Caps the automatic lag search. Pass `None` for a limit based on sample size.
+  #[must_use]
+  pub fn with_max_lags(mut self, max_lags: Option<usize>) -> Self {
+    self.max_lags = max_lags;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

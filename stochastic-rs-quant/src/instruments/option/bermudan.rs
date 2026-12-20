@@ -89,6 +89,7 @@ impl<T: RealExt> BermudanSwaption<T> {
 
 /// Calendar form of a Bermudan swaption's exercise and coupon schedule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanDates<T: RealExt> {
   /// Date at which the exercise opportunities are valued.
   pub valuation_date: Date,
@@ -100,6 +101,33 @@ pub struct BermudanDates<T: RealExt> {
   pub coupon_dates: Vec<Date>,
   /// One accrual factor per coupon date, in the same order.
   pub accrual_factors: Vec<T>,
+}
+
+impl<T: RealExt> BermudanDates<T> {
+  /// Calendar schedule for [`BermudanSwaption::from_dates`].
+  /// Panics unless each coupon date has one accrual factor.
+  pub fn new(
+    valuation_date: Date,
+    day_count: DayCountConvention,
+    exercise_dates: Vec<Date>,
+    coupon_dates: Vec<Date>,
+    accrual_factors: Vec<T>,
+  ) -> Self {
+    assert!(
+      coupon_dates.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `coupon_dates.len() == accrual_factors.len()`, got \
+       coupon_dates.len() = {}, accrual_factors.len() = {}",
+      coupon_dates.len(),
+      accrual_factors.len()
+    );
+    Self {
+      valuation_date,
+      day_count,
+      exercise_dates,
+      coupon_dates,
+      accrual_factors,
+    }
+  }
 }
 
 /// A lattice a [`BermudanSwaption`] prices on by backward induction; a custom one-factor tree

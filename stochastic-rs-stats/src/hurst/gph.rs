@@ -31,6 +31,7 @@ use crate::traits::FloatExt;
 
 /// GPH log-periodogram Hurst estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Gph {
   /// Bandwidth exponent for `m = ⌊n^α⌋`; typical `α ∈ [0.5, 0.8]`.
   pub bandwidth_alpha: f64,
@@ -53,6 +54,20 @@ impl Gph {
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Sets the exponent that determines the number of low Fourier frequencies.
+  #[must_use]
+  pub fn with_bandwidth_alpha(mut self, bandwidth_alpha: f64) -> Self {
+    self.bandwidth_alpha = bandwidth_alpha;
+    self
+  }
+
+  /// Differences a walk before estimation. Use `false` for stationary increments.
+  #[must_use]
+  pub fn with_take_differences(mut self, take_differences: bool) -> Self {
+    self.take_differences = take_differences;
+    self
   }
 }
 

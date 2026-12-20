@@ -54,10 +54,7 @@ fn estimate(i: usize, annualized_return: f64, implied_vol: f64) -> AssetModelEst
 #[test]
 fn momentum_deciles_split_the_ranked_scores_into_ten_buckets() {
   let risk_free = 0.01;
-  let engine = PortfolioEngine::new(PortfolioEngineConfig {
-    r: risk_free,
-    ..PortfolioEngineConfig::default()
-  });
+  let engine = PortfolioEngine::new(PortfolioEngineConfig::default().with_r(risk_free));
   let estimates = (0..12)
     .map(|i| estimate(i, 0.02 + 0.01 * i as f64, 0.2))
     .collect::<Vec<_>>();

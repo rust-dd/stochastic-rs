@@ -77,6 +77,7 @@ pub enum MeanSpec {
 
 /// Model to fit: recursion, ARCH order `p`, GARCH order `q` and mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GarchSpec {
   /// Variance recursion.
   pub kind: GarchKind,
@@ -118,6 +119,27 @@ impl GarchSpec {
       q,
       mean: MeanSpec::Constant,
     }
+  }
+
+  /// Selects the recursion without changing the lag orders or the mean.
+  #[must_use]
+  pub fn with_kind(mut self, kind: GarchKind) -> Self {
+    self.kind = kind;
+    self
+  }
+
+  /// Sets the number of lagged shocks. The fit requires at least one.
+  #[must_use]
+  pub fn with_p(mut self, p: usize) -> Self {
+    self.p = p;
+    self
+  }
+
+  /// Sets the number of lagged variances. Zero omits the variance lags.
+  #[must_use]
+  pub fn with_q(mut self, q: usize) -> Self {
+    self.q = q;
+    self
   }
 
   /// The same model with another mean specification.

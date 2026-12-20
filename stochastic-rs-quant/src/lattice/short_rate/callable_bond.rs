@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 /// Coupon bond with optional call and put schedules; times are year
 /// fractions from the valuation date.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CallableBondSpec<T: RealExt> {
   /// Face value redeemed at maturity.
   pub face: T,

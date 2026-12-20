@@ -28,6 +28,7 @@ use crate::traits::RealExt;
 
 /// Configuration for [`kolmogorov_smirnov_test`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct KolmogorovSmirnovConfig {
   /// Significance level. Default `0.05` (Massey 1951's `c(0.05) = 1.358`).
   pub alpha: f64,
@@ -36,6 +37,16 @@ pub struct KolmogorovSmirnovConfig {
 impl Default for KolmogorovSmirnovConfig {
   fn default() -> Self {
     Self { alpha: 0.05 }
+  }
+}
+
+impl KolmogorovSmirnovConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
   }
 }
 

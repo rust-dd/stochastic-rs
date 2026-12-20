@@ -53,6 +53,7 @@ pub enum WaveletKind {
 /// Veitch–Abry wavelet Hurst estimator, defined on FGN-like input: `take_differences` (default
 /// `true`) differences a walk first, and the slope maps as `H = (slope + 1) / 2` either way.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Wavelet {
   /// Filter family used to decompose the observed path.
   pub wavelet: WaveletKind,
@@ -81,6 +82,34 @@ impl Wavelet {
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Selects the filter family for the dyadic decomposition.
+  #[must_use]
+  pub fn with_wavelet(mut self, wavelet: WaveletKind) -> Self {
+    self.wavelet = wavelet;
+    self
+  }
+
+  /// Differences a walk before estimation. Use `false` for stationary increments.
+  #[must_use]
+  pub fn with_take_differences(mut self, take_differences: bool) -> Self {
+    self.take_differences = take_differences;
+    self
+  }
+
+  /// Sets the first dyadic level included in the regression, counting from one.
+  #[must_use]
+  pub fn with_j_min(mut self, j_min: usize) -> Self {
+    self.j_min = j_min;
+    self
+  }
+
+  /// Caps the dyadic levels in the regression. Pass `None` for the data-dependent limit.
+  #[must_use]
+  pub fn with_j_max(mut self, j_max: Option<usize>) -> Self {
+    self.j_max = j_max;
+    self
   }
 }
 

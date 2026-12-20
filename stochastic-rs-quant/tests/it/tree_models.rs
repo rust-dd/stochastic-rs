@@ -181,13 +181,13 @@ fn a_callers_own_tree_prices_through_the_one_factor_helper() {
 
 #[test]
 fn a_bermudan_swaption_snaps_its_dates_to_tree_levels() {
-  let dates = BermudanDates {
-    valuation_date: d(2024, 1, 15),
-    day_count: DayCountConvention::Actual365Fixed,
-    exercise_dates: (1..=4).map(|i| d(2024 + i, 1, 15)).collect(),
-    coupon_dates: (1..=5).map(|i| d(2024 + i, 1, 15)).collect(),
-    accrual_factors: vec![1.0; 5],
-  };
+  let dates = BermudanDates::new(
+    d(2024, 1, 15),
+    DayCountConvention::Actual365Fixed,
+    (1..=4).map(|i| d(2024 + i, 1, 15)).collect(),
+    (1..=5).map(|i| d(2024 + i, 1, 15)).collect(),
+    vec![1.0; 5],
+  );
   let swaption = BermudanSwaption::from_dates(SwaptionDirection::Payer, 0.045, 100.0, &dates, 0.25);
   assert_eq!(swaption.exercise_schedule.levels, [4, 8, 12, 16]);
   assert_eq!(swaption.coupon_schedule.levels, [4, 8, 12, 16, 20]);

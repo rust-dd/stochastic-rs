@@ -335,10 +335,7 @@ fn the_t_multivariate_fit_rejects_a_zero_or_one() {
 
 #[test]
 fn the_goodness_of_fit_test_rejects_a_zero_or_one() {
-  let config = GofConfig {
-    replications: 1,
-    alpha: 0.5,
-  };
+  let config = GofConfig::default().with_replications(1).with_alpha(0.5);
   assert_fit_rule(
     |x| {
       gof_cramer_von_mises(

@@ -9,7 +9,7 @@
 //! use stochastic_rs_stochastic::traits::ProcessExt;
 //!
 //! let signal = Fbm::new(0.7_f64, 256, Some(1.0), Deterministic::new(7)).sample();
-//! let h = stochastic_rs_stats::fractal_dim::Higuchi { kmax: 32 }
+//! let h = stochastic_rs_stats::fractal_dim::Higuchi::new(32)
 //!     .estimate(signal.view())  // HurstEstimator::estimate → HurstFit
 //!     .unwrap()
 //!     .hurst;

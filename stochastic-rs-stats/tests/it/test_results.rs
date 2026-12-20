@@ -156,11 +156,10 @@ fn every_test_result_answers_through_the_trait() {
   agrees(&chi, chi.statistic, chi.rejects_null);
   let lb = ljung_box(
     x.view(),
-    LjungBoxConfig {
-      lags: 10,
-      fit_df: 0,
-      alpha: 0.05,
-    },
+    LjungBoxConfig::default()
+      .with_lags(10)
+      .with_fit_df(0)
+      .with_alpha(0.05),
   )
   .unwrap();
   agrees(&lb, lb.statistic, lb.rejects_null);
@@ -187,7 +186,12 @@ fn engle_granger_reports_the_intercept() {
   let mut eps = vec![0.0_f64; 500];
   dist.fill_slice(&mut eps);
   let y = Array1::from_iter((0..500).map(|i| 2.0 + 0.7 * x[i] + eps[i]));
-  let eg = engle_granger_test(y.view(), x.view(), EngleGrangerConfig { alpha: 0.05 }).unwrap();
+  let eg = engle_granger_test(
+    y.view(),
+    x.view(),
+    EngleGrangerConfig::default().with_alpha(0.05),
+  )
+  .unwrap();
   assert!((eg.intercept - 2.0).abs() < 0.1 && (eg.beta - 0.7).abs() < 0.05);
 }
 
@@ -195,11 +199,7 @@ fn engle_granger_reports_the_intercept() {
 #[should_panic(expected = "trend must satisfy `trend != Trend::None`")]
 fn kpss_has_no_trend_free_regression() {
   let x = ar1(3, 200, 0.3);
-  let _ = kpss_test(
-    x.view(),
-    KpssConfig {
-      trend: Trend::None,
-      ..KpssConfig::default()
-    },
-  );
+  let mut cfg = KpssConfig::default();
+  cfg.trend = Trend::None;
+  let _ = kpss_test(x.view(), cfg);
 }

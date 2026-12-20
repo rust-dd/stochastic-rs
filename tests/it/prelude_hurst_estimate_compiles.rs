@@ -14,10 +14,8 @@ fn hurst_estimate_compiles_from_prelude_alone() {
   )
   .sample();
 
-  let estimator = stochastic_rs::stats::hurst::rs::RescaledRange {
-    take_differences: false,
-    ..stochastic_rs::stats::hurst::rs::RescaledRange::default()
-  };
+  let estimator =
+    stochastic_rs::stats::hurst::rs::RescaledRange::default().with_take_differences(false);
   let result = estimator.estimate(path.view()).unwrap();
   assert!(
     (result.hurst - 0.3).abs() < 0.15,

@@ -152,20 +152,9 @@ fn the_inflation_index_reads_its_prints_from_the_market_fixing_history() {
 
 #[test]
 fn a_delta_hedge_and_a_cross_currency_swap_take_spec_structs() {
-  let hedge = DeltaHedge::new(DeltaHedgeSpec {
-    c: 6.0,
-    c_premium: 5.0,
-    c_delta: 0.6,
-    k: 100.0,
-    s: 102.0,
-    s0: 100.0,
-    contract_size: 100.0,
-    option_type: OptionType::Call,
-    dotm_threshold: 0.9,
-    ditm_threshold: 1.1,
-    atm_threshold: 0.99,
-    itm_threshold: 1.0,
-  });
+  let hedge = DeltaHedge::new(
+    DeltaHedgeSpec::new(OptionType::Call, 100.0, 100.0, 102.0, 6.0, 0.6).with_entry(100.0, 5.0),
+  );
   assert_eq!(hedge.hedge_shares(), 0.6 * 100.0);
   assert_eq!(
     hedge.current_hedge_profit(),

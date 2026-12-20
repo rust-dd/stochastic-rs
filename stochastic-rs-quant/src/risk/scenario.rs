@@ -133,6 +133,7 @@ fn nearest_pillar_index<T: RealExt>(times: &Array1<T>, target: T) -> usize {
 
 /// Single stress scenario.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Scenario<T: RealExt> {
   /// Human-readable scenario name.
   pub name: String,

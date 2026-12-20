@@ -26,6 +26,7 @@ pub struct UkfState {
 /// Sigma-point parameters of [`unscented_kalman_step`] (Wan & van der Merwe 2000); all finite,
 /// `alpha > 0`, `n + kappa > 0` (`n` the state dimension) and `n + lambda` finite and positive.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct UkfTuning {
   /// Spread of the sigma points; `lambda = alpha^2 (n + kappa) - n` cancels `n + lambda` to 0
   /// below about 1e-8 and overflows it above about 1e154.
@@ -43,6 +44,32 @@ impl Default for UkfTuning {
       beta: 2.0,
       kappa: 0.0,
     }
+  }
+}
+
+impl UkfTuning {
+  /// Sets the sigma-point spread. Panics unless `alpha` is finite and positive.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  /// Sets the prior correction to the covariance weights. Panics unless `beta` is finite.
+  #[must_use]
+  pub fn with_beta(mut self, beta: f64) -> Self {
+    assert_beta(beta);
+    self.beta = beta;
+    self
+  }
+
+  /// Sets the scale offset. Panics unless `kappa` is finite. The step checks `n + kappa > 0`.
+  #[must_use]
+  pub fn with_kappa(mut self, kappa: f64) -> Self {
+    assert_kappa(kappa);
+    self.kappa = kappa;
+    self
   }
 }
 
@@ -214,9 +241,7 @@ where
 }
 
 #[track_caller]
-#[inline(never)]
-fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
-  let UkfTuning { alpha, beta, kappa } = tuning;
+fn assert_alpha(alpha: f64) {
   assert!(
     alpha.is_finite(),
     "tuning.alpha must satisfy `tuning.alpha.is_finite()`, got tuning.alpha = {alpha:?}"
@@ -225,14 +250,31 @@ fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
     alpha > 0.0,
     "tuning.alpha must satisfy `tuning.alpha > 0.0`, got tuning.alpha = {alpha:?}"
   );
+}
+
+#[track_caller]
+fn assert_beta(beta: f64) {
   assert!(
     beta.is_finite(),
     "tuning.beta must satisfy `tuning.beta.is_finite()`, got tuning.beta = {beta:?}"
   );
+}
+
+#[track_caller]
+fn assert_kappa(kappa: f64) {
   assert!(
     kappa.is_finite(),
     "tuning.kappa must satisfy `tuning.kappa.is_finite()`, got tuning.kappa = {kappa:?}"
   );
+}
+
+#[track_caller]
+#[inline(never)]
+fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
+  let UkfTuning { alpha, beta, kappa } = tuning;
+  assert_alpha(alpha);
+  assert_beta(beta);
+  assert_kappa(kappa);
   let spread = n as f64 + kappa;
   assert!(
     spread > 0.0,

@@ -49,10 +49,7 @@ use stochastic_rs_stochastic::traits::ProcessExt;
 
 // Fractional Gaussian noise with H = 0.3, then read H back from the path.
 let path = Fgn::<f64, _>::new(0.3, 4096, Some(1.0), Deterministic::new(7)).sample();
-let estimator = RescaledRange {
-    take_differences: false,
-    ..RescaledRange::default()
-};
+let estimator = RescaledRange::default().with_take_differences(false);
 let est = estimator.estimate(path.view()).expect("a path long enough to estimate");
 assert!((est.hurst - 0.3).abs() < 0.1);
 ```

@@ -20,6 +20,7 @@ use step::step_impl;
 /// Prior coefficient bounds of the consistent-EKF correction: bounds over the admissible parameter
 /// set, which the filter checks the current coefficients against, not the filtered values.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfConsistencyBounds {
   /// Upper bound on the absolute linearized state transition.
   pub max_abs_state_transition: f64,
@@ -27,6 +28,51 @@ pub struct HestonCekfConsistencyBounds {
   pub max_abs_kappa_theta: f64,
   /// Upper bound on the magnitude of volatility of variance.
   pub max_abs_sigma: f64,
+}
+
+impl HestonCekfConsistencyBounds {
+  /// Prior bounds on `|1 − κΔ|`, `|κθ|` and `|σ|`, in that order.
+  /// Panics unless all three bounds are finite and nonnegative.
+  #[must_use]
+  pub fn new(max_abs_state_transition: f64, max_abs_kappa_theta: f64, max_abs_sigma: f64) -> Self {
+    let bounds = Self {
+      max_abs_state_transition,
+      max_abs_kappa_theta,
+      max_abs_sigma,
+    };
+    bounds.assert_valid();
+    bounds
+  }
+
+  /// Bounds `|1 − κΔ|`. Panics unless the bound is finite and nonnegative.
+  #[must_use]
+  pub fn with_max_abs_state_transition(mut self, max_abs_state_transition: f64) -> Self {
+    assert_nonnegative("max_abs_state_transition", max_abs_state_transition);
+    self.max_abs_state_transition = max_abs_state_transition;
+    self
+  }
+
+  /// Bounds `|κθ|`. Panics unless the bound is finite and nonnegative.
+  #[must_use]
+  pub fn with_max_abs_kappa_theta(mut self, max_abs_kappa_theta: f64) -> Self {
+    assert_nonnegative("max_abs_kappa_theta", max_abs_kappa_theta);
+    self.max_abs_kappa_theta = max_abs_kappa_theta;
+    self
+  }
+
+  /// Bounds `|σ|`. Panics unless the bound is finite and nonnegative.
+  #[must_use]
+  pub fn with_max_abs_sigma(mut self, max_abs_sigma: f64) -> Self {
+    assert_nonnegative("max_abs_sigma", max_abs_sigma);
+    self.max_abs_sigma = max_abs_sigma;
+    self
+  }
+
+  pub(super) fn assert_valid(&self) {
+    assert_nonnegative("max_abs_state_transition", self.max_abs_state_transition);
+    assert_nonnegative("max_abs_kappa_theta", self.max_abs_kappa_theta);
+    assert_nonnegative("max_abs_sigma", self.max_abs_sigma);
+  }
 }
 
 /// Selects the traditional EKF covariance equations or CEKF corrections.
@@ -46,6 +92,7 @@ pub enum HestonCekfCorrection {
 /// Configuration of a CEKF step or pass: `r` finite; `delta`, `initial_variance` and the initial
 /// covariance bound finite, positive; `q11, q22 >= 0` with `q11 q22 >= q12²`; a `floor` positive.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfFilterConfig {
   /// Risk-free rate in the observation equation.
   pub r: f64,
@@ -80,6 +127,91 @@ impl Default for HestonCekfFilterConfig {
       correction: HestonCekfCorrection::Traditional,
       positive_state_policy: HestonCekfPositiveStatePolicy::Strict,
     }
+  }
+}
+
+impl HestonCekfFilterConfig {
+  /// Sets the risk-free rate in the observation equation. Panics unless `r` is finite.
+  #[must_use]
+  pub fn with_r(mut self, r: f64) -> Self {
+    assert_finite("r", r);
+    self.r = r;
+    self
+  }
+
+  /// Sets the time step in years. Panics unless `delta` is finite and positive.
+  #[must_use]
+  pub fn with_delta(mut self, delta: f64) -> Self {
+    assert_positive("delta", delta);
+    self.delta = delta;
+    self
+  }
+
+  /// Sets the variance before the first observation. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_variance(mut self, initial_variance: f64) -> Self {
+    assert_positive("initial_variance", initial_variance);
+    self.initial_variance = initial_variance;
+    self
+  }
+
+  /// Bounds the initial error variance. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_error_covariance_bound(
+    mut self,
+    initial_error_covariance_bound: f64,
+  ) -> Self {
+    assert_positive(
+      "initial_error_covariance_bound",
+      initial_error_covariance_bound,
+    );
+    self.initial_error_covariance_bound = initial_error_covariance_bound;
+    self
+  }
+
+  /// Sets the first noise variance. Panics unless finite and nonnegative.
+  #[must_use]
+  pub fn with_q11(mut self, q11: f64) -> Self {
+    assert_nonnegative("q11", q11);
+    self.q11 = q11;
+    self
+  }
+
+  /// Sets the noise cross term. Panics unless finite. The filter checks the determinant.
+  #[must_use]
+  pub fn with_q12(mut self, q12: f64) -> Self {
+    assert_finite("q12", q12);
+    self.q12 = q12;
+    self
+  }
+
+  /// Sets the second noise variance. Panics unless finite and nonnegative.
+  #[must_use]
+  pub fn with_q22(mut self, q22: f64) -> Self {
+    assert_nonnegative("q22", q22);
+    self.q22 = q22;
+    self
+  }
+
+  /// Selects the covariance update. Panics on non-finite or negative prior bounds.
+  #[must_use]
+  pub fn with_correction(mut self, correction: HestonCekfCorrection) -> Self {
+    if let HestonCekfCorrection::Consistent { bounds } = correction {
+      bounds.assert_valid();
+    }
+    self.correction = correction;
+    self
+  }
+
+  /// Sets the variance projection. Panics unless a supplied floor is finite and above `1e-12`.
+  #[must_use]
+  pub fn with_positive_state_policy(
+    mut self,
+    positive_state_policy: HestonCekfPositiveStatePolicy,
+  ) -> Self {
+    assert_policy(positive_state_policy);
+    self.positive_state_policy = positive_state_policy;
+    self
   }
 }
 
@@ -207,11 +339,13 @@ pub(crate) fn validate_filter_config(config: &HestonCekfFilterConfig) {
   );
   assert_noise(config.q11, config.q12, config.q22);
   if let HestonCekfCorrection::Consistent { bounds } = config.correction {
-    assert_nonnegative("max_abs_state_transition", bounds.max_abs_state_transition);
-    assert_nonnegative("max_abs_kappa_theta", bounds.max_abs_kappa_theta);
-    assert_nonnegative("max_abs_sigma", bounds.max_abs_sigma);
+    bounds.assert_valid();
   }
-  if let HestonCekfPositiveStatePolicy::Project { floor } = config.positive_state_policy {
+  assert_policy(config.positive_state_policy);
+}
+
+fn assert_policy(policy: HestonCekfPositiveStatePolicy) {
+  if let HestonCekfPositiveStatePolicy::Project { floor } = policy {
     assert_finite("floor", floor);
     assert!(
       floor > EPS,

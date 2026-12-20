@@ -21,11 +21,7 @@ fn data(rows: usize) -> (Array2<f32>, Array2<f32>) {
 fn train(init_seed: u64) -> Vec<f32> {
   let (params, surfaces) = data(64);
   let mut model = HestonNn::new(&Device::Cpu, init_seed).unwrap();
-  let cfg = TrainConfig {
-    epochs: 3,
-    random_seed: 11,
-    ..TrainConfig::default()
-  };
+  let cfg = TrainConfig::default().with_epochs(3).with_random_seed(11);
   model.train(&params, &surfaces, &cfg).unwrap();
   model
     .predict_surface(&[0.02, -0.5, 0.4, 0.05, 3.0])

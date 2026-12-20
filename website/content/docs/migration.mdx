@@ -129,6 +129,28 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 - `Frank::new(0.0)` now represents independence. For a Student t copula use `TCopula::try_new(rho, nu)` to handle a rejected correlation or degrees of freedom. The endpoints `rho = -1` and `rho = 1` are invalid.
 - `Clayton::partial_derivative` now evaluates the conditional distribution (the h-function). Earlier versions returned zero for every input.
 
+## Configuration structs
+
+Configurations for statistics, pricing, portfolios, stochastic methods, copulas and AI now use `#[non_exhaustive]`. Fields stay public. Outside the defining crate, construct a value with `Default` or a factory and include `..` when unpacking it. Each `with_*` method returns the updated value.
+
+```rust
+use stochastic_rs_quant::pricing::heston_malliavin::HestonMalliavinConfig;
+
+let config = HestonMalliavinConfig::default().with_paths(2048).with_steps(32);
+let HestonMalliavinConfig { paths, steps, .. } = config;
+assert_eq!((paths, steps), (2048, 32));
+```
+
+All existing defaults are unchanged. Where the configuration requires market data, a model or bounds, supply them explicitly.
+
+| Task | Rust API |
+| --- | --- |
+| Select a volatility model | `GarchSpec::garch(p, q)`, `GarchSpec::gjr(p, q)` or `GarchSpec::egarch(p, q)`, followed by `with_mean` if needed |
+| Bound a Heston filter | `HestonCekfConsistencyBounds::new(max_abs_state_transition, max_abs_kappa_theta, max_abs_sigma)` |
+| Build a swaption schedule or a variance swap | `BermudanDates::new(valuation_date, day_count, exercise_dates, coupon_dates, accrual_factors)` or `VarianceSwapTerms::new(strike_variance, notional)` |
+| Open or update a hedge | `DeltaHedgeSpec::new(option_type, k, contract_size, s, c, c_delta)` uses the current quotes as entry quotes. For an existing position, add `.with_entry(s0, c_premium)`. Set custom moneyness thresholds with the four threshold setters. |
+| Update the input dimension of a volatility network | `spec.with_param_bounds(lower, upper)?` validates both vectors together. |
+
 ## Result structs
 
 Pricing, estimation, simulation, copula and AI results now use `#[non_exhaustive]`. Fields stay public. Include `..` when unpacking a result, for example `let CallPut { call, put, .. } = pair;`. To construct a result outside its crate, use the producer or a constructor.

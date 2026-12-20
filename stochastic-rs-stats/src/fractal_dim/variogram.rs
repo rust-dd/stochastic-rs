@@ -23,6 +23,7 @@ use crate::traits::FloatExt;
 
 /// Variogram-ratio fractal-dimension estimator.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Variogram {
   /// p-norm of the variogram (`p > 0`).  Defaults to 2.0.
   pub p: f64,
@@ -39,6 +40,13 @@ impl Variogram {
   #[must_use]
   pub fn new(p: f64) -> Self {
     Self { p }
+  }
+
+  /// Sets the power applied to absolute increments at lags one and two.
+  #[must_use]
+  pub fn with_p(mut self, p: f64) -> Self {
+    self.p = p;
+    self
   }
 }
 

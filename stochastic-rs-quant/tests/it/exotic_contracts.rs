@@ -340,10 +340,7 @@ fn the_variance_swap_functions_take_the_query() {
     VarianceSwapPricer::fair_strike_replication(&strikes, &otm, S, R, Q, 0.5),
     0.043994906076447834
   );
-  let terms = VarianceSwapTerms {
-    strike_variance: 0.04,
-    notional: 100_000.0,
-  };
+  let terms = VarianceSwapTerms::new(0.04, 100_000.0);
   assert!((VarianceSwapPricer::pnl(0.06, &terms) - 2_000.0).abs() < 1e-9);
 }
 

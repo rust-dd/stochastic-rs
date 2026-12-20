@@ -31,10 +31,7 @@ fn bb1_fit_gof_and_vine_selection() {
   let gof = gof_cramer_von_mises(
     &fitted,
     uv.view(),
-    GofConfig {
-      replications: 20,
-      alpha: 0.05,
-    },
+    GofConfig::default().with_replications(20).with_alpha(0.05),
     &Deterministic::new(7),
     |c, x| c.fit(x),
   )
