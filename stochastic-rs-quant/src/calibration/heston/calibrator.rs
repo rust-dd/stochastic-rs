@@ -18,6 +18,7 @@ use crate::pricing::heston::HestonParams;
 /// Spot and variance series whose NMLE, PMLE or NMLE-CEKF fit starts the calibration.
 /// Reference: Wang et al. (2018), Sci. China Inf. Sci. 61(4), 042202, DOI 10.1007/s11432-017-9215-8
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct HestonMleSeed {
   /// Observed price series used to estimate the starting parameters.
   pub s: Array1<f64>,
@@ -31,6 +32,59 @@ pub struct HestonMleSeed {
   pub delta: Option<f64>,
   /// NMLE-CEKF settings, whose `r` and `delta` are the seed's; `None` is the default.
   pub nmle_cekf: Option<HestonNmleCekfConfig>,
+}
+
+impl HestonMleSeed {
+  /// Starts with NMLE, the calibrator's rate and a unit horizon over the observations.
+  /// NMLE-CEKF accepts an empty variance series.
+  pub fn new(s: Array1<f64>, v: Array1<f64>) -> Self {
+    Self {
+      s,
+      v,
+      ..Self::default()
+    }
+  }
+
+  /// Selects the estimator for the starting parameters.
+  pub fn with_method(mut self, method: HestonMleSeedMethod) -> Self {
+    self.method = method;
+    self
+  }
+
+  /// Overrides the calibrator's rate. Panics unless `r` is finite.
+  pub fn with_r(mut self, r: f64) -> Self {
+    Self::check_r(r);
+    self.r = Some(r);
+    self
+  }
+
+  /// Sets the sampling interval. Panics unless `delta` is finite and positive.
+  pub fn with_delta(mut self, delta: f64) -> Self {
+    Self::check_delta(delta);
+    self.delta = Some(delta);
+    self
+  }
+
+  /// Supplies filter settings for [`HestonMleSeedMethod::NmleCekf`] without switching estimators.
+  /// The seed determines the rate and sampling interval.
+  pub fn with_nmle_cekf_config(mut self, config: HestonNmleCekfConfig) -> Self {
+    self.nmle_cekf = Some(config);
+    self
+  }
+
+  fn check_r(r: f64) {
+    assert!(
+      r.is_finite(),
+      "seed.r must satisfy `seed.r.is_finite()`, got seed.r = {r:?}"
+    );
+  }
+
+  fn check_delta(delta: f64) {
+    assert!(
+      delta.is_finite() && delta > 0.0,
+      "seed.delta must satisfy `seed.delta.is_finite() && seed.delta > 0.0`, got seed.delta = {delta:?}"
+    );
+  }
 }
 
 /// Heston fit to vanilla quotes by Levenberg–Marquardt, Cui et al.'s analytic Jacobian by default.
@@ -135,16 +189,10 @@ impl HestonCalibrator {
   /// Panics unless `seed.r` and `seed.delta`, where given, are finite and `delta` positive.
   pub fn with_mle_seed(mut self, seed: HestonMleSeed) -> Self {
     if let Some(r) = seed.r {
-      assert!(
-        r.is_finite(),
-        "seed.r must satisfy `seed.r.is_finite()`, got seed.r = {r:?}"
-      );
+      HestonMleSeed::check_r(r);
     }
     if let Some(delta) = seed.delta {
-      assert!(
-        delta.is_finite() && delta > 0.0,
-        "seed.delta must satisfy `seed.delta.is_finite() && seed.delta > 0.0`, got seed.delta = {delta:?}"
-      );
+      HestonMleSeed::check_delta(delta);
     }
     self.mle_seed = Some(seed);
     self
