@@ -122,6 +122,36 @@ fn pot_var_and_es_match_the_qrm_formulas() {
 }
 
 #[test]
+fn pot_from_gpd_matches_the_full_sample() {
+  let losses = array![-1., 0., 2., 2.25, 2.5, 3., 3.5, 4., 4.5, 5., 6., 8., 10.];
+  let excesses = array![0.25, 0.5, 1., 1.5, 2., 2.5, 3., 4., 6., 8.];
+  let pot = PotFit::from_gpd(2.0, fit_gpd(excesses.view()).unwrap(), losses.len());
+  let fitted = fit_pot(losses.view(), 2.0).unwrap();
+  assert_eq!((pot.n_exceedances, pot.nobs), (10, 13));
+  assert_eq!(pot.exceedance_rate, 10.0 / 13.0);
+  assert_eq!(pot.quantile(0.99), fitted.quantile(0.99));
+  assert_eq!(
+    pot.expected_shortfall(0.99),
+    fitted.expected_shortfall(0.99)
+  );
+}
+
+#[test]
+#[should_panic(expected = "gpd.nobs must satisfy `gpd.nobs > 0`")]
+fn pot_from_gpd_rejects_an_empty_fit() {
+  let mut gpd = fit_gpd(gpd_sample().view()).unwrap();
+  gpd.nobs = 0;
+  let _ = PotFit::from_gpd(1.0, gpd, 2_000);
+}
+
+#[test]
+#[should_panic(expected = "nobs must satisfy `nobs >= gpd.nobs`")]
+fn pot_from_gpd_rejects_more_exceedances_than_observations() {
+  let gpd = fit_gpd(gpd_sample().view()).unwrap();
+  let _ = PotFit::from_gpd(1.0, gpd, 1_999);
+}
+
+#[test]
 fn gev_fit_matches_scipy() {
   let fit = fit_gev(gev_sample().view()).unwrap();
   assert!(fit.converged);

@@ -139,6 +139,8 @@ print("persistence:", fit.persistence, "log-likelihood:", fit.log_likelihood)
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
 <RustExample path="tests/it/doctest_stats_evt.rs" />
+
+If you already fitted the excesses with `fit_gpd`, use `PotFit::from_gpd(threshold, gpd, nobs)` to compute tail quantiles and expected shortfall. Pass the size of the full sample as `nobs`. The fit supplies the number of exceedances.
 </Tab>
 <Tab value="Python">
 ```python
