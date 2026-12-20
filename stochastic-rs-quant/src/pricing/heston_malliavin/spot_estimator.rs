@@ -18,6 +18,7 @@ pub const HESTON_MALLIAVIN_SPOT_OBSERVABLES: usize = 3;
 
 /// Simulation provenance for a spot-only Malliavin estimate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HestonMalliavinSpotProvenance {
   /// One base Heston path per raw antithetic path and no parameter-bumped paths.
   BaseAntitheticPaths,

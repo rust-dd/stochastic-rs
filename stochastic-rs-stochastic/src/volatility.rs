@@ -20,6 +20,7 @@ pub mod svcgmy;
 
 /// Power of the variance in the volatility of the variance process.
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub enum HestonPow {
   /// Scale variance innovations by the square root of the current variance.
   #[default]

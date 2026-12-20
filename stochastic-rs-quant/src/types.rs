@@ -26,6 +26,7 @@ pub struct CallPut {
 
 /// European or American exercise.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum OptionStyle {
   /// Exercise allowed before or at expiration.
   American,

@@ -44,6 +44,7 @@ impl Display for SwaptionDirection {
 
 /// Family a volatility quote belongs to.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum VolatilityQuoteKind {
   /// Lognormal (Black-76) volatility.
   #[default]

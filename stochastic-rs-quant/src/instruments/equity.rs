@@ -71,6 +71,7 @@ pub struct DigitalOption {
 
 /// Digital option payoff style.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum DigitalKind {
   /// Pays fixed cash amount if in-the-money at expiry.
   CashOrNothing {

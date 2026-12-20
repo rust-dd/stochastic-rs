@@ -24,6 +24,7 @@ pub struct HestonVanillaCfVegaConfig {
 
 /// Primary method used for the reported initial-variance derivative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HestonVanillaCfVegaMethod {
   /// Analytic differentiation of the Heston characteristic-function integral.
   AnalyticCharacteristicFunction,

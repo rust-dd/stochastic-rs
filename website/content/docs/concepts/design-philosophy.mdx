@@ -35,7 +35,7 @@ One rule for every crate, from the distributions up to the calibrators:
 
 ## What is stable and what may grow
 
-Match `#[non_exhaustive]` enums such as `BivariateFamily` with a wildcard arm. Closed sets such as `OptionType`, `OptionStyle` and `Moneyness` support exhaustive matches.
+Match `#[non_exhaustive]` enums such as `BivariateFamily` and `OptionStyle` with a wildcard arm. Closed sets such as `OptionType` and `Moneyness` support exhaustive matches.
 
 Use constructors and `with_*` methods where available. Some models still require a struct literal. Adding a field breaks those callers if the struct is exhaustive and all its fields are public. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching).
 

@@ -37,6 +37,7 @@ use crate::traits::RealExt;
 
 /// Type of multi-asset rainbow payoff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RainbowPayoff {
   /// $\max(\max(S_i) - K, 0)$
   CallOnMax,

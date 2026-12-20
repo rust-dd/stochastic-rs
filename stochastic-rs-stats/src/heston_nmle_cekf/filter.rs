@@ -31,6 +31,7 @@ pub struct HestonCekfConsistencyBounds {
 
 /// Selects the traditional EKF covariance equations or CEKF corrections.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub enum HestonCekfCorrection {
   /// Uses the conventional filter update.
   #[default]

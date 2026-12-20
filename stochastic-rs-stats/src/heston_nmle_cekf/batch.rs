@@ -59,6 +59,7 @@ pub struct HestonNmleCekfConfig {
 
 /// How the batch estimator corrects the EKF covariance step.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub enum HestonNmleCekfCorrection {
   /// The plain EKF covariance equations.
   Traditional,
