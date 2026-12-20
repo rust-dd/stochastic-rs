@@ -1,15 +1,12 @@
 //! Monte Carlo of the rough and the lifted Heston models against their characteristic functions.
 
 use stochastic_rs_core::simd_rng::Deterministic;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
-use stochastic_rs_distributions::special::gamma;
 use stochastic_rs_distributions::special::norm_cdf;
 use stochastic_rs_quant::pricing::fourier::RoughHeston;
 use stochastic_rs_quant::pricing::fourier::RoughHestonCf;
 use stochastic_rs_quant::pricing::fourier::RoughHestonParams;
 use stochastic_rs_quant::traits::ModelPricer;
+use stochastic_rs_stochastic::rough::LiftedHeston;
 use stochastic_rs_stochastic::rough::RlHeston;
 use stochastic_rs_stochastic::traits::ProcessExt;
 
@@ -77,77 +74,27 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
   assert_within_error_bars("RlHeston", &terminal, &model, deltas);
 }
 
-/// Abi Jaber's (3.3) and his scheme (C.3)–(C.4) with a log-Euler spot, one path's terminal spot.
-struct LiftedScheme {
-  weights: Vec<f64>,
-  reversions: Vec<f64>,
-  steps: usize,
-}
-
-impl LiftedScheme {
-  fn new(factors: usize, ratio: f64, steps: usize) -> Self {
-    let alpha = P.hurst + 0.5;
-    let half = 0.5 * factors as f64;
-    let step = ratio.powf(1.0 - alpha) - 1.0;
-    let scale =
-      step * ratio.powf((alpha - 1.0) * (1.0 + half)) / (gamma(alpha) * gamma(2.0 - alpha));
-    let slope = (1.0 - alpha) / (2.0 - alpha) * (ratio.powf(2.0 - alpha) - 1.0) / step;
-    let index = |i: usize| (i + 1) as f64;
-    Self {
-      weights: (0..factors)
-        .map(|i| scale * ratio.powf((1.0 - alpha) * index(i)))
-        .collect(),
-      reversions: (0..factors)
-        .map(|i| slope * ratio.powf(index(i) - 1.0 - half))
-        .collect(),
-      steps,
-    }
-  }
-
-  /// `g₀(t) = V₀ + κθΣcᵢ(1 − e^{−xᵢt})/xᵢ`, his (2.6).
-  fn input_curve(&self, t: f64) -> f64 {
-    let factors = self.weights.iter().zip(&self.reversions);
-    P.v0
-      + P.kappa
-        * P.theta
-        * factors
-          .map(|(c, x)| c * -(-x * t).exp_m1() / x)
-          .sum::<f64>()
-  }
-
-  fn terminal(&self, normals: &[f64]) -> f64 {
-    let dt = TAU / self.steps as f64;
-    let mut u = vec![0.0; self.weights.len()];
-    let mut log_spot = 0.0;
-    for (k, pair) in normals.as_chunks::<2>().0.iter().enumerate() {
-      let factors = self.weights.iter().zip(&u);
-      let variance = self.input_curve(dt * k as f64) + factors.map(|(c, u)| c * u).sum::<f64>();
-      let floored = variance.max(0.0);
-      let dw = dt.sqrt() * pair[0];
-      let db = P.rho * dw + (1.0 - P.rho * P.rho).sqrt() * dt.sqrt() * pair[1];
-      log_spot += -0.5 * floored * dt + floored.sqrt() * db;
-      for (u, x) in u.iter_mut().zip(&self.reversions) {
-        *u = (*u - P.kappa * variance * dt + P.nu * floored.sqrt() * dw) / (1.0 + x * dt);
-      }
-    }
-    log_spot.exp()
-  }
-}
-
-/// The lifted model simulated by its author's scheme against its characteristic function, four
-/// standard errors at a fixed seed; 240 000 paths on 400 steps sit 0.8 to 1.3 of theirs away.
-/// Reference: Abi Jaber (2019), Quant. Finance 19(12), 1995–2013, DOI 10.1080/14697688.2019.1615113
+/// The public simulation against the lifted characteristic function at three strikes.
+/// Reference: Abi Jaber (2019), eqs. (C.3)–(C.4), DOI 10.1080/14697688.2019.1615113
 #[test]
 fn the_lifted_scheme_s_paths_price_as_the_lifted_characteristic_function() {
   let model = RoughHeston::new(P, RoughHestonCf::LIFTED);
   const STEPS: usize = 200;
-  let scheme = LiftedScheme::new(20, 2.5, STEPS);
-  let mut stream = SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(47));
-  let mut normals = vec![0.0; 2 * STEPS];
-  let terminal = (0..PATHS / 2).map(|_| {
-    stream.fill_slice(&mut normals);
-    scheme.terminal(&normals)
-  });
-  let terminal = terminal.collect::<Vec<_>>();
-  assert_within_error_bars("lifted scheme", &terminal, &model, [0.0; 3]);
+  let process = LiftedHeston::new(
+    P.hurst,
+    1.0,
+    P.v0,
+    P.kappa,
+    P.theta,
+    P.nu,
+    P.rho,
+    0.0,
+    STEPS + 1,
+    Some(TAU),
+    20,
+    2.5,
+    Deterministic::new(47),
+  );
+  let terminal = process.sample_map(PATHS / 2, |[s, _]| s[STEPS]);
+  assert_within_error_bars("LiftedHeston", &terminal, &model, [0.0; 3]);
 }

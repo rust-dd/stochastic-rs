@@ -161,6 +161,23 @@ macro_rules! euler_multifactor {
       w - b * w * $dt + sigma2 * (l21 * dzr + l22 * dz3)
     }
     report { s0 * exp(y), v, r, w },
+
+  /// Abi Jaber (C.3)–(C.4). The drift sees signed variance and all factors share the same shock.
+  134 => LiftedHeston { mu, kappa, nu, rho }
+    state (s, v)
+    noise (dw, dq)
+    step {
+      bind vp = positive(v);
+      bind db = rho * dw + sqrt(positive(negate(rho * rho - lit(1.0)))) * dq;
+      s * exp((mu - vp * lit(0.5)) * $dt + sqrt(vp) * db),
+      $ct + $lv
+    }
+    report { s, v }
+    lift {
+      drift (negate(kappa * v))
+      diffusion (nu * sqrt(positive(v)))
+      shock (dw)
+    },
     }
   };
 }

@@ -590,6 +590,9 @@ impl<T: FloatExt> EulerSpec<T> {
         (Family::RegimeSwitching.code(), pad(values))
       }
       EulerSpec::RiemannLiouville => (Family::RiemannLiouville.code(), pad([])),
+      EulerSpec::LiftedHeston { mu, kappa, nu, rho } => {
+        (Family::LiftedHeston.code(), pad([mu, kappa, nu, rho]))
+      }
       EulerSpec::RiemannLiouvilleHeston {
         mu,
         kappa,

@@ -12,7 +12,7 @@
 //! Reference: Abi Jaber & El Euch (2019), SIAM J. Financ. Math. 10, 309–349, DOI 10.1137/18M1170236
 
 use ndarray::Array1;
-use stochastic_rs_distributions::special::gamma;
+use stochastic_rs_stochastic::rough::lifted_heston::geometric_factors;
 
 use super::LogChf;
 use super::Riccati;
@@ -41,16 +41,8 @@ pub(super) struct LiftedCf {
 impl LiftedCf {
   /// Abi Jaber's (3.3): the fractional kernel's measure on the geometric partition `r^{i−n/2}`.
   pub(super) fn new(params: RoughHestonParams, factors: usize, ratio: f64, steps: usize) -> Self {
-    let alpha = params.alpha();
-    let half = 0.5 * factors as f64;
-    let step = ratio.powf(1.0 - alpha) - 1.0;
-    let weight =
-      step * ratio.powf((alpha - 1.0) * (1.0 + half)) / (gamma(alpha) * gamma(2.0 - alpha));
-    let reversion = (1.0 - alpha) / (2.0 - alpha) * (ratio.powf(2.0 - alpha) - 1.0) / step;
-    let index = |i: usize| (i + 1) as f64;
-    let weights = (0..factors).map(|i| weight * ratio.powf((1.0 - alpha) * index(i)));
-    let reversions = (0..factors).map(|i| reversion * ratio.powf(index(i) - 1.0 - half));
-    Self::from_kernel(params, weights.collect(), reversions.collect(), steps)
+    let (weights, reversions) = geometric_factors(params.hurst, factors, ratio);
+    Self::from_kernel(params, weights, reversions, steps)
   }
 
   /// Any kernel `Σcᵢe^{−xᵢt}`, `cᵢ, xᵢ ≥ 0`; `params.hurst` is then unused.

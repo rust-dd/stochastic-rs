@@ -500,6 +500,8 @@ pub enum EulerSpec<T: FloatExt> {
   /// Black-Scholes under Riemann-Liouville fBm in closed form, the
   /// deterministic exponent tabulated as the curve `ct`.
   RiemannLiouvilleBlackScholes { s0: T, sigma: T },
+  /// Abi Jaber's lifted Heston. The first curve supplies the deterministic variance input.
+  LiftedHeston { mu: T, kappa: T, nu: T, rho: T },
   /// Rough Heston with hybrid history and a joint quadratic-exponential step.
   RiemannLiouvilleHeston {
     mu: T,

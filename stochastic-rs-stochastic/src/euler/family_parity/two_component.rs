@@ -219,6 +219,17 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
+      spec: EulerSpec::LiftedHeston {
+        mu,
+        kappa,
+        nu: sigma,
+        rho,
+      },
+      x0: [1.0, 0.04],
+      lift: Some(probe_lift(1.0 / (N - 1) as f32)),
+      program: None,
+    },
+    SystemProbe {
       spec: rough.euler_spec(),
       x0: [rough.s0, rough.v0],
       lift: Some(ProbeLift {

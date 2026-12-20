@@ -140,6 +140,7 @@ fn stochastic_rs_python(m: &Bound<'_, PyModule>) -> PyResult<()> {
   use stochastic_rs_stochastic::process::subordinator::inverse_alpha_stable::PyInverseAlphaStableSubordinator;
   use stochastic_rs_stochastic::process::subordinator::poisson_subordinator::PyPoissonSubordinator;
   use stochastic_rs_stochastic::process::subordinator::tempered_stable::PyTemperedStableSubordinator;
+  use stochastic_rs_stochastic::rough::lifted_heston::PyLiftedHeston;
   use stochastic_rs_stochastic::volterra::PyVolterra;
   // Stochastic — sheet
   use stochastic_rs_stochastic::sheet::fbs::PyFbs;
@@ -164,6 +165,7 @@ fn stochastic_rs_python(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<PyCustomJt>()?;
   m.add_class::<PyCompoundPoisson>()?;
   m.add_class::<PyCompoundCustom>()?;
+  m.add_class::<PyLiftedHeston>()?;
   m.add_class::<PyVolterra>()?;
   m.add_class::<PyAlphaStableSubordinator>()?;
   m.add_class::<PyInverseAlphaStableSubordinator>()?;

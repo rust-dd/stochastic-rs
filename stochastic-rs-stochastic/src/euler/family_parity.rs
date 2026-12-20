@@ -339,6 +339,7 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::RiemannLiouville => "RiemannLiouville",
     EulerSpec::RiemannLiouvilleOu { .. } => "RiemannLiouvilleOu",
     EulerSpec::RiemannLiouvilleBlackScholes { .. } => "RiemannLiouvilleBlackScholes",
+    EulerSpec::LiftedHeston { .. } => "LiftedHeston",
     EulerSpec::RiemannLiouvilleHeston { .. } => "RiemannLiouvilleHeston",
     EulerSpec::AdditiveJumpDiffusion { .. } => "AdditiveJumpDiffusion",
     EulerSpec::Bates1996 { .. } => "Bates1996",
