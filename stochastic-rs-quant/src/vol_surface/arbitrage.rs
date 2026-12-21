@@ -23,7 +23,7 @@ use crate::traits::RealExt;
 /// $$
 #[inline]
 pub fn butterfly_density_at<T: RealExt>(k: T, w: T, w_prime: T, w_double_prime: T) -> T {
-  if w <= T::zero() {
+  if !w.is_finite() || w <= T::zero() {
     return T::nan();
   }
   let half = T::from_f64_fast(0.5);
@@ -35,42 +35,50 @@ pub fn butterfly_density_at<T: RealExt>(k: T, w: T, w_prime: T, w_double_prime: 
   p * p - quarter * w_prime * w_prime * (one / w + quarter) + half * w_double_prime
 }
 
-/// Check butterfly arbitrage for an SVI slice on a grid of log-moneyness values.
-///
-/// Returns `(is_free, min_g)` where `min_g` is the minimum density value.
-pub fn check_butterfly_svi<T: RealExt>(params: &SviRawParams<T>, ks: &[T]) -> (bool, T) {
+fn check_density<T: RealExt>(ks: &[T], density: impl Fn(T) -> T) -> (bool, T) {
   let mut min_g = T::infinity();
-
   for &k in ks {
-    let w = params.total_variance(k);
-    let wp = params.w_prime(k);
-    let wpp = params.w_double_prime(k);
-    let g = butterfly_density_at(k, w, wp, wpp);
-
-    if g.is_finite() && g < min_g {
+    let g = density(k);
+    if !k.is_finite() || !g.is_finite() {
+      return (false, T::nan());
+    }
+    if g < min_g {
       min_g = g;
     }
   }
-
   (min_g >= T::zero(), min_g)
 }
 
-/// Check butterfly arbitrage for an SSVI slice at given $\theta$.
-pub fn check_butterfly_ssvi<T: RealExt>(params: &SsviParams<T>, theta: T, ks: &[T]) -> (bool, T) {
-  let mut min_g = T::infinity();
-
-  for &k in ks {
-    let w = params.total_variance(k, theta);
-    let wp = params.w_prime_k(k, theta);
-    let wpp = params.w_double_prime_k(k, theta);
-    let g = butterfly_density_at(k, w, wp, wpp);
-
-    if g.is_finite() && g < min_g {
-      min_g = g;
-    }
+/// Return the SVI butterfly verdict and minimum density. An empty grid gives
+/// `(true, +∞)`. Invalid parameters or observations on a nonempty grid give `(false, NaN)`.
+pub fn check_butterfly_svi<T: RealExt>(params: &SviRawParams<T>, ks: &[T]) -> (bool, T) {
+  if !ks.is_empty() && !params.is_admissible() {
+    return (false, T::nan());
   }
+  check_density(ks, |k| {
+    butterfly_density_at(
+      k,
+      params.total_variance(k),
+      params.w_prime(k),
+      params.w_double_prime(k),
+    )
+  })
+}
 
-  (min_g >= T::zero(), min_g)
+/// SSVI butterfly check at ATM variance θ, with the same verdicts as [`check_butterfly_svi`].
+pub fn check_butterfly_ssvi<T: RealExt>(params: &SsviParams<T>, theta: T, ks: &[T]) -> (bool, T) {
+  if !ks.is_empty() && (!params.has_valid_parameters() || !theta.is_finite() || theta <= T::zero())
+  {
+    return (false, T::nan());
+  }
+  check_density(ks, |k| {
+    butterfly_density_at(
+      k,
+      params.total_variance(k, theta),
+      params.w_prime_k(k, theta),
+      params.w_double_prime_k(k, theta),
+    )
+  })
 }
 
 /// Calendar-spread check `∂_t w(k, t) ≥ 0` over the grid; returns `(is_free, worst_violation)`.
@@ -185,5 +193,39 @@ mod tests {
     let maturities = [0.25, 0.50, 1.0];
     let (free, _worst) = check_calendar_spread(surface.view(), &maturities);
     assert!(free, "increasing thetas should be calendar-spread free");
+  }
+
+  #[test]
+  fn butterfly_checks_distinguish_an_empty_grid_from_invalid_samples() {
+    let svi = SviRawParams::new(0.04, 0.2, -0.3, 0.0, 0.3);
+    let ssvi = SsviParams::new(-0.3, 0.5, 0.5);
+    assert_eq!(check_butterfly_svi(&svi, &[]), (true, f64::INFINITY));
+    assert_eq!(
+      check_butterfly_ssvi(&ssvi, 0.04, &[]),
+      (true, f64::INFINITY)
+    );
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      for grid in [&[bad][..], &[0.0, bad], &[bad, 0.0]] {
+        for (free, g) in [
+          check_butterfly_svi(&svi, grid),
+          check_butterfly_ssvi(&ssvi, 0.04, grid),
+        ] {
+          assert!(!free && g.is_nan());
+        }
+        assert!(!svi.is_butterfly_arb_free(grid));
+      }
+      let mut invalid = svi;
+      invalid.m = bad;
+      assert!(!invalid.is_admissible());
+      assert!(!invalid.project_with_butterfly_check(&[0.0]));
+      assert!(!svi.is_butterfly_arb_free_with_tol(&[0.0], bad));
+      assert!(!check_butterfly_ssvi(&SsviParams::new(-0.3, 0.5, bad), 0.04, &[0.0]).0);
+    }
+    for w in [-0.1, 0.0, f64::INFINITY] {
+      let flat = SviRawParams::new(w, 0.0, 0.0, 0.0, 0.3);
+      let (free, g) = check_butterfly_svi(&flat, &[0.0]);
+      assert!(!free && g.is_nan());
+      assert!(!flat.is_butterfly_arb_free(&[0.0]));
+    }
   }
 }

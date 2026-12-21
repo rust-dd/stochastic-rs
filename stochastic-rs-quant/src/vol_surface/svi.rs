@@ -96,27 +96,39 @@ impl<T: RealExt> SviRawParams<T> {
     self.a + self.b * self.sigma * (one - self.rho * self.rho).sqrt()
   }
 
-  /// Check whether raw parameters satisfy basic admissibility:
+  fn parameters_are_finite(&self) -> bool {
+    self.a.is_finite()
+      && self.b.is_finite()
+      && self.rho.is_finite()
+      && self.m.is_finite()
+      && self.sigma.is_finite()
+  }
+
+  /// Check whether finite raw parameters satisfy basic admissibility.
   /// $b \geq 0$, $|\rho| < 1$, $\sigma > 0$, $\tilde{v} \geq 0$.
   pub fn is_admissible(&self) -> bool {
     let zero = T::zero();
     let one = T::one();
-    self.b >= zero && self.rho.abs() < one && self.sigma > zero && self.min_variance() >= zero
+    if !self.parameters_are_finite() || self.b < zero || self.rho.abs() >= one || self.sigma <= zero
+    {
+      return false;
+    }
+    let minimum = self.min_variance();
+    minimum.is_finite() && minimum >= zero
   }
 
   /// Projects onto the box `b ≥ 0`, `|ρ| ≤ 0.9999`, `σ ≥ 1e-8`, minimum variance `≥ 0`, not onto
-  /// butterfly-freedom ([`Self::project_with_butterfly_check`]); a `NaN` parameter stays `NaN`.
+  /// butterfly-freedom ([`Self::project_with_butterfly_check`]). Non-finite inputs stay unchanged.
   pub fn project(&mut self) {
+    if !self.parameters_are_finite() {
+      return;
+    }
     let zero = T::zero();
     let bound = T::from_f64_fast(0.9999);
     let eps = T::from_f64_fast(1e-8);
-    self.b = if self.b > zero || self.b.is_nan() {
-      self.b
-    } else {
-      zero
-    };
-    self.rho = self.rho.max_or_nan(-bound).min_or_nan(bound);
-    self.sigma = self.sigma.max_or_nan(eps);
+    self.b = self.b.max(zero);
+    self.rho = self.rho.max(-bound).min(bound);
+    self.sigma = self.sigma.max(eps);
     let v_min = self.min_variance();
     if v_min < zero {
       self.a -= v_min;
@@ -133,9 +145,12 @@ impl<T: RealExt> SviRawParams<T> {
 
   /// Like [`Self::is_butterfly_arb_free`] with an explicit tolerance.
   pub fn is_butterfly_arb_free_with_tol(&self, ks: &[T], tol: T) -> bool {
+    if !tol.is_finite() || tol < T::zero() || !self.is_admissible() {
+      return false;
+    }
     for &k in ks {
       let g = self.durrleman_g(k);
-      if g < -tol {
+      if !k.is_finite() || !g.is_finite() || g < -tol {
         return false;
       }
     }
@@ -150,6 +165,9 @@ impl<T: RealExt> SviRawParams<T> {
     let two = T::from_f64_fast(2.0);
     let one = T::one();
     let w = self.total_variance(k);
+    if !w.is_finite() {
+      return T::nan();
+    }
     if w <= T::zero() {
       // Below-zero total variance: outside the valid SVI domain. Return
       // -∞ so the boolean check fails loudly.

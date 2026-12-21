@@ -436,3 +436,37 @@ fn the_pipeline_carries_each_fits_stop() {
   assert_eq!((fit.converged, &fit.message), (own.converged, &own.message));
   assert!(fit.message.is_some() && fit.rmse() == own.rmse(), "{fit:?}");
 }
+
+#[test]
+fn an_invalid_butterfly_observation_is_not_a_missing_slice() {
+  let (strikes, maturities, forwards, prices) = make_test_prices();
+  let mut result = build_surface(
+    strikes,
+    maturities,
+    forwards,
+    prices.view(),
+    OptionType::Call,
+  );
+  result.butterfly_checks[0] = (false, f64::NAN);
+  assert_eq!(result.is_arbitrage_free(), Some(false));
+  result.butterfly_checks[1] = (true, f64::INFINITY);
+  assert_eq!(result.is_arbitrage_free(), Some(false));
+}
+
+#[test]
+fn an_empty_smile_does_not_supply_zero_variance_to_the_calendar_check() {
+  for empty in [0, 1] {
+    let (strikes, maturities, forwards, mut prices) = make_test_prices();
+    prices.row_mut(empty).fill(1e6);
+    let result = build_surface(
+      strikes,
+      maturities,
+      forwards,
+      prices.view(),
+      OptionType::Call,
+    );
+    assert_eq!(result.butterfly_checks[empty], (true, f64::INFINITY));
+    assert!(result.calendar_spread_free);
+    assert_eq!(result.is_arbitrage_free(), None);
+  }
+}
