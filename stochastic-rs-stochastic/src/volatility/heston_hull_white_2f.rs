@@ -78,45 +78,30 @@ impl<T: FloatExt> HestonHullWhite2FPaths<T> {
 
 /// Heston price and variance coupled to a two-factor Gaussian short rate.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonHullWhite2F<T: FloatExt, Sch: HybridScheme = Euler, S: SeedExt = Unseeded, B = Cpu>
 {
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance, not a volatility.
-  pub v0: T,
-  /// Mean-reversion speed of the variance.
-  pub kappa: T,
-  /// Long-run level of the variance, itself a variance.
-  pub theta: T,
-  /// Volatility of the variance.
-  pub sigma: T,
-  /// Drift target θ_r(t) of the short rate, as `HullWhite2F::theta`; a non-finite value makes the
-  /// rate rows, the spot and the integrated rate NaN from that grid point on.
-  pub theta_r: Fn1D<T>,
-  /// Mean-reversion speed of `r`, which reverts to `(theta_r(t) + u) / a`.
-  pub a: T,
-  /// Volatility of `r`, per unit time and in rate units, not relative.
-  pub sigma1: T,
-  /// Volatility of the auxiliary factor `u`, which enters the drift of `r`.
-  pub sigma2: T,
-  /// Mean-reversion speed of `u` towards zero.
-  pub b: T,
+  s0: T,
+  v0: T,
+  kappa: T,
+  theta: T,
+  sigma: T,
+  theta_r: Fn1D<T>,
+  a: T,
+  sigma1: T,
+  sigma2: T,
+  b: T,
   /// Correlation of the drivers in the order `(x, v, r, u)`; [`with_rho`](Self::with_rho) replaces
   /// it together with its factor.
   rho: Array2<T>,
-  /// Initial short rate; `None` starts at zero, as does `u`.
-  pub r0: Option<T>,
-  /// Grid points including `t = 0`, at least 2.
-  pub n: usize,
-  /// Horizon (defaults to 1).
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  r0: Option<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   /// Cholesky factor of `rho` in the driver order the scheme steps, see [`HybridScheme::factor`].
   chol: Array2<T>,
   _scheme: PhantomData<Sch>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> HestonHullWhite2F<T, Euler, S> {
@@ -213,6 +198,51 @@ impl<T: FloatExt> Default for HestonHullWhite2F<T, Euler, Unseeded> {
 
 /// The setters chain after [`qe`](Self::qe) too, where they hold QE's preconditions as well.
 impl<T: FloatExt, Sch: HybridScheme, S: SeedExt, B> HestonHullWhite2F<T, Sch, S, B> {
+  parameter_getters! {
+    /// Initial spot.
+    s0: T,
+
+    /// Initial variance. The spot volatility starts at `sqrt(v0)`.
+    v0: T,
+
+    /// Mean-reversion speed of the variance.
+    kappa: T,
+
+    /// Long-run variance level.
+    theta: T,
+
+    /// Volatility of the variance.
+    sigma: T,
+
+    /// Short-rate drift target θ_r(t). A non-finite value makes the rate rows, spot and integrated
+    /// rate NaN from that grid point on.
+    theta_r: &Fn1D<T>,
+
+    /// Mean-reversion speed of `r`, which reverts to `(theta_r(t) + u) / a`.
+    a: T,
+
+    /// Volatility of `r` in absolute rate units per unit time.
+    sigma1: T,
+
+    /// Volatility of the auxiliary factor `u`, which enters the drift of `r`.
+    sigma2: T,
+
+    /// Mean-reversion speed of `u` towards zero.
+    b: T,
+
+    /// Initial short rate. `None` starts at zero, as does `u`.
+    r0: Option<T>,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_s0(s0: T) {
     require!(s0.is_finite(), s0);
     require!(s0 > T::zero(), s0);

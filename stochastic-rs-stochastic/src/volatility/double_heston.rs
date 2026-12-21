@@ -27,49 +27,34 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Double Heston stochastic volatility: the two variance factors are independent, and each
 /// correlates with its own stock shock only ($\rho_1$, $\rho_2$).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DoubleHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance of factor 1.
-  pub v1_0: T,
-  /// Initial variance of factor 2.
-  pub v2_0: T,
-  /// Mean-reversion speed of factor 1.
-  pub kappa1: T,
-  /// Long-run variance of factor 1.
-  pub theta1: T,
-  /// Volatility-of-variance of factor 1.
-  pub sigma1: T,
-  /// Spot-variance correlation for factor 1.
-  pub rho1: T,
-  /// Mean-reversion speed of factor 2.
-  pub kappa2: T,
-  /// Long-run variance of factor 2.
-  pub theta2: T,
-  /// Volatility-of-variance of factor 2.
-  pub sigma2: T,
-  /// Spot-variance correlation for factor 2.
-  pub rho2: T,
-  /// Drift of the stock price (risk-neutral drift = r - q).
-  pub mu: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  s0: T,
+  v1_0: T,
+  v2_0: T,
+  kappa1: T,
+  theta1: T,
+  sigma1: T,
+  rho1: T,
+  kappa2: T,
+  theta2: T,
+  sigma2: T,
+  rho2: T,
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   /// First factor's correlated Gaussian noise source: $(W_1^S, W_1^v)$.
   cgns1: Cgns<T>,
   /// Second factor's correlated Gaussian noise source: $(W_2^S, W_2^v)$.
   cgns2: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Spot and the two variance factors.

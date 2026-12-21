@@ -433,7 +433,7 @@ where
   .with_backend(device.clone());
   let (once_gbm, once_bergomi) = (gbm.clone(), bergomi.clone());
   let _ = (once_gbm.device_seed(), once_bergomi.device_seed());
-  let (g, b) = (once_gbm.seed().current(), once_bergomi.seed.current());
+  let (g, b) = (once_gbm.seed().current(), once_bergomi.seed().current());
   let refusals: [(Result<(), DeviceError>, u64); 5] = [
     promptly({
       let p = gbm.clone();
@@ -455,13 +455,13 @@ where
     }),
     promptly({
       let p = bergomi.clone();
-      move || (p.try_sample_par(m).map(drop), p.seed.current())
+      move || (p.try_sample_par(m).map(drop), p.seed().current())
     }),
     promptly({
       let (p, d) = (bergomi, device);
       move || {
         let refusal = d.try_system_paths_map(&p, m, |paths| paths[0][0]).map(drop);
-        (refusal, p.seed.current())
+        (refusal, p.seed().current())
       }
     }),
   ];

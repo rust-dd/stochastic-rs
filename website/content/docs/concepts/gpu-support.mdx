@@ -54,7 +54,7 @@ let cheyette = Cheyette::<f32, _>::new(f0, 0.5, sigma, 252, Some(1.0), seed).on:
 ## What the device path does
 
 - **fGN noise.** The circulant-embedding FFT runs on the device, one launch per `sample_par` batch.
-- **Sheets.** `Fbs` runs its two-dimensional circulant embedding as a pipeline beside the fGN one; the embedding's eigenvalue roots are computed once on the host when the process is built.
+- **Sheets.** `Fbs` builds the eigenvalue roots for its two-dimensional circulant embedding on the host. In Rust, `with_hurst`, `with_r`, `with_rows` and `with_cols` rebuild the embedding while keeping the selected backend and the current position in the random stream.
 - **Fractional diffusions.** `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms` and `Cfou` take their increments from the fGN pipeline in device memory and run the whole recursion in the Euler kernel, so a batch crosses the bus once. On an M-series Metal device against the host: fOU with 2000 paths of 512 steps took 5.8 ms against 101 ms, fBM with 4000 paths of 1024 steps 19.2 ms against 252 ms.
 - **Euler engine.** The whole Euler–Maruyama recursion of a path runs in one kernel thread; `sample_par(m)` is one launch for all `m` paths. A system writes one plane per component, so a Heston draw comes back as two arrays. A square-root state steps under the process's `VarianceBoundary` (Lord, Koekkoek & van Dijk 2010), as on the host. The CUDA and Metal kernels run one generator and counter layout from two sources (C for CUDA, Rust for Metal), so `Metal` and `Cuda` agree seed for seed up to `f32` libm rounding.
 - **Host backends.** `Cpu` is the process's own sampler; `Accelerate` differs from it only for the fGN family (vDSP FFT).

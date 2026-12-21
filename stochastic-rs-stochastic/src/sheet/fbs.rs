@@ -45,33 +45,48 @@ pub(crate) mod metal;
 
 /// Isotropic fractional Brownian field constructed by circulant embedding.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent `H`, `α = 2H` in the covariance; the field is isotropic,
-  /// one exponent for both coordinates.
-  pub hurst: T,
-  /// Grid points along the sheet's second axis (rows of the output).
-  pub rows: usize,
-  /// Grid points along the sheet's first axis (columns of the output).
-  pub cols: usize,
-  /// Extent of the simulation grid: the covariance helper `rho` is defined on `[0, r]²` with a
-  /// cutoff at distance `r`. Not a financial rate.
-  pub r: T,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  hurst: T,
+  rows: usize,
+  cols: usize,
+  r: T,
+  seed: S,
+  backend: B,
   /// Square roots of the circulant embedding's `2(rows − 1) × 2(cols − 1)` eigenvalues, which
   /// scale every sample's complex noise; computed once, uploaded once per device configuration.
-  pub(crate) lam: Arc<Array2<T>>,
+  lam: Arc<Array2<T>>,
   /// The intrinsic embedding's `c₂` at this Hurst exponent and cutoff: the linear term
   /// `√(2c₂) (t₁ Z₁ + t₂ Z₂)` restores the `c₂‖s − t‖²` the embedding took out of the variogram.
-  pub(crate) c2: T,
+  c2: T,
 }
 
 impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
   /// Panics unless `rows >= 2`, `cols >= 2` and every parameter is finite.
   pub fn new(hurst: T, rows: usize, cols: usize, r: T, seed: S) -> Self {
+    Self::build(hurst, rows, cols, r, seed, Cpu)
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent for both coordinates. The covariance uses `α = 2H`.
+    hurst: T,
+
+    /// Grid points along the sheet's second axis (rows of the output).
+    rows: usize,
+
+    /// Grid points along the sheet's first axis (columns of the output).
+    cols: usize,
+
+    /// Extent of the simulation grid `[0, r]²` and distance cutoff for the covariance.
+    r: T,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
+  fn build(hurst: T, rows: usize, cols: usize, r: T, seed: S, backend: B) -> Self {
     assert!(
       hurst.is_finite(),
       "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
@@ -90,7 +105,7 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
     );
     let (lam, c2) = Self::embedding(hurst, rows, cols, r);
     Self {
-      backend: Cpu,
+      backend,
       hurst,
       rows,
       cols,
@@ -101,16 +116,34 @@ impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
     }
   }
 
-  /// Replace `rows` and rebuild the embedding, so it is defined on `Cpu` (move with `on`
-  /// afterwards); panics unless `rows >= 2`.
-  pub fn with_rows(self, rows: usize) -> Self {
-    Self::new(self.hurst, rows, self.cols, self.r, self.seed)
+  /// Rebuild the embedding and linear correction for a finite Hurst exponent.
+  #[must_use]
+  pub fn with_hurst(self, hurst: T) -> Self {
+    Self::build(hurst, self.rows, self.cols, self.r, self.seed, self.backend)
   }
 
-  /// Replace `cols` and rebuild the embedding, so it is defined on `Cpu` (move with `on`
-  /// afterwards); panics unless `cols >= 2`.
+  /// Rebuild the embedding for at least two rows.
+  #[must_use]
+  pub fn with_rows(self, rows: usize) -> Self {
+    Self::build(self.hurst, rows, self.cols, self.r, self.seed, self.backend)
+  }
+
+  /// Rebuild the embedding for at least two columns.
+  #[must_use]
   pub fn with_cols(self, cols: usize) -> Self {
-    Self::new(self.hurst, self.rows, cols, self.r, self.seed)
+    Self::build(self.hurst, self.rows, cols, self.r, self.seed, self.backend)
+  }
+
+  /// Rebuild the covariance grid and linear correction for a finite extent.
+  #[must_use]
+  pub fn with_r(self, r: T) -> Self {
+    Self::build(self.hurst, self.rows, self.cols, r, self.seed, self.backend)
+  }
+
+  /// Replace the stream without recomputing the embedding.
+  #[must_use]
+  pub fn with_seed(self, seed: S) -> Self {
+    Self { seed, ..self }
   }
 
   /// The square roots of the positive eigenvalues of the `2(m − 1) × 2(n − 1)` circulant that
@@ -332,7 +365,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FbsSampler<T, S> {
   }
 }
 
-impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
+impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   fn rho(x: (T, T), y: (T, T), r: T, alpha: T) -> (T, T, T) {
     let one = T::one();
     let two = T::from_usize_(2);

@@ -43,32 +43,19 @@ use crate::traits::ProcessExt;
 
 /// Rough forward variance coupled to the asset through leverage.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent `H ∈ (0, ½]` of the Volterra fractional Brownian driver, simulated by the
-  /// hybrid scheme; `H = ½` is the Brownian case.
-  pub hurst: T,
-  /// Vol-of-vol ν scaling the log-variance driver's dispersion.
-  pub nu: T,
-  /// Initial volatility; the variance starts at `v0²`.
-  pub v0: T,
-  /// Initial spot.
-  pub s0: T,
-  /// Constant proportional drift rate of the asset (a GBM-style drift, not
-  /// a correlation — that role belongs to `rho`).
-  pub r: T,
-  /// Correlation ρ between the asset's Brownian shock and the
-  /// log-variance driver's innovations.
-  pub rho: T,
-  /// Number of points sampled along the rBergomi path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  hurst: T,
+  nu: T,
+  v0: T,
+  s0: T,
+  r: T,
+  rho: T,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -102,6 +89,35 @@ impl<T: FloatExt, S: SeedExt> RoughBergomi<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> RoughBergomi<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent `H ∈ (0, ½]` of the Volterra driver. `H = ½` is the Brownian case.
+    hurst: T,
+
+    /// Vol-of-vol ν scaling the log-variance driver's dispersion.
+    nu: T,
+
+    /// Initial volatility. The variance starts at `v0²`.
+    v0: T,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Constant proportional drift rate of the asset.
+    r: T,
+
+    /// Correlation ρ between the asset's Brownian shock and the log-variance driver's innovations.
+    rho: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_hurst(hurst: T) {
     require!(hurst.is_finite(), hurst);
   }

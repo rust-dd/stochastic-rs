@@ -25,31 +25,18 @@ use crate::traits::ProcessExt;
 
 /// Forward and lognormal volatility with correlated innovations.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Vol-of-vol $\nu$: diffusion coefficient of the volatility state
-  /// $\alpha_t$ (see module docs for the SDE).
-  pub nu: T,
-  /// CEV exponent β ∈ [0, 1] — elasticity of the forward's own volatility
-  /// (β=1 is lognormal SABR, β=0 is normal SABR).
-  pub beta: T,
-  /// Instantaneous correlation ρ between the forward's and volatility's
-  /// driving Brownian motions.
-  pub rho: T,
-  /// Number of points sampled along the SABR path.
-  pub n: usize,
-  /// Initial forward-rate level; `None` starts at zero.
-  pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$; `None` starts at zero, which freezes the volatility at
-  /// zero and the forward at `f0` for the whole path.
-  pub alpha0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  nu: T,
+  beta: T,
+  rho: T,
+  n: usize,
+  f0: Option<T>,
+  alpha0: Option<T>,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -91,6 +78,35 @@ impl<T: FloatExt, S: SeedExt> Sabr<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Sabr<T, S, B> {
+  parameter_getters! {
+    /// Diffusion coefficient of the volatility state `α_t`.
+    nu: T,
+
+    /// CEV exponent β ∈ [0, 1] — elasticity of the forward's own volatility (β=1 is lognormal
+    /// SABR, β=0 is normal SABR).
+    beta: T,
+
+    /// Instantaneous correlation ρ between the forward's and volatility's driving Brownian
+    /// motions.
+    rho: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Initial forward-rate level. `None` starts at zero.
+    f0: Option<T>,
+
+    /// Initial volatility level $\alpha_0$. `None` starts at zero, which freezes the volatility at
+    /// zero and the forward at `f0` for the whole path.
+    alpha0: Option<T>,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_nu(nu: T) {
     require!(nu.is_finite(), nu);
     require!(nu >= T::zero(), nu);

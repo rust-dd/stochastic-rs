@@ -28,13 +28,13 @@ struct BergomiFields {
 
 fn fields<S: SeedExt>(x: &Bergomi<f64, S>) -> BergomiFields {
   BergomiFields {
-    nu: x.nu,
-    v0: x.v0,
-    s0: x.s0,
-    r: x.r,
-    rho: x.rho,
-    n: x.n,
-    t: x.t,
+    nu: x.nu(),
+    v0: x.v0(),
+    s0: x.s0(),
+    r: x.r(),
+    rho: x.rho(),
+    n: x.n(),
+    t: x.t(),
   }
 }
 
@@ -46,11 +46,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = bergomi_base();
+      let mut expected = fields(&bergomi_base());
       expected.$field = $val;
       let got = bergomi_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -63,11 +63,11 @@ plain_test!(bergomi_with_r_round_trip, with_r, r, 0.02);
 
 #[test]
 fn bergomi_with_rho_rebuilds_cgns_cache() {
-  let mut expected = bergomi_base();
+  let mut expected = fields(&bergomi_base());
   expected.rho = -0.2;
   let got = bergomi_base().with_rho(-0.2);
-  assert_eq!(got.rho, -0.2);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.rho(), -0.2);
+  assert_eq!(fields(&got), expected);
 
   let want = Bergomi::new(
     0.4,
@@ -88,11 +88,11 @@ fn bergomi_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn bergomi_with_points_rebuilds_cgns_cache() {
-  let mut expected = bergomi_base();
+  let mut expected = fields(&bergomi_base());
   expected.n = 128;
   let got = bergomi_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = Bergomi::new(
@@ -114,11 +114,11 @@ fn bergomi_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn bergomi_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = bergomi_base();
+  let mut expected = fields(&bergomi_base());
   expected.t = Some(2.0);
   let got = bergomi_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = Bergomi::new(
     0.4,
@@ -156,7 +156,7 @@ fn bergomi_default_with_r_round_trip() {
     r: 0.02,
     ..fields(&base)
   };
-  assert_eq!(got.r, 0.02);
+  assert_eq!(got.r(), 0.02);
   assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 }

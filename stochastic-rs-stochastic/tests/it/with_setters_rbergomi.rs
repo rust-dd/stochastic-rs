@@ -29,14 +29,14 @@ struct RbFields {
 
 fn fields<S: SeedExt>(x: &RoughBergomi<f64, S>) -> RbFields {
   RbFields {
-    hurst: x.hurst,
-    nu: x.nu,
-    v0: x.v0,
-    s0: x.s0,
-    r: x.r,
-    rho: x.rho,
-    n: x.n,
-    t: x.t,
+    hurst: x.hurst(),
+    nu: x.nu(),
+    v0: x.v0(),
+    s0: x.s0(),
+    r: x.r(),
+    rho: x.rho(),
+    n: x.n(),
+    t: x.t(),
   }
 }
 
@@ -48,11 +48,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = rb_base();
+      let mut expected = fields(&rb_base());
       expected.$field = $val;
       let got = rb_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -66,11 +66,11 @@ plain_test!(rb_with_r_round_trip, with_r, r, 0.02);
 
 #[test]
 fn rb_with_rho_rebuilds_cgns_cache() {
-  let mut expected = rb_base();
+  let mut expected = fields(&rb_base());
   expected.rho = -0.2;
   let got = rb_base().with_rho(-0.2);
-  assert_eq!(got.rho, -0.2);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.rho(), -0.2);
+  assert_eq!(fields(&got), expected);
 
   let want = RoughBergomi::new(
     0.1,
@@ -92,11 +92,11 @@ fn rb_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn rb_with_points_rebuilds_cgns_cache() {
-  let mut expected = rb_base();
+  let mut expected = fields(&rb_base());
   expected.n = 128;
   let got = rb_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = RoughBergomi::new(
@@ -119,11 +119,11 @@ fn rb_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn rb_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = rb_base();
+  let mut expected = fields(&rb_base());
   expected.t = Some(2.0);
   let got = rb_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = RoughBergomi::new(
     0.1,
@@ -162,7 +162,7 @@ fn rb_default_with_hurst_round_trip() {
     hurst: 0.3,
     ..fields(&base)
   };
-  assert_eq!(got.hurst, 0.3);
+  assert_eq!(got.hurst(), 0.3);
   assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 }

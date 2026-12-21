@@ -28,40 +28,26 @@ pub use scheme::HestonScheme;
 
 /// Asset and square-root variance driven by correlated Brownian motions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Heston<T: FloatExt, Sch: HestonScheme = Euler, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance, not a volatility: `sqrt(v_t)` is what `dS_t` reads.
-  pub v0: T,
-  /// Mean reversion rate
-  pub kappa: T,
-  /// Long-run variance level (θ in the module header's `dv_t` equation) —
-  /// a variance, not a volatility, for the same reason as `v0`.
-  pub theta: T,
-  /// Volatility of volatility
-  pub sigma: T,
-  /// Correlation between the stock price and its volatility
-  pub rho: T,
-  /// Drift of the stock price
-  pub mu: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Power of the variance: 0.5 is the original Heston model, 1.5 the 3/2 model.
-  pub pow: HestonPow,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  s0: T,
+  v0: T,
+  kappa: T,
+  theta: T,
+  sigma: T,
+  rho: T,
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  pow: HestonPow,
+  boundary: VarianceBoundary,
+  seed: S,
   /// Noise generator (used by the [`Euler`] scheme; [`AndersenQe`] draws its
   /// own noise and leaves this untouched).
   cgns: Cgns<T>,
   /// Zero-sized marker for the compile-time variance scheme.
   _scheme: PhantomData<Sch>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Heston<T, Euler, S> {
@@ -135,6 +121,44 @@ impl<T: FloatExt> Default for Heston<T, Euler, Unseeded> {
 /// Generic over `Sch: HestonScheme`, since `cgns` and every other field are scheme-independent:
 /// the setters chain after [`qe()`](Heston::qe) too.
 impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B> Heston<T, Sch, S, B> {
+  parameter_getters! {
+    /// Initial spot.
+    s0: T,
+
+    /// Initial variance. The spot volatility starts at `sqrt(v0)`.
+    v0: T,
+
+    /// Mean reversion rate.
+    kappa: T,
+
+    /// Long-run variance level.
+    theta: T,
+
+    /// Volatility of volatility.
+    sigma: T,
+
+    /// Correlation between the stock price and its volatility.
+    rho: T,
+
+    /// Drift of the stock price.
+    mu: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Variance exponent. The original model uses 0.5 and the 3/2 model uses 1.5.
+    pow: HestonPow,
+
+    /// Treatment of negative variance after a step. Feller’s condition is optional.
+    boundary: VarianceBoundary,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_s0(s0: T) {
     require!(s0.is_finite(), s0);
   }
@@ -254,8 +278,7 @@ impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B> Heston<T, Sch, S, B> {
     self
   }
 
-  /// QE's preconditions, checked at the switch and again where the scheme runs, since the fields
-  /// stay public.
+  /// Recheck QE's stricter preconditions at sampling time because setters can follow `qe()`.
   fn assert_qe_parameters(&self) {
     assert!(
       matches!(self.pow, HestonPow::Sqrt),

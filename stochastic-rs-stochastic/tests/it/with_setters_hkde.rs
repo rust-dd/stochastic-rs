@@ -57,20 +57,20 @@ struct HkdeFields {
 
 fn hkde_fields<S: SeedExt>(x: &Hkde<f64, S>) -> HkdeFields {
   HkdeFields {
-    mu: x.mu,
-    kappa: x.kappa,
-    theta: x.theta,
-    sigma_v: x.sigma_v,
-    rho: x.rho,
-    v0: x.v0,
-    lambda: x.lambda,
-    p_up: x.p_up,
-    eta1: x.eta1,
-    eta2: x.eta2,
-    n: x.n,
-    s0: x.s0,
-    t: x.t,
-    boundary: x.boundary,
+    mu: x.mu(),
+    kappa: x.kappa(),
+    theta: x.theta(),
+    sigma_v: x.sigma_v(),
+    rho: x.rho(),
+    v0: x.v0(),
+    lambda: x.lambda(),
+    p_up: x.p_up(),
+    eta1: x.eta1(),
+    eta2: x.eta2(),
+    n: x.n(),
+    s0: x.s0(),
+    t: x.t(),
+    boundary: x.boundary(),
   }
 }
 
@@ -78,11 +78,11 @@ macro_rules! hkde_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = hkde_base();
+      let mut expected = hkde_fields(&hkde_base());
       expected.$field = $val;
       let got = hkde_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(hkde_fields(&got), hkde_fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(hkde_fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -125,11 +125,11 @@ fn hkde_with_eta2_rejects_out_of_range() {
 
 #[test]
 fn hkde_with_rho_rebuilds_cgns_cache() {
-  let mut expected = hkde_base();
+  let mut expected = hkde_fields(&hkde_base());
   expected.rho = -0.4;
   let got = hkde_base().with_rho(-0.4);
-  assert_eq!(got.rho, -0.4);
-  assert_eq!(hkde_fields(&got), hkde_fields(&expected));
+  assert_eq!(got.rho(), -0.4);
+  assert_eq!(hkde_fields(&got), expected);
 
   let want = Hkde::new(
     0.05,
@@ -163,11 +163,11 @@ fn hkde_with_rho_rejects_out_of_range() {
 
 #[test]
 fn hkde_with_points_rebuilds_cgns_cache() {
-  let mut expected = hkde_base();
+  let mut expected = hkde_fields(&hkde_base());
   expected.n = 64;
   let got = hkde_base().with_points(64);
-  assert_eq!(got.n, 64);
-  assert_eq!(hkde_fields(&got), hkde_fields(&expected));
+  assert_eq!(got.n(), 64);
+  assert_eq!(hkde_fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = Hkde::new(
@@ -202,11 +202,11 @@ fn hkde_with_points_rejects_too_few_steps() {
 
 #[test]
 fn hkde_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = hkde_base();
+  let mut expected = hkde_fields(&hkde_base());
   expected.t = Some(2.0);
   let got = hkde_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(hkde_fields(&got), hkde_fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(hkde_fields(&got), expected);
 
   let want = Hkde::new(
     0.05,

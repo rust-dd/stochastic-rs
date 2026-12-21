@@ -333,16 +333,16 @@ impl<T: FloatExt> MultiHestonPaths<T> {
   pub fn from_hestons<S: SeedExt>(hestons: &[Heston<T, Euler, S>]) -> Self {
     let d = hestons.len();
     assert!(d > 0, "hestons must satisfy `d > 0`, got d = {d}");
-    let n = hestons[0].n;
+    let n = hestons[0].n();
 
     let mut prices = Array2::<T>::zeros((d, n));
     let mut vols = Array2::<T>::zeros((d, n));
 
     for (i, h) in hestons.iter().enumerate() {
       assert!(
-        h.n == n,
+        h.n() == n,
         "hestons[{i}] must satisfy `h.n == n`, got h.n = {}, n = {n}",
-        h.n
+        h.n()
       );
       let [s, v] = h.sample();
       for j in 0..n {

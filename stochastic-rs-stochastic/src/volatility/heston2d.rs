@@ -25,39 +25,28 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Two correlated Heston SDEs under a 4×4 correlation of `(Z_1, Z_2, W_1, W_2)`, given as MATLAB's
 /// six-element `rho`; sampling gives the [`Heston2DPaths`] of the two log-prices and variances.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Heston2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial log-prices `[x_1(0), x_2(0)]`.
-  pub x0: [T; 2],
-  /// Initial variances `[v_1(0), v_2(0)]`, strictly positive as in the MATLAB source.
-  pub v0: [T; 2],
-  /// Drifts `[μ_1, μ_2]` of the log-price processes.
-  pub mu: [T; 2],
-  /// Long-run variances `[θ_1, θ_2]`.
-  pub theta: [T; 2],
-  /// Mean-reversion speeds `[κ_1, κ_2]`.
-  pub kappa: [T; 2],
-  /// Volatility-of-volatilities `[σ_1, σ_2]`.
-  pub sigma: [T; 2],
-  /// Correlation vector in MATLAB `Heston2D.m` order: `[ρ(Z_1,Z_2), ρ(Z_1,W_1), ρ(Z_1,W_2),
-  /// ρ(Z_2,W_1), ρ(Z_2,W_2), ρ(W_1,W_2)]`.
-  pub rho: [T; 6],
-  /// Number of points (so `n - 1` time steps).
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// Seed strategy.
-  pub seed: S,
+  x0: [T; 2],
+  v0: [T; 2],
+  mu: [T; 2],
+  theta: [T; 2],
+  kappa: [T; 2],
+  sigma: [T; 2],
+  rho: [T; 6],
+  n: usize,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   /// Cholesky factor `L` of the 4×4 correlation matrix, stored as
   /// `[L_11, L_21, L_22, L_31, L_32, L_33, L_41, L_42, L_43, L_44]`.
   chol: [T; 10],
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Log-prices and variances of the two assets.
