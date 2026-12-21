@@ -59,13 +59,7 @@ const SPOTS: [f64; 3] = [90.0, 100.0, 110.0];
 const OPTION_TYPES: [OptionType; 2] = [OptionType::Call, OptionType::Put];
 
 fn heston() -> HestonPricer {
-  HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  })
+  HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7))
 }
 
 fn assert_all_nan(greeks: Greeks, what: &str) {
@@ -195,12 +189,7 @@ fn alpha_from_atm_vol_is_nan_where_its_root_does_not_reprice_the_atm_vol() {
     (0.2, 100.0, 30.0, 0.5, 0.95, 5.0),
   ] {
     let alpha = alpha_from_atm_vol(v, f, tau, beta, rho, nu);
-    let params = SabrParams {
-      alpha,
-      beta,
-      rho,
-      nu,
-    };
+    let params = SabrParams::new(alpha, beta, rho, nu);
     let atm = hagan_implied_vol(f, f, tau, &params);
     assert!(
       (atm - v).abs() <= f64::EPSILON.sqrt() * v,

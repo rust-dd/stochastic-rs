@@ -28,7 +28,7 @@ pub struct FixedRateCoupon<T: RealExt> {
 impl<T: RealExt> FixedRateCoupon<T> {
   /// Coupon amount.
   pub fn amount(&self) -> T {
-    self.notional * self.fixed_rate * self.period.accrual_factor
+    self.notional * self.fixed_rate * self.period.accrual_factor()
   }
 
   /// Accrued interest up to `as_of`.
@@ -76,7 +76,7 @@ impl<T: RealExt> FloatingRateCoupon<T> {
     discount_day_count: DayCountConvention,
   ) -> T {
     let rate = self.rate(curves, valuation_date, discount_day_count);
-    self.notional * self.period.accrual_factor * rate
+    self.notional * self.period.accrual_factor() * rate
   }
 
   /// Accrued interest up to `as_of`: zero outside the period, without reading the rate, and NaN
@@ -135,7 +135,7 @@ impl<T: RealExt> CmsCoupon<T> {
     discount_day_count: DayCountConvention,
   ) -> T {
     let rate = self.rate(curves, valuation_date, discount_day_count);
-    self.notional * self.period.accrual_factor * rate
+    self.notional * self.period.accrual_factor() * rate
   }
 
   /// Accrued interest up to `as_of`: zero outside the period, without reading the rate, and NaN
@@ -182,9 +182,9 @@ impl<T: RealExt> Cashflow<T> {
   /// Cashflow payment date.
   pub fn payment_date(&self) -> Date {
     match self {
-      Self::Fixed(coupon) => coupon.period.payment_date,
-      Self::Floating(coupon) => coupon.period.payment_date,
-      Self::Cms(coupon) => coupon.period.payment_date,
+      Self::Fixed(coupon) => coupon.period.payment_date(),
+      Self::Floating(coupon) => coupon.period.payment_date(),
+      Self::Cms(coupon) => coupon.period.payment_date(),
       Self::Simple(cashflow) => cashflow.payment_date,
     }
   }

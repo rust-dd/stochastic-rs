@@ -47,12 +47,18 @@ impl ToModel for Calibrated<BsmParams> {
 
 /// Constant volatility fitted to a panel of European option quotes.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BsmParams {
   /// Volatility in units per square root of time.
   pub sigma: f64,
 }
 
 impl BsmParams {
+  /// An annualized volatility before any projection into the fit domain.
+  pub const fn new(sigma: f64) -> Self {
+    Self { sigma }
+  }
+
   /// Reflect `sigma` onto `[V_MIN, ∞)`, keeping the magnitude of a step that overshot below zero,
   /// where it would price a finite put-shaped call; a non-finite trial gives NaN.
   pub fn project_in_place(&mut self) {

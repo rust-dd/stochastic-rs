@@ -15,8 +15,6 @@
 //! Reference: Gatheral (2022), Risk, February, pp. 1–6, Lemma 1, DOI 10.2139/ssrn.3876680
 //! Reference: El Euch & Rosenbaum (2019), Math. Finance 29, 3–38, DOI 10.1111/mafi.12173
 
-use std::borrow::Cow;
-
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -34,36 +32,22 @@ mod hybrid;
 
 /// Rough Heston with Volterra–CIR variance and a joint variance and spot step.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RlHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent $H \in (0, 1/2)$ of the variance kernel.
-  pub hurst: T,
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Variance mean-reversion speed $\kappa$.
-  pub kappa: T,
-  /// Long-run variance $\theta$.
-  pub theta: T,
-  /// Volatility of variance $\nu$.
-  pub nu: T,
-  /// Correlation between $W^s$ and $W^v$.
-  pub rho: T,
-  /// Asset drift $\mu$ (risk-free rate under $\mathbb{Q}$).
-  pub mu: T,
-  /// Number of simulation points.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Number of history factors. Use the logarithmic default for accuracy on refined grids.
-  /// A small fixed degree gives a coarse approximation to the older cells.
-  pub degree: Option<usize>,
-  /// Seed strategy.
-  pub seed: S,
+  hurst: T,
+  s0: T,
+  v0: T,
+  kappa: T,
+  theta: T,
+  nu: T,
+  rho: T,
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  degree: Option<usize>,
+  seed: S,
   hybrid: HybridLift<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
@@ -84,58 +68,19 @@ impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
     degree: Option<usize>,
     seed: S,
   ) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      s0.is_finite(),
-      "s0 must satisfy `s0.is_finite()`, got s0 = {s0:?}"
-    );
-    assert!(
-      v0.is_finite(),
-      "v0 must satisfy `v0.is_finite()`, got v0 = {v0:?}"
-    );
-    assert!(
-      kappa.is_finite(),
-      "kappa must satisfy `kappa.is_finite()`, got kappa = {kappa:?}"
-    );
-    assert!(
-      theta.is_finite(),
-      "theta must satisfy `theta.is_finite()`, got theta = {theta:?}"
-    );
-    assert!(
-      nu.is_finite(),
-      "nu must satisfy `nu.is_finite()`, got nu = {nu:?}"
-    );
-    assert!(
-      rho.is_finite(),
-      "rho must satisfy `rho.is_finite()`, got rho = {rho:?}"
-    );
-    assert!(
-      mu.is_finite(),
-      "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
-    );
-    assert!(
-      kappa >= T::zero(),
-      "kappa must satisfy `kappa >= T::zero()`, got kappa = {kappa:?}"
-    );
-    assert!(
-      theta >= T::zero(),
-      "theta must satisfy `theta >= T::zero()`, got theta = {theta:?}"
-    );
-    assert!(
-      nu >= T::zero(),
-      "nu must satisfy `nu >= T::zero()`, got nu = {nu:?}"
-    );
-    assert!(
-      v0 >= T::zero(),
-      "v0 must satisfy `v0 >= T::zero()`, got v0 = {v0:?}"
-    );
-    assert!(
-      (-T::one()..=T::one()).contains(&rho),
-      "rho must satisfy `(-T::one()..=T::one()).contains(&rho)`, got rho = {rho:?}"
-    );
+    super::check_hurst_finite(hurst);
+    super::check_s0_finite(s0);
+    Self::check_v0_finite(v0);
+    super::check_kappa_finite(kappa);
+    Self::check_theta_finite(theta);
+    super::check_nu_finite(nu);
+    Self::check_rho_finite(rho);
+    super::check_mu_finite(mu);
+    Self::check_kappa(kappa);
+    Self::check_theta(theta);
+    Self::check_nu(nu);
+    Self::check_v0(v0);
+    Self::check_rho(rho);
     Self {
       backend: Cpu,
       hurst,
@@ -152,6 +97,146 @@ impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
       seed,
       hybrid: HybridLift::new(hurst, n, t, degree),
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> RlHeston<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent $H \in (0, 1/2)$ of the variance kernel.
+    hurst: T,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Initial variance.
+    v0: T,
+
+    /// Variance mean-reversion speed $\kappa$.
+    kappa: T,
+
+    /// Long-run variance $\theta$.
+    theta: T,
+
+    /// Volatility of variance $\nu$.
+    nu: T,
+
+    /// Correlation between $W^s$ and $W^v$.
+    rho: T,
+
+    /// Asset drift $\mu$ (risk-free rate under $\mathbb{Q}$).
+    mu: T,
+
+    /// Number of simulation points.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Number of history factors. Use the logarithmic default for accuracy on refined grids.
+    /// A small fixed degree gives a coarse approximation to the older cells.
+    degree: Option<usize>,
+
+    /// Seed strategy.
+    seed: &S,
+  }
+
+  fn rebuild_lift(&mut self) {
+    self.hybrid = HybridLift::new(self.hurst, self.n, self.t, self.degree);
+  }
+
+  rl_grid_setters!();
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_s0(mut self, s0: T) -> Self {
+    super::check_s0_finite(s0);
+    self.s0 = s0;
+    self
+  }
+
+  fn check_v0_finite(v0: T) {
+    require!(v0.is_finite(), v0);
+  }
+
+  fn check_v0(v0: T) {
+    require!(v0 >= T::zero(), v0);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_v0(mut self, v0: T) -> Self {
+    Self::check_v0_finite(v0);
+    Self::check_v0(v0);
+    self.v0 = v0;
+    self
+  }
+
+  fn check_kappa(kappa: T) {
+    require!(kappa >= T::zero(), kappa);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_kappa(mut self, kappa: T) -> Self {
+    super::check_kappa_finite(kappa);
+    Self::check_kappa(kappa);
+    self.kappa = kappa;
+    self
+  }
+
+  fn check_theta_finite(theta: T) {
+    require!(theta.is_finite(), theta);
+  }
+
+  fn check_theta(theta: T) {
+    require!(theta >= T::zero(), theta);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_theta(mut self, theta: T) -> Self {
+    Self::check_theta_finite(theta);
+    Self::check_theta(theta);
+    self.theta = theta;
+    self
+  }
+
+  fn check_nu(nu: T) {
+    require!(nu >= T::zero(), nu);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_nu(mut self, nu: T) -> Self {
+    super::check_nu_finite(nu);
+    Self::check_nu(nu);
+    self.nu = nu;
+    self
+  }
+
+  fn check_rho_finite(rho: T) {
+    require!(rho.is_finite(), rho);
+  }
+
+  fn check_rho(rho: T) {
+    require!((-T::one()..=T::one()).contains(&rho), rho);
+  }
+
+  /// Panics unless `-1 <= rho <= 1`.
+  #[must_use]
+  pub fn with_rho(mut self, rho: T) -> Self {
+    Self::check_rho_finite(rho);
+    Self::check_rho(rho);
+    self.rho = rho;
+    self
+  }
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_mu(mut self, mu: T) -> Self {
+    super::check_mu_finite(mu);
+    self.mu = mu;
+    self
   }
 }
 
@@ -230,13 +315,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   where
     Self: 's;
 
-  /// The grid fields are public, so an edited grid cannot reuse the constructor’s lift.
   fn sampler(&self) -> RlHestonSampler<'_, T, S> {
-    let hybrid = if self.hybrid.grid == (self.hurst, self.n, self.t, self.degree) {
-      Cow::Borrowed(&self.hybrid)
-    } else {
-      Cow::Owned(HybridLift::new(self.hurst, self.n, self.t, self.degree))
-    };
+    let hybrid = &self.hybrid;
     RlHestonSampler {
       n: self.n,
       s0: self.s0,
@@ -273,14 +353,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
     self.backend.try_system_paths(self, m)
   }
-
-  fn device_fallback(&self) -> Option<&'static str> {
-    if self.hybrid.grid != (self.hurst, self.n, self.t, self.degree) {
-      Some("the rough Heston grid or kernel changed after construction")
-    } else {
-      None
-    }
-  }
 }
 
 /// One set of reusable lift factors and bridge increments per path chunk.
@@ -296,7 +368,7 @@ pub struct RlHestonSampler<'a, T: FloatExt, S: SeedExt> {
   mu: T,
   dt: T,
   rho: T,
-  hybrid: Cow<'a, HybridLift<T>>,
+  hybrid: &'a HybridLift<T>,
   state: Array1<T>,
   bridge: Array1<T>,
   seed: S,

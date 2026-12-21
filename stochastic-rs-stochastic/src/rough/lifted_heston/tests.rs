@@ -160,16 +160,26 @@ fn the_classical_kernel_is_a_single_non_decaying_factor() {
 
 #[test]
 fn grid_changes_and_reused_buffers_match_a_fresh_sampler() {
-  let mut changed = process();
-  changed.n = 17;
-  changed.ratio = 1.8;
-  changed.factors = 4;
-  changed.t = None;
-  let fresh = process()
+  let changed = process()
     .with_points(17)
     .with_ratio(1.8)
     .with_factors(4)
     .with_horizon(None);
+  let fresh = LiftedHeston::new(
+    0.25,
+    1.0,
+    0.04,
+    1.5,
+    0.09,
+    1.0,
+    -0.5,
+    0.0,
+    17,
+    None,
+    4,
+    1.8,
+    Deterministic::new(17),
+  );
   let mut a = changed.sampler();
   let mut b = fresh.sampler();
   let mut out = [Array1::zeros(17), Array1::zeros(17)];
@@ -177,7 +187,7 @@ fn grid_changes_and_reused_buffers_match_a_fresh_sampler() {
     a.sample_into(&mut out);
     assert_eq!(out, b.sample());
   }
-  assert!(changed.device_fallback().is_some());
+  assert!(changed.device_fallback().is_none());
   assert!(fresh.device_fallback().is_none());
 }
 

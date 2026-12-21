@@ -12,7 +12,6 @@ use crate::traits::FloatExt;
 
 #[derive(Clone, Debug)]
 pub(super) struct HybridLift<T: FloatExt> {
-  pub(super) grid: (T, usize, Option<T>, Option<usize>),
   pub(super) dt: T,
   pub(super) mean: T,
   pub(super) bridge: T,
@@ -26,7 +25,6 @@ impl<T: FloatExt> HybridLift<T> {
     crate::precondition::check_n(n);
     crate::precondition::check_t(t);
     require!(hurst > T::zero() && hurst < T::from_f64_fast(0.5), hurst);
-    let grid = (hurst, n, t, degree);
     let degree = degree.unwrap_or_else(|| RlKernel::<T>::default_degree(n));
     require!(
       degree > 0 && degree <= RlKernel::<T>::MAX_STABLE_DEGREE,
@@ -78,7 +76,6 @@ impl<T: FloatExt> HybridLift<T> {
       }
     }
     Self {
-      grid,
       dt,
       mean: T::from_f64_fast(mean),
       // The normalized cell projects on ΔW with correlation √(2H)/α and on a bridge with β/α.

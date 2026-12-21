@@ -6,6 +6,7 @@
 //!
 /// Local changes in option value through second order in spot and first order in volatility.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct GreekPnl {
   /// `∂V/∂S`, the coefficient of `ΔS`.
   pub delta: f64,
@@ -38,6 +39,7 @@ impl GreekPnl {
 
 /// Mark-to-market gain on a fixed position relative to its entry price.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct DiscretePnL {
   /// Position quantity
   pub quantity: f64,
@@ -60,6 +62,7 @@ impl DiscretePnL {
 
 /// Local carry and gamma contribution of a delta-neutral position.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct DeltaHedgedPnL {
   /// `∂V/∂t` of the hedged option.
   pub theta: f64,

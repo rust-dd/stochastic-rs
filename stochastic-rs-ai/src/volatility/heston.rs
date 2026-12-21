@@ -191,13 +191,13 @@ mod tests {
     let flat = model.predict_surface(&sample)?;
     let n_t = grid::MATURITIES.len();
     let surface = model.predict_implied_vol_surface(&sample, 1.0, &vec![1.0; n_t])?;
-    assert_eq!(surface.ivs.dim(), (n_t, STRIKES.len()));
-    assert!(surface.strikes.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(surface.ivs().dim(), (n_t, STRIKES.len()));
+    assert!(surface.strikes().windows(2).all(|w| w[0] < w[1]));
     for t in 0..n_t {
       for i in 0..STRIKES.len() {
         let col = STRIKES.len() - 1 - i;
         assert_eq!(
-          surface.ivs[[t, col]],
+          surface.ivs()[[t, col]],
           f64::from(flat[t * STRIKES.len() + i])
         );
       }

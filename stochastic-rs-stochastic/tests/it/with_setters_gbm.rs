@@ -28,11 +28,11 @@ struct GbmFields {
 
 fn fields<S: SeedExt>(x: &Gbm<f64, S>) -> GbmFields {
   GbmFields {
-    mu: x.mu,
-    sigma: x.sigma,
-    n: x.n,
-    x0: x.x0,
-    t: x.t,
+    mu: x.mu(),
+    sigma: x.sigma(),
+    n: x.n(),
+    x0: x.x0(),
+    t: x.t(),
   }
 }
 
@@ -44,11 +44,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = gbm_base();
+      let mut expected = fields(&gbm_base());
       expected.$field = $val;
       let got = gbm_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };
@@ -58,15 +58,15 @@ plain_test!(gbm_with_points_round_trip, with_points, n, 128usize);
 
 #[test]
 fn gbm_with_mu_rebuilds_terminal_lognormal_cache() {
-  let mut expected = gbm_base();
+  let mut expected = fields(&gbm_base());
   expected.mu = 0.08;
   let got = gbm_base().with_mu(0.08);
-  assert_eq!(got.mu, 0.08);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.mu(), 0.08);
+  assert_eq!(fields(&got), expected);
 
   let want = Gbm::new(0.08, 0.2, 64, 100.0, Some(1.0), Unseeded);
   // `mean()` reads `ln_mu`/`ln_sigma`, so a stale cache keyed on the old mu = 0.05 disagrees
-  // here even though `got.mu` already reads correctly.
+  // here even though `got.mu()` already reads correctly.
   assert_eq!(got.mean(), want.mean());
 
   let want_seeded = Gbm::new(0.08, 0.2, 64, 100.0, Some(1.0), Deterministic::new(7)).sample();
@@ -78,11 +78,11 @@ fn gbm_with_mu_rebuilds_terminal_lognormal_cache() {
 
 #[test]
 fn gbm_with_sigma_rebuilds_terminal_lognormal_cache() {
-  let mut expected = gbm_base();
+  let mut expected = fields(&gbm_base());
   expected.sigma = 0.35;
   let got = gbm_base().with_sigma(0.35);
-  assert_eq!(got.sigma, 0.35);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.sigma(), 0.35);
+  assert_eq!(fields(&got), expected);
 
   let want = Gbm::new(0.05, 0.35, 64, 100.0, Some(1.0), Unseeded);
   assert_eq!(got.mean(), want.mean());
@@ -91,11 +91,11 @@ fn gbm_with_sigma_rebuilds_terminal_lognormal_cache() {
 
 #[test]
 fn gbm_with_x0_rebuilds_terminal_lognormal_cache() {
-  let mut expected = gbm_base();
+  let mut expected = fields(&gbm_base());
   expected.x0 = 50.0;
   let got = gbm_base().with_x0(50.0);
-  assert_eq!(got.x0, 50.0);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.x0(), 50.0);
+  assert_eq!(fields(&got), expected);
 
   let want = Gbm::new(0.05, 0.2, 64, 50.0, Some(1.0), Unseeded);
   assert_eq!(got.mean(), want.mean());
@@ -103,11 +103,11 @@ fn gbm_with_x0_rebuilds_terminal_lognormal_cache() {
 
 #[test]
 fn gbm_with_horizon_rebuilds_terminal_lognormal_cache() {
-  let mut expected = gbm_base();
+  let mut expected = fields(&gbm_base());
   expected.t = Some(2.0);
   let got = gbm_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = Gbm::new(0.05, 0.2, 64, 100.0, Some(2.0), Unseeded);
   assert_eq!(got.mean(), want.mean());
@@ -133,7 +133,7 @@ fn gbm_default_with_x0_round_trip() {
     x0: 50.0,
     ..fields(&base)
   };
-  assert_eq!(got.x0, 50.0);
+  assert_eq!(got.x0(), 50.0);
   assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }

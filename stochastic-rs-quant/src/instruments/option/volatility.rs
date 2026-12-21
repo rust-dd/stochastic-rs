@@ -32,6 +32,7 @@ pub trait VolatilityModel<T: RealExt>: Send + Sync {
 
 /// Constant lognormal (Black-76) volatility.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BlackVolatility<T: RealExt> {
   /// Constant lognormal volatility.
   pub sigma: T,
@@ -56,6 +57,7 @@ impl<T: RealExt> VolatilityModel<T> for BlackVolatility<T> {
 
 /// Constant normal (Bachelier) volatility.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BachelierVolatility<T: RealExt> {
   /// Constant normal volatility.
   pub sigma: T,
@@ -81,6 +83,7 @@ impl<T: RealExt> VolatilityModel<T> for BachelierVolatility<T> {
 /// Sabr implied-volatility surface using the Hagan (2002) general-$\beta$
 /// lognormal expansion.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SabrVolatility<T: RealExt> {
   /// Sabr level parameter $\alpha$.
   pub alpha: T,
@@ -125,6 +128,7 @@ impl<T: RealExt> VolatilityModel<T> for SabrVolatility<T> {
 ///
 /// Reference: Obłój (2008), "Fine-tune your smile", Wilmott Mag., arXiv:0708.0998
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ShiftedSabrVolatility<T: RealExt> {
   /// Sabr level parameter $\alpha$ in the shifted coordinates.
   pub alpha: T,

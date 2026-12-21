@@ -30,43 +30,29 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Heston with Kou double-exponential jumps in the spot.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Hkde<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Drift rate (or risk-free rate minus dividend yield).
-  pub mu: T,
-  /// Mean-reversion speed of variance.
-  pub kappa: T,
-  /// Long-run variance level.
-  pub theta: T,
-  /// Volatility of variance (vol-of-vol).
-  pub sigma_v: T,
-  /// Correlation between price and variance Brownian motions.
-  pub rho: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Jump intensity (Poisson rate).
-  pub lambda: T,
-  /// Probability of upward jump.
-  pub p_up: T,
-  /// Upward jump rate parameter (eta1 > 1 for finite expectation).
-  pub eta1: T,
-  /// Downward jump rate parameter (eta2 > 0).
-  pub eta2: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Initial spot.
-  pub s0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// Seed strategy.
-  pub seed: S,
+  mu: T,
+  kappa: T,
+  theta: T,
+  sigma_v: T,
+  rho: T,
+  v0: T,
+  lambda: T,
+  p_up: T,
+  eta1: T,
+  eta2: T,
+  n: usize,
+  s0: T,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Hkde<T, S> {

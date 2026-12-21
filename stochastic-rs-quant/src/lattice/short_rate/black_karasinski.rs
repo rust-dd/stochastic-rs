@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Black-Karasinski log-short-rate tree model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BlackKarasinskiTreeModel<T: RealExt> {
   /// Initial short rate.
   pub initial_rate: T,
@@ -59,18 +60,16 @@ impl<T: RealExt> OneFactorShortRateModel<T> for BlackKarasinskiTreeModel<T> {
 
 /// Black-Karasinski tree engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BlackKarasinskiTree<T: RealExt> {
-  /// Underlying model.
-  pub model: BlackKarasinskiTreeModel<T>,
-  /// Trinomial lattice.
-  pub tree: TrinomialTree<T>,
-  /// Maturity horizon.
-  pub horizon: T,
+  model: BlackKarasinskiTreeModel<T>,
+  tree: TrinomialTree<T>,
+  horizon: T,
 }
 
 impl<T: RealExt> BlackKarasinskiTree<T> {
   /// `steps` levels up to `horizon`; panics unless `horizon` is finite and positive, `steps > 0`
-  /// and the model passes [`BlackKarasinskiTreeModel::new`]'s checks, which a struct literal skips.
+  /// and the model passes [`BlackKarasinskiTreeModel::new`]'s checks.
   pub fn new(model: BlackKarasinskiTreeModel<T>, horizon: T, steps: usize) -> Self {
     model.check();
     let factor = OrnsteinUhlenbeckFactor {
@@ -85,6 +84,50 @@ impl<T: RealExt> BlackKarasinskiTree<T> {
       tree,
       horizon,
     }
+  }
+
+  /// Underlying model.
+  pub fn model(&self) -> &BlackKarasinskiTreeModel<T> {
+    &self.model
+  }
+
+  /// Trinomial lattice.
+  pub fn tree(&self) -> &TrinomialTree<T> {
+    &self.tree
+  }
+
+  /// Maturity horizon.
+  pub fn horizon(&self) -> T {
+    self.horizon
+  }
+
+  /// Take the lattice without cloning its levels.
+  pub fn into_tree(self) -> TrinomialTree<T> {
+    self.tree
+  }
+
+  /// Number of transitions between time zero and maturity.
+  pub fn steps(&self) -> usize {
+    self.tree.branches.len()
+  }
+
+  /// Rebuild the lattice with the new dynamics on the same time grid.
+  #[must_use]
+  pub fn with_model(self, model: BlackKarasinskiTreeModel<T>) -> Self {
+    Self::new(model, self.horizon, self.steps())
+  }
+
+  /// Keep the number of steps and rescale the time grid.
+  #[must_use]
+  pub fn with_horizon(self, horizon: T) -> Self {
+    let steps = self.steps();
+    Self::new(self.model, horizon, steps)
+  }
+
+  /// Rediscretize the model up to the same maturity.
+  #[must_use]
+  pub fn with_steps(self, steps: usize) -> Self {
+    Self::new(self.model, self.horizon, steps)
   }
 
   /// Price a zero-coupon bond maturing at the tree horizon.

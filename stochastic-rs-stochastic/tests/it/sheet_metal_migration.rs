@@ -6,7 +6,7 @@ use std::sync::{Arc, Barrier};
 
 use stochastic_rs_core::simd_rng::{Deterministic, SeedExt};
 use stochastic_rs_stochastic::{
-  device::{DeviceError, Metal, SheetBackend},
+  device::{DeviceError, Metal},
   sheet::fbs::Fbs,
   traits::ProcessExt,
 };
@@ -96,87 +96,36 @@ fn public_sampling_forms_and_empty_batches_advance_one_seed() {
   assert_eq!(make().try_sample_par(5).unwrap(), make().sample_par(5));
   assert_eq!(make().sample_map(5, Clone::clone), make().sample_par(5));
   let fbs = make();
-  let expected = fbs.seed.clone();
+  let expected = fbs.seed().clone();
   for sheets in [0, 1, 0, 5] {
     assert_eq!(fbs.try_sample_par(sheets).unwrap().len(), sheets);
     expected.next_seed();
-    assert_eq!(fbs.seed.current(), expected.current());
+    assert_eq!(fbs.seed().current(), expected.current());
   }
   let invalid = make().with_backend(Metal::new(usize::MAX));
-  let expected = invalid.seed.clone();
+  let expected = invalid.seed().clone();
   assert!(matches!(
     invalid.try_sample(),
     Err(DeviceError::Unavailable(_))
   ));
   expected.next_seed();
-  assert_eq!(invalid.seed.current(), expected.current());
+  assert_eq!(invalid.seed().current(), expected.current());
   assert!(invalid.try_sample_par(0).unwrap().is_empty());
 }
 
 #[test]
-fn direct_sheet_calls_reject_unsupported_dimensions_before_opening_a_device() {
-  let overflowing = (1_usize << (usize::BITS - 1)) + 1;
-  for (m, n) in [(0, 5), (1, 5), (4, 5), (9, 4), (overflowing, 5)] {
-    let mut fbs = process(9, 5, 0.7, 1.0, 61).with_backend(Metal::new(usize::MAX));
-    fbs.rows = m;
-    fbs.cols = n;
-    let expected = fbs.seed.clone();
-    assert!(matches!(
-      fbs.backend.try_sheet(&fbs),
-      Err(DeviceError::Launch(_))
-    ));
-    expected.next_seed();
-    assert_eq!(fbs.seed.current(), expected.current());
-    assert!(fbs.backend.try_sheets(&fbs, 0).unwrap().is_empty());
-    expected.next_seed();
-    assert_eq!(fbs.seed.current(), expected.current());
-  }
-}
-
-#[test]
-fn direct_sheet_calls_reject_a_stale_embedding_shape() {
-  for (m, n) in [(17, 5), (5, 9)] {
-    let mut fbs = process(9, 5, 0.7, 1.0, 67).with_backend(Metal::new(usize::MAX));
-    fbs.rows = m;
-    fbs.cols = n;
-    assert!(matches!(
-      fbs.backend.try_sheets(&fbs, 3),
-      Err(DeviceError::Launch(_))
-    ));
-    assert!(fbs.backend.try_sheets(&fbs, 0).unwrap().is_empty());
-  }
-}
-
-#[test]
-fn mutated_parameters_do_not_reuse_another_process_embedding() {
-  for (stored_hurst, stored_r) in [(0.3, 1.0), (0.7, 2.0)] {
-    let make = move |mutated| {
-      let mut fbs = if mutated {
-        process(17, 9, stored_hurst, stored_r, 71)
-      } else {
-        process(17, 9, 0.7, 1.0, 71)
-      };
-      fbs.hurst = 0.7;
-      fbs.r = 1.0;
-      fbs
-    };
-    let expected = [false, true].map(|mutated| {
-      std::thread::spawn(move || make(mutated).sample_par(3))
-        .join()
-        .unwrap()
-    });
-    assert_ne!(expected[0], expected[1]);
-    for order in [[false, true], [true, false]] {
-      let expected = expected.clone();
-      std::thread::spawn(move || {
-        for mutated in [order[0], order[1], order[0], order[1]] {
-          assert_eq!(make(mutated).sample_par(3), expected[usize::from(mutated)]);
-        }
-      })
-      .join()
-      .unwrap();
-    }
-  }
+fn replacing_the_embedding_preserves_the_metal_handle_and_stream() {
+  let device = Metal::default().with_batch_budget(1 << 20);
+  let rebuilt = process(9, 5, 0.3, 1.0, 71)
+    .with_backend(device.clone())
+    .with_rows(17)
+    .with_cols(9)
+    .with_r(2.0)
+    .with_hurst(0.9);
+  assert_eq!(rebuilt.backend(), &device);
+  assert_eq!(rebuilt.seed().current(), 71);
+  let fresh = process(17, 9, 0.9, 2.0, 71).with_backend(device);
+  assert_eq!(rebuilt.sample_par(3), fresh.sample_par(3));
 }
 
 #[test]

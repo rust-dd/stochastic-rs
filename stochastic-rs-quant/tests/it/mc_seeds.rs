@@ -262,13 +262,7 @@ fn every_monte_carlo_estimator_is_seeded_the_same_way() {
 
 #[test]
 fn every_malliavin_estimator_is_seeded_the_same_way() {
-  let heston = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  };
+  let heston = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
   let g = HestonMalliavinGreeks::new(heston, 100.0, 100.0, 0.03, 1.0, 400, 16)
     .with_seed(Deterministic::new(9));
   assert_eq!(
@@ -287,13 +281,7 @@ fn every_malliavin_estimator_is_seeded_the_same_way() {
     pricer.price_call(100.0, 100.0, 0.03, 0.0, 1.0)
   );
 
-  let model = HestonModel {
-    s: 100.0,
-    params: heston,
-    risk_free_rate: 0.03,
-    dividend_yield: 0.0,
-    tau: 1.0,
-  };
+  let model = HestonModel::new(100.0, heston, 0.03, 0.0, 1.0);
   let config = HestonMalliavinConfig::default()
     .with_paths(1_000)
     .with_steps(8);
@@ -304,24 +292,11 @@ fn every_malliavin_estimator_is_seeded_the_same_way() {
     estimator.estimate(&call).unwrap()
   );
 
-  let asset = |vol: f64| AssetParams {
-    s: 100.0,
-    v0: vol * vol,
-    kappa: 1.0,
-    theta: vol * vol,
-    xi: 0.0,
-    rho: 0.0,
-  };
+  let asset = |vol: f64| AssetParams::new(100.0, vol * vol, 1.0, vol * vol, 0.0, 0.0);
   let mut cross_corr = Array2::<f64>::eye(2);
   cross_corr[[0, 1]] = 0.2;
   cross_corr[[1, 0]] = 0.2;
-  let params = MultiHestonParams {
-    assets: vec![asset(0.25), asset(0.2)],
-    cross_corr,
-    r: 0.0,
-    tau: 1.0,
-    n_steps: 9,
-  };
+  let params = MultiHestonParams::new(vec![asset(0.25), asset(0.2)], cross_corr, 0.0, 1.0, 9);
   let mt = MtGreeks::new(params, 0.01, 200).with_seed(Deterministic::new(42));
   let put = MtPayoff::DigitalPut2D {
     strikes: [100.0, 100.0],

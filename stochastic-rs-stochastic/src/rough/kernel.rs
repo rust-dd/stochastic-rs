@@ -18,18 +18,13 @@ use crate::volterra::VolterraKernel;
 
 /// Exponential-sum approximation of the Riemann–Liouville kernel $t^{H-1/2}$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RlKernel<T: FloatExt> {
-  /// Hurst exponent $H \in (0, 1/2)$.
-  pub hurst: T,
-  /// Gauss–Laguerre nodes $(x_l)_{l=1}^{N\'}$.
-  pub nodes: Array1<T>,
-  /// Scaled weights $w_l = w^{\mathrm{GL}}_l\\, e^{x_l}/\Gamma(1/2-H)$.
-  pub scaled_weights: Array1<T>,
-  /// Cached $\Gamma(H+1/2)$ used by the Markov-lift update formula.
-  pub gamma_h_half: T,
-  /// `scaled_weights / Γ(H+1/2)`, the weights behind the [`VolterraKernel`] impl: its `weights()`,
-  /// `evaluate()` and `integral_from_zero()` describe one kernel, $K(t) = t^{H-1/2}/\Gamma(H+1/2)$.
-  pub normalized_weights: Array1<T>,
+  hurst: T,
+  nodes: Array1<T>,
+  scaled_weights: Array1<T>,
+  gamma_h_half: T,
+  normalized_weights: Array1<T>,
 }
 
 impl<T: FloatExt> RlKernel<T> {
@@ -48,15 +43,66 @@ impl<T: FloatExt> RlKernel<T> {
   /// `1 <= degree <=` [`Self::MAX_STABLE_DEGREE`].
   #[must_use]
   pub fn new(hurst: T, degree: usize) -> Self {
+    Self::check_hurst(hurst);
+    Self::check_degree(degree);
+    Self::quadrature(hurst, degree)
+  }
+
+  /// Hurst exponent used to compute the quadrature and both weight scales.
+  #[must_use]
+  pub fn hurst(&self) -> T {
+    self.hurst
+  }
+
+  /// Gauss–Laguerre nodes, in the order of the weights.
+  #[must_use]
+  pub fn nodes(&self) -> &Array1<T> {
+    &self.nodes
+  }
+
+  /// Weights $w_l = w^{\mathrm{GL}}_l\\, e^{x_l}/\Gamma(1/2-H)$ of [`Self::exp_sum`].
+  #[must_use]
+  pub fn scaled_weights(&self) -> &Array1<T> {
+    &self.scaled_weights
+  }
+
+  /// The normalising factor Γ(H + 1/2) for the Volterra kernel.
+  #[must_use]
+  pub fn gamma_h_half(&self) -> T {
+    self.gamma_h_half
+  }
+
+  /// The weights of [`VolterraKernel::weights`] for $K(t) = t^{H-1/2}/\Gamma(H+1/2)$.
+  /// Each is the corresponding scaled weight divided by Γ(H + 1/2).
+  #[must_use]
+  pub fn normalized_weights(&self) -> &Array1<T> {
+    &self.normalized_weights
+  }
+
+  /// Recomputes the quadrature at the same degree. Panics unless `0 < hurst < 0.5`.
+  #[must_use]
+  pub fn with_hurst(self, hurst: T) -> Self {
+    Self::check_hurst(hurst);
+    Self::quadrature(hurst, self.degree())
+  }
+
+  /// Recomputes the quadrature at the same Hurst exponent. Panics for a zero degree or one
+  /// above [`Self::MAX_STABLE_DEGREE`].
+  #[must_use]
+  pub fn with_degree(self, degree: usize) -> Self {
+    Self::check_degree(degree);
+    Self::quadrature(self.hurst, degree)
+  }
+
+  fn check_hurst(hurst: T) {
+    require!(hurst.is_finite(), hurst);
     assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    let h_f64 = hurst.to_f64().expect("Hurst must be convertible to f64");
-    assert!(
-      h_f64 > 0.0 && h_f64 < 0.5,
+      hurst > T::zero() && hurst < T::from_f64_fast(0.5),
       "hurst must satisfy `hurst > 0.0 && hurst < 0.5`, got hurst = {hurst:?}"
     );
+  }
+
+  fn check_degree(degree: usize) {
     assert!(
       degree > 0,
       "degree must satisfy `degree > 0`, got degree = {degree:?}"
@@ -66,7 +112,10 @@ impl<T: FloatExt> RlKernel<T> {
       "degree must satisfy `degree <= Self::MAX_STABLE_DEGREE`, got degree = {degree:?}, Self::MAX_STABLE_DEGREE = {:?}",
       Self::MAX_STABLE_DEGREE
     );
+  }
 
+  fn quadrature(hurst: T, degree: usize) -> Self {
+    let h_f64 = hurst.to_f64().expect("Hurst must be convertible to f64");
     let alpha = -(h_f64 + 0.5);
     let (nodes_f64, weights_f64) = gen_laguerre_nodes_weights(degree, alpha);
 
@@ -111,11 +160,11 @@ impl<T: FloatExt> RlKernel<T> {
 
 impl<T: FloatExt> VolterraKernel<T> for RlKernel<T> {
   fn nodes(&self) -> &Array1<T> {
-    &self.nodes
+    self.nodes()
   }
 
   fn weights(&self) -> &Array1<T> {
-    &self.normalized_weights
+    self.normalized_weights()
   }
 
   /// Exact $K(t) = t^{H-1/2}/\Gamma(H+1/2)$, computed directly: the ground truth `exp_sum` is

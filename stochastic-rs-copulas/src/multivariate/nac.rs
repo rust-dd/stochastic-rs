@@ -123,6 +123,7 @@ impl Generator {
 /// A node of the NAC tree: a generator parameter, its direct leaf indices and its nested sub-trees;
 /// `NestedArchimedean::new` checks that every child's `theta` is at least its parent's.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NacNode {
   /// Generator parameter $\theta$ of this node: $0 < 1/\theta < \infty$ for Clayton, $\theta \ge 1$
   /// for Gumbel.
@@ -137,10 +138,16 @@ pub struct NacNode {
 impl NacNode {
   /// Convenience constructor for a leaf-only node (no nested sub-trees).
   pub fn leaf_group(theta: f64, leaves: Vec<usize>) -> Self {
+    Self::branch(theta, leaves, vec![])
+  }
+
+  /// Combine direct leaves and subtrees in order. [`NestedArchimedean::new`] checks the
+  /// generator parameters and nesting constraints for the selected family.
+  pub fn branch(theta: f64, leaves: Vec<usize>, children: Vec<Self>) -> Self {
     Self {
       theta,
       leaves,
-      children: vec![],
+      children,
     }
   }
 

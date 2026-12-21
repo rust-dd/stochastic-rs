@@ -12,6 +12,9 @@ use num_complex::Complex64;
 use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
 
+use crate::error::check_finite;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 use crate::pricing::fourier::Cumulants;
 use crate::pricing::fourier::FourierModelExt;
 use crate::pricing::fourier::expm1_over_complex;
@@ -22,6 +25,7 @@ const ALPHA_ONE_BAND: f64 = 0.1;
 
 /// CGMYSV parameters (Eq. 4): a CGMY jump process `Z_t` run on the CIR clock `𝒱_t = ∫₀ᵗ v_s ds`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvParams {
   /// Activity parameter $\alpha \in (0,2)$ (Y in Cgmy notation).
   pub alpha: f64,
@@ -31,25 +35,80 @@ pub struct CgmysvParams {
   pub lambda_minus: f64,
   /// Cir mean reversion rate $\kappa > 0$.
   pub kappa: f64,
-  /// Cir long-run mean $\eta > 0$.
+  /// CIR long-run mean $\eta \ge 0$.
   pub eta: f64,
   /// Cir volatility of volatility $\zeta > 0$.
   pub zeta: f64,
   /// Coupling parameter $\rho$.
   pub rho: f64,
-  /// Initial variance $v_0 > 0$.
+  /// Initial variance $v_0 \ge 0$.
   pub v0: f64,
 }
 
 /// CGMYSV as a [`FourierModelExt`]; its `chf`, and so every price, is NaN at `λ₊ ≤ 1` and from
 /// the time `E[e^{L_t}]` turns infinite on.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvModel {
   /// Model parameters associated with this evaluation.
   pub params: CgmysvParams,
 }
 
+impl CgmysvModel {
+  /// Panics if the supplied parameters fail [`CgmysvParams::new`]'s checks.
+  #[track_caller]
+  pub fn new(params: CgmysvParams) -> Self {
+    params.check();
+    Self { params }
+  }
+}
+
 impl CgmysvParams {
+  /// Panics unless all inputs are finite, 0 < α < 2, both tempering rates, κ and ζ are positive,
+  /// and η and v₀ are nonnegative. The price coupling ρ can have any finite magnitude.
+  // Three jump parameters, three CIR coefficients, the coupling and the initial variance.
+  #[allow(clippy::too_many_arguments)]
+  #[track_caller]
+  pub fn new(
+    alpha: f64,
+    lambda_plus: f64,
+    lambda_minus: f64,
+    kappa: f64,
+    eta: f64,
+    zeta: f64,
+    rho: f64,
+    v0: f64,
+  ) -> Self {
+    let params = Self {
+      alpha,
+      lambda_plus,
+      lambda_minus,
+      kappa,
+      eta,
+      zeta,
+      rho,
+      v0,
+    };
+    params.check();
+    params
+  }
+
+  #[track_caller]
+  pub(super) fn check(&self) {
+    let alpha = self.alpha;
+    assert!(
+      alpha > 0.0 && alpha < 2.0,
+      "alpha must satisfy `alpha > 0.0 && alpha < 2.0`, got alpha = {alpha:?}"
+    );
+    check_positive("lambda_plus", self.lambda_plus);
+    check_positive("lambda_minus", self.lambda_minus);
+    check_positive("kappa", self.kappa);
+    check_nonnegative("eta", self.eta);
+    check_positive("zeta", self.zeta);
+    check_finite("rho", self.rho);
+    check_nonnegative("v0", self.v0);
+  }
+
   /// Standard Cgmy normalising constant
   /// $C = \bigl(\Gamma(2-\alpha)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})\bigr)^{-1}$.
   pub fn norm_const(&self) -> f64 {

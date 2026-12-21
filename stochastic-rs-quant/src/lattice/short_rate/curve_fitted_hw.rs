@@ -20,15 +20,51 @@ use crate::traits::RealExt;
 /// Hull-White with `θ(t)` fitted to an initial curve: `r(t) = x(t) + α(t)`, `x` a zero-mean OU
 /// process and `α` the shift that reprices the market's zero-coupon bonds.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CurveFittedHullWhiteModel<T: RealExt> {
+  mean_reversion: T,
+  sigma: T,
+  alpha: Array1<T>,
+  dt: T,
+}
+
+impl<T: RealExt> CurveFittedHullWhiteModel<T> {
+  /// A supplied shift schedule on a uniform grid. Panics if the schedule is empty.
+  pub fn from_schedule(mean_reversion: T, sigma: T, alpha: Array1<T>, dt: T) -> Self {
+    assert!(!alpha.is_empty(), "alpha schedule must be non-empty");
+    Self {
+      mean_reversion,
+      sigma,
+      alpha,
+      dt,
+    }
+  }
+
   /// Mean reversion speed $a$.
-  pub mean_reversion: T,
+  pub fn mean_reversion(&self) -> T {
+    self.mean_reversion
+  }
+
   /// Volatility $\sigma$.
-  pub sigma: T,
+  pub fn sigma(&self) -> T {
+    self.sigma
+  }
+
   /// Deterministic shift $\alpha(t_m)$ for $m = 0, 1, \dots$.
-  pub alpha: Array1<T>,
+  pub fn alpha(&self) -> &Array1<T> {
+    &self.alpha
+  }
+
   /// Tree time step.
-  pub dt: T,
+  pub fn dt(&self) -> T {
+    self.dt
+  }
+
+  /// Replace the shifts and their time step together, keeping the factor dynamics fixed.
+  #[must_use]
+  pub fn with_schedule(self, alpha: Array1<T>, dt: T) -> Self {
+    Self::from_schedule(self.mean_reversion, self.sigma, alpha, dt)
+  }
 }
 
 impl<T: RealExt> OneFactorShortRateModel<T> for CurveFittedHullWhiteModel<T> {
@@ -48,13 +84,12 @@ impl<T: RealExt> OneFactorShortRateModel<T> for CurveFittedHullWhiteModel<T> {
 ///
 /// Reference: Hull & White (1996), "Using Hull-White Interest Rate Trees", J. Deriv. 3(3), 26–36
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CurveFittedHullWhiteTree<T: RealExt> {
-  /// Calibrated model.
-  pub model: CurveFittedHullWhiteModel<T>,
-  /// Trinomial lattice of the zero-mean $x(t)$ process.
-  pub tree: TrinomialTree<T>,
-  /// Maturity horizon.
-  pub horizon: T,
+  model: CurveFittedHullWhiteModel<T>,
+  tree: TrinomialTree<T>,
+  horizon: T,
+  curve: DiscountCurve<T>,
 }
 
 impl<T: RealExt> CurveFittedHullWhiteTree<T> {
@@ -67,6 +102,10 @@ impl<T: RealExt> CurveFittedHullWhiteTree<T> {
     horizon: T,
     steps: usize,
   ) -> Self {
+    Self::fit(mean_reversion, sigma, curve.clone(), horizon, steps)
+  }
+
+  fn fit(mean_reversion: T, sigma: T, curve: DiscountCurve<T>, horizon: T, steps: usize) -> Self {
     require_non_negative("mean_reversion", mean_reversion);
     require_non_negative("sigma", sigma);
     let factor = OrnsteinUhlenbeckFactor {
@@ -77,18 +116,102 @@ impl<T: RealExt> CurveFittedHullWhiteTree<T> {
     };
     let tree = build_one_factor_trinomial_tree(&factor, horizon, steps);
     let dt = horizon / T::from_usize_(steps);
-    let alpha = fit_alpha_schedule(&tree, curve, dt);
-    let model = CurveFittedHullWhiteModel {
-      mean_reversion,
-      sigma,
-      alpha,
-      dt,
-    };
+    let alpha = fit_alpha_schedule(&tree, &curve, dt);
     Self {
-      model,
+      model: CurveFittedHullWhiteModel::from_schedule(mean_reversion, sigma, alpha, dt),
       tree,
       horizon,
+      curve,
     }
+  }
+
+  /// Calibrated model.
+  pub fn model(&self) -> &CurveFittedHullWhiteModel<T> {
+    &self.model
+  }
+
+  /// Trinomial lattice of the zero-mean $x(t)$ process.
+  pub fn tree(&self) -> &TrinomialTree<T> {
+    &self.tree
+  }
+
+  /// Maturity horizon.
+  pub fn horizon(&self) -> T {
+    self.horizon
+  }
+
+  /// Market curve used to fit the shifts on each time grid.
+  pub fn curve(&self) -> &DiscountCurve<T> {
+    &self.curve
+  }
+
+  /// Number of time steps in the fitted lattice.
+  pub fn steps(&self) -> usize {
+    self.tree.branches.len()
+  }
+
+  /// Take the calibrated model without cloning its shift schedule.
+  pub fn into_model(self) -> CurveFittedHullWhiteModel<T> {
+    self.model
+  }
+
+  /// Refit the shifts to the new curve on the same factor lattice.
+  #[must_use]
+  pub fn with_curve(mut self, curve: &DiscountCurve<T>) -> Self {
+    self.model.alpha = fit_alpha_schedule(&self.tree, curve, self.model.dt);
+    self.curve = curve.clone();
+    self
+  }
+
+  /// Rebuild the factor lattice and refit the shifts to the original curve.
+  #[must_use]
+  pub fn with_mean_reversion(self, mean_reversion: T) -> Self {
+    let steps = self.steps();
+    Self::fit(
+      mean_reversion,
+      self.model.sigma,
+      self.curve,
+      self.horizon,
+      steps,
+    )
+  }
+
+  /// Rebuild the factor lattice and refit the shifts to the original curve.
+  #[must_use]
+  pub fn with_sigma(self, sigma: T) -> Self {
+    let steps = self.steps();
+    Self::fit(
+      self.model.mean_reversion,
+      sigma,
+      self.curve,
+      self.horizon,
+      steps,
+    )
+  }
+
+  /// Fit the new grid to the same curve with the number of steps held fixed.
+  #[must_use]
+  pub fn with_horizon(self, horizon: T) -> Self {
+    let steps = self.steps();
+    Self::fit(
+      self.model.mean_reversion,
+      self.model.sigma,
+      self.curve,
+      horizon,
+      steps,
+    )
+  }
+
+  /// Fit the new grid to the same curve up to the same horizon.
+  #[must_use]
+  pub fn with_steps(self, steps: usize) -> Self {
+    Self::fit(
+      self.model.mean_reversion,
+      self.model.sigma,
+      self.curve,
+      self.horizon,
+      steps,
+    )
   }
 
   /// Price a zero-coupon bond maturing at the tree horizon. Used as a

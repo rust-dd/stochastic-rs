@@ -20,6 +20,7 @@ mod weights;
 
 /// Parameters for a single asset in a multi-asset Heston model.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AssetParams<T: FloatExt> {
   /// Initial spot price of the underlying.
   pub s: T,
@@ -35,6 +36,20 @@ pub struct AssetParams<T: FloatExt> {
   pub rho: T,
 }
 
+impl<T: FloatExt> AssetParams<T> {
+  /// The joint model checks this marginal together with its cross-asset correlations.
+  pub fn new(s: T, v0: T, kappa: T, theta: T, xi: T, rho: T) -> Self {
+    Self {
+      s,
+      v0,
+      kappa,
+      theta,
+      xi,
+      rho,
+    }
+  }
+}
+
 /// Multi-asset Heston model.
 ///
 /// ```text
@@ -44,6 +59,7 @@ pub struct AssetParams<T: FloatExt> {
 ///
 /// Cross-asset correlation: `Cor(Wᵢˢ, Wⱼˢ) = cross_corr[[i,j]]`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MultiHestonParams<T: FloatExt> {
   /// Marginal model inputs in the order used by the correlation matrix.
   pub assets: Vec<AssetParams<T>>,
@@ -59,19 +75,38 @@ pub struct MultiHestonParams<T: FloatExt> {
 
 /// Simulated paths from a multi-asset Heston model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultiHestonPaths<T: FloatExt> {
   /// Asset price paths with one row per asset and one column per time point.
-  pub prices: Array2<T>,
+  prices: Array2<T>,
   /// Variance paths with one row per asset and one column per time point.
-  pub vols: Array2<T>,
+  vols: Array2<T>,
   /// Number of assets represented in each simulation.
-  pub n_assets: usize,
+  n_assets: usize,
   /// Length of the discretized time grid.
-  pub n_steps: usize,
+  n_steps: usize,
   conditional_weights_exact: bool,
 }
 
 impl<T: FloatExt> MultiHestonParams<T> {
+  /// Use the same asset order on both correlation axes. [`Self::validate`] or [`Self::try_sample`]
+  /// returns an error for inconsistent inputs.
+  pub fn new(
+    assets: Vec<AssetParams<T>>,
+    cross_corr: Array2<T>,
+    r: T,
+    tau: T,
+    n_steps: usize,
+  ) -> Self {
+    Self {
+      assets,
+      cross_corr,
+      r,
+      tau,
+      n_steps,
+    }
+  }
+
   /// Number of assets represented by each path.
   pub fn n_assets(&self) -> usize {
     self.assets.len()
@@ -293,22 +328,84 @@ impl<T: FloatExt> MultiHestonParams<T> {
 }
 
 impl<T: FloatExt> MultiHestonPaths<T> {
+  /// Asset price paths with one row per asset and one column per time point.
+  pub fn prices(&self) -> &Array2<T> {
+    &self.prices
+  }
+
+  /// Variance paths with one row per asset and one column per time point.
+  pub fn vols(&self) -> &Array2<T> {
+    &self.vols
+  }
+
+  /// Number of assets represented in each simulation.
+  pub fn n_assets(&self) -> usize {
+    self.n_assets
+  }
+
+  /// Length of the discretized time grid.
+  pub fn n_steps(&self) -> usize {
+    self.n_steps
+  }
+
+  /// Wrap user-supplied price and variance grids. Their generation method is unknown,
+  /// so conditional Malliavin weights are unavailable.
+  /// Panics unless both grids have the same shape, at least one asset and two time points.
+  pub fn from_paths(prices: Array2<T>, vols: Array2<T>) -> Self {
+    let (n_assets, n_steps) = prices.dim();
+    assert!(
+      n_assets > 0,
+      "prices must satisfy `n_assets > 0`, got n_assets = {n_assets}"
+    );
+    assert!(
+      n_steps >= 2,
+      "prices must satisfy `n_steps >= 2`, got n_steps = {n_steps}"
+    );
+    assert!(
+      vols.dim() == prices.dim(),
+      "vols must satisfy `vols.dim() == prices.dim()`, got {:?} and {:?}",
+      vols.dim(),
+      prices.dim()
+    );
+    Self {
+      prices,
+      vols,
+      n_assets,
+      n_steps,
+      conditional_weights_exact: false,
+    }
+  }
+
+  /// Replace the price grid and invalidate the conditional weights.
+  /// Panics on a shape mismatch, as in [`Self::from_paths`].
+  #[must_use]
+  pub fn with_prices(self, prices: Array2<T>) -> Self {
+    Self::from_paths(prices, self.vols)
+  }
+
+  /// Replace the variance grid and invalidate the conditional weights.
+  /// Panics on a shape mismatch, as in [`Self::from_paths`].
+  #[must_use]
+  pub fn with_vols(self, vols: Array2<T>) -> Self {
+    Self::from_paths(self.prices, vols)
+  }
+
   /// From independent single-asset `Heston`s, so uncorrelated (else [`MultiHestonParams::sample`]);
   /// their arithmetic Euler update keeps the paths out of [`Self::try_malliavin_weights`].
   /// Panics if the slice is empty or the paths have different step counts.
   pub fn from_hestons<S: SeedExt>(hestons: &[Heston<T, Euler, S>]) -> Self {
     let d = hestons.len();
     assert!(d > 0, "hestons must satisfy `d > 0`, got d = {d}");
-    let n = hestons[0].n;
+    let n = hestons[0].n();
 
     let mut prices = Array2::<T>::zeros((d, n));
     let mut vols = Array2::<T>::zeros((d, n));
 
     for (i, h) in hestons.iter().enumerate() {
       assert!(
-        h.n == n,
+        h.n() == n,
         "hestons[{i}] must satisfy `h.n == n`, got h.n = {}, n = {n}",
-        h.n
+        h.n()
       );
       let [s, v] = h.sample();
       for j in 0..n {

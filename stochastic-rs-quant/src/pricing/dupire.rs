@@ -12,6 +12,7 @@ use crate::error::check_grid_shape;
 
 /// Local volatility from a grid of discounted call prices and their derivatives.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Dupire {
   /// Strikes (ascending), length N_K
   pub ks: Vec<f64>,

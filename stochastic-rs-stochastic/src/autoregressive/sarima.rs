@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// SARIMA(p, d, q)(P, D, Q)ₛ. The seasonal and plain polynomials are multiplied with their
 /// cross-terms, run as one SARMA pass, then the seasonal and the plain differences are inverted.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sarima<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Non-seasonal AR coefficients, length p
   pub non_seasonal_ar_coefs: Array1<T>,

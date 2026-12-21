@@ -40,6 +40,7 @@ use crate::traits::ProcessExt;
 ///   \sqrt{1-\rho_t^2-\rho_2^2}\\,\sqrt{v}\\,d\tilde W^x
 /// $$
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonStochCorr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   // Market
   /// Risk-free rate.

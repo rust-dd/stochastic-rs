@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 /// +\alpha_m\ln\\!\frac{\lambda_m}{\lambda_m+i\xi}
 /// $$
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BilateralGamma<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Shape parameter for positive jumps.
   pub alpha_p: T,
@@ -285,6 +286,7 @@ impl<T: FloatExt> PathSampler<T> for BilateralGammaSampler<T> {
 /// X_t=\sigma W_t+\Gamma^+_t-\Gamma^-_t
 /// $$
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BilateralGammaMotion<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Diffusion coefficient of the Brownian component.
   pub sigma: T,

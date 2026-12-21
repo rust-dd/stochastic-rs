@@ -9,32 +9,12 @@ use stochastic_rs::quant::pricing::malliavin_thalmaier::g_digital_put_2d;
 use stochastic_rs::simd_rng::Deterministic;
 
 fn paper_params() -> MultiHestonParams<f64> {
-  let first = AssetParams {
-    s: 100.0,
-    v0: 0.25 * 0.25,
-    kappa: 1.0,
-    theta: 0.25 * 0.25,
-    xi: 0.0,
-    rho: 0.0,
-  };
-  let second = AssetParams {
-    s: 100.0,
-    v0: 0.20 * 0.20,
-    kappa: 1.0,
-    theta: 0.20 * 0.20,
-    xi: 0.0,
-    rho: 0.0,
-  };
+  let first = AssetParams::new(100.0, 0.25 * 0.25, 1.0, 0.25 * 0.25, 0.0, 0.0);
+  let second = AssetParams::new(100.0, 0.20 * 0.20, 1.0, 0.20 * 0.20, 0.0, 0.0);
   let mut cross_corr = Array2::<f64>::eye(2);
   cross_corr[[0, 1]] = 0.2;
   cross_corr[[1, 0]] = 0.2;
-  MultiHestonParams {
-    assets: vec![first, second],
-    cross_corr,
-    r: 0.0,
-    tau: 1.0,
-    n_steps: 9,
-  }
+  MultiHestonParams::new(vec![first, second], cross_corr, 0.0, 1.0, 9)
 }
 
 fn vega_params() -> MultiHestonParams<f64> {

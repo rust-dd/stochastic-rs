@@ -31,6 +31,7 @@ mod transition;
 /// CIR in this crate's names: [`theta`](Self::theta) is the speed κ and [`mu`](Self::mu) the
 /// long-run level θ of `dX = κ(θ − X) dt + σ √X dW`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cir<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed (κ in the SDE). Controls how fast `X` is pulled
   /// back toward [`mu`](Self::mu).

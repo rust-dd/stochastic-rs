@@ -8,12 +8,7 @@ use stochastic_rs_quant::pricing::rbergomi::RBergomiPricer;
 use stochastic_rs_quant::traits::ModelPricer;
 
 fn rbergomi_params() -> RBergomiParams {
-  RBergomiParams {
-    hurst: 0.12,
-    rho: -0.72,
-    eta: 1.6,
-    xi0: RBergomiXi0::Constant(0.04),
-  }
+  RBergomiParams::new(0.12, -0.72, 1.6, RBergomiXi0::Constant(0.04))
 }
 
 /// Error bar of the mean of `n` pair means, the pairs `(i, i + n)` of `2n` payoffs.

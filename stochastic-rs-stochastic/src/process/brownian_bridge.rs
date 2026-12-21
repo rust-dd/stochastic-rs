@@ -32,6 +32,7 @@ use crate::traits::ProcessExt;
 /// A Brownian path pinned at `X_0 = x0` and `X_T = xt`: each interior point is drawn from its
 /// exact conditional law given the previous one, so the grid adds no bias, and the last is `xt`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BrownianBridge<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Diffusion scale σ multiplying `dW_s` in the bridge SDE.
   pub sigma: T,

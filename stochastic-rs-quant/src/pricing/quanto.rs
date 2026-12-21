@@ -20,6 +20,7 @@ use crate::traits::ModelPricer;
 /// Quanto option pricer holding both volatilities, their correlation, the foreign rate and the
 /// fixed rate `E_p`; in the query `r` is the domestic rate and `q` the asset's yield.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct QuantoPricer {
   /// Volatility σ_S of the foreign asset in its own currency.
   pub sigma: f64,

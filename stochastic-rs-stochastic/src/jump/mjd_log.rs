@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 
 /// Merton jump diffusion evolved in log-price coordinates.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MjdLog<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// The price's drift: `μ`, a cost of carry, or the rate pair.
   pub drift: Drift<T>,

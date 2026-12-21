@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Displaced (shifted-lognormal) diffusion; the module doc has the closed form and the
 /// bit-for-bit relationship to [`Gbm`](crate::diffusion::gbm::Gbm) at `beta = 0`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DisplacedDiffusion<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ of the shifted variable `S_t + beta`; no mean reversion,
   /// as [`Gbm::mu`](crate::diffusion::gbm::Gbm::mu).

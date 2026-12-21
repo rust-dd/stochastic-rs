@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// Bermudan pricer on a `(n_paths, n_steps + 1)` path matrix (column 0 the initial price),
 /// exercised at the strictly increasing columns `exercise_steps`, typically ending at `n_steps`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanLsmPricer {
   /// Risk-free rate (constant).
   pub r: f64,

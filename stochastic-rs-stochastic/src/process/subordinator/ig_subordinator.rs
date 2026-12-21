@@ -16,6 +16,7 @@ use crate::traits::ProcessExt;
 /// Inverse-Gaussian subordinator with BNS parameterization:
 /// `phi(lambda) = delta (sqrt(gamma^2 + 2 lambda) - gamma)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct IgSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Scale `delta`.
   pub delta: T,

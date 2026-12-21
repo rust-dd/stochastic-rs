@@ -11,12 +11,7 @@ use stochastic_rs::quant::lattice::price_callable_bond;
 fn callable_and_puttable_bonds_bracket_the_straight_bond() {
   // Hull–White tree: r₀ = 4 %, a = 0.3, θ = 4 %, σ = 1 %; monthly steps to the 3-year maturity.
   let tree = HullWhiteTree::new(
-    HullWhiteTreeModel::new(HullWhiteParams {
-      mean_reversion: 0.3,
-      sigma: 0.01,
-      initial_rate: 0.04,
-      theta: 0.04,
-    }),
+    HullWhiteTreeModel::new(HullWhiteParams::new(0.3, 0.01, 0.04, 0.04)),
     3.0,
     36,
   );
@@ -25,9 +20,9 @@ fn callable_and_puttable_bonds_bracket_the_straight_bond() {
   let callable = bond.clone().with_calls(vec![(1.0, 100.0), (2.0, 100.0)]);
   let puttable = bond.clone().with_puts(vec![(1.0, 100.0), (2.0, 100.0)]);
 
-  let straight = price_callable_bond(&tree.tree, &tree.model, &bond);
-  let called = price_callable_bond(&tree.tree, &tree.model, &callable);
-  let put = price_callable_bond(&tree.tree, &tree.model, &puttable);
+  let straight = price_callable_bond(tree.tree(), tree.model(), &bond);
+  let called = price_callable_bond(tree.tree(), tree.model(), &callable);
+  let put = price_callable_bond(tree.tree(), tree.model(), &puttable);
 
   // The issuer's call lowers the price, the holder's put raises it.
   assert!(called.price < straight.price && put.price > straight.price);

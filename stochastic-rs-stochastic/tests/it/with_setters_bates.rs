@@ -57,18 +57,18 @@ struct BatesFields {
 
 fn bates_fields<S: SeedExt>(x: &Bates<f64, SimdNormal<f64>, S>) -> BatesFields {
   BatesFields {
-    drift: x.drift,
-    lambda: x.lambda,
-    k: x.k,
-    alpha: x.alpha,
-    beta: x.beta,
-    sigma: x.sigma,
-    rho: x.rho,
-    n: x.n,
-    s0: x.s0,
-    v0: x.v0,
-    t: x.t,
-    boundary: x.boundary,
+    drift: x.drift(),
+    lambda: x.lambda(),
+    k: x.k(),
+    alpha: x.alpha(),
+    beta: x.beta(),
+    sigma: x.sigma(),
+    rho: x.rho(),
+    n: x.n(),
+    s0: x.s0(),
+    v0: x.v0(),
+    t: x.t(),
+    boundary: x.boundary(),
   }
 }
 
@@ -76,11 +76,11 @@ macro_rules! bates_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = bates_base();
+      let mut expected = bates_fields(&bates_base());
       expected.$field = $val;
       let got = bates_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(bates_fields(&got), bates_fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(bates_fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -169,33 +169,33 @@ fn bates_with_jump_law_matches_fresh_construction() {
 fn bates_with_rho_round_trip() {
   // `rho` enters only through the correlated noise `gn2 = rho*gn1 + c*z`, which the RNG-free
   // setup below (`v_prev = 0`) eliminates; so this checks the field, the others and a sample.
-  let mut expected = bates_base();
+  let mut expected = bates_fields(&bates_base());
   expected.rho = -0.4;
   let got = bates_base().with_rho(-0.4);
-  assert_eq!(got.rho, -0.4);
-  assert_eq!(bates_fields(&got), bates_fields(&expected));
+  assert_eq!(got.rho(), -0.4);
+  assert_eq!(bates_fields(&got), expected);
   assert!(finite2(&got.sample()));
 }
 
 #[test]
 fn bates_with_points_rebuilds_cgns_cache() {
-  let mut expected = bates_base();
+  let mut expected = bates_fields(&bates_base());
   expected.n = 1024;
   // Past the old 256-length `cgns`, a stale cache would index out of bounds: a resize proof
   // that reads no random value.
   let got = bates_base().with_points(1024);
-  assert_eq!(got.n, 1024);
-  assert_eq!(bates_fields(&got), bates_fields(&expected));
+  assert_eq!(got.n(), 1024);
+  assert_eq!(bates_fields(&got), expected);
   assert!(finite2(&got.sample()));
 }
 
 #[test]
 fn bates_with_horizon_round_trip() {
-  let mut expected = bates_base();
+  let mut expected = bates_fields(&bates_base());
   expected.t = Some(2.0);
   let got = bates_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(bates_fields(&got), bates_fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(bates_fields(&got), expected);
   assert!(finite2(&got.sample()));
 }
 

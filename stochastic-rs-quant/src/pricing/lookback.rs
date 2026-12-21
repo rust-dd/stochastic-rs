@@ -21,6 +21,7 @@ use crate::pricing::exotic::assert_sigma;
 /// Goldman–Sosin–Gatto (1979) for a floating strike, Conze–Viswanathan (1991) for a fixed one: a
 /// floating call buys at the running low, a fixed call pays the running high over the strike.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct LookbackPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,

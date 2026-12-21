@@ -71,6 +71,7 @@ pub(crate) fn frft(x: ArrayView1<Complex64>, gamma: f64) -> Array1<Complex64> {
 /// Carr–Madan on the fractional FFT, its grid centred on the model's log-asset mean, with `eta`
 /// and the log-strike step `lambda` independent, unlike [`super::pricer::CarrMadanPricer`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FrftCarrMadanPricer {
   /// Number of FFT points (must be a power of two).
   pub n: usize,

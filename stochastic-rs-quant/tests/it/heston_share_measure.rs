@@ -24,13 +24,7 @@ const SETS: [(f64, f64, f64, f64); 4] = [
 ];
 
 fn params(kappa: f64, sigma: f64, rho: f64) -> HestonParams {
-  HestonParams {
-    v0: 0.04,
-    kappa,
-    theta: 0.04,
-    sigma,
-    rho,
-  }
+  HestonParams::new(0.04, kappa, 0.04, sigma, rho)
 }
 
 fn is_one(model: &impl FourierModelExt, name: &str) {
@@ -85,27 +79,8 @@ fn heston_prices_where_rho_sigma_exceeds_kappa() {
 fn the_models_sharing_the_heston_factor_price_there_too() {
   for (kappa, sigma, rho, _) in SETS {
     let p = params(kappa, sigma, rho);
-    let bates = BatesFourier::new(SvjParams {
-      v0: p.v0,
-      kappa,
-      theta: p.theta,
-      sigma,
-      rho,
-      lambda: 0.5,
-      mu_j: -0.1,
-      sigma_j: 0.15,
-    });
-    let hkde = HkdeFourier::new(HkdeParams {
-      v0: p.v0,
-      kappa,
-      theta: p.theta,
-      sigma,
-      rho,
-      lambda: 0.8,
-      p_up: 0.4,
-      eta1: 10.0,
-      eta2: 5.0,
-    });
+    let bates = BatesFourier::new(SvjParams::new(p, 0.5, -0.1, 0.15));
+    let hkde = HkdeFourier::new(HkdeParams::new(p, 0.8, 0.4, 10.0, 5.0));
     let double = DoubleHestonFourier::new(params(1.5, 0.3, -0.7), p);
     is_one(&bates, "bates");
     is_one(&hkde, "hkde");

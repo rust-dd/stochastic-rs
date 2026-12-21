@@ -2,13 +2,7 @@
 
 use stochastic_rs_quant::pricing::heston::HestonParams;
 
-const P: HestonParams = HestonParams {
-  v0: 0.04,
-  kappa: 1.5,
-  theta: 0.04,
-  sigma: 0.3,
-  rho: -0.7,
-};
+const P: HestonParams = HestonParams::from_array([0.04, 1.5, 0.04, 0.3, -0.7]);
 
 #[test]
 fn sabr_params_are_in_hagan_order_everywhere() {
@@ -18,12 +12,7 @@ fn sabr_params_are_in_hagan_order_everywhere() {
   use stochastic_rs_quant::pricing::sabr::SabrParams;
   use stochastic_rs_quant::pricing::sabr::SabrPricer;
   use stochastic_rs_quant::pricing::sabr::hagan_implied_vol;
-  let p = SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  };
+  let p = SabrParams::new(0.2, 1.0, -0.3, 0.6);
   // Hagan et al. (2002) eq. A.69a, 50 digits (mpmath): 0.1972899165457992224840861.
   let vol = hagan_implied_vol(110.0, 100.0, 1.0, &p);
   assert!((vol - 0.197_289_916_545_799_2).abs() < 1e-12, "{vol}");
@@ -79,14 +68,15 @@ fn every_heston_carrier_takes_the_same_params() {
 }
 
 #[test]
-fn every_heston_constructor_rejects_a_bad_literal_by_name() {
+fn every_heston_constructor_rejects_invalid_parameters_by_name() {
   use stochastic_rs_quant::pricing::engines::AnalyticHestonEngine;
   use stochastic_rs_quant::pricing::fourier::DoubleHestonFourier;
   use stochastic_rs_quant::pricing::fourier::HestonFourier;
   use stochastic_rs_quant::pricing::heston::HestonPricer;
   use stochastic_rs_quant::pricing::heston_adi::HestonAdiPricer;
   let good = P;
-  let bad = HestonParams { sigma: 0.0, ..P };
+  let mut bad = P;
+  bad.sigma = 0.0;
   let builds: [fn(HestonParams, HestonParams); 5] = [
     |p, _| {
       HestonPricer::new(p);

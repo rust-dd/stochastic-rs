@@ -21,39 +21,30 @@ use crate::device::Cpu;
 use crate::linalg::cholesky_lower;
 use crate::linalg::validate_correlation;
 use crate::precondition::assert_entries;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Gaussian increment vectors coupled by a Cholesky factor.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Mcgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Instantaneous correlation matrix ρ of the `k` streams (`k × k`).
-  pub rho: Array2<T>,
-  /// Number of increments sampled along each stream.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  rho: Array2<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   chol: Array2<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Mcgns<T, S> {
   /// Panics unless `rho` is a finite, positive-definite correlation matrix, `n >= 1` and a given
   /// `t` is positive and finite.
   pub fn new(rho: Array2<T>, n: usize, t: Option<T>, seed: S) -> Self {
-    assert!(n >= 1, "n must satisfy `n >= 1`, got n = {n:?}");
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert_entries("rho", "rho[(i, j)].is_finite()", &rho, |v| v.is_finite());
-    validate_correlation(&rho);
-    let chol = cholesky_lower(&rho);
+    Self::check_n(n);
+    check_t(t);
+    let chol = Self::factor(&rho);
     Self {
       backend: Cpu,
       rho,
@@ -66,6 +57,62 @@ impl<T: FloatExt, S: SeedExt> Mcgns<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Mcgns<T, S, B> {
+  parameter_getters! {
+    /// Instantaneous correlation matrix ρ of the `k` streams (`k × k`).
+    rho: &Array2<T>,
+
+    /// Number of increments sampled along each stream.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  fn check_n(n: usize) {
+    require!(n >= 1, n);
+  }
+
+  fn factor(rho: &Array2<T>) -> Array2<T> {
+    assert_entries("rho", "rho[(i, j)].is_finite()", rho, |v| v.is_finite());
+    validate_correlation(rho);
+    cholesky_lower(rho)
+  }
+
+  /// Refactors the correlation matrix. Panics unless it is finite and positive definite,
+  /// symmetric and square with a unit diagonal.
+  #[must_use]
+  pub fn with_rho(mut self, rho: Array2<T>) -> Self {
+    self.chol = Self::factor(&rho);
+    self.rho = rho;
+    self
+  }
+
+  /// Sets the increment count. Panics when `n == 0`.
+  #[must_use]
+  pub fn with_increments(mut self, n: usize) -> Self {
+    Self::check_n(n);
+    self.n = n;
+    self
+  }
+
+  /// Sets the horizon. Panics if a supplied value is nonpositive or non-finite.
+  #[must_use]
+  pub fn with_horizon(mut self, t: Option<T>) -> Self {
+    check_t(t);
+    self.t = t;
+    self
+  }
+
+  /// Replaces the sampling seed.
+  #[must_use]
+  pub fn with_seed(mut self, seed: S) -> Self {
+    self.seed = seed;
+    self
+  }
+
   /// Number of streams `k`.
   pub fn dims(&self) -> usize {
     self.rho.nrows()

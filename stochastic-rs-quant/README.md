@@ -48,7 +48,7 @@ use stochastic_rs_quant::pricing::heston::HestonPricer;
 
 // The struct holds the model; the query travels as arguments, so one
 // instance prices a whole strike/maturity grid.
-let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.5 };
+let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5);
 let model = HestonPricer::new(params);
 let CallPut { call, put, .. } = model.price_call_put(100.0, 100.0, 0.03, 0.0, 1.0);
 ```

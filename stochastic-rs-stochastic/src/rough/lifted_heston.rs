@@ -10,8 +10,6 @@
 //!
 //! Reference: Abi Jaber (2019), eqs. (2.6), (C.3)–(C.4), DOI 10.1080/14697688.2019.1615113
 
-use std::borrow::Cow;
-
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -42,35 +40,22 @@ pub use python::PyLiftedHeston;
 
 /// Log-Euler spot and signed variance. A negative step has zero diffusion and retains its drift.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct LiftedHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// At H = ½ a single constant kernel recovers the classical Heston variance equation.
-  pub hurst: T,
-  /// Initial spot, strictly positive.
-  pub s0: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Mean-reversion speed.
-  pub kappa: T,
-  /// Long-run variance level.
-  pub theta: T,
-  /// Volatility of volatility.
-  pub nu: T,
-  /// Spot and variance shock correlation.
-  pub rho: T,
-  /// Annual spot drift, typically the short rate less the dividend yield.
-  pub mu: T,
-  /// Grid size including both endpoints.
-  pub n: usize,
-  /// Horizon in years, defaulting to one.
-  pub t: Option<T>,
-  /// Number of cells in the geometric partition of the kernel measure.
-  pub factors: usize,
-  /// Ratio between adjacent cell boundaries.
-  pub ratio: T,
-  /// Source of the common variance shock and its independent orthogonal complement.
-  pub seed: S,
-  /// Host by default, or a device selected with [`on`](Self::on).
-  pub backend: B,
+  hurst: T,
+  s0: T,
+  v0: T,
+  kappa: T,
+  theta: T,
+  nu: T,
+  rho: T,
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  factors: usize,
+  ratio: T,
+  seed: S,
+  backend: B,
   grid: Grid<T>,
 }
 
@@ -143,8 +128,45 @@ impl<T: FloatExt> Default for LiftedHeston<T> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> LiftedHeston<T, S, B> {
-  fn current(&self) -> bool {
-    self.grid.params == (self.hurst, self.factors, self.ratio, self.n, self.t)
+  parameter_getters! {
+    /// At H = ½ a single constant kernel recovers the classical Heston variance equation.
+    hurst: T,
+
+    /// Initial spot, strictly positive.
+    s0: T,
+
+    /// Initial variance.
+    v0: T,
+
+    /// Mean-reversion speed.
+    kappa: T,
+
+    /// Long-run variance level.
+    theta: T,
+
+    /// Volatility of volatility.
+    nu: T,
+
+    /// Spot and variance shock correlation.
+    rho: T,
+
+    /// Annual spot drift, typically the short rate less the dividend yield.
+    mu: T,
+
+    /// Grid size including both endpoints.
+    n: usize,
+
+    /// Horizon in years, defaulting to one.
+    t: Option<T>,
+
+    /// Number of cells in the geometric partition of the kernel measure.
+    factors: usize,
+
+    /// Ratio between adjacent cell boundaries.
+    ratio: T,
+
+    /// Source of the common variance shock and its independent orthogonal complement.
+    seed: &S,
   }
 
   fn build_grid(&self) -> Grid<T> {
@@ -361,11 +383,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for LiftedHeston
     Self: 'a;
 
   fn sampler(&self) -> Self::Sampler<'_> {
-    let grid = if self.current() {
-      Cow::Borrowed(&self.grid)
-    } else {
-      Cow::Owned(self.build_grid())
-    };
+    let grid = &self.grid;
     LiftedHestonSampler {
       s0: self.s0,
       v0: self.v0,
@@ -401,9 +419,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for LiftedHeston
   }
 
   fn device_fallback(&self) -> Option<&'static str> {
-    if !self.current() {
-      Some("the lifted Heston grid changed after construction")
-    } else if self.grid.decay.len() > crate::euler::LIFT_SLOTS {
+    if self.grid.decay.len() > crate::euler::LIFT_SLOTS {
       Some("the lifted Heston kernel exceeds the device factor table")
     } else {
       None
@@ -421,7 +437,7 @@ pub struct LiftedHestonSampler<'a, T: FloatExt, S: SeedExt> {
   nu: T,
   rho: T,
   mu: T,
-  grid: Cow<'a, Grid<T>>,
+  grid: &'a Grid<T>,
   state: Array1<T>,
   seed: S,
 }
@@ -429,7 +445,7 @@ pub struct LiftedHestonSampler<'a, T: FloatExt, S: SeedExt> {
 impl<T: FloatExt, S: SeedExt> LiftedHestonSampler<'_, T, S> {
   /// The output buffers hold independent Brownian increments until their step consumes them.
   fn evolve(&mut self, spot: &mut [T], variance: &mut [T]) {
-    let grid = &self.grid;
+    let grid = self.grid;
     let dt = grid.dt;
     let half = T::from_f64_fast(0.5);
     let orthogonal = (T::one() - self.rho * self.rho).sqrt();

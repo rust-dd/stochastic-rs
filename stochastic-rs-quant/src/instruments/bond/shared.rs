@@ -379,10 +379,10 @@ pub(crate) fn fixed_leg_spread_annuity<T: RealExt>(
     .cashflows()
     .iter()
     .map(|cashflow| match cashflow {
-      Cashflow::Fixed(coupon) if coupon.period.payment_date >= valuation_date => {
-        let tau = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date);
+      Cashflow::Fixed(coupon) if coupon.period.payment_date() >= valuation_date => {
+        let tau = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date());
         let df = curves.discount_curve().discount_factor(tau);
-        df * coupon.notional * coupon.period.accrual_factor
+        df * coupon.notional * coupon.period.accrual_factor()
       }
       _ => T::zero(),
     })

@@ -217,14 +217,14 @@ fn levy_diffusion_sample_par_paths_are_distinct() {
 #[test]
 fn jump_family_lambda_is_single_sourced_at_construction() {
   let m = merton_with_jumps(SEED);
-  assert_eq!(m.lambda, LAMBDA);
+  assert_eq!(m.lambda(), LAMBDA);
   assert_eq!(EulerCoefficients::jump_intensity(&m), Some(LAMBDA));
 
   let k = kou_with_jumps(SEED);
-  assert_eq!(k.lambda, LAMBDA);
+  assert_eq!(k.lambda(), LAMBDA);
   assert_eq!(EulerCoefficients::jump_intensity(&k), Some(LAMBDA));
 
   let l = levy_diffusion_with_jumps(SEED);
-  assert_eq!(l.lambda, LAMBDA);
+  assert_eq!(l.lambda(), LAMBDA);
   assert_eq!(EulerCoefficients::jump_intensity(&l), Some(LAMBDA));
 }

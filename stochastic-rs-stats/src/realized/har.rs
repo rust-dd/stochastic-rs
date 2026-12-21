@@ -79,9 +79,17 @@ impl HarFit {
 /// Fitted HAR-RV forecaster suitable for one-step-ahead prediction from a
 /// rolling daily-RV history.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HarRv {
   /// Underlying OLS fit.
   pub fit: HarFit,
+}
+
+impl From<HarFit> for HarRv {
+  /// Use an existing regression for forecasting, preserving its coefficients and diagnostics.
+  fn from(fit: HarFit) -> Self {
+    Self { fit }
+  }
 }
 
 impl HarRv {
@@ -112,17 +120,15 @@ impl HarRv {
     let intercept = beta[0] / spread_unit + level * (1.0 - beta[1] - beta[2] - beta[3]);
     let rss = per_unit(rss, spread_unit, 2);
     let [intercept, rss] = params_in_data_units([intercept, rss], unit, [1, 2])?;
-    Ok(Self {
-      fit: HarFit {
-        intercept,
-        beta_d: beta[1],
-        beta_w: beta[2],
-        beta_m: beta[3],
-        rss,
-        nobs: y.len(),
-        r_squared,
-      },
-    })
+    Ok(Self::from(HarFit::new(
+      intercept,
+      beta[1],
+      beta[2],
+      beta[3],
+      rss,
+      y.len(),
+      r_squared,
+    )))
   }
 
   /// One-step-ahead forecast from the latest daily RVs; `Err` below [`MONTHLY_LAGS`] observations

@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Mean-reverting diffusion whose volatility vanishes at both ends of the unit interval.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Jacobi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept `alpha = κθ` in `alpha - beta·X`, i.e. `κ(θ-X)`; it must be less than
   /// `beta` so that θ = alpha/beta stays in (0, 1), the Jacobi boundary requirement.

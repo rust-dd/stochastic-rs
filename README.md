@@ -98,7 +98,7 @@ fn main() {
     // Heston (1993) European option, closed form. The model holds only its own
     // parameters; the pricing query is passed to the call, so one model can
     // price a whole strike/maturity grid.
-    let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.5 };
+    let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5);
     let pricer = HestonPricer::new(params);
     // price_call/price_put args: s, k, r, q, tau
     let call = pricer.price_call(100.0, 100.0, 0.03, 0.0, 1.0);

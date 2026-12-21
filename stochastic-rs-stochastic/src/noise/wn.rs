@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Independent Gaussian observations with a common mean and standard deviation.
 #[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
 pub struct Wn<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Number of i.i.d. noise samples generated.
   pub n: usize,

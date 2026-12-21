@@ -11,13 +11,7 @@ use stochastic_rs_quant::pricing::heston::HestonPricer;
 use stochastic_rs_quant::traits::ModelPricer;
 use stochastic_rs_quant::vol_surface::ModelSurface;
 
-const P: HestonParams = HestonParams {
-  v0: 0.04,
-  kappa: 1.5,
-  theta: 0.04,
-  sigma: 0.3,
-  rho: -0.7,
-};
+const P: HestonParams = HestonParams::from_array([0.04, 1.5, 0.04, 0.3, -0.7]);
 
 #[test]
 fn the_closed_form_and_gil_pelaez_agree_to_the_quadrature_tolerance_at_short_maturities() {
@@ -47,7 +41,7 @@ fn the_short_maturity_surface_has_no_negative_price_and_inverts_every_time_value
       let price = pricer.price_call(100.0, k, 0.05, 0.0, tau);
       assert!(price > -1e-8, "k = {k}, tau = {tau}: {price}");
       let time_value = price - (100.0 - k * (-0.05 * tau).exp()).max(0.0);
-      let vol = surface.ivs[[j, i]];
+      let vol = surface.ivs()[[j, i]];
       assert!(
         time_value <= 1e-6 || !vol.is_nan(),
         "k = {k}, tau = {tau}: {price} has no vol"
@@ -83,21 +77,11 @@ fn a_maturity_of_seconds_prices_at_its_black_scholes_limit() {
   }
 }
 
-const HEAVY: HestonParams = HestonParams {
-  v0: 0.02,
-  kappa: 0.5,
-  theta: 0.09,
-  sigma: 1.0,
-  rho: -0.9,
-};
+const LOW_V0: HestonParams = HestonParams::from_array([0.0025, P.kappa, P.theta, P.sigma, P.rho]);
 
-const POSITIVE: HestonParams = HestonParams {
-  v0: 0.04,
-  kappa: 1.0,
-  theta: 0.04,
-  sigma: 2.0,
-  rho: 0.6,
-};
+const HEAVY: HestonParams = HestonParams::from_array([0.02, 0.5, 0.09, 1.0, -0.9]);
+
+const POSITIVE: HestonParams = HestonParams::from_array([0.04, 1.0, 0.04, 2.0, 0.6]);
 
 /// `(v0, κ, θ, σ, ρ)`, `τ`, `s` and the call at `K = 100`, `r = 0.05`, `q = 0` by Lewis quadrature
 /// at 30 digits (mpmath): a maturity of minutes, 42 standard deviations and 2 from the money.
@@ -106,18 +90,8 @@ const MINUTES: [(HestonParams, f64, f64, f64); 8] = [
   (P, 1.4e-6, 100.05, 0.05015550439907494),
   (HEAVY, 2.8e-6, 101.0, 1.00001399999902),
   (HEAVY, 2.8e-6, 100.05, 0.05016745651580408),
-  (
-    HestonParams { v0: 0.0025, ..P },
-    2.2e-5,
-    101.0,
-    1.0001099999395,
-  ),
-  (
-    HestonParams { v0: 0.0025, ..P },
-    2.2e-5,
-    100.05,
-    0.05025758985321513,
-  ),
+  (LOW_V0, 2.2e-5, 101.0, 1.0001099999395),
+  (LOW_V0, 2.2e-5, 100.05, 0.05025758985321513),
   (POSITIVE, 1.4e-6, 101.0, 1.000006999999755),
   (POSITIVE, 1.4e-6, 100.05, 0.05015106692168332),
 ];
@@ -137,7 +111,7 @@ fn a_maturity_of_minutes_matches_the_converged_integral() {
 /// at `1e-29`.
 #[test]
 fn a_maturity_of_seconds_holds_its_price_far_from_the_money() {
-  let pricer = HestonPricer::new(HestonParams { v0: 0.0025, ..P });
+  let pricer = HestonPricer::new(LOW_V0);
   let got = pricer.price_call(99.92267566708517, 100.0, 0.05, 0.0, 8.440805698964626e-8);
   assert!(got.abs() < 1e-12, "{got:e}");
 }
@@ -153,11 +127,9 @@ fn the_initial_variance_vega_holds_at_a_maturity_of_seconds() {
 /// variance `E[∫v]`: heavy tails, `2.2e-6` over the forward's intrinsic (Lewis by Gauss–Legendre).
 #[test]
 fn a_variance_far_below_its_own_volatility_keeps_its_heavy_tails() {
-  let pricer = HestonPricer::new(HestonParams {
-    v0: 1e-8,
-    theta: 0.0,
-    ..P
-  });
+  let pricer = HestonPricer::new(HestonParams::from_array([
+    1e-8, P.kappa, 0.0, P.sigma, P.rho,
+  ]));
   let got = pricer.price_call(100.0, 100.0, 0.05, 0.0, 1e-2);
   assert!((got - 0.04998966413842719).abs() < 1e-12, "{got}");
 }
@@ -166,12 +138,7 @@ fn a_variance_far_below_its_own_volatility_keeps_its_heavy_tails() {
 /// `ln φ` integrates the mean it no longer matches.
 #[test]
 fn an_exploding_share_measure_variance_keeps_the_quadrature() {
-  let pricer = HestonPricer::new(HestonParams {
-    kappa: 0.5,
-    sigma: 1.0,
-    rho: 0.9,
-    ..P
-  });
+  let pricer = HestonPricer::new(HestonParams::from_array([P.v0, 0.5, P.theta, 1.0, 0.9]));
   // (τ, call at (100, 100, 0.05, 0)) by Lewis quadrature, mpmath at 30 digits (50 at τ = 40).
   for (tau, want) in [
     (10.0, 40.30940541896965),
@@ -210,11 +177,9 @@ fn short_maturities_match_the_converged_integral() {
 /// discounted payoff of the forward.
 #[test]
 fn a_zero_variance_model_prices_the_forward_payoff() {
-  let pricer = HestonPricer::new(HestonParams {
-    v0: 0.0,
-    theta: 0.0,
-    ..P
-  });
+  let pricer = HestonPricer::new(HestonParams::from_array([
+    0.0, P.kappa, 0.0, P.sigma, P.rho,
+  ]));
   let forward = 100.0 * 0.05_f64.exp();
   for k in [90.0, forward, 110.0] {
     let got = pricer.price_call(100.0, k, 0.05, 0.0, 1.0);

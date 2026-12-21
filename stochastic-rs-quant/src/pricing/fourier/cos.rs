@@ -19,6 +19,7 @@ use crate::pricing::digital::vanilla_payoff;
 /// Fang–Oosterlee (2008) COS pricer for any [`FourierModelExt`] over `l` (default 10, §5.1)
 /// cumulant standard deviations, so understated `cumulants()` misprice silently.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CosEngine {
   /// Cosine terms; `None`, the default, adds terms from 256 until `|chf| < 1e-9`, up to 2,048.
   pub n: Option<usize>,

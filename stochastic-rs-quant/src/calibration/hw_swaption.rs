@@ -154,6 +154,7 @@ pub(crate) fn weighted_sse(quotes: &[SwaptionQuote], market: &[f64], model: &[f6
 
 /// Hull–White parameters; the tree inputs only shape the model `to_short_rate_model` returns.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HullWhiteParams {
   /// Mean reversion speed $a$.
   pub mean_reversion: f64,
@@ -166,6 +167,16 @@ pub struct HullWhiteParams {
 }
 
 impl HullWhiteParams {
+  /// The fit varies mean reversion and volatility, keeping the tree rates fixed.
+  pub const fn new(mean_reversion: f64, sigma: f64, initial_rate: f64, theta: f64) -> Self {
+    Self {
+      mean_reversion,
+      sigma,
+      initial_rate,
+      theta,
+    }
+  }
+
   fn fields(&self) -> [(&'static str, f64); 4] {
     [
       ("mean_reversion", self.mean_reversion),
@@ -186,6 +197,7 @@ impl ToShortRateModel for Calibrated<HullWhiteParams> {
 
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's decomposition on `curve`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhiteSwaptionCalibrator<'a> {
   /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
@@ -362,12 +374,7 @@ mod tests {
   use crate::traits::CalibrationResult;
   use crate::traits::Calibrator;
 
-  const START: HullWhiteParams = HullWhiteParams {
-    mean_reversion: 0.1,
-    sigma: 0.01,
-    initial_rate: 0.03,
-    theta: 0.002,
-  };
+  const START: HullWhiteParams = HullWhiteParams::new(0.1, 0.01, 0.03, 0.002);
 
   fn curve() -> DiscountCurve<f64> {
     DiscountCurve::from_zero_rates(

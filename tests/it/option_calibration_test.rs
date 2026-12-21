@@ -98,12 +98,7 @@ fn hw_calibration_recovers_self_consistent_params() {
     });
   }
 
-  let start = HullWhiteParams {
-    mean_reversion: 0.03,
-    sigma: 0.008,
-    initial_rate: 0.03,
-    theta: 0.03,
-  };
+  let start = HullWhiteParams::new(0.03, 0.008, 0.03, 0.03);
   let fit = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
     .calibrate(None)
     .unwrap()
@@ -159,12 +154,7 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
   let target_rho = -0.25;
   let forward = 0.04_f64;
   let tau = 2.0_f64;
-  let target = SabrParams {
-    alpha: target_alpha,
-    beta: target_beta,
-    rho: target_rho,
-    nu: target_nu,
-  };
+  let target = SabrParams::new(target_alpha, target_beta, target_rho, target_nu);
 
   let strikes: Vec<f64> = (0..=10).map(|i| 0.02 + 0.004 * i as f64).collect();
   let market_vols: Vec<f64> = strikes
@@ -172,15 +162,7 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
     .map(|&k| hagan_implied_vol(k, forward, tau, &target))
     .collect();
 
-  let start = SabrCapletParams {
-    sabr: SabrParams {
-      alpha: 0.03,
-      beta: target_beta,
-      rho: -0.1,
-      nu: 0.3,
-    },
-    shift: 0.0,
-  };
+  let start = SabrCapletParams::new(SabrParams::new(0.03, target_beta, -0.1, 0.3), 0.0);
   let cal = SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start).with_options(
     CalibrationOptions::default()
       .with_max_iterations(800)
@@ -197,15 +179,10 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
 
 fn caplet_start(shift: f64) -> stochastic_rs::quant::calibration::SabrCapletParams {
   use stochastic_rs::quant::pricing::sabr::SabrParams;
-  stochastic_rs::quant::calibration::SabrCapletParams {
-    sabr: SabrParams {
-      alpha: 0.5,
-      beta: 1.0,
-      rho: -0.2,
-      nu: 0.4,
-    },
+  stochastic_rs::quant::calibration::SabrCapletParams::new(
+    SabrParams::new(0.5, 1.0, -0.2, 0.4),
     shift,
-  }
+  )
 }
 
 /// A negative forward and strikes with no shift configured: `calibrate` answers `Err` naming the
@@ -278,27 +255,14 @@ fn sabr_caplet_calibration_recovers_self_consistent_params_negative_forward() {
   // sigma_ATM ~= 38% on the shifted forward keeps the shifted-coordinate smile in Hagan's
   // well-behaved regime (log-moneyness < 1 in magnitude across the whole strike grid).
   let target_alpha = 0.38 * shifted_forward.powf(1.0 - target_beta);
-  let target = SabrParams {
-    alpha: target_alpha,
-    beta: target_beta,
-    rho: target_rho,
-    nu: target_nu,
-  };
+  let target = SabrParams::new(target_alpha, target_beta, target_rho, target_nu);
 
   let market_vols: Vec<f64> = strikes
     .iter()
     .map(|&k| hagan_implied_vol(k + shift, shifted_forward, tau, &target))
     .collect();
 
-  let start = SabrCapletParams {
-    sabr: SabrParams {
-      alpha: 0.03,
-      beta: target_beta,
-      rho: -0.1,
-      nu: 0.3,
-    },
-    shift,
-  };
+  let start = SabrCapletParams::new(SabrParams::new(0.03, target_beta, -0.1, 0.3), shift);
   let cal = SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start).with_options(
     CalibrationOptions::default()
       .with_max_iterations(800)

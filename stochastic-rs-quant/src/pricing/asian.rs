@@ -28,6 +28,7 @@ use crate::traits::ModelPricer;
 /// assert!(atm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AsianPricer {
   /// Volatility
   pub sigma: f64,

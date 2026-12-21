@@ -27,13 +27,7 @@ const Q: f64 = 0.02;
 const SIGMA: f64 = 0.25;
 
 fn heston(v0: f64, kappa: f64, theta: f64) -> HestonParams {
-  HestonParams {
-    v0,
-    kappa,
-    theta,
-    sigma: 0.3,
-    rho: -0.7,
-  }
+  HestonParams::from_array([v0, kappa, theta, 0.3, -0.7])
 }
 
 /// Every analytic exotic pays out at expiry at a spot that is not positive, as `BsmPricer` does;

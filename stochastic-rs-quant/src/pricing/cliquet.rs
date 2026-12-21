@@ -30,6 +30,7 @@ use crate::pricing::mc_stats::par_estimate;
 /// Closed-form cliquet on `M` equal sub-periods under Black-Scholes: each period's forward-start
 /// `min(max(R_i, f_l), c_l)` has one value by scaling invariance, so the price is `M` times it.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CliquetPricer {
   /// Constant volatility.
   pub sigma: f64,

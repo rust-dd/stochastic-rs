@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// The slow–fast OU pair `dX = κ(θ − X) dt + ε dW`, `dY = (α − Y)/ε dt + dZ/√ε`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FouqueOu2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed of the slow factor `X_t`.
   pub kappa: T,

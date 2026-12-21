@@ -30,6 +30,7 @@ use crate::traits::ToModel;
 
 /// The caplet smile's Hagan parameters and the displacement they were calibrated under.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SabrCapletParams {
   /// Parameters shared by the caplet smile.
   pub sabr: SabrParams,
@@ -38,6 +39,11 @@ pub struct SabrCapletParams {
 }
 
 impl SabrCapletParams {
+  /// A displacement of zero gives the unshifted Hagan smile.
+  pub const fn new(sabr: SabrParams, shift: f64) -> Self {
+    Self { sabr, shift }
+  }
+
   /// The first reason these cannot start a fit: `SabrParams::new`'s checks, then a finite shift.
   fn violation(&self) -> Option<String> {
     let shift = self.shift;
@@ -68,6 +74,7 @@ impl Calibrated<SabrCapletParams> {
 
 /// Nelder–Mead fit of one expiry's Black-76 vol smile.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SabrCapletCalibrator {
   /// Forward rate underlying the quoted caplet.
   pub forward: f64,

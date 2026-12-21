@@ -245,12 +245,7 @@ impl PyRBergomiCalibrator {
           terminal_samples,
         })
         .collect();
-      let params = RBergomiParams {
-        hurst,
-        rho,
-        eta,
-        xi0: RBergomiXi0::Constant(xi0),
-      };
+      let params = RBergomiParams::new(hurst, rho, eta, RBergomiXi0::Constant(xi0));
       let config = RBergomiCalibrationConfig {
         paths,
         ..RBergomiCalibrationConfig::default()

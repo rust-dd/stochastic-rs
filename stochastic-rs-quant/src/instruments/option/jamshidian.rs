@@ -187,6 +187,7 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
 /// Thin wrapper around [`price_jamshidian_hull_white`] that stores the swaption
 /// description alongside the Hull-White parameters.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JamshidianHullWhiteSwaption<T: RealExt> {
   /// Payoff direction.
   pub direction: SwaptionDirection,

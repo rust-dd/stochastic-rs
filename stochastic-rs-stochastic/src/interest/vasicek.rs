@@ -23,29 +23,19 @@ use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Vasicek short rate on an [`Ou`]: [`theta`](Self::theta) is `a` and [`mu`](Self::mu) is `b`.
-/// [`new`](Self::new) and the setters keep the embedded `Ou` in step; a field write does not.
+/// The constructor and setters keep the embedded [`Ou`] in sync with the short-rate inputs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Vasicek<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Mean-reversion speed (`a` in the SDE). Controls how fast `r` is pulled
-  /// back toward [`mu`](Self::mu).
-  pub theta: T,
-  /// Long-run mean level (`b` in the SDE). The value `r` reverts to as
-  /// `t → ∞`.
-  pub mu: T,
-  /// Diffusion scale σ multiplying `dW_t` (`σ` in the SDE).
-  pub sigma: T,
-  /// Number of points sampled along the Vasicek path.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  theta: T,
+  mu: T,
+  sigma: T,
+  n: usize,
+  x0: Option<T>,
+  t: Option<T>,
+  seed: S,
   ou: Ou<T, S>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -73,6 +63,31 @@ impl<T: FloatExt, S: SeedExt> Vasicek<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Vasicek<T, S, B> {
+  parameter_getters! {
+    /// Mean-reversion speed (`a` in the SDE). Controls how fast `r` is pulled
+    /// back toward [`mu`](Self::mu).
+    theta: T,
+
+    /// Long-run mean level (`b` in the SDE). The value `r` reverts to as
+    /// `t → ∞`.
+    mu: T,
+
+    /// Diffusion scale σ multiplying `dW_t` (`σ` in the SDE).
+    sigma: T,
+
+    /// Number of points sampled along the Vasicek path.
+    n: usize,
+
+    /// Initial value; `None` starts at zero.
+    x0: Option<T>,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// The parent seed. Use [`Self::with_seed`] to restart it and the embedded OU stream.
+    seed: &S,
+  }
+
   fn check_theta(theta: T) {
     require!(theta.is_finite(), theta);
   }

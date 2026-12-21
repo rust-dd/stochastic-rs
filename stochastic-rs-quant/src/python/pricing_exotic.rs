@@ -385,13 +385,7 @@ impl PyVarianceSwapPricer {
 
   /// Heston closed-form fair-variance strike (Brockhaus-Long 2000).
   fn fair_strike_heston(&self, v0: f64, kappa: f64, theta: f64) -> f64 {
-    let params = HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma: 0.0,
-      rho: 0.0,
-    };
+    let params = HestonParams::from_array([v0, kappa, theta, 0.0, 0.0]);
     VarianceSwapPricer::fair_strike_heston(&params, self.tau)
   }
 

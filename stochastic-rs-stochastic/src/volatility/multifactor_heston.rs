@@ -27,36 +27,27 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Multifactor Heston model with `K` independent variance factors driving
 /// a single stock. See module docs for the SDE form and reference.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultifactorHeston<T: FloatExt, const K: usize, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance per factor.
-  pub v0: [T; K],
-  /// Mean-reversion rate per factor.
-  pub kappa: [T; K],
-  /// Long-run variance per factor.
-  pub theta: [T; K],
-  /// Vol-of-vol per factor.
-  pub sigma: [T; K],
-  /// Asset-variance correlation per factor, $\rho_k \in (-1, 1)$.
-  pub rho: [T; K],
-  /// Drift of the stock (risk-neutral $r - q$ when pricing).
-  pub mu: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed source.
-  pub seed: S,
+  s0: T,
+  v0: [T; K],
+  kappa: [T; K],
+  theta: [T; K],
+  sigma: [T; K],
+  rho: [T; K],
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   /// One `Cgns` per factor for $(\Delta W^S_k, \Delta W^V_k)$ with
   /// correlation $\rho_k$.
   cgns: Vec<Cgns<T>>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Spot and the `K` variance factors.
@@ -90,74 +81,8 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHeston<T, K, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      s0.is_finite(),
-      "s0 must satisfy `s0.is_finite()`, got s0 = {s0:?}"
-    );
-    assert!(
-      mu.is_finite(),
-      "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(K >= 1, "K must satisfy `K >= 1`, got K = {K:?}");
-    assert_entries("v0", "v0[k].is_finite()", &ArrayView1::from(&v0), |v| {
-      v.is_finite()
-    });
-    assert_entries(
-      "kappa",
-      "kappa[k].is_finite()",
-      &ArrayView1::from(&kappa),
-      |v| v.is_finite(),
-    );
-    assert_entries(
-      "theta",
-      "theta[k].is_finite()",
-      &ArrayView1::from(&theta),
-      |v| v.is_finite(),
-    );
-    assert_entries(
-      "sigma",
-      "sigma[k].is_finite()",
-      &ArrayView1::from(&sigma),
-      |v| v.is_finite(),
-    );
-    assert_entries("rho", "rho[k].is_finite()", &ArrayView1::from(&rho), |v| {
-      v.is_finite()
-    });
-    for k in 0..K {
-      assert!(
-        kappa[k] >= T::zero(),
-        "kappa[{k}] must satisfy `kappa[k] >= T::zero()`, got kappa[{k}] = {:?}",
-        kappa[k]
-      );
-      assert!(
-        theta[k] >= T::zero(),
-        "theta[{k}] must satisfy `theta[k] >= T::zero()`, got theta[{k}] = {:?}",
-        theta[k]
-      );
-      assert!(
-        sigma[k] >= T::zero(),
-        "sigma[{k}] must satisfy `sigma[k] >= T::zero()`, got sigma[{k}] = {:?}",
-        sigma[k]
-      );
-      assert!(
-        v0[k] >= T::zero(),
-        "v0[{k}] must satisfy `v0[k] >= T::zero()`, got v0[{k}] = {:?}",
-        v0[k]
-      );
-      let r = rho[k].to_f64().unwrap();
-      assert!(
-        r.abs() < 1.0,
-        "rho[{k}] must satisfy `rho[k].abs() < 1.0`, got rho[{k}] = {r:?}"
-      );
-    }
-    let cgns = (0..K)
-      .map(|k| Cgns::new(rho[k], n - 1, t, Unseeded))
-      .collect::<Vec<_>>();
+    validate_params(s0, &v0, &kappa, &theta, &sigma, &rho, mu, n, t);
+    let cgns = factor_drivers(&rho, n, t);
     Self {
       backend: Cpu,
       s0,
@@ -173,6 +98,94 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHeston<T, K, S> {
       cgns,
     }
   }
+}
+
+fn validate_params<T: FloatExt, const K: usize>(
+  s0: T,
+  v0: &[T; K],
+  kappa: &[T; K],
+  theta: &[T; K],
+  sigma: &[T; K],
+  rho: &[T; K],
+  mu: T,
+  n: usize,
+  t: Option<T>,
+) {
+  assert!(
+    s0.is_finite(),
+    "s0 must satisfy `s0.is_finite()`, got s0 = {s0:?}"
+  );
+  assert!(
+    mu.is_finite(),
+    "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
+  );
+  assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
+  assert!(
+    t.is_none_or(|t| t > T::zero() && t.is_finite()),
+    "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
+  );
+  assert!(K >= 1, "K must satisfy `K >= 1`, got K = {K:?}");
+  assert_entries("v0", "v0[k].is_finite()", &ArrayView1::from(v0), |v| {
+    v.is_finite()
+  });
+  assert_entries(
+    "kappa",
+    "kappa[k].is_finite()",
+    &ArrayView1::from(kappa),
+    |v| v.is_finite(),
+  );
+  assert_entries(
+    "theta",
+    "theta[k].is_finite()",
+    &ArrayView1::from(theta),
+    |v| v.is_finite(),
+  );
+  assert_entries(
+    "sigma",
+    "sigma[k].is_finite()",
+    &ArrayView1::from(sigma),
+    |v| v.is_finite(),
+  );
+  assert_entries("rho", "rho[k].is_finite()", &ArrayView1::from(rho), |v| {
+    v.is_finite()
+  });
+  for k in 0..K {
+    assert!(
+      kappa[k] >= T::zero(),
+      "kappa[{k}] must satisfy `kappa[k] >= T::zero()`, got kappa[{k}] = {:?}",
+      kappa[k]
+    );
+    assert!(
+      theta[k] >= T::zero(),
+      "theta[{k}] must satisfy `theta[k] >= T::zero()`, got theta[{k}] = {:?}",
+      theta[k]
+    );
+    assert!(
+      sigma[k] >= T::zero(),
+      "sigma[{k}] must satisfy `sigma[k] >= T::zero()`, got sigma[{k}] = {:?}",
+      sigma[k]
+    );
+    assert!(
+      v0[k] >= T::zero(),
+      "v0[{k}] must satisfy `v0[k] >= T::zero()`, got v0[{k}] = {:?}",
+      v0[k]
+    );
+    let r = rho[k].to_f64().unwrap();
+    assert!(
+      r.abs() < 1.0,
+      "rho[{k}] must satisfy `rho[k].abs() < 1.0`, got rho[{k}] = {r:?}"
+    );
+  }
+}
+
+fn factor_drivers<T: FloatExt, const K: usize>(
+  rho: &[T; K],
+  n: usize,
+  t: Option<T>,
+) -> Vec<Cgns<T>> {
+  (0..K)
+    .map(|k| Cgns::new(rho[k], n - 1, t, Unseeded))
+    .collect()
 }
 
 /// How many variance factors a launch carries: the double-Heston family has two, and a

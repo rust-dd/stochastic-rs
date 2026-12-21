@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Feller–logistic diffusion
 /// dX_t = kappa (theta - X_t) X_t dt + sigma sqrt(X_t) dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FellerLogistic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion / logistic-growth speed κ.
   pub kappa: T,

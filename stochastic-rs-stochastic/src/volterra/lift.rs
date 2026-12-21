@@ -28,11 +28,10 @@ use crate::volterra::kernel::VolterraKernel;
 /// Kernel-generic single-path and batch Markov-lift stepper for
 /// $f,g$-driven Volterra SDEs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VolterraLift<T: FloatExt, K: VolterraKernel<T>> {
-  /// Kernel approximation (nodes + trait-normalised weights).
-  pub kernel: K,
-  /// Time-step size $\delta t$.
-  pub dt: T,
+  kernel: K,
+  dt: T,
   /// $e^{-x_l \delta t}$ for each node.
   pub(crate) exp_neg_x_dt: Array1<T>,
   /// Pre-merged $w_l\\, e^{-x_l \delta t}$, constant across steps, from [`VolterraKernel::weights`]
@@ -49,15 +48,27 @@ pub struct VolterraLift<T: FloatExt, K: VolterraKernel<T>> {
 }
 
 impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
+  parameter_getters! {
+    /// Kernel approximation (nodes + trait-normalised weights).
+    kernel: &K,
+
+    /// Time-step size $\delta t$.
+    dt: T,
+  }
+
   /// A stepper for `kernel` at step $\delta t$, built from [`VolterraKernel`]'s methods alone;
   /// panics unless `dt > 0`.
   #[must_use]
   pub fn new(kernel: K, dt: T) -> Self {
-    assert!(
-      dt > T::zero(),
-      "dt must satisfy `dt > T::zero()`, got dt = {dt:?}"
-    );
+    Self::check_dt(dt);
+    Self::from_kernel(kernel, dt)
+  }
 
+  fn check_dt(dt: T) {
+    require!(dt > T::zero(), dt);
+  }
+
+  fn from_kernel(kernel: K, dt: T) -> Self {
     let n_prime = kernel.degree();
     let nodes = kernel.nodes();
     let weights = kernel.weights();
@@ -83,6 +94,24 @@ impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
       kernel,
       dt,
     }
+  }
+
+  pub(super) fn device_fallback(&self) -> Option<&'static str> {
+    (self.exp_neg_x_dt.len() > crate::euler::LIFT_SLOTS)
+      .then_some("more kernel nodes than a device lift carries")
+  }
+
+  /// Recomputes the node tables and the boundary terms at the existing step size.
+  #[must_use]
+  pub fn with_kernel(self, kernel: K) -> Self {
+    Self::from_kernel(kernel, self.dt)
+  }
+
+  /// Panics unless `dt > 0`.
+  #[must_use]
+  pub fn with_dt(self, dt: T) -> Self {
+    Self::check_dt(dt);
+    Self::from_kernel(self.kernel, dt)
   }
 
   /// Integrate one path from the Brownian increments `dw` (length $n{-}1$). `f` and `g` receive

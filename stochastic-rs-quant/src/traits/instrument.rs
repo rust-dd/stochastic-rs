@@ -17,7 +17,7 @@
 //! }
 //!
 //! // Swap engines without touching the instrument:
-//! let params = HestonParams { v0: 0.04, kappa: 1.5, theta: 0.04, sigma: 0.3, rho: -0.6 };
+//! let params = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.6);
 //! let heston = AnalyticHestonEngine::with_constants(100.0, 0.05, 0.0, params);
 //! let r2 = heston.calculate(&opt);
 //! assert!(r2.npv() > 0.0);

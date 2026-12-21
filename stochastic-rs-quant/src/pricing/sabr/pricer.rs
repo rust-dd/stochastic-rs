@@ -16,7 +16,7 @@ use crate::traits::VanillaEuropeanCall;
 /// use stochastic_rs_quant::pricing::sabr::SabrPricer;
 /// use stochastic_rs_quant::traits::ModelPricer;
 ///
-/// let model = SabrPricer::new(SabrParams { alpha: 0.2, beta: 1.0, rho: -0.3, nu: 0.4 });
+/// let model = SabrPricer::new(SabrParams::new(0.2, 1.0, -0.3, 0.4));
 /// let atm = model.price_call(100.0, 100.0, 0.05, 0.0, 1.0);
 /// let otm = model.price_call(100.0, 130.0, 0.05, 0.0, 1.0);
 /// assert!(atm > otm);

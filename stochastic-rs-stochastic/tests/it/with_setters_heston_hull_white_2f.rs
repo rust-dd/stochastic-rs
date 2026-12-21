@@ -44,14 +44,14 @@ macro_rules! round_trip {
     #[test]
     fn $name() {
       let got = base().$setter($val);
-      assert_eq!(got.$field, $val);
+      assert_eq!(got.$field(), $val);
       assert_ne!(
         got.sample(),
         base().sample(),
         "the sampler reads the new value"
       );
       let qe = base().qe().$setter($val);
-      assert_eq!(qe.$field, $val);
+      assert_eq!(qe.$field(), $val);
       assert_ne!(qe.sample(), base().qe().sample());
     }
   };
@@ -72,7 +72,7 @@ round_trip!(with_horizon_round_trip, with_horizon, t, Some(2.0));
 #[test]
 fn with_b_reaches_the_auxiliary_factor() {
   let got = base().with_b(0.2);
-  assert_eq!(got.b, 0.2);
+  assert_eq!(got.b(), 0.2);
   assert_ne!(got.sample().u, base().sample().u);
 }
 

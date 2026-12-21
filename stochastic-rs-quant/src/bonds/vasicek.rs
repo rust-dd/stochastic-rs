@@ -9,6 +9,7 @@ use crate::traits::ShortRatePricer;
 /// Vasicek parameters of `dR = θ(μ − R) dt + σ dW`; the short rate and the maturity are the query
 /// of [`ShortRatePricer::zero_coupon_price`], so one `Vasicek` prices a maturity grid.
 #[derive(Default, Debug)]
+#[non_exhaustive]
 pub struct Vasicek {
   /// Mean-reversion speed (κ in the SDE).
   pub theta: f64,
@@ -29,6 +30,11 @@ impl ShortRatePricer for Vasicek {
 }
 
 impl Vasicek {
+  /// Mean reversion speed, long-run short rate and absolute volatility, in that order.
+  pub const fn new(theta: f64, mu: f64, sigma: f64) -> Self {
+    Self { theta, mu, sigma }
+  }
+
   /// `theta`, `mu` and `sigma` of a fractional OU fit. The bond formula assumes Brownian noise:
   /// for a fitted `H ≠ 0.5` the price is a Markov first-order approximation.
   pub fn from_fou_estimate(est: &stochastic_rs_stats::fou::FouFit) -> Self {

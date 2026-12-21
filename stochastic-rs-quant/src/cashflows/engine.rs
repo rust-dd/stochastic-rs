@@ -24,6 +24,7 @@ pub struct CashflowSummary<T: RealExt> {
 
 /// Cashflow pricer using the existing curve stack.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CashflowPricer {
   /// Curve time zero; a cash flow paid before it is worth nothing.
   pub valuation_date: Date,

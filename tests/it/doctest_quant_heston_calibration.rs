@@ -20,13 +20,8 @@ fn heston_calibrator_recovers_plausible_params() {
     .collect();
 
   // Spot 100, r = 1 %, no dividend yield; every quote matures in half a year.
-  let calibrator = HestonCalibrator::new(100.0, 0.01, 0.0, quotes).with_start(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.5,
-    rho: -0.7,
-  });
+  let calibrator = HestonCalibrator::new(100.0, 0.01, 0.0, quotes)
+    .with_start(HestonParams::new(0.04, 1.5, 0.04, 0.5, -0.7));
 
   let result = calibrator.calibrate(None).unwrap();
   let p = result.params();

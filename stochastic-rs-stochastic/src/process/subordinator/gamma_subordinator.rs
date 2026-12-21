@@ -15,6 +15,7 @@ use crate::traits::ProcessExt;
 
 /// Gamma subordinator where `G_t ~ Gamma(nu * t, rate)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GammaSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Shape intensity `nu`.
   pub nu: T,

@@ -31,13 +31,7 @@ const HESTON_CALLS: [[f64; 3]; 4] = [
 ];
 
 fn heston() -> HestonFourier {
-  HestonFourier::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  })
+  HestonFourier::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7))
 }
 
 #[test]
@@ -59,7 +53,7 @@ fn the_chf_is_a_martingale_density_and_c1_carries_no_drift() {
 #[test]
 fn the_pricers_apply_the_carry_from_the_query() {
   let m = heston();
-  let bsm = BsmFourier { sigma: 0.2 };
+  let bsm = BsmFourier::new(0.2);
   let closed = BsmPricer::new(0.2, BsmCoc::Merton1973);
   let cos = CosEngine::default();
   for (r, q) in CARRIES {

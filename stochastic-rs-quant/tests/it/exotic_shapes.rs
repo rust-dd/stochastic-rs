@@ -89,13 +89,7 @@ const BSM: [(BsmCoc, CallPut, CallPut); 5] = [
 ];
 
 fn heston() -> HestonPricer {
-  HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  })
+  HestonPricer::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7))
 }
 
 fn legs(model: &impl ModelPricer, tau: f64) -> CallPut {
@@ -163,9 +157,9 @@ fn the_surface_takes_an_option_type() {
     OptionType::Put,
   );
   assert!(
-    surface.ivs.iter().all(|v| *v > 0.1 && *v < 0.4),
+    surface.ivs().iter().all(|v| *v > 0.1 && *v < 0.4),
     "{:?}",
-    surface.ivs
+    surface.ivs()
   );
   let built = build_surface(
     strikes,
@@ -174,7 +168,7 @@ fn the_surface_takes_an_option_type() {
     prices.view(),
     OptionType::Put,
   );
-  assert_eq!(built.iv_surface.ivs, surface.ivs);
+  assert_eq!(built.iv_surface.ivs(), surface.ivs());
 }
 
 #[test]
@@ -339,10 +333,7 @@ fn lambda_is_the_elasticity_of_the_option_it_is_asked_for() {
 
 #[test]
 fn the_vocabulary_is_one_word_per_concept() {
-  let bsm = BsmPricer {
-    sigma: 0.2,
-    b: BsmCoc::Merton1973,
-  };
+  let bsm = BsmPricer::new(0.2, BsmCoc::Merton1973);
   let greeks = bsm.greeks(S, K, R, Q, TAU, OptionType::Call);
   assert_eq!(greeks.volga, bsm.volga(S, K, R, Q, TAU));
   assert_eq!(greeks.veta, bsm.veta(S, K, R, Q, TAU));
@@ -357,14 +348,17 @@ fn the_vocabulary_is_one_word_per_concept() {
   assert_eq!(BjerksundStensland2002Pricer::new(0.25).sigma, 0.25);
   assert_eq!(SnellEnvelopePricer::new(0.25, 50).sigma, 0.25);
   assert_eq!(GbmMalliavinPricer::new(0.2, 8, 4, 0.5).sigma(), 0.2);
-  let quanto = QuantoPricer {
-    sigma: 0.2,
-    sigma_fx: 0.12,
-    rho: 0.3,
-    r_f: 0.05,
-    fixed_rate: 1.5,
-  };
-  assert_eq!(quanto, QuantoPricer::new(0.2, 0.12, 0.3, 0.05, 1.5));
+  let quanto = QuantoPricer::new(0.2, 0.12, 0.3, 0.05, 1.5);
+  assert_eq!(
+    (
+      quanto.sigma,
+      quanto.sigma_fx,
+      quanto.rho,
+      quanto.r_f,
+      quanto.fixed_rate
+    ),
+    (0.2, 0.12, 0.3, 0.05, 1.5)
+  );
 
   let forward = FxForward::new(
     CurrencyPair::new(currency::EUR, currency::USD),
@@ -387,16 +381,12 @@ fn the_vocabulary_is_one_word_per_concept() {
 
 #[test]
 fn the_jump_models_hold_their_params_privately() {
-  let svj = SvjParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: 0.5,
-    mu_j: -0.05,
-    sigma_j: 0.1,
-  };
+  let svj = SvjParams::new(
+    HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7),
+    0.5,
+    -0.05,
+    0.1,
+  );
   let bates = BatesFourier::new(svj);
   assert_eq!(bates.params(), svj);
   assert_pinned_value(
@@ -404,17 +394,13 @@ fn the_jump_models_hold_their_params_privately() {
     5.684829704832908,
     "bates",
   );
-  let hkde_params = HkdeParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: 0.5,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  };
+  let hkde_params = HkdeParams::new(
+    HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7),
+    0.5,
+    0.4,
+    10.0,
+    5.0,
+  );
   let hkde = HkdeFourier::new(hkde_params);
   assert_eq!(hkde.params(), hkde_params);
   assert_pinned_value(hkde.price_call(S, K, R, Q, TAU), 6.559356772752325, "hkde");
@@ -423,16 +409,9 @@ fn the_jump_models_hold_their_params_privately() {
 #[test]
 #[should_panic(expected = "sigma must satisfy `sigma.is_finite() && sigma > 0.0`, got sigma = 0.0")]
 fn a_jump_model_names_its_vol_of_variance_sigma() {
-  let _ = BatesFourier::new(SvjParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.0,
-    rho: -0.7,
-    lambda: 0.5,
-    mu_j: -0.05,
-    sigma_j: 0.1,
-  });
+  let _ = BatesFourier::new(SvjParams::from(ndarray::array![
+    0.04, 1.5, 0.04, 0.0, -0.7, 0.5, -0.05, 0.1
+  ]));
 }
 
 #[test]

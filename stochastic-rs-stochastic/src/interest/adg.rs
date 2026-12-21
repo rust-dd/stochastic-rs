@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 
 /// Quadratic observation of independent mean-reverting latent factors.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Adg<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent additive drift target function k(t) — the level each
   /// latent factor is pulled toward, analogous to Hull-White's θ(t).

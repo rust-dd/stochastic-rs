@@ -22,25 +22,21 @@ fn finite(out: &Array1<f64>) -> bool {
 
 #[test]
 fn gn_with_increments_round_trip() {
-  let expected = Gn::<f64> {
-    n: 64,
-    ..Gn::<f64>::default()
-  };
+  let mut expected = fields(&Gn::<f64>::default());
+  expected.n = 64;
   let got = Gn::<f64>::default().with_increments(64);
   assert_eq!(got.n, 64);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }
 
 #[test]
 fn gn_with_horizon_round_trip() {
-  let expected = Gn::<f64> {
-    t: Some(2.0),
-    ..Gn::<f64>::default()
-  };
+  let mut expected = fields(&Gn::<f64>::default());
+  expected.t = Some(2.0);
   let got = Gn::<f64>::default().with_horizon(Some(2.0));
   assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }
 

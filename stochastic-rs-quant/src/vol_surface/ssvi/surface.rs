@@ -3,6 +3,7 @@ use crate::traits::RealExt;
 
 /// Full SSVI volatility surface.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SsviSurface<T: RealExt> {
   /// Global SSVI parameters
   pub params: SsviParams<T>,

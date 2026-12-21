@@ -3,6 +3,7 @@
 
 use ndarray::array;
 use stochastic_rs_copulas::CopulaError;
+use stochastic_rs_copulas::bivariate::BivariateFamily;
 use stochastic_rs_copulas::bivariate::amh::Amh;
 use stochastic_rs_copulas::bivariate::bb1::Bb1;
 use stochastic_rs_copulas::bivariate::bb7::Bb7;
@@ -22,6 +23,8 @@ use stochastic_rs_copulas::multivariate::cvine::CVine;
 use stochastic_rs_copulas::multivariate::dvine::DVine;
 use stochastic_rs_copulas::multivariate::dvine::PairCopula;
 use stochastic_rs_copulas::multivariate::gaussian::GaussianMultivariate;
+use stochastic_rs_copulas::multivariate::nac::NacNode;
+use stochastic_rs_copulas::multivariate::nac::NestedArchimedean;
 use stochastic_rs_copulas::multivariate::t::TMultivariate;
 use stochastic_rs_copulas::traits::BivariateExt;
 use stochastic_rs_copulas::traits::MultivariateExt;
@@ -253,4 +256,23 @@ fn the_vines_refuse_a_student_t_pair_whose_nu_the_law_refuses() {
     )
     .is_ok()
   );
+}
+
+#[test]
+fn nested_nodes_keep_the_supplied_marginal_order() {
+  let child = NacNode::leaf_group(3.0, vec![1, 0]);
+  let root = NacNode::branch(1.5, vec![2], vec![child]);
+  let copula = NestedArchimedean::new(BivariateFamily::Gumbel, root, 3).unwrap();
+  assert_eq!(copula.order(), &[2, 1, 0]);
+  assert_eq!(copula.root().unwrap().children[0].theta, 3.0);
+}
+
+#[test]
+fn the_copula_checks_nesting_when_it_knows_the_family() {
+  let child = NacNode::leaf_group(1.5, vec![1, 2]);
+  let root = NacNode::branch(2.0, vec![0], vec![child]);
+  assert!(matches!(
+    NestedArchimedean::new(BivariateFamily::Clayton, root, 3),
+    Err(CopulaError::InvalidStructure(_))
+  ));
 }

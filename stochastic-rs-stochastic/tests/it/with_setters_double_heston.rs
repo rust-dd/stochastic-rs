@@ -61,21 +61,21 @@ struct DhFields {
 
 fn dh_fields<S: SeedExt>(x: &DoubleHeston<f64, S>) -> DhFields {
   DhFields {
-    s0: x.s0,
-    v1_0: x.v1_0,
-    v2_0: x.v2_0,
-    kappa1: x.kappa1,
-    theta1: x.theta1,
-    sigma1: x.sigma1,
-    rho1: x.rho1,
-    kappa2: x.kappa2,
-    theta2: x.theta2,
-    sigma2: x.sigma2,
-    rho2: x.rho2,
-    mu: x.mu,
-    n: x.n,
-    t: x.t,
-    boundary: x.boundary,
+    s0: x.s0(),
+    v1_0: x.v1_0(),
+    v2_0: x.v2_0(),
+    kappa1: x.kappa1(),
+    theta1: x.theta1(),
+    sigma1: x.sigma1(),
+    rho1: x.rho1(),
+    kappa2: x.kappa2(),
+    theta2: x.theta2(),
+    sigma2: x.sigma2(),
+    rho2: x.rho2(),
+    mu: x.mu(),
+    n: x.n(),
+    t: x.t(),
+    boundary: x.boundary(),
   }
 }
 
@@ -83,11 +83,11 @@ macro_rules! dh_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = dh_base();
+      let mut expected = dh_fields(&dh_base());
       expected.$field = $val;
       let got = dh_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(dh_fields(&got), dh_fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(dh_fields(&got), expected);
       assert!(finite3(&got.sample()));
     }
   };
@@ -190,11 +190,11 @@ fn double_heston_with_sigma2_rejects_negative() {
 
 #[test]
 fn double_heston_with_rho1_rebuilds_cgns1_cache() {
-  let mut expected = dh_base();
+  let mut expected = dh_fields(&dh_base());
   expected.rho1 = -0.2;
   let got = dh_base().with_rho1(-0.2);
-  assert_eq!(got.rho1, -0.2);
-  assert_eq!(dh_fields(&got), dh_fields(&expected));
+  assert_eq!(got.rho1(), -0.2);
+  assert_eq!(dh_fields(&got), expected);
 
   let want = DoubleHeston::new(
     100.0,
@@ -223,11 +223,11 @@ fn double_heston_with_rho1_rebuilds_cgns1_cache() {
 
 #[test]
 fn double_heston_with_rho2_rebuilds_cgns2_cache() {
-  let mut expected = dh_base();
+  let mut expected = dh_fields(&dh_base());
   expected.rho2 = -0.8;
   let got = dh_base().with_rho2(-0.8);
-  assert_eq!(got.rho2, -0.8);
-  assert_eq!(dh_fields(&got), dh_fields(&expected));
+  assert_eq!(got.rho2(), -0.8);
+  assert_eq!(dh_fields(&got), expected);
 
   let want = DoubleHeston::new(
     100.0,
@@ -256,11 +256,11 @@ fn double_heston_with_rho2_rebuilds_cgns2_cache() {
 
 #[test]
 fn double_heston_with_points_rebuilds_both_cgns_caches() {
-  let mut expected = dh_base();
+  let mut expected = dh_fields(&dh_base());
   expected.n = 64;
   let got = dh_base().with_points(64);
-  assert_eq!(got.n, 64);
-  assert_eq!(dh_fields(&got), dh_fields(&expected));
+  assert_eq!(got.n(), 64);
+  assert_eq!(dh_fields(&got), expected);
   assert!(finite3(&got.sample()));
 
   let want = DoubleHeston::new(
@@ -290,11 +290,11 @@ fn double_heston_with_points_rebuilds_both_cgns_caches() {
 
 #[test]
 fn double_heston_with_horizon_rebuilds_both_cgns_caches() {
-  let mut expected = dh_base();
+  let mut expected = dh_fields(&dh_base());
   expected.t = Some(2.0);
   let got = dh_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(dh_fields(&got), dh_fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(dh_fields(&got), expected);
 
   let want = DoubleHeston::new(
     100.0,

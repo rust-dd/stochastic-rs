@@ -35,15 +35,15 @@ fn surface_bridge_pairs_each_strike_with_its_own_column() -> Result<()> {
   let flat = nn.predict_surface(&params)?;
   let surface = nn.predict_implied_vol_surface(&params, 100.0, &[100.0; N_T])?;
   let want = [0.8, 0.9, 1.0, 1.1, 1.2].map(|k| k * 100.0);
-  assert_eq!(surface.strikes, want);
+  assert_eq!(surface.strikes(), want);
   for t in 0..N_T {
     for (j, strike) in nn.spec().strikes.iter().enumerate() {
       let k = surface
-        .strikes
+        .strikes()
         .iter()
         .position(|s| *s == strike * 100.0)
         .unwrap();
-      assert_eq!(surface.ivs[[t, k]], f64::from(flat[t * N_K + j]));
+      assert_eq!(surface.ivs()[[t, k]], f64::from(flat[t * N_K + j]));
     }
   }
   Ok(())

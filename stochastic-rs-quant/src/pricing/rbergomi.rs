@@ -28,6 +28,7 @@ use crate::traits::VanillaEuropeanCall;
 /// Monte Carlo [`ModelPricer`] of calibrated [`RBergomiParams`], so the model reaches the
 /// vol-surface pipeline.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RBergomiPricer<S: SeedExt = Unseeded> {
   /// Calibrated rBergomi parameters (H, rho, eta, xi0).
   pub params: RBergomiParams,

@@ -15,6 +15,7 @@ use crate::traits::ProcessExt;
 /// Poisson subordinator with unit jumps:
 /// `N_t` with independent increments `Poisson(lambda * dt)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PoissonSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Intensity parameter.
   pub lambda: T,

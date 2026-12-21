@@ -26,6 +26,7 @@ pub(super) const OBSERVABLES: usize = 4;
 /// Risk-neutral Heston model at spot `s` to horizon `tau`; estimators panic unless all are finite,
 /// `s, tau, v0 > 0`, `κ ≥ 0`, `|ρ| < 1` and `params` passes [`HestonParams::new`].
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonModel {
   /// Initial underlying price.
   pub s: f64,
@@ -37,6 +38,27 @@ pub struct HestonModel {
   pub dividend_yield: f64,
   /// Time to maturity in years.
   pub tau: f64,
+}
+
+impl HestonModel {
+  /// Panics unless the [`HestonModel`] conditions for the Malliavin estimator hold.
+  pub fn new(
+    s: f64,
+    params: HestonParams,
+    risk_free_rate: f64,
+    dividend_yield: f64,
+    tau: f64,
+  ) -> Self {
+    let model = Self {
+      s,
+      params,
+      risk_free_rate,
+      dividend_yield,
+      tau,
+    };
+    assert_model(model);
+    model
+  }
 }
 
 /// Monte Carlo controls for the Malliavin estimator.

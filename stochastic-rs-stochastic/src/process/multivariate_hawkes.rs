@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 /// D-dimensional Hawkes process with exponential kernels. The output is one `Array1<T>` of event
 /// times per component, each as long as that component's own event count.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultivariateHawkes<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Baseline intensities $\mu_i > 0$, length D.
   pub mu: Array1<T>,

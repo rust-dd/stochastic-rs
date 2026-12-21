@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 
 /// Mean-reverting diffusion with volatility proportional to √(1 + X²).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ModifiedCir<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ pulling `X_t` toward 0 — this model has no
   /// separate long-run-level field; it always reverts to 0.

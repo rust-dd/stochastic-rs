@@ -60,6 +60,7 @@ pub(crate) fn assert_two_asset_model(sigma1: f64, sigma2: f64, rho: f64) {
 /// assert!(itm > atm, "the right to exchange gains value as S1 rises");
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct MargrabePricer {
   /// Volatility of asset 1.
   pub sigma1: f64,

@@ -35,6 +35,7 @@ use crate::traits::RealExt;
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CashOrNothingPricer {
   /// Cash payout `Q`, a term of the contract.
   pub cash: f64,
@@ -157,6 +158,7 @@ impl ModelPricer for CashOrNothingPricer {
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AssetOrNothingPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,
@@ -252,6 +254,7 @@ impl ModelPricer for AssetOrNothingPricer {
 /// assert!((vanilla - 10.4506).abs() < 0.005);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct GapPricer {
   /// Payoff strike `K₂`, a term of the contract; the query's `k` is the trigger `K₁` in `d₁`.
   pub k2: f64,
@@ -319,6 +322,7 @@ impl ModelPricer for GapPricer {
 /// assert!(v > 0.0 && v < 100.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SuperSharePricer {
   /// Upper trigger `X_H`, a term of the contract; the query's `k` is `X_L`, the band edge the
   /// payoff is struck at and divided by.

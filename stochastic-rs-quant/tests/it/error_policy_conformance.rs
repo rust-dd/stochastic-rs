@@ -76,12 +76,7 @@ fn a_breakeven_rate_at_a_non_positive_maturity_is_nan() {
 
 #[test]
 fn a_query_outside_the_domain_is_nan_not_a_panic() {
-  let p = SabrParams {
-    alpha: 0.2,
-    beta: 0.5,
-    rho: -0.2,
-    nu: 0.3,
-  };
+  let p = SabrParams::new(0.2, 0.5, -0.2, 0.3);
   assert!(hagan_implied_vol(-1.0, 100.0, 1.0, &p).is_nan());
   assert!(hagan_implied_vol(100.0, 0.0, 1.0, &p).is_nan());
   assert!(hagan_implied_vol(100.0, 100.0, 1.0, &p).is_finite());

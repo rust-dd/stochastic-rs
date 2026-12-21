@@ -9,13 +9,7 @@ use stochastic_rs::quant::pricing::heston::HestonPricer;
 
 #[test]
 fn price_a_heston_european_call() {
-  let model = HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.5,
-  });
+  let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5));
   let (s, k, r, q, tau) = (100.0, 100.0, 0.03, 0.0, 1.0);
 
   let price = model.price_call(s, k, r, q, tau);

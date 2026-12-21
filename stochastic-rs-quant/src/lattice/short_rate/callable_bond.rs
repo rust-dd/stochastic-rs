@@ -210,7 +210,7 @@ mod tests {
   #[test]
   fn straight_bond_is_the_sum_of_tree_zero_coupon_bonds() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
-    let priced = price_callable_bond(&tree.tree, &tree.model, &annual_bond(3, 0.05));
+    let priced = price_callable_bond(tree.tree(), tree.model(), &annual_bond(3, 0.05));
     let zcb =
       |years: usize| HullWhiteTree::new(model(), years as f64, 12 * years).zero_coupon_bond_price();
     let want = 5.0 * (zcb(1) + zcb(2) + zcb(3)) + 100.0 * zcb(3);
@@ -229,7 +229,8 @@ mod tests {
   #[test]
   fn straight_bond_converges_to_the_vasicek_closed_form() {
     let tree = HullWhiteTree::new(model(), 3.0, 360);
-    let price = price_callable_bond(&tree.tree, &tree.model, &annual_bond(3, 0.05)).straight_price;
+    let price =
+      price_callable_bond(tree.tree(), tree.model(), &annual_bond(3, 0.05)).straight_price;
     let vasicek = Vasicek {
       theta: 0.3,
       mu: 0.04,
@@ -246,7 +247,7 @@ mod tests {
   fn embedded_options_move_the_price_in_the_expected_direction() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
     let straight = annual_bond(3, 0.06);
-    let price = |spec: &CallableBondSpec<f64>| price_callable_bond(&tree.tree, &tree.model, spec);
+    let price = |spec: &CallableBondSpec<f64>| price_callable_bond(tree.tree(), tree.model(), spec);
     let s = price(&straight).price;
     let callable = price(
       &straight
@@ -280,7 +281,7 @@ mod tests {
     });
     let tree = HullWhiteTree::new(model.clone(), 3.0, 36);
     let spec = annual_bond(3, 0.05).with_calls(vec![(1.0, 100.0), (2.0, 100.0)]);
-    let priced = price_callable_bond(&tree.tree, &model, &spec);
+    let priced = price_callable_bond(tree.tree(), &model, &spec);
     let want = 105.0 * (-0.02_f64).exp();
     assert!(
       (priced.price - want).abs() < 1e-12,
@@ -294,6 +295,6 @@ mod tests {
   #[should_panic(expected = "maturity must sit on the tree horizon")]
   fn rejects_a_maturity_off_the_horizon() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
-    let _ = price_callable_bond(&tree.tree, &tree.model, &annual_bond(2, 0.05));
+    let _ = price_callable_bond(tree.tree(), tree.model(), &annual_bond(2, 0.05));
   }
 }

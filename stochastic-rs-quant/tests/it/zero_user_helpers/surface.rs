@@ -66,10 +66,10 @@ fn from_flat_iv_grid_reads_the_grid_row_major() {
     vec![101.0, 102.0],
     &flat,
   );
-  assert_eq!(surface.strikes, [90.0, 100.0, 110.0]);
-  assert_eq!(surface.maturities, [0.5, 1.0]);
-  assert_eq!(surface.forwards, [101.0, 102.0]);
-  for (t, row) in surface.ivs.outer_iter().enumerate() {
+  assert_eq!(surface.strikes(), [90.0, 100.0, 110.0]);
+  assert_eq!(surface.maturities(), [0.5, 1.0]);
+  assert_eq!(surface.forwards(), [101.0, 102.0]);
+  for (t, row) in surface.ivs().outer_iter().enumerate() {
     for (k, &iv) in row.iter().enumerate() {
       assert_eq!(iv, f64::from(flat[3 * t + k]), "({t}, {k})");
     }

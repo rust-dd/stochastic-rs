@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Every field has a matching `with_*` builder setter, e.g.
 /// `FbatesSvj::new(..).with_hurst(0.15).with_rho(-0.4)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FbatesSvj<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent controlling roughness (H ∈ (0, 0.5) for rough).
   pub hurst: T,

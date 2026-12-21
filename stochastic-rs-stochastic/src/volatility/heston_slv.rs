@@ -44,6 +44,7 @@ use crate::traits::ProcessExt;
 /// Every field has a matching `with_*` builder setter, e.g.
 /// `HestonSlv::default().with_eta(0.5).with_leverage(surface)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonSlv<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial spot.
   pub s0: T,

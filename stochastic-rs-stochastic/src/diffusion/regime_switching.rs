@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 
 /// GBM whose volatility is picked by a regime; the regimes switch by the CTMC generator `Q`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RegimeSwitchingDiffusion<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift rate (e.g. r - q).
   pub mu: T,

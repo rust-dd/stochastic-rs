@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Verhulst (logistic) diffusion
 /// dX_t = r X_t (1 - X_t / K) dt + sigma X_t dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Verhulst<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Logistic growth rate r (matches the module header's own r in
   /// `dX_t=rX_t(1−X_t/K)dt+...`).

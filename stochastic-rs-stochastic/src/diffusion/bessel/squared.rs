@@ -3,6 +3,7 @@ use super::*;
 /// BESQ(δ), `dX_t = δ dt + 2√|X_t| dW_t`: [`Bessel`] is its square root in law, and
 /// [`Cir`](crate::diffusion::cir::Cir) a time-changed, scaled instance.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SquaredBessel<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Dimension δ ≥ 0. δ ≥ 2 keeps the continuous-time process positive once away from 0
   /// (Going-Jaeschke & Yor, 2003), the analogue of `Cir`'s Feller condition.

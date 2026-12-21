@@ -40,13 +40,13 @@ struct MertonFields {
 
 fn fields<S: SeedExt>(x: &Merton<f64, SimdNormal<f64>, S>) -> MertonFields {
   MertonFields {
-    alpha: x.alpha,
-    sigma: x.sigma,
-    lambda: x.lambda,
-    theta: x.theta,
-    n: x.n,
-    x0: x.x0,
-    t: x.t,
+    alpha: x.alpha(),
+    sigma: x.sigma(),
+    lambda: x.lambda(),
+    theta: x.theta(),
+    n: x.n(),
+    x0: x.x0(),
+    t: x.t(),
   }
 }
 
@@ -58,11 +58,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = merton_base();
+      let mut expected = fields(&merton_base());
       expected.$field = $val;
       let got = merton_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };
@@ -120,11 +120,11 @@ fn merton_with_jump_law_matches_fresh_construction() {
 
 #[test]
 fn merton_with_points_matches_fresh_construction() {
-  let mut expected = merton_base_seeded(Unseeded);
+  let mut expected = fields(&merton_base_seeded(Unseeded));
   expected.n = 128;
   let got = merton_base_seeded(Unseeded).with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(fields(&got), expected);
 
   let want = Merton::new(
     0.03,
@@ -146,11 +146,11 @@ fn merton_with_points_matches_fresh_construction() {
 
 #[test]
 fn merton_with_horizon_matches_fresh_construction() {
-  let mut expected = merton_base_seeded(Unseeded);
+  let mut expected = fields(&merton_base_seeded(Unseeded));
   expected.t = Some(2.0);
   let got = merton_base_seeded(Unseeded).with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = Merton::new(
     0.03,
@@ -199,7 +199,7 @@ fn merton_default_with_alpha_round_trip() {
     alpha: 0.06,
     ..fields(&base)
   };
-  assert_eq!(got.alpha, 0.06);
+  assert_eq!(got.alpha(), 0.06);
   assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }

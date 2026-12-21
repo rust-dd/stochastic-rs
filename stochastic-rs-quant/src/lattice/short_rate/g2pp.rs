@@ -19,6 +19,7 @@ use crate::traits::RealExt;
 
 /// Two-factor Gaussian G2++ tree model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppTreeModel<T: RealExt> {
   /// Initial first factor.
   pub initial_x: T,
@@ -85,22 +86,18 @@ impl<T: RealExt> TwoFactorShortRateModel<T> for G2ppTreeModel<T> {
 /// OU factor trees joined by Brigo–Mercurio's `ρ/36` pattern, scaled where a branch lacks the mass;
 /// so on 4 to 64 steps a year a 1y×2y payer is 8–22 % high at `ρ = −0.95`, 54–85 % at `−0.99`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppTree<T: RealExt> {
-  /// Underlying model.
-  pub model: G2ppTreeModel<T>,
-  /// First-factor lattice.
-  pub x_tree: TrinomialTree<T>,
-  /// Second-factor lattice.
-  pub y_tree: TrinomialTree<T>,
-  /// Maturity horizon.
-  pub horizon: T,
-  /// Time step.
-  pub dt: T,
+  model: G2ppTreeModel<T>,
+  x_tree: TrinomialTree<T>,
+  y_tree: TrinomialTree<T>,
+  horizon: T,
+  dt: T,
 }
 
 impl<T: RealExt> G2ppTree<T> {
   /// `steps` levels up to `horizon`; panics unless `horizon` is finite and positive, `steps > 0`
-  /// and the model passes the checks of [`G2ppTreeModel::new`], which a struct literal skips.
+  /// and the model passes the checks of [`G2ppTreeModel::new`].
   pub fn new(model: G2ppTreeModel<T>, horizon: T, steps: usize) -> Self {
     model.check();
     let x_factor = OrnsteinUhlenbeckFactor {
@@ -124,6 +121,55 @@ impl<T: RealExt> G2ppTree<T> {
       y_tree,
       horizon,
     }
+  }
+
+  /// Underlying model.
+  pub fn model(&self) -> &G2ppTreeModel<T> {
+    &self.model
+  }
+
+  /// First-factor lattice.
+  pub fn x_tree(&self) -> &TrinomialTree<T> {
+    &self.x_tree
+  }
+
+  /// Second-factor lattice.
+  pub fn y_tree(&self) -> &TrinomialTree<T> {
+    &self.y_tree
+  }
+
+  /// Maturity horizon.
+  pub fn horizon(&self) -> T {
+    self.horizon
+  }
+
+  /// Time step.
+  pub fn dt(&self) -> T {
+    self.dt
+  }
+
+  /// Number of transitions between time zero and maturity.
+  pub fn steps(&self) -> usize {
+    self.x_tree.branches.len()
+  }
+
+  /// Rebuild the lattice with the new dynamics on the same time grid.
+  #[must_use]
+  pub fn with_model(self, model: G2ppTreeModel<T>) -> Self {
+    Self::new(model, self.horizon, self.steps())
+  }
+
+  /// Keep the number of steps and rescale the time grid.
+  #[must_use]
+  pub fn with_horizon(self, horizon: T) -> Self {
+    let steps = self.steps();
+    Self::new(self.model, horizon, steps)
+  }
+
+  /// Rediscretize the model up to the same maturity.
+  #[must_use]
+  pub fn with_steps(self, steps: usize) -> Self {
+    Self::new(self.model, self.horizon, steps)
   }
 
   /// Price a zero-coupon bond maturing at the tree horizon.

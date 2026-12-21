@@ -48,16 +48,16 @@ struct HestonFields {
 
 fn fields<S: SeedExt>(x: &Heston<f64, Euler, S>) -> HestonFields {
   HestonFields {
-    s0: x.s0,
-    v0: x.v0,
-    kappa: x.kappa,
-    theta: x.theta,
-    sigma: x.sigma,
-    rho: x.rho,
-    mu: x.mu,
-    n: x.n,
-    t: x.t,
-    boundary: x.boundary,
+    s0: x.s0(),
+    v0: x.v0(),
+    kappa: x.kappa(),
+    theta: x.theta(),
+    sigma: x.sigma(),
+    rho: x.rho(),
+    mu: x.mu(),
+    n: x.n(),
+    t: x.t(),
+    boundary: x.boundary(),
   }
 }
 
@@ -69,11 +69,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = heston_base();
+      let mut expected = fields(&heston_base());
       expected.$field = $val;
       let got = heston_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -116,18 +116,18 @@ fn heston_with_v0_rejects_negative() {
 #[test]
 fn heston_with_pow_round_trip() {
   let got = heston_base().with_pow(HestonPow::ThreeHalves);
-  assert!(matches!(got.pow, HestonPow::ThreeHalves));
-  assert_eq!(got.kappa, heston_base().kappa);
+  assert!(matches!(got.pow(), HestonPow::ThreeHalves));
+  assert_eq!(got.kappa(), heston_base().kappa());
   assert!(finite2(&got.sample()));
 }
 
 #[test]
 fn heston_with_rho_rebuilds_cgns_cache() {
-  let mut expected = heston_base();
+  let mut expected = fields(&heston_base());
   expected.rho = -0.4;
   let got = heston_base().with_rho(-0.4);
-  assert_eq!(got.rho, -0.4);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.rho(), -0.4);
+  assert_eq!(fields(&got), expected);
 
   let want = Heston::new(
     100.0,
@@ -152,11 +152,11 @@ fn heston_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn heston_with_points_rebuilds_cgns_cache() {
-  let mut expected = heston_base();
+  let mut expected = fields(&heston_base());
   expected.n = 128;
   let got = heston_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = Heston::new(
@@ -182,11 +182,11 @@ fn heston_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn heston_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = heston_base();
+  let mut expected = fields(&heston_base());
   expected.t = Some(2.0);
   let got = heston_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = Heston::new(
     100.0,
@@ -223,12 +223,12 @@ fn heston_setters_chain_after_default_and_after_qe() {
   // `Heston::default().with_kappa(3.0).with_rho(-0.8)` type-checks and samples finitely on the
   // `Euler` default and after `.qe()`: the setters are generic over the scheme.
   let euler = Heston::<f64>::default().with_kappa(3.0).with_rho(-0.8);
-  assert_eq!(euler.kappa, 3.0);
-  assert_eq!(euler.rho, -0.8);
+  assert_eq!(euler.kappa(), 3.0);
+  assert_eq!(euler.rho(), -0.8);
   assert!(finite2(&euler.sample()));
 
   let qe = Heston::<f64>::default().qe().with_kappa(3.0).with_rho(-0.8);
-  assert_eq!(qe.kappa, 3.0);
-  assert_eq!(qe.rho, -0.8);
+  assert_eq!(qe.kappa(), 3.0);
+  assert_eq!(qe.rho(), -0.8);
   assert!(finite2(&qe.sample()));
 }

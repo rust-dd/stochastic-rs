@@ -21,6 +21,7 @@ use crate::traits::TimeExt;
 /// Analytic Black-Scholes engine on spot, volatility, rate and dividend-yield [`Handle`]s; a
 /// relinked handle takes effect at the next [`calculate`](Self::calculate).
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct AnalyticBsEngine {
   /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,

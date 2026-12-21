@@ -48,6 +48,7 @@ pub enum BarrierType {
 /// \text{Down-and-out call}=\begin{cases}A-C+F&K>H\\\\B-D+F&K\le H\end{cases}
 /// $$
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct BarrierPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,
@@ -257,6 +258,7 @@ fn deterministic(option: &BarrierOption, s: f64, r: f64, q: f64, tau: f64) -> f6
 /// (\alpha,\beta)=\begin{cases}(\max(K,L),\\,U)&\text{call}\\\\(L,\\,\min(K,U))&\text{put}\end{cases}
 /// $$
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct DoubleBarrierPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,

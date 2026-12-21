@@ -213,11 +213,7 @@ fn the_vines_follow_the_boundary_convention() {
 
 #[test]
 fn the_nested_archimedean_follows_the_boundary_convention() {
-  let root = NacNode {
-    theta: 1.0,
-    leaves: vec![0],
-    children: vec![NacNode::leaf_group(3.0, vec![1, 2])],
-  };
+  let root = NacNode::branch(1.0, vec![0], vec![NacNode::leaf_group(3.0, vec![1, 2])]);
   multivariate(&NestedArchimedean::new(BivariateFamily::Clayton, root, 3).unwrap());
 }
 

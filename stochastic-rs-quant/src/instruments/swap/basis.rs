@@ -2,6 +2,7 @@
 
 use jiff::civil::Date;
 
+use super::shared::check_floating_leg;
 use super::shared::floating_leg_spread_annuity;
 use super::types::BasisSwapValuation;
 use crate::calendar::DayCountConvention;
@@ -15,18 +16,75 @@ use crate::traits::RealExt;
 
 /// Same-currency floating-versus-floating basis swap.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BasisSwap<T: RealExt> {
   /// Pay-leg spread.
-  pub pay_spread: T,
+  pay_spread: T,
   /// Receive-leg spread.
-  pub receive_spread: T,
+  receive_spread: T,
   /// Floating leg the holder pays.
-  pub pay_leg: Leg<T>,
+  pay_leg: Leg<T>,
   /// Floating leg the holder receives.
-  pub receive_leg: Leg<T>,
+  receive_leg: Leg<T>,
 }
 
 impl<T: RealExt> BasisSwap<T> {
+  /// Pay-leg spread.
+  pub fn pay_spread(&self) -> T {
+    self.pay_spread
+  }
+
+  /// Receive-leg spread.
+  pub fn receive_spread(&self) -> T {
+    self.receive_spread
+  }
+
+  /// Floating leg the holder pays.
+  pub fn pay_leg(&self) -> &Leg<T> {
+    &self.pay_leg
+  }
+
+  /// Floating leg the holder receives.
+  pub fn receive_leg(&self) -> &Leg<T> {
+    &self.receive_leg
+  }
+
+  /// Apply the new spread to the pay leg, retaining observed fixings.
+  #[must_use]
+  pub fn with_pay_spread(mut self, pay_spread: T) -> Self {
+    self.pay_leg.set_spread(pay_spread);
+    self.pay_spread = pay_spread;
+    self
+  }
+
+  /// Replace the pay leg and apply its current spread to the new coupons.
+  /// Panics unless the leg consists of one or more floating coupons.
+  #[must_use]
+  pub fn with_pay_leg(mut self, mut pay_leg: Leg<T>) -> Self {
+    check_floating_leg(&pay_leg, false);
+    pay_leg.set_spread(self.pay_spread);
+    self.pay_leg = pay_leg;
+    self
+  }
+
+  /// Apply the new spread to the receive leg, retaining observed fixings.
+  #[must_use]
+  pub fn with_receive_spread(mut self, receive_spread: T) -> Self {
+    self.receive_leg.set_spread(receive_spread);
+    self.receive_spread = receive_spread;
+    self
+  }
+
+  /// Replace the receive leg and apply its current spread to the new coupons.
+  /// Panics unless the leg consists of one or more floating coupons.
+  #[must_use]
+  pub fn with_receive_leg(mut self, mut receive_leg: Leg<T>) -> Self {
+    check_floating_leg(&receive_leg, false);
+    receive_leg.set_spread(self.receive_spread);
+    self.receive_leg = receive_leg;
+    self
+  }
+
   /// Build a basis swap from two floating legs.
   // One argument per term of the swap.
   /// Panics unless each floating leg has at least one accrual period.

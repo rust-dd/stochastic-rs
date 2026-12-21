@@ -28,31 +28,25 @@ use crate::linalg::invert_matrix;
 use crate::linalg::solve_lower;
 use crate::linalg::swap_symmetric;
 use crate::precondition::assert_entries;
+use crate::precondition::check_n;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Positive semidefinite matrix process with exact grid transitions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Wishart<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Degree α ≥ d − 1.
-  pub alpha: T,
-  /// Drift matrix `b` (`d × d`).
-  pub b: Array2<T>,
-  /// Volatility matrix `a` (`d × d`); only `aᵀa` enters the law.
-  pub a: Array2<T>,
-  /// Initial positive semidefinite matrix.
-  pub x0: Array2<T>,
-  /// Number of grid points including the initial one.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  alpha: T,
+  b: Array2<T>,
+  a: Array2<T>,
+  x0: Array2<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   step: StepMaps<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// The maps of Proposition 6 for one grid step, computed once.
@@ -227,17 +221,50 @@ impl<T: FloatExt, S: SeedExt> Wishart<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      alpha.is_finite(),
-      "alpha must satisfy `alpha.is_finite()`, got alpha = {alpha:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert_entries("b", "b[(i, j)].is_finite()", &b, |v| v.is_finite());
-    assert_entries("a", "a[(i, j)].is_finite()", &a, |v| v.is_finite());
-    assert_entries("x0", "x0[(i, j)].is_finite()", &x0, |v| v.is_finite());
+    Self::check_alpha(alpha);
+    check_t(t);
+    Self::check_b(&b);
+    Self::check_a(&a);
+    Self::check_x0(&x0);
+    Self::check_dimensions(&b, &a, &x0);
+    let d = x0.nrows();
+    Self::check_degree(alpha, d);
+    check_n(n);
+    Self::check_initial_matrix(&x0);
+    let dt = t.unwrap_or(T::one()) / T::from_usize_(n.max(2) - 1);
+    let step = StepMaps::new(&a, &b, dt);
+    Self {
+      backend: Cpu,
+      alpha,
+      b,
+      a,
+      x0,
+      n,
+      t,
+      seed,
+      step,
+    }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
+  fn check_alpha(alpha: T) {
+    require!(alpha.is_finite(), alpha);
+  }
+
+  fn check_b(b: &Array2<T>) {
+    assert_entries("b", "b[(i, j)].is_finite()", b, |v| v.is_finite());
+  }
+
+  fn check_a(a: &Array2<T>) {
+    assert_entries("a", "a[(i, j)].is_finite()", a, |v| v.is_finite());
+  }
+
+  fn check_x0(x0: &Array2<T>) {
+    assert_entries("x0", "x0[(i, j)].is_finite()", x0, |v| v.is_finite());
+  }
+
+  fn check_dimensions(b: &Array2<T>, a: &Array2<T>, x0: &Array2<T>) {
     let d = x0.nrows();
     assert!(
       x0.nrows() >= 1,
@@ -258,30 +285,20 @@ impl<T: FloatExt, S: SeedExt> Wishart<T, S> {
       "b.dim() must satisfy `b.dim() == (d, d)`, got b.dim() = {:?}, d = {d:?}",
       b.dim()
     );
+  }
+
+  fn check_degree(alpha: T, d: usize) {
     assert!(
       alpha >= T::from_usize_(d - 1),
       "alpha must satisfy `alpha >= T::from_usize_(d - 1)`, got alpha = {alpha:?}, d = {d:?}"
     );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert_symmetric(&x0, "x0");
-    let _ = extended_cholesky(&x0);
-    let dt = t.unwrap_or(T::one()) / T::from_usize_(n.max(2) - 1);
-    let step = StepMaps::new(&a, &b, dt);
-    Self {
-      backend: Cpu,
-      alpha,
-      b,
-      a,
-      x0,
-      n,
-      t,
-      seed,
-      step,
-    }
   }
-}
 
-impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
+  fn check_initial_matrix(x0: &Array2<T>) {
+    assert_symmetric(x0, "x0");
+    let _ = extended_cholesky(x0);
+  }
+
   /// Matrix dimension `d`.
   pub fn dim(&self) -> usize {
     self.x0.nrows()
@@ -497,6 +514,7 @@ fn slots_to_matrices<T: FloatExt>(slots: [Array1<T>; 3]) -> Array3<T> {
 
 backend_switch!([T: FloatExt, S: SeedExt] Wishart<T, S> { alpha, b, a, x0, n, t, seed, step } via euler);
 
+mod parameters;
 mod sampler;
 mod transform;
 

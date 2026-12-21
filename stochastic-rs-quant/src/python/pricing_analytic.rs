@@ -138,14 +138,9 @@ impl PyHestonPricer {
     lambda_: Option<f64>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let inner = crate::pricing::heston::HestonPricer::new(HestonParams {
-        v0,
-        kappa,
-        theta,
-        sigma,
-        rho,
-      })
-      .with_vol_risk_premium(lambda_.unwrap_or(0.0));
+      let inner =
+        crate::pricing::heston::HestonPricer::new(HestonParams::new(v0, kappa, theta, sigma, rho))
+          .with_vol_risk_premium(lambda_.unwrap_or(0.0));
       Self {
         inner,
         s,
@@ -199,12 +194,7 @@ impl PySabrPricer {
     q: Option<f64>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let params = crate::pricing::sabr::SabrParams {
-        alpha,
-        beta,
-        rho,
-        nu,
-      };
+      let params = crate::pricing::sabr::SabrParams::new(alpha, beta, rho, nu);
       let inner = crate::pricing::sabr::SabrPricer::new(params);
       Self {
         inner,
@@ -496,13 +486,9 @@ impl PyHestonAdiPricer {
           )));
         }
       };
-      let mut inner = crate::pricing::heston_adi::HestonAdiPricer::new(HestonParams {
-        v0,
-        kappa,
-        theta,
-        sigma,
-        rho,
-      })
+      let mut inner = crate::pricing::heston_adi::HestonAdiPricer::new(HestonParams::new(
+        v0, kappa, theta, sigma, rho,
+      ))
       .with_grid(m1, m2, steps)
       .with_scheme(scheme)
       .with_damping(damping);

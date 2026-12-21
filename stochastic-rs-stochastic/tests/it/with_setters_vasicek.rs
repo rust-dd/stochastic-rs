@@ -28,12 +28,12 @@ struct VasicekFields {
 
 fn fields<S: SeedExt>(x: &Vasicek<f64, S>) -> VasicekFields {
   VasicekFields {
-    theta: x.theta,
-    mu: x.mu,
-    sigma: x.sigma,
-    n: x.n,
-    x0: x.x0,
-    t: x.t,
+    theta: x.theta(),
+    mu: x.mu(),
+    sigma: x.sigma(),
+    n: x.n(),
+    x0: x.x0(),
+    t: x.t(),
   }
 }
 
@@ -45,11 +45,11 @@ macro_rules! cache_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr, $new_args:expr) => {
     #[test]
     fn $name() {
-      let mut expected = vasicek_base();
+      let mut expected = fields(&vasicek_base());
       expected.$field = $val;
       let got = vasicek_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
 
       let (theta, mu, sigma, n, x0, t): (f64, f64, f64, usize, Option<f64>, Option<f64>) =
@@ -129,7 +129,7 @@ fn vasicek_default_with_mu_round_trip() {
     mu: 0.05,
     ..fields(&base)
   };
-  assert_eq!(got.mu, 0.05);
+  assert_eq!(got.mu(), 0.05);
   assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }

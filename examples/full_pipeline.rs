@@ -54,13 +54,7 @@ fn main() {
 
   let bs_engine = AnalyticBsEngine::new(spot.clone(), vol.clone(), rate.clone(), div.clone());
 
-  let heston_params = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.30,
-    rho: -0.7,
-  };
+  let heston_params = HestonParams::new(0.04, 1.5, 0.04, 0.30, -0.7);
   let heston_engine =
     AnalyticHestonEngine::new(spot.clone(), rate.clone(), div.clone(), heston_params);
 
@@ -189,17 +183,16 @@ fn main() {
   println!("  VaR(95%) = {:.4}", var_95);
   println!("  VaR(99%) = {:.4}\n", var_99);
 
-  let exec = AlmgrenChrissParams {
-    side: Side::Sell,
-    total_shares: 50_000.0,
-    horizon: 1.0,
-    n_intervals: 20,
-    volatility: vol_q.value(),
-    gamma: 1e-7,
-    eta: 5e-6,
-    epsilon: 0.0,
-    lambda: 0.5,
-  };
+  let exec = AlmgrenChrissParams::new(
+    Side::Sell,
+    50_000.0,
+    1.0,
+    20,
+    vol_q.value(),
+    1e-7,
+    5e-6,
+    0.5,
+  );
   let liquidity_var_95 = liquidity_adjusted_var(
     ArrayView1::from(&pnl_arr),
     0.95,

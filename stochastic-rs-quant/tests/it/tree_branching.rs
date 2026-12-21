@@ -17,34 +17,17 @@ use stochastic_rs_quant::lattice::TrinomialBranch;
 use stochastic_rs_quant::lattice::TrinomialTree;
 
 fn hw(a: f64, sigma: f64, r0: f64, theta: f64, horizon: f64, steps: usize) -> TrinomialTree<f64> {
-  let params = HullWhiteParams {
-    mean_reversion: a,
-    sigma,
-    initial_rate: r0,
-    theta,
-  };
-  HullWhiteTree::new(HullWhiteTreeModel::new(params), horizon, steps).tree
+  let params = HullWhiteParams::new(a, sigma, r0, theta);
+  HullWhiteTree::new(HullWhiteTreeModel::new(params), horizon, steps).into_tree()
 }
 
 fn bk(a: f64, sigma: f64, r0: f64, long: f64, horizon: f64, steps: usize) -> TrinomialTree<f64> {
-  let params = BlackKarasinskiParams {
-    mean_reversion: a,
-    sigma,
-    initial_rate: r0,
-    long_run_rate: long,
-  };
-  BlackKarasinskiTree::new(BlackKarasinskiTreeModel::new(params), horizon, steps).tree
+  let params = BlackKarasinskiParams::new(a, sigma, r0, long);
+  BlackKarasinskiTree::new(BlackKarasinskiTreeModel::new(params), horizon, steps).into_tree()
 }
 
 fn g2(a: f64, b: f64, sx: f64, sy: f64, horizon: f64, steps: usize) -> G2ppTree<f64> {
-  let params = G2ppParams {
-    mean_reversion_x: a,
-    mean_reversion_y: b,
-    sigma_x: sx,
-    sigma_y: sy,
-    rho: -0.7,
-    phi: 0.03,
-  };
+  let params = G2ppParams::new(a, b, sx, sy, -0.7, 0.03);
   G2ppTree::new(G2ppTreeModel::new(0.0, 0.0, params), horizon, steps)
 }
 
@@ -95,7 +78,7 @@ fn every_in_tree_tree_branches_on_probabilities() {
     InterpolationMethod::LinearOnZeroRates,
   );
   let fitted = CurveFittedHullWhiteTree::new(0.08, 0.012, &curve, 5.0, 200);
-  failures.extend(defects(&fitted.tree).map(|d| format!("curve-fitted HW: {d}")));
+  failures.extend(defects(fitted.tree()).map(|d| format!("curve-fitted HW: {d}")));
   for (name, tree) in [
     ("bench G2++", g2(0.4, 0.8, 0.02, 0.015, 5.0, 240)),
     (
@@ -109,8 +92,8 @@ fn every_in_tree_tree_branches_on_probabilities() {
     ("G2++ with b dt = 2.25", g2(0.5, 9.0, 0.01, 0.006, 3.0, 12)),
     ("G2++ with a dt = 7.5", g2(30.0, 0.05, 0.01, 0.006, 3.0, 12)),
   ] {
-    failures.extend(defects(&tree.x_tree).map(|d| format!("{name} x: {d}")));
-    failures.extend(defects(&tree.y_tree).map(|d| format!("{name} y: {d}")));
+    failures.extend(defects(tree.x_tree()).map(|d| format!("{name} x: {d}")));
+    failures.extend(defects(tree.y_tree()).map(|d| format!("{name} y: {d}")));
   }
   assert!(failures.is_empty(), "{failures:#?}");
 }
@@ -167,7 +150,7 @@ fn terminal_moments(tree: &TrinomialTree<f64>) -> (f64, f64) {
 fn each_factor_keeps_its_exact_mean_and_variance_on_the_calibrators_coarse_grid() {
   let exact = |a: f64, sigma: f64, t: f64| sigma * sigma * -(-2.0 * a * t).exp_m1() / (2.0 * a);
   let tree = g2(0.5, 9.0, 0.01, 0.006, 3.0, 12);
-  for (factor, a, sigma) in [(&tree.x_tree, 0.5, 0.01), (&tree.y_tree, 9.0, 0.006)] {
+  for (factor, a, sigma) in [(tree.x_tree(), 0.5, 0.01), (tree.y_tree(), 9.0, 0.006)] {
     let (mean, variance) = terminal_moments(factor);
     assert!(mean.abs() < 1e-15 * variance.sqrt(), "mean {mean}");
     let want = exact(a, sigma, 3.0);

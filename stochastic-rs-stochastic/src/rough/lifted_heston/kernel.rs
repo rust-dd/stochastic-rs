@@ -68,7 +68,6 @@ pub fn geometric_factors<T: FloatExt>(
 
 #[derive(Debug, Clone)]
 pub(super) struct Grid<T> {
-  pub(super) params: (T, usize, T, usize, Option<T>),
   pub(super) dt: T,
   pub(super) weights: Array1<T>,
   pub(super) decay: Array1<T>,
@@ -111,7 +110,6 @@ impl<T: FloatExt> Grid<T> {
         .sum()
     });
     Self {
-      params: (hurst, factors, ratio, n, t),
       dt,
       weights,
       decay,

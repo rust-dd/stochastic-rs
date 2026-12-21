@@ -39,28 +39,16 @@ use crate::traits::ProcessExt;
 /// Drift-coupled LIBOR Market Model under the spot-LIBOR measure. `sample` returns `(M, n)`:
 /// row `n` is `L_n` on the grid, frozen at its reset value once the grid passes `T_n`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Lmm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Tenor dates `T_0 < T_1 < … < T_M`, strictly increasing: `L_n` is the simple forward over
-  /// `[T_n, T_{n+1}]`, `δ_n = T_{n+1} − T_n`, alive while `n ≥ η(t) = min{n : T_n > t}`.
-  pub tenor: Array1<T>,
-  /// Initial forward Libor curve `L_n(0)` for `n=0..M-1`. Length `M`.
-  /// Each entry must be positive.
-  pub l0: Array1<T>,
-  /// Per-Libor volatilities `σ_n` (constant in time for v0). Length `M`.
-  pub sigma: Array1<T>,
-  /// Lower-triangular Cholesky factor `L` of the forward correlation matrix
-  /// `ρ = L Lᵀ`. Square `M × M`. `None` ⇒ identity (independent factors).
-  pub chol: Option<Array2<T>>,
-  /// Grid points from `t_0 = 0` to the horizon; `dt = horizon / (n − 1)`.
-  pub n: usize,
-  /// Simulation horizon `t_horizon`. Defaults to `T_M` (last tenor date)
-  /// when `None`. Must satisfy `0 < t_horizon ≤ T_M`.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  tenor: Array1<T>,
+  l0: Array1<T>,
+  sigma: Array1<T>,
+  chol: Option<Array2<T>>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Lmm<T, S> {
@@ -94,6 +82,33 @@ impl<T: FloatExt, S: SeedExt> Lmm<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Lmm<T, S, B> {
+  parameter_getters! {
+    /// Strictly increasing tenor dates `T_0 < T_1 < … < T_M`. Forward `L_n` covers
+    /// `[T_n, T_{n+1}]` with accrual `δ_n = T_{n+1} − T_n` and resets at `T_n`.
+    tenor: &Array1<T>,
+
+    /// The `M` positive initial forward rates `L_n(0)` in tenor order.
+    l0: &Array1<T>,
+
+    /// The `M` time-independent volatilities `σ_n`, one per forward rate.
+    sigma: &Array1<T>,
+
+    /// Number of grid points in each row, with `dt = horizon / (n − 1)`.
+    n: usize,
+
+    /// Simulation horizon in `(0, T_M]`. `None` uses the last tenor date `T_M`.
+    t: Option<T>,
+
+    /// The seed source from which the sampler draws each stream.
+    seed: &S,
+  }
+
+  /// Lower-triangular `M × M` factor `L` of the correlation matrix `ρ = L Lᵀ`.
+  /// `None` means independent drivers.
+  pub fn chol(&self) -> Option<&Array2<T>> {
+    self.chol.as_ref()
+  }
+
   fn check_tenor(tenor: &Array1<T>) {
     assert_entries("tenor", "tenor[i].is_finite()", tenor, |v| v.is_finite());
     assert!(
@@ -158,6 +173,47 @@ impl<T: FloatExt, S: SeedExt, B> Lmm<T, S, B> {
     validate_correlation(&rho);
     self.chol = Some(cholesky_lower(&rho));
     self
+  }
+
+  /// Installs a precomputed factor or restores independent drivers with `None`. Panics unless
+  /// the factor is a finite Cholesky factor of a correlation matrix of size `l0.len()`.
+  #[must_use]
+  pub fn with_cholesky_factor(mut self, chol: Option<Array2<T>>) -> Self {
+    if let Some(factor) = &chol {
+      Self::check_cholesky_factor(factor, self.l0.len());
+    }
+    self.chol = chol;
+    self
+  }
+
+  fn check_cholesky_factor(chol: &Array2<T>, m: usize) {
+    assert!(
+      chol.dim() == (m, m),
+      "chol.dim() must satisfy `chol.dim() == (m, m)`, got chol.dim() = {:?}, m = {m}",
+      chol.dim()
+    );
+    assert_entries("chol", "chol[(i, j)].is_finite()", chol, |v| v.is_finite());
+    // Each unit diagonal of the correlation matrix is a row sum of up to m rounded squares.
+    let tol = T::from_f64_fast(1e-12) + T::from_usize_(2 * m + 2) * T::machine_epsilon();
+    for (i, row) in chol.rows().into_iter().enumerate() {
+      assert!(
+        row[i] > T::zero(),
+        "chol[({i}, {i})] must satisfy `chol[(i, i)] > T::zero()`, got chol[({i}, {i})] = {:?}",
+        row[i]
+      );
+      for j in i + 1..m {
+        assert!(
+          row[j] == T::zero(),
+          "chol[({i}, {j})] must satisfy `chol[(i, j)] == T::zero()`, got chol[({i}, {j})] = {:?}",
+          row[j]
+        );
+      }
+      let norm_sq = row.dot(&row);
+      assert!(
+        (norm_sq - T::one()).abs() <= tol,
+        "row {i} of chol must satisfy `|norm_sq - 1| <= tol`, got norm_sq = {norm_sq:?}, tol = {tol:?}"
+      );
+    }
   }
 
   /// Replace `tenor`; panics unless it holds two or more finite, strictly increasing dates. Its

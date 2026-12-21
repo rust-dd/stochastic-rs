@@ -70,13 +70,7 @@ fn of_model(model: &impl ModelPricer) -> impl Fn(OptionType, f64, f64) -> f64 + 
 }
 
 fn heston_params() -> HestonParams {
-  HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  }
+  HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)
 }
 
 /// Its own test: before the rule, the `tau = −1` quadrature never returned.
@@ -167,7 +161,7 @@ fn the_adi_down_and_out_call_at_expiry_is_its_payoff_above_the_barrier() {
 
 #[test]
 fn the_cos_pricers_follow_the_expiry_rule() {
-  let bsm = BsmFourier { sigma: 0.2 };
+  let bsm = BsmFourier::new(0.2);
   let cos = |option_type, s, tau| CosEngine::default().price(&bsm, s, K, R, Q, tau, option_type);
   assert_expiry_rule("CosEngine", cos, vanilla);
   let (generator, vols) = (array![[-0.5, 0.5], [1.0, -1.0]], array![0.15, 0.3]);
@@ -235,12 +229,7 @@ fn the_basket_closed_forms_follow_the_expiry_rule() {
 }
 
 fn rbergomi_params() -> RBergomiParams {
-  RBergomiParams {
-    hurst: 0.12,
-    rho: -0.72,
-    eta: 1.6,
-    xi0: RBergomiXi0::Constant(0.04),
-  }
+  RBergomiParams::new(0.12, -0.72, 1.6, RBergomiXi0::Constant(0.04))
 }
 
 #[test]
@@ -254,24 +243,19 @@ fn the_monte_carlo_model_pricers_pay_out_at_expiry_without_a_path() {
     (at_expiry.mean, at_expiry.std_err, at_expiry.n_samples),
     (10.0, 0.0, 0)
   );
-  let cgmysv = |s: f64| CgmysvPricer {
-    params: CgmysvParams {
-      alpha: 0.5184,
-      lambda_plus: 25.4592,
-      lambda_minus: 4.6040,
-      kappa: 1.0029,
-      eta: 0.0711,
-      zeta: 0.3443,
-      rho: -2.0283,
-      v0: 0.01115,
-    },
-    s,
-    r: R,
-    q: Q,
-    n_paths: 16,
-    n_steps: 8,
-    n_jumps: 16,
-    seed: Deterministic::new(7),
+  let cgmysv = |s: f64| {
+    CgmysvPricer::new(
+      CgmysvParams::new(
+        0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
+      ),
+      s,
+      R,
+      Q,
+      16,
+      8,
+      16,
+    )
+    .with_seed(Deterministic::new(7))
   };
   let european = |option_type, s, tau| cgmysv(s).price_european(K, tau, option_type).mean;
   assert_expiry_rule("CGMYSV European", european, vanilla);

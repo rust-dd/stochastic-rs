@@ -41,13 +41,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let expected = BlackKarasinski::<f64> {
-        $field: $val,
-        ..BlackKarasinski::<f64>::default()
-      };
+      let mut expected = fields(&BlackKarasinski::<f64>::default());
+      expected.$field = $val;
       let got = BlackKarasinski::<f64>::default().$setter($val);
       assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };
@@ -92,4 +90,22 @@ fn bk_with_seed_matches_fresh_construction() {
   .with_seed(Deterministic::new(13))
   .sample();
   assert_eq!(want, got);
+}
+
+#[test]
+fn explicit_unit_initial_rate_and_omission_follow_the_same_log_rate_path() {
+  assert_eq!(BlackKarasinski::<f64>::default().r0, Some(0.03));
+  let process = BlackKarasinski::new(
+    theta0 as fn(f64) -> f64,
+    0.8,
+    0.1,
+    32,
+    None,
+    Some(1.0),
+    Deterministic::new(13),
+  );
+  let explicit = process.clone().with_r0(Some(1.0));
+  let path = process.sample();
+  assert_eq!(path[0], 1.0);
+  assert_eq!(path, explicit.sample());
 }

@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// ARCH(p): the conditional variance is `omega` plus the `alpha`-weighted last `p` squared
 /// observations, started at `omega`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Arch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Omega (constant term in variance)
   pub omega: T,

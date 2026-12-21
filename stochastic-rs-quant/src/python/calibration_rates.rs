@@ -75,12 +75,7 @@ impl PyHullWhiteSwaptionCalibrator {
         quotes: parse_quotes(quotes)?,
         curve: curve.inner.clone(),
         notional,
-        start: HullWhiteParams {
-          mean_reversion: 0.05,
-          sigma: 0.01,
-          initial_rate,
-          theta,
-        },
+        start: HullWhiteParams::new(0.05, 0.01, initial_rate, theta),
       };
       this.calibrator();
       Ok(this)
@@ -91,10 +86,13 @@ impl PyHullWhiteSwaptionCalibrator {
   /// cap and for a stagnated, collapsed, flat or nonfinite simplex.
   #[pyo3(signature = (initial_guess=None))]
   fn calibrate(&self, initial_guess: Option<(f64, f64)>) -> PyResult<(f64, f64, f64, bool)> {
-    let start = initial_guess.map(|(mean_reversion, sigma)| HullWhiteParams {
-      mean_reversion,
-      sigma,
-      ..self.start
+    let start = initial_guess.map(|(mean_reversion, sigma)| {
+      HullWhiteParams::new(
+        mean_reversion,
+        sigma,
+        self.start.initial_rate,
+        self.start.theta,
+      )
     });
     let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
     Ok((
@@ -145,12 +143,7 @@ impl PyBlackKarasinskiSwaptionCalibrator {
         curve: curve.inner.clone(),
         notional,
         steps_per_year,
-        start: BlackKarasinskiParams {
-          mean_reversion: 0.1,
-          sigma: 0.2,
-          initial_rate,
-          long_run_rate,
-        },
+        start: BlackKarasinskiParams::new(0.1, 0.2, initial_rate, long_run_rate),
         options: CalibrationOptions::default().with_max_iterations(max_iters),
       };
       this.calibrator();
@@ -162,10 +155,13 @@ impl PyBlackKarasinskiSwaptionCalibrator {
   /// cap and for a stagnated, collapsed, flat or nonfinite simplex.
   #[pyo3(signature = (initial_guess=None))]
   fn calibrate(&self, initial_guess: Option<(f64, f64)>) -> PyResult<(f64, f64, f64, bool)> {
-    let start = initial_guess.map(|(mean_reversion, sigma)| BlackKarasinskiParams {
-      mean_reversion,
-      sigma,
-      ..self.start
+    let start = initial_guess.map(|(mean_reversion, sigma)| {
+      BlackKarasinskiParams::new(
+        mean_reversion,
+        sigma,
+        self.start.initial_rate,
+        self.start.long_run_rate,
+      )
     });
     let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
     Ok((
@@ -218,14 +214,7 @@ impl PyG2ppSwaptionCalibrator {
         quotes: parse_quotes(quotes)?,
         curve: curve.inner.clone(),
         notional,
-        start: G2ppParams {
-          mean_reversion_x: 0.5,
-          mean_reversion_y: 0.05,
-          sigma_x: 0.01,
-          sigma_y: 0.005,
-          rho: -0.5,
-          phi: initial_rate,
-        },
+        start: G2ppParams::new(0.5, 0.05, 0.01, 0.005, -0.5, initial_rate),
         options: match max_iters {
           Some(cap) => CalibrationOptions::default().with_max_iterations(cap),
           None => CalibrationOptions::default(),
@@ -243,14 +232,8 @@ impl PyG2ppSwaptionCalibrator {
     &self,
     initial_guess: Option<[f64; 5]>,
   ) -> PyResult<(f64, f64, f64, f64, f64, f64, bool)> {
-    let start = initial_guess.map(|[a, b, sigma, eta, rho]| G2ppParams {
-      mean_reversion_x: a,
-      mean_reversion_y: b,
-      sigma_x: sigma,
-      sigma_y: eta,
-      rho,
-      ..self.start
-    });
+    let start = initial_guess
+      .map(|[a, b, sigma, eta, rho]| G2ppParams::new(a, b, sigma, eta, rho, self.start.phi));
     let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
     let p = &fit.params;
     Ok((

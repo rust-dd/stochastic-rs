@@ -172,13 +172,7 @@ fn an_exact_surrogate_fit_is_converged_on_the_networks_rounding_noise() {
 #[test]
 fn heston_bridge_maps_the_parameter_order_and_builds_the_pricer() {
   let model = trained_heston(7);
-  let truth = HestonParams {
-    v0: 0.02,
-    kappa: 3.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
+  let truth = HestonParams::new(0.02, 3.0, 0.05, 0.4, -0.6);
   let as_surrogate = heston_params_to_surrogate(&truth);
   assert_eq!(as_surrogate, vec![0.02, -0.6, 0.4, 0.05, 3.0]);
   assert_eq!(heston_params_from_surrogate(&as_surrogate), truth);
@@ -230,12 +224,7 @@ fn a_heston_fit_outside_the_domain_is_an_err_naming_the_parameter() {
 /// `RBergomiParams`, both ways.
 #[test]
 fn rbergomi_bridge_round_trips_the_parameter_order() {
-  let params = RBergomiParams {
-    hurst: 0.1,
-    rho: -0.7,
-    eta: 1.9,
-    xi0: RBergomiXi0::Constant(0.04),
-  };
+  let params = RBergomiParams::new(0.1, -0.7, 1.9, RBergomiXi0::Constant(0.04));
   let v = rbergomi_params_to_surrogate(&params);
   assert_eq!(v, vec![0.04, 1.9, -0.7, 0.1]);
   let back = rbergomi_params_from_surrogate(&v);
@@ -316,7 +305,7 @@ fn an_ascending_surface_recovers_theta_and_its_flat_reading_does_not() {
     "{:?}",
     fit.params
   );
-  let flat = surface.ivs.iter().copied().collect::<Vec<f64>>();
+  let flat = surface.ivs().iter().copied().collect::<Vec<f64>>();
   let misread = SurrogateCalibrator::new(&model, flat)
     .unwrap()
     .calibrate(None)

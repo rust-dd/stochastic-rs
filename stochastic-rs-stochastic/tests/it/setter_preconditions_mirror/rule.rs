@@ -24,16 +24,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     "rebuilds through `Self::new`, which asserts",
   ),
   (
-    "Fbs",
-    "with_rows",
-    "rebuilds through `Self::new`, which asserts",
-  ),
-  (
-    "Fbs",
-    "with_cols",
-    "rebuilds through `Self::new`, which asserts",
-  ),
-  (
     "Lmm",
     "with_correlation",
     "`new` takes the matrix `rho` under another check",

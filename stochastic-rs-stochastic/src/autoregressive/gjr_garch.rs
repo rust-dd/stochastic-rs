@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// GJR-GARCH(p, q): `gamma` adds to `alpha` on a fall, and the path starts at its unconditional
 /// variance; `new` enforces the stationarity `Σα + Σγ/2 + Σβ < 1`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GjrGarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,

@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Multi-curve framework holding a discount curve and tenor-specific forecast curves.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultiCurve<T: RealExt> {
   /// OIS / SOFR discount curve used for present value computation.
   pub discount: DiscountCurve<T>,

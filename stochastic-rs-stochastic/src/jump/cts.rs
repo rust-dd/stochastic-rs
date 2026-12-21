@@ -46,6 +46,7 @@ use crate::traits::ProcessExt;
 
 /// Cts process (Classical Tempered Stable process)
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cts<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Tempering rate λ₊ of the positive jumps, CGMY's M.
   pub lambda_plus: T,

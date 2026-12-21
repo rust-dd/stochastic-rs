@@ -358,14 +358,7 @@ pub(crate) fn validate_parameters(
   parameters: HestonNmleCekfParams,
   config: &HestonCekfFilterConfig,
 ) {
-  assert_positive("kappa", parameters.kappa);
-  assert_positive("theta", parameters.theta);
-  assert_positive("sigma", parameters.sigma);
-  assert!(
-    (-1.0..=1.0).contains(&parameters.rho),
-    "rho must satisfy `-1.0 <= rho <= 1.0`, got rho = {:?}",
-    parameters.rho
-  );
+  parameters.validate();
 
   if let HestonCekfCorrection::Consistent { bounds } = config.correction {
     assert_bound(

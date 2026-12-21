@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 /// Linear (Lévy) fractional stable motion by a one-sided moving average of α-stable innovations:
 /// `X_i = X_{i-1} + Σ_{k<i} w_k ξ_{i-1-k}`, `w_k = dt^d ((k+1)^d − k^d)`, `d = H − 1/α`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Lfsm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Stability index of the Levy-stable driver (`0 < alpha <= 2`).
   /// Smaller values produce heavier tails and larger jumps.

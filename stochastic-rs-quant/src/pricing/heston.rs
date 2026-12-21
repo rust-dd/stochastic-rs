@@ -43,7 +43,7 @@ thread_local! {
 /// use stochastic_rs_quant::pricing::heston::HestonPricer;
 /// use stochastic_rs_quant::traits::ModelPricer;
 ///
-/// let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.7 };
+/// let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7);
 /// let model = HestonPricer::new(params);
 /// let atm = model.price_call(100.0, 100.0, 0.05, 0.02, 0.75);
 /// let otm = model.price_call(100.0, 120.0, 0.05, 0.02, 0.75);

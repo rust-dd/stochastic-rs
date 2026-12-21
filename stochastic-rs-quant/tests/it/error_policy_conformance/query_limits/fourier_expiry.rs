@@ -19,7 +19,10 @@ const R: f64 = 0.05;
 const Q: f64 = 0.02;
 const SPOTS: [f64; 3] = [90.0, 100.0, 110.0];
 const PAST: [f64; 3] = [-1.0, f64::NAN, f64::INFINITY];
-const BSM: BsmFourier = BsmFourier { sigma: 0.2 };
+
+fn bsm() -> BsmFourier {
+  BsmFourier::new(0.2)
+}
 
 fn payoff(option_type: OptionType, s: f64, k: f64) -> f64 {
   match option_type {
@@ -55,15 +58,9 @@ fn by_parity(call: f64, option_type: OptionType, s: f64, tau: f64) -> f64 {
 #[test]
 fn the_blanket_model_pricer_follows_the_expiry_rule() {
   assert_expiry_rule("blanket", |option_type, s, tau| {
-    BSM.price_option(s, K, R, Q, tau, option_type)
+    bsm().price_option(s, K, R, Q, tau, option_type)
   });
-  let heston = HestonFourier::new(HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  });
+  let heston = HestonFourier::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7));
   assert_expiry_rule("blanket, Heston", |option_type, s, tau| {
     heston.price_option(s, K, R, Q, tau, option_type)
   });
@@ -83,11 +80,11 @@ fn the_blanket_model_pricer_follows_the_expiry_rule() {
 #[test]
 fn the_quadrature_pricers_follow_the_expiry_rule() {
   assert_expiry_rule("Lewis", |option_type, s, tau| {
-    let call = LewisPricer::price_call(&BSM, s, K, R, Q, tau);
+    let call = LewisPricer::price_call(&bsm(), s, K, R, Q, tau);
     by_parity(call, option_type, s, tau)
   });
   assert_expiry_rule("Gil-Pelaez", |option_type, s, tau| {
-    let call = GilPelaezPricer::price_call(&BSM, s, K, R, Q, tau);
+    let call = GilPelaezPricer::price_call(&bsm(), s, K, R, Q, tau);
     by_parity(call, option_type, s, tau)
   });
 }
@@ -96,13 +93,13 @@ fn the_quadrature_pricers_follow_the_expiry_rule() {
 fn the_transform_pricers_follow_the_expiry_rule() {
   let carr_madan = CarrMadanPricer::new(4096, 1.5);
   assert_expiry_rule("Carr-Madan", |option_type, s, tau| match option_type {
-    OptionType::Call => carr_madan.price_call(&BSM, s, K, R, Q, tau),
-    OptionType::Put => carr_madan.price_put(&BSM, s, K, R, Q, tau),
+    OptionType::Call => carr_madan.price_call(&bsm(), s, K, R, Q, tau),
+    OptionType::Put => carr_madan.price_put(&bsm(), s, K, R, Q, tau),
   });
   let fractional = FrftCarrMadanPricer::new(512, 1.5, 0.25, 0.01);
   assert_expiry_rule("FRFT", |option_type, s, tau| match option_type {
-    OptionType::Call => fractional.price_call(&BSM, s, K, R, Q, tau),
-    OptionType::Put => fractional.price_put(&BSM, s, K, R, Q, tau),
+    OptionType::Call => fractional.price_call(&bsm(), s, K, R, Q, tau),
+    OptionType::Put => fractional.price_put(&bsm(), s, K, R, Q, tau),
   });
 }
 
@@ -111,8 +108,8 @@ fn a_transform_surface_is_its_nodes_payoffs_at_expiry_and_nan_past_it() {
   let carr_madan = CarrMadanPricer::new(256, 1.5);
   let fractional = FrftCarrMadanPricer::new(256, 1.5, 0.25, 0.01);
   let surface = |which: usize, s: f64, tau: f64| match which {
-    0 => carr_madan.price_call_surface(&BSM, s, R, Q, tau),
-    _ => fractional.price_call_surface(&BSM, s, R, Q, tau),
+    0 => carr_madan.price_call_surface(&bsm(), s, R, Q, tau),
+    _ => fractional.price_call_surface(&bsm(), s, R, Q, tau),
   };
   for which in [0, 1] {
     let s = if which == 0 { 1.1 } else { 110.0 };
@@ -145,7 +142,7 @@ fn a_fractional_surface_off_the_domain_has_no_finite_log_strike() {
     (110.0, f64::NAN),
     (110.0, f64::INFINITY),
   ] {
-    let (log_strikes, prices) = fractional.price_call_surface(&BSM, s, R, Q, tau);
+    let (log_strikes, prices) = fractional.price_call_surface(&bsm(), s, R, Q, tau);
     assert_eq!((log_strikes.len(), prices.len()), (256, 256));
     assert!(
       log_strikes.iter().all(|k| !k.is_finite()) && prices.iter().all(|p| p.is_nan()),
@@ -162,7 +159,7 @@ fn a_fractional_surface_off_the_domain_has_no_finite_log_strike() {
 #[test]
 fn a_fractional_surface_at_expiry_pays_a_zero_spot_its_payoff() {
   let fractional = FrftCarrMadanPricer::new(256, 1.5, 0.25, 0.01);
-  let (log_strikes, prices) = fractional.price_call_surface(&BSM, 0.0, R, Q, 0.0);
+  let (log_strikes, prices) = fractional.price_call_surface(&bsm(), 0.0, R, Q, 0.0);
   assert!(log_strikes.iter().all(|k| *k == f64::NEG_INFINITY));
   assert!(prices.iter().all(|p| *p == 0.0));
   assert_eq!((log_strikes.len(), prices.len()), (256, 256));
@@ -175,12 +172,12 @@ fn an_expired_put_is_its_payoff_and_not_parity_on_the_calls() {
   let carr_madan = CarrMadanPricer::new(4096, 1.5);
   let fractional = FrftCarrMadanPricer::new(512, 1.5, 0.25, 0.01);
   let puts = [
-    BSM.price_put(s, k, R, Q, 0.0),
-    carr_madan.price_put(&BSM, s, k, R, Q, 0.0),
-    fractional.price_put(&BSM, s, k, R, Q, 0.0),
+    bsm().price_put(s, k, R, Q, 0.0),
+    carr_madan.price_put(&bsm(), s, k, R, Q, 0.0),
+    fractional.price_put(&bsm(), s, k, R, Q, 0.0),
   ];
   assert_eq!(puts, [0.0; 3]);
-  assert_eq!(BSM.price_put(k, s, R, Q, 0.0), s - k);
+  assert_eq!(bsm().price_put(k, s, R, Q, 0.0), s - k);
 }
 
 #[test]
@@ -194,14 +191,14 @@ fn an_expired_fourier_price_is_nan_for_a_nan_rate_spot_or_strike() {
     (110.0, K, R, f64::NAN),
   ] {
     let prices = [
-      BSM.price_call(s, k, r, q, 0.0),
-      BSM.price_put(s, k, r, q, 0.0),
-      LewisPricer::price_call(&BSM, s, k, r, q, 0.0),
-      GilPelaezPricer::price_call(&BSM, s, k, r, q, 0.0),
-      carr_madan.price_call(&BSM, s, k, r, q, 0.0),
-      carr_madan.price_put(&BSM, s, k, r, q, 0.0),
-      fractional.price_call(&BSM, s, k, r, q, 0.0),
-      fractional.price_put(&BSM, s, k, r, q, 0.0),
+      bsm().price_call(s, k, r, q, 0.0),
+      bsm().price_put(s, k, r, q, 0.0),
+      LewisPricer::price_call(&bsm(), s, k, r, q, 0.0),
+      GilPelaezPricer::price_call(&bsm(), s, k, r, q, 0.0),
+      carr_madan.price_call(&bsm(), s, k, r, q, 0.0),
+      carr_madan.price_put(&bsm(), s, k, r, q, 0.0),
+      fractional.price_call(&bsm(), s, k, r, q, 0.0),
+      fractional.price_put(&bsm(), s, k, r, q, 0.0),
     ];
     assert!(
       prices.iter().all(|p| p.is_nan()),
@@ -225,25 +222,25 @@ fn a_fourier_price_is_nan_before_expiry_for_a_spot_or_strike_that_is_not_positiv
     (110.0, f64::INFINITY),
   ] {
     let prices = [
-      BSM.price_call(s, k, R, Q, 1.0),
-      BSM.price_put(s, k, R, Q, 1.0),
-      LewisPricer::price_call(&BSM, s, k, R, Q, 1.0),
-      GilPelaezPricer::price_call(&BSM, s, k, R, Q, 1.0),
-      carr_madan.price_call(&BSM, s, k, R, Q, 1.0),
-      carr_madan.price_put(&BSM, s, k, R, Q, 1.0),
-      fractional.price_call(&BSM, s, k, R, Q, 1.0),
-      fractional.price_put(&BSM, s, k, R, Q, 1.0),
+      bsm().price_call(s, k, R, Q, 1.0),
+      bsm().price_put(s, k, R, Q, 1.0),
+      LewisPricer::price_call(&bsm(), s, k, R, Q, 1.0),
+      GilPelaezPricer::price_call(&bsm(), s, k, R, Q, 1.0),
+      carr_madan.price_call(&bsm(), s, k, R, Q, 1.0),
+      carr_madan.price_put(&bsm(), s, k, R, Q, 1.0),
+      fractional.price_call(&bsm(), s, k, R, Q, 1.0),
+      fractional.price_put(&bsm(), s, k, R, Q, 1.0),
     ];
     assert!(prices.iter().all(|p| p.is_nan()), "({s}, {k}): {prices:?}");
   }
   for s in [0.0, -5.0] {
-    let (_, prices) = carr_madan.price_call_surface(&BSM, s, R, Q, 1.0);
+    let (_, prices) = carr_madan.price_call_surface(&bsm(), s, R, Q, 1.0);
     assert!(prices.iter().all(|p| p.is_nan()), "Carr-Madan at s = {s}");
-    let (_, prices) = fractional.price_call_surface(&BSM, s, R, Q, 1.0);
+    let (_, prices) = fractional.price_call_surface(&bsm(), s, R, Q, 1.0);
     assert!(prices.iter().all(|p| p.is_nan()), "FRFT at s = {s}");
   }
-  assert_eq!(BSM.price_call(110.0, -5.0, R, Q, 0.0), 115.0);
-  assert_eq!(BSM.price_put(-5.0, K, R, Q, 0.0), 105.0);
+  assert_eq!(bsm().price_call(110.0, -5.0, R, Q, 0.0), 115.0);
+  assert_eq!(bsm().price_put(-5.0, K, R, Q, 0.0), 105.0);
 }
 
 /// Before expiry a rate or yield that is not finite has no price, as in COS, and an infinite spot
@@ -264,23 +261,23 @@ fn a_fourier_price_is_nan_before_expiry_for_a_rate_that_is_not_finite() {
     (inf, R, Q),
   ] {
     let prices = [
-      ("blanket call", BSM.price_call(s, K, r, q, 1.0)),
-      ("blanket put", BSM.price_put(s, K, r, q, 1.0)),
-      ("Lewis", LewisPricer::price_call(&BSM, s, K, r, q, 1.0)),
+      ("blanket call", bsm().price_call(s, K, r, q, 1.0)),
+      ("blanket put", bsm().price_put(s, K, r, q, 1.0)),
+      ("Lewis", LewisPricer::price_call(&bsm(), s, K, r, q, 1.0)),
       (
         "Gil-Pelaez",
-        GilPelaezPricer::price_call(&BSM, s, K, r, q, 1.0),
+        GilPelaezPricer::price_call(&bsm(), s, K, r, q, 1.0),
       ),
       (
         "Carr-Madan call",
-        carr_madan.price_call(&BSM, s, K, r, q, 1.0),
+        carr_madan.price_call(&bsm(), s, K, r, q, 1.0),
       ),
       (
         "Carr-Madan put",
-        carr_madan.price_put(&BSM, s, K, r, q, 1.0),
+        carr_madan.price_put(&bsm(), s, K, r, q, 1.0),
       ),
-      ("FRFT call", fractional.price_call(&BSM, s, K, r, q, 1.0)),
-      ("FRFT put", fractional.price_put(&BSM, s, K, r, q, 1.0)),
+      ("FRFT call", fractional.price_call(&bsm(), s, K, r, q, 1.0)),
+      ("FRFT put", fractional.price_put(&bsm(), s, K, r, q, 1.0)),
     ];
     for (name, price) in prices.into_iter().filter(|(_, p)| !p.is_nan()) {
       live.push(format!("{name} at ({s}, {r}, {q}): {price}"));
@@ -288,9 +285,9 @@ fn a_fourier_price_is_nan_before_expiry_for_a_rate_that_is_not_finite() {
     for (name, (_, surface)) in [
       (
         "Carr-Madan",
-        carr_madan.price_call_surface(&BSM, s, r, q, 1.0),
+        carr_madan.price_call_surface(&bsm(), s, r, q, 1.0),
       ),
-      ("FRFT", fractional.price_call_surface(&BSM, s, r, q, 1.0)),
+      ("FRFT", fractional.price_call_surface(&bsm(), s, r, q, 1.0)),
     ] {
       let nodes = surface.iter().filter(|p| !p.is_nan()).count();
       if nodes > 0 {

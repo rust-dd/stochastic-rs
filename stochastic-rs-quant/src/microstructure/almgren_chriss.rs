@@ -19,6 +19,7 @@ use crate::traits::RealExt;
 
 /// Almgren-Chriss model inputs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AlmgrenChrissParams<T: RealExt> {
   /// Whether the parent order sells or buys `total_shares`.
   pub side: Side,
@@ -65,6 +66,13 @@ impl<T: RealExt> AlmgrenChrissParams<T> {
       epsilon: T::zero(),
       lambda,
     }
+  }
+
+  /// Charge the half-spread per share in addition to the linear impact terms.
+  #[must_use]
+  pub fn with_epsilon(mut self, epsilon: T) -> Self {
+    self.epsilon = epsilon;
+    self
   }
 }
 

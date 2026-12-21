@@ -64,11 +64,11 @@ fn from_hestons_stacks_each_hestons_path() {
   };
   let hestons = [heston(3, 100.0), heston(4, 80.0)];
   let paths = MultiHestonPaths::from_hestons(&hestons.clone());
-  assert_eq!(paths.n_assets, 2);
+  assert_eq!(paths.n_assets(), 2);
   for (i, h) in hestons.iter().enumerate() {
     let [s, v] = h.sample();
-    assert_eq!(paths.prices.row(i), s.view(), "prices of asset {i}");
-    assert_eq!(paths.vols.row(i), v.view(), "variances of asset {i}");
+    assert_eq!(paths.prices().row(i), s.view(), "prices of asset {i}");
+    assert_eq!(paths.vols().row(i), v.view(), "variances of asset {i}");
   }
   assert!(!paths.supports_conditional_malliavin_weights());
 }

@@ -22,23 +22,23 @@ pub trait MultiSvPaths<T: FloatExt> {
 
 impl<T: FloatExt> MultiSvPaths<T> for super::heston::MultiHestonPaths<T> {
   fn n_assets(&self) -> usize {
-    self.n_assets
+    self.n_assets()
   }
 
   fn n_steps(&self) -> usize {
-    self.n_steps
+    self.n_steps()
   }
 
   fn terminal_price(&self, asset: usize) -> T {
-    self.prices[[asset, self.n_steps - 1]]
+    self.prices()[[asset, self.n_steps() - 1]]
   }
 
   fn variance(&self, asset: usize, step: usize) -> T {
-    self.vols[[asset, step]]
+    self.vols()[[asset, step]]
   }
 
   fn price(&self, asset: usize, step: usize) -> T {
-    self.prices[[asset, step]]
+    self.prices()[[asset, step]]
   }
 }
 

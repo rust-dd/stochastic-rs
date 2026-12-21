@@ -27,6 +27,7 @@ use crate::traits::RealExt;
 
 /// Raw SVI parameters: $\\{a, b, \rho, m, \sigma\\}$.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SviRawParams<T: RealExt> {
   /// Vertical shift
   pub a: T,
@@ -227,6 +228,7 @@ impl SviRawParams<f64> {
 /// Jump-wings SVI: the smile in market quantities, ATM variance and skew, put and call wing slopes
 /// and the minimum variance.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SviJumpWings<T: RealExt> {
   /// ATM total variance
   pub v_t: T,

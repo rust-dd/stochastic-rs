@@ -1,4 +1,4 @@
-//! `DuffieKanJumpExp`'s setters agree with a direct field write; `with_rho`, `with_points` and
+//! `DuffieKanJumpExp`'s setters change only their intended inputs; `with_rho`, `with_points` and
 //! `with_horizon` also sample bit for bit like a fresh `new`, so the `cgns` cache is rebuilt.
 
 use ndarray::Array1;
@@ -64,24 +64,24 @@ struct DkjFields {
 
 fn dkj_fields<S: SeedExt>(x: &DuffieKanJumpExp<f64, S>) -> DkjFields {
   DkjFields {
-    alpha: x.alpha,
-    beta: x.beta,
-    gamma: x.gamma,
-    rho: x.rho,
-    a1: x.a1,
-    b1: x.b1,
-    c1: x.c1,
-    sigma1: x.sigma1,
-    a2: x.a2,
-    b2: x.b2,
-    c2: x.c2,
-    sigma2: x.sigma2,
-    lambda: x.lambda,
-    jump_scale: x.jump_scale,
-    n: x.n,
-    r0: x.r0,
-    x0: x.x0,
-    t: x.t,
+    alpha: x.alpha(),
+    beta: x.beta(),
+    gamma: x.gamma(),
+    rho: x.rho(),
+    a1: x.a1(),
+    b1: x.b1(),
+    c1: x.c1(),
+    sigma1: x.sigma1(),
+    a2: x.a2(),
+    b2: x.b2(),
+    c2: x.c2(),
+    sigma2: x.sigma2(),
+    lambda: x.lambda(),
+    jump_scale: x.jump_scale(),
+    n: x.n(),
+    r0: x.r0(),
+    x0: x.x0(),
+    t: x.t(),
   }
 }
 
@@ -89,11 +89,11 @@ macro_rules! dkj_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = dkj_base();
+      let mut expected = dkj_fields(&dkj_base());
       expected.$field = $val;
       let got = dkj_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(dkj_fields(&got), dkj_fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(dkj_fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -162,11 +162,11 @@ dkj_plain_test!(
 
 #[test]
 fn duffie_kan_jump_exp_with_rho_rebuilds_cgns_cache() {
-  let mut expected = dkj_base();
+  let mut expected = dkj_fields(&dkj_base());
   expected.rho = -0.6;
   let got = dkj_base().with_rho(-0.6);
-  assert_eq!(got.rho, -0.6);
-  assert_eq!(dkj_fields(&got), dkj_fields(&expected));
+  assert_eq!(got.rho(), -0.6);
+  assert_eq!(dkj_fields(&got), expected);
 
   let want = DuffieKanJumpExp::new(
     0.5,
@@ -201,11 +201,11 @@ fn duffie_kan_jump_exp_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn duffie_kan_jump_exp_with_points_rebuilds_cgns_cache() {
-  let mut expected = dkj_base();
+  let mut expected = dkj_fields(&dkj_base());
   expected.n = 128;
   let got = dkj_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(dkj_fields(&got), dkj_fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(dkj_fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = DuffieKanJumpExp::new(
@@ -241,11 +241,11 @@ fn duffie_kan_jump_exp_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn duffie_kan_jump_exp_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = dkj_base();
+  let mut expected = dkj_fields(&dkj_base());
   expected.t = Some(2.0);
   let got = dkj_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(dkj_fields(&got), dkj_fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(dkj_fields(&got), expected);
 
   let want = DuffieKanJumpExp::new(
     0.5,

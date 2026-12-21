@@ -78,6 +78,7 @@ impl RainbowPayoff {
 /// assert!(cmax > cmin, "the best of two assets is worth more than the worst");
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct StulzRainbowPricer {
   /// Payoff type — a term of the contract, not a market quote, so it stays
   /// on the struct next to the model rather than travelling with the query.

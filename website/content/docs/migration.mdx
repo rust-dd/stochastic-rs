@@ -7,7 +7,7 @@ Start with the call that fails to compile. The examples below use the umbrella c
 
 ## Processes and backends
 
-Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Add `backend: Cpu` to a public struct literal such as `Ou`. Use `Gbm::new` for GBM because it caches derived values in private fields. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching) before relying on struct literals.
+Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Use `Ou::new(theta, mu, sigma, n, x0, t, seed)` or `Gbm::new(mu, sigma, n, x0, t, seed)` and select another device with `with_backend`. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching) before relying on struct literals.
 
 - In `Gbm::new`, replace `Some(x0)` with the positive initial value `x0`. Replace `None` with `1.0` to keep the previous default. Supply `s0` and `v0` explicitly in `Heston::new`.
 - For CIR and Euler Heston, replace `use_sym` with `VarianceBoundary`. Map `true` to `Reflect` and `false` or an omitted value to `Absorption` to keep the previous boundary rule. The new default, `FullTruncation`, can carry a negative state internally while reporting zero. Paths can change after a step crosses zero.
@@ -88,7 +88,7 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 
 - Replace `set_feller_projection(true)` with `with_feller_projection(true)`. When σ² exceeds 2κθ, the projection lowers σ alone until the Feller condition holds. The boundary check in `projected_with_feller_condition()` also accounts for rounding.
 - To build a short-rate model after fitting, call `to_short_rate_model()` without arguments. `HullWhiteParams` carries `initial_rate` and `theta`.
-- Put `alpha`, `beta`, `nu` and `rho` in `sabr` and build `SabrCapletParams { sabr, shift }`. Pass it as `start` to `SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start)`. The fit holds β and the shift fixed.
+- Build `SabrCapletParams::new(SabrParams::new(alpha, beta, rho, nu), shift)`. Pass it as `start` to `SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start)`. The fit holds β and the shift fixed.
 - Check the convergence flag on `BlackKarasinskiSwaptionCalibrator`, `HullWhiteSwaptionCalibrator`, `G2ppSwaptionCalibrator` and `SabrCapletCalibrator`. A simplex that merely reached the iteration cap can still return parameters. Use the same check on the last element of Python's `SabrCapletCalibrator` result.
 
 ### Heston SLV calibration
@@ -128,6 +128,20 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 - On `PairCopula`, replace `h` with `partial_derivative`, `h_inverse` with `percent_point`, `density` with `pdf` and `log_density` with `log_pdf`. These methods still take two scalars. On `NestedArchimedean`, use `order()` in place of `index_order()`.
 - `Frank::new(0.0)` now represents independence. For a Student t copula use `TCopula::try_new(rho, nu)` to handle a rejected correlation or degrees of freedom. The endpoints `rho = -1` and `rho = 1` are invalid.
 - `Clayton::partial_derivative` now evaluates the conditional distribution (the h-function). Earlier versions returned zero for every input.
+
+## Model construction and cached state
+
+Construct a model or process through its public API. When matching a `#[non_exhaustive]` struct, include `..`. For example, use `HestonParams::new(v0, kappa, theta, sigma, rho)` for validated parameters and `HestonParams::from_array([v0, kappa, theta, sigma, rho])` for raw calibration coordinates or a constant table.
+
+Read cached models through methods such as `gbm.sigma()`. A setter returns the updated model. Keep the return value, for example `let gbm = gbm.with_sigma(0.3);`. This updates the terminal distribution as well as the paths. To restart all the random streams of a process, use `with_seed`. Calling `seed().reseed(...)` only changes that stream.
+
+| Task | Migration |
+| --- | --- |
+| Reuse an estimate or a nested copula | Use `HarRv::from(fit)` for a previous `HarFit` or `NacNode::branch(theta, leaves, children)` to preserve a subtree. |
+| Change a grid or a correlation | Use `with_points` on `Fvasicek` to rebuild its noise or `with_rows` and `with_cols` on `Fbs` to rebuild its embedding. Use `Lmm::with_correlation` to factor a correlation matrix or `with_cholesky_factor(Some(factor))` for a validated factor. |
+| Reprice a bond or swap | Read the leg with a getter. Use `bond.with_coupon_rate(rate)` or `swap.with_fixed_rate(rate)` to update the stored coupons together. A floating-rate bond keeps observed fixings when the spread changes. Changing the index clears them. |
+| Change a volatility smile | Use `SmileSlice::new(log_moneyness, implied_vols, forward, tau)`. Change the quotes with `with_implied_vols` or the expiry with `with_tau`. Both recalculate `total_variance()`. |
+| Supply your own Heston paths | Use `MultiHestonPaths::from_paths(prices, vols)`. The grids must match. Conditional Malliavin weights require a supported simulation and become unavailable when either grid is replaced. |
 
 ## Configuration structs
 
@@ -178,7 +192,7 @@ The same rule applies to these enums, even where only one variant exists today.
 
 Tests that match an entire panic message can fail after an upgrade. Where the predicate is unchanged, check the rejected input or the error type. For example, the callable bond check now reports the adjacent coupon times that fail the strict ordering check. The wording can change again under the [failure policy](/docs/stability#10-failure-modes).
 
-`Heston::qe()` checks `HestonPow::Sqrt`, `kappa > 0`, `sigma > 0` and a positive `s0` when it switches the scheme. It checks them again when the scheme runs because the fields stay public. See [error conventions](/docs/concepts/design-philosophy#error-convention).
+`Heston::qe()` checks `HestonPow::Sqrt`, `kappa > 0`, `sigma > 0` and a positive `s0` when it switches the scheme. The scheme checks them again when it runs because a later setter can replace an input. See [error conventions](/docs/concepts/design-philosophy#error-convention).
 
 ## Sampling results that change for a given seed
 

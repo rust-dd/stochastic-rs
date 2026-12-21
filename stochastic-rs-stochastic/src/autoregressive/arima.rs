@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// ARIMA(p, d, q) in backshift form: `ar_coefs` and `ma_coefs` are the polynomials $\phi(B)$
 /// and $\theta(B)$, and `d` the number of differences $(1 - B)$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Arima<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// AR coefficients (\(\phi_1,\dots,\phi_p\)) as an Array1
   pub ar_coefs: Array1<T>,

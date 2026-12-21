@@ -22,25 +22,21 @@ fn finite(out: &Array1<f64>) -> bool {
 
 #[test]
 fn bm_with_points_round_trip() {
-  let expected = Bm::<f64> {
-    n: 64,
-    ..Bm::<f64>::default()
-  };
+  let mut expected = fields(&Bm::<f64>::default());
+  expected.n = 64;
   let got = Bm::<f64>::default().with_points(64);
   assert_eq!(got.n, 64);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }
 
 #[test]
 fn bm_with_horizon_round_trip() {
-  let expected = Bm::<f64> {
-    t: Some(2.0),
-    ..Bm::<f64>::default()
-  };
+  let mut expected = fields(&Bm::<f64>::default());
+  expected.t = Some(2.0);
   let got = Bm::<f64>::default().with_horizon(Some(2.0));
   assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }
 

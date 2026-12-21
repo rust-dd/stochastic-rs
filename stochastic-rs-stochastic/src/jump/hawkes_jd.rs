@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 
 /// Log-price with Gbm diffusion, self-exciting Hawkes arrivals and log-normal jump sizes.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HawkesJd<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift $\mu$.
   pub mu: T,

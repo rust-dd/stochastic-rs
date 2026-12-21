@@ -28,13 +28,13 @@ struct SabrFields {
 
 fn fields<S: SeedExt>(x: &Sabr<f64, S>) -> SabrFields {
   SabrFields {
-    nu: x.nu,
-    beta: x.beta,
-    rho: x.rho,
-    n: x.n,
-    f0: x.f0,
-    alpha0: x.alpha0,
-    t: x.t,
+    nu: x.nu(),
+    beta: x.beta(),
+    rho: x.rho(),
+    n: x.n(),
+    f0: x.f0(),
+    alpha0: x.alpha0(),
+    t: x.t(),
   }
 }
 
@@ -46,11 +46,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = sabr_base();
+      let mut expected = fields(&sabr_base());
       expected.$field = $val;
       let got = sabr_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -85,11 +85,11 @@ fn sabr_with_alpha0_rejects_negative() {
 
 #[test]
 fn sabr_with_rho_rebuilds_cgns_cache() {
-  let mut expected = sabr_base();
+  let mut expected = fields(&sabr_base());
   expected.rho = -0.6;
   let got = sabr_base().with_rho(-0.6);
-  assert_eq!(got.rho, -0.6);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.rho(), -0.6);
+  assert_eq!(fields(&got), expected);
 
   let want = Sabr::new(
     0.4,
@@ -110,11 +110,11 @@ fn sabr_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn sabr_with_points_rebuilds_cgns_cache() {
-  let mut expected = sabr_base();
+  let mut expected = fields(&sabr_base());
   expected.n = 128;
   let got = sabr_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = Sabr::new(
@@ -136,11 +136,11 @@ fn sabr_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn sabr_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = sabr_base();
+  let mut expected = fields(&sabr_base());
   expected.t = Some(2.0);
   let got = sabr_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(fields(&got), expected);
 
   let want = Sabr::new(
     0.4,
@@ -178,7 +178,7 @@ fn sabr_default_with_beta_round_trip() {
     beta: 0.5,
     ..fields(&base)
   };
-  assert_eq!(got.beta, 0.5);
+  assert_eq!(got.beta(), 0.5);
   assert_eq!(fields(&got), expected);
   assert!(finite2(&got.sample()));
 }

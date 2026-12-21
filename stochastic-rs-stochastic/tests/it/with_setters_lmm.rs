@@ -1,4 +1,4 @@
-//! `with_*` setters on `Lmm`. `with_l0` resets the public `chol` cache only on a new length; the
+//! `with_*` setters on `Lmm`. `with_l0` resets the Cholesky factor only on a new length; the
 //! three array setters check their own field, and `Lmm::sampler()` re-validates the joint shape.
 
 use ndarray::Array1;
@@ -35,40 +35,42 @@ struct LmmFields<'a> {
   tenor: &'a Array1<f64>,
   l0: &'a Array1<f64>,
   sigma: &'a Array1<f64>,
-  chol: &'a Option<Array2<f64>>,
+  chol: Option<&'a Array2<f64>>,
   n: usize,
   t: Option<f64>,
 }
 
 fn lmm_fields<S: SeedExt>(x: &Lmm<f64, S>) -> LmmFields<'_> {
   LmmFields {
-    tenor: &x.tenor,
-    l0: &x.l0,
-    sigma: &x.sigma,
-    chol: &x.chol,
-    n: x.n,
-    t: x.t,
+    tenor: x.tenor(),
+    l0: x.l0(),
+    sigma: x.sigma(),
+    chol: x.chol(),
+    n: x.n(),
+    t: x.t(),
   }
 }
 
 #[test]
 fn lmm_with_points_round_trip() {
-  let mut expected = lmm_base();
+  let base = lmm_base();
+  let mut expected = lmm_fields(&base);
   expected.n = 200;
   let got = lmm_base().with_points(200);
-  assert_eq!(got.n, 200);
-  assert_eq!(lmm_fields(&got), lmm_fields(&expected));
+  assert_eq!(got.n(), 200);
+  assert_eq!(lmm_fields(&got), expected);
   let path = got.sample();
   assert!(path.iter().all(|v| v.is_finite()));
 }
 
 #[test]
 fn lmm_with_horizon_round_trip() {
-  let mut expected = lmm_base();
+  let base = lmm_base();
+  let mut expected = lmm_fields(&base);
   expected.t = Some(1.5);
   let got = lmm_base().with_horizon(Some(1.5));
-  assert_eq!(got.t, Some(1.5));
-  assert_eq!(lmm_fields(&got), lmm_fields(&expected));
+  assert_eq!(got.t(), Some(1.5));
+  assert_eq!(lmm_fields(&got), expected);
   let path = got.sample();
   assert!(path.iter().all(|v| v.is_finite()));
 }
@@ -87,11 +89,12 @@ fn lmm_with_tenor_round_trip() {
   // The same length (m = 4) and last date (2.0) as the base tenor, so the base's horizon
   // `t = Some(2.0)` stays within `0 < horizon <= tenor's last date`; only the inner dates move.
   let new_tenor = Array1::from(vec![0.0, 0.4, 0.9, 1.4, 2.0]);
-  let mut expected = lmm_base();
-  expected.tenor = new_tenor.clone();
+  let base = lmm_base();
+  let mut expected = lmm_fields(&base);
+  expected.tenor = &new_tenor;
   let got = lmm_base().with_tenor(new_tenor.clone());
-  assert_eq!(got.tenor, new_tenor);
-  assert_eq!(lmm_fields(&got), lmm_fields(&expected));
+  assert_eq!(got.tenor(), &new_tenor);
+  assert_eq!(lmm_fields(&got), expected);
   let path = got.sample();
   assert!(path.iter().all(|v| v.is_finite()));
 }
@@ -115,11 +118,12 @@ fn lmm_with_tenor_rejects_non_increasing_dates() {
 #[test]
 fn lmm_with_sigma_round_trip() {
   let new_sigma = Array1::from(vec![0.25, 0.22, 0.18, 0.30]);
-  let mut expected = lmm_base();
-  expected.sigma = new_sigma.clone();
+  let base = lmm_base();
+  let mut expected = lmm_fields(&base);
+  expected.sigma = &new_sigma;
   let got = lmm_base().with_sigma(new_sigma.clone());
-  assert_eq!(got.sigma, new_sigma);
-  assert_eq!(lmm_fields(&got), lmm_fields(&expected));
+  assert_eq!(got.sigma(), &new_sigma);
+  assert_eq!(lmm_fields(&got), expected);
   let path = got.sample();
   assert!(path.iter().all(|v| v.is_finite()));
 }
@@ -140,19 +144,18 @@ fn lmm_with_l0_same_length_preserves_correlation_cache() {
   ];
   let base = lmm_base().with_correlation(rho);
   let original_chol = base
-    .chol
-    .clone()
+    .chol()
+    .cloned()
     .expect("test setup: correlation must be attached");
 
   let new_l0 = Array1::from(vec![0.031, 0.036, 0.041, 0.046]); // same length (m=4)
   let got = base.with_l0(new_l0.clone());
-  assert_eq!(got.l0, new_l0);
+  assert_eq!(got.l0(), &new_l0);
   // The same Cholesky factor, bit for bit: `chol` depends on the `rho` given to
   // `with_correlation` and on `l0`'s length, never on its values.
   assert_eq!(
     got
-      .chol
-      .as_ref()
+      .chol()
       .expect("with_l0 must not drop a still-shape-compatible cache"),
     &original_chol,
     "with_l0 must not perturb a still-shape-compatible correlation cache's value"
@@ -177,7 +180,7 @@ fn lmm_with_l0_different_length_invalidates_correlation_cache() {
   ];
   let base = lmm_base().with_correlation(rho);
   assert!(
-    base.chol.is_some(),
+    base.chol().is_some(),
     "test setup: correlation must be attached"
   );
 
@@ -188,7 +191,7 @@ fn lmm_with_l0_different_length_invalidates_correlation_cache() {
     .with_l0(Array1::from(vec![0.03, 0.035, 0.04]))
     .with_sigma(Array1::from(vec![0.2, 0.2, 0.2]));
   assert!(
-    got.chol.is_none(),
+    got.chol().is_none(),
     "with_l0 must invalidate a shape-incompatible correlation cache, not leave it stale"
   );
   let path = got.sample();
@@ -203,11 +206,76 @@ fn lmm_sample_panics_on_leftover_shape_mismatch() {
   let _ = lmm_base().with_tenor(flat_tenor(3, 0.5)).sample();
 }
 
-/// The sampler re-runs each array's own check, so an entry written into a public field meets it.
 #[test]
-#[should_panic(expected = "sigma[1] must satisfy `sigma[i].is_finite()`, got sigma[1] = inf")]
-fn lmm_sample_refuses_a_non_finite_entry_written_into_a_field() {
-  let mut lmm = lmm_base();
-  lmm.sigma[1] = f64::INFINITY;
-  let _ = lmm.sample();
+fn replacing_and_clearing_a_correlation_factor_preserves_the_seed() {
+  let rho = Array2::from_shape_fn((4, 4), |(i, j)| if i == j { 1.0 } else { 0.5 });
+  let fresh = || lmm_base_seeded(Deterministic::new(27));
+  let correlated = fresh().with_correlation(rho.clone());
+  let factor = correlated.chol().unwrap().clone();
+  let imported = fresh().with_cholesky_factor(Some(factor.clone()));
+  assert_eq!(imported.chol(), Some(&factor));
+  assert_eq!(imported.sample(), correlated.sample());
+  let replaced = fresh()
+    .with_correlation(Array2::eye(4))
+    .with_correlation(rho);
+  assert_eq!(replaced.chol(), Some(&factor));
+  let independent = replaced.with_cholesky_factor(None);
+  assert!(independent.chol().is_none());
+  assert_eq!(independent.sample(), fresh().sample());
+}
+
+#[test]
+#[should_panic(expected = "chol.dim() must satisfy")]
+fn a_factor_for_a_different_forward_count_is_rejected() {
+  let _ = lmm_base().with_cholesky_factor(Some(Array2::eye(3)));
+}
+
+#[test]
+fn an_f32_correlation_factor_round_trips_without_refactoring() {
+  let fresh = || {
+    Lmm::new(
+      ndarray::array![0.0_f32, 1.0, 2.0],
+      ndarray::array![0.03, 0.04],
+      ndarray::array![0.20, 0.25],
+      20,
+      Some(2.0),
+      Deterministic::new(72),
+    )
+  };
+  let original = fresh().with_correlation(ndarray::array![[1.0, 0.6], [0.6, 1.0]]);
+  let imported = fresh().with_cholesky_factor(original.chol().cloned());
+  assert_eq!(imported.chol(), original.chol());
+  assert_eq!(imported.sample(), original.sample());
+}
+
+#[test]
+#[should_panic(expected = "chol[(1, 0)] must satisfy `chol[(i, j)].is_finite()`")]
+fn a_non_finite_factor_is_rejected() {
+  let mut factor = Array2::eye(4);
+  factor[(1, 0)] = f64::NAN;
+  let _ = lmm_base().with_cholesky_factor(Some(factor));
+}
+
+#[test]
+#[should_panic(expected = "chol[(i, j)] == T::zero()")]
+fn a_factor_with_an_entry_above_the_diagonal_is_rejected() {
+  let mut factor = Array2::eye(4);
+  factor[(0, 1)] = 0.3;
+  let _ = lmm_base().with_cholesky_factor(Some(factor));
+}
+
+#[test]
+#[should_panic(expected = "chol[(i, i)] > T::zero()")]
+fn a_factor_with_a_non_positive_diagonal_is_rejected() {
+  let mut factor = Array2::eye(4);
+  factor[(2, 2)] = -1.0;
+  let _ = lmm_base().with_cholesky_factor(Some(factor));
+}
+
+#[test]
+#[should_panic(expected = "row 1 of chol must satisfy")]
+fn a_factor_with_a_non_unit_row_is_rejected() {
+  let mut factor = Array2::eye(4);
+  factor[(1, 0)] = 0.8;
+  let _ = lmm_base().with_cholesky_factor(Some(factor));
 }

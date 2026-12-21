@@ -17,6 +17,7 @@ use crate::traits::ProcessExt;
 /// Tempered-stable subordinator with Lévy density `nu(dx) = c exp(-mu x) x^{-1-alpha} dx`,
 /// `alpha in (0,1)`: truncated-stable large jumps thinned exponentially, small jumps as a drift.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TemperedStableSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Stable index in `(0,1)`.
   pub alpha: T,

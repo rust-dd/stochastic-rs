@@ -8,6 +8,7 @@ use crate::traits::RealExt;
 
 /// Recombining binomial tree.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,
@@ -125,6 +126,7 @@ impl<T: RealExt> TrinomialBranch<T> {
 
 /// Recombining trinomial tree with per-node centered branches.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TrinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,

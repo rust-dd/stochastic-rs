@@ -64,13 +64,7 @@ fn near(name: &str, fitted: f64, anchor: f64) {
 
 const STRIKES: [f64; 5] = [85.0, 95.0, 100.0, 105.0, 115.0];
 
-const HESTON: HestonParams = HestonParams {
-  v0: 0.04,
-  kappa: 1.5,
-  theta: 0.04,
-  sigma: 0.3,
-  rho: -0.7,
-};
+const HESTON: HestonParams = HestonParams::from_array([0.04, 1.5, 0.04, 0.3, -0.7]);
 
 #[test]
 fn bsm_holds_sigma_at_its_anchor() {
@@ -95,12 +89,7 @@ fn heston_holds_kappa_at_its_anchor() {
 
 #[test]
 fn sabr_holds_nu_at_its_anchor_in_hagan_order() {
-  let truth = SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  };
+  let truth = SabrParams::new(0.2, 1.0, -0.3, 0.6);
   let fit = SabrCalibrator::new(S, R, Q, quotes(&SabrPricer::new(truth), &STRIKES, 1.0))
     .with_start(truth)
     .with_options(pull(3, 2, 0.9))
@@ -111,16 +100,7 @@ fn sabr_holds_nu_at_its_anchor_in_hagan_order() {
 
 #[test]
 fn svj_holds_lambda_at_its_anchor() {
-  let truth = SvjParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: 0.3,
-    mu_j: -0.05,
-    sigma_j: 0.1,
-  };
+  let truth = SvjParams::new(HESTON, 0.3, -0.05, 0.1);
   let fit = SvjCalibrator::new(S, R, Q, quotes(&BatesFourier::new(truth), &STRIKES, 0.5))
     .with_start(truth)
     .with_options(pull(8, 5, 2.0))
@@ -131,17 +111,8 @@ fn svj_holds_lambda_at_its_anchor() {
 
 #[test]
 fn double_heston_holds_the_second_kappa_at_its_anchor() {
-  let second = HestonParams {
-    v0: 0.02,
-    kappa: 1.0,
-    theta: 0.03,
-    sigma: 0.2,
-    rho: -0.3,
-  };
-  let truth = DoubleHestonParams {
-    first: HESTON,
-    second,
-  };
+  let second = HestonParams::new(0.02, 1.0, 0.03, 0.2, -0.3);
+  let truth = DoubleHestonParams::new(HESTON, second);
   let model = DoubleHestonFourier::new(HESTON, second);
   let fit = DoubleHestonCalibrator::new(S, R, Q, quotes(&model, &STRIKES, 0.5))
     .with_start(truth)
@@ -153,17 +124,7 @@ fn double_heston_holds_the_second_kappa_at_its_anchor() {
 
 #[test]
 fn hkde_holds_lambda_at_its_anchor() {
-  let truth = HkdeParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: 0.5,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  };
+  let truth = HkdeParams::new(HESTON, 0.5, 0.4, 10.0, 5.0);
   let fit = HkdeCalibrator::new(S, R, Q, quotes(&HkdeFourier::new(truth), &STRIKES, 0.5))
     .with_start(truth)
     .with_options(pull(9, 5, 3.0))
@@ -174,18 +135,13 @@ fn hkde_holds_lambda_at_its_anchor() {
 
 #[test]
 fn levy_holds_the_jump_intensity_at_its_anchor() {
-  let truth = MertonJdFourier {
-    sigma: 0.15,
-    lambda: 0.4,
-    mu_j: -0.1,
-    sigma_j: 0.2,
-  };
+  let truth = MertonJdFourier::new(0.15, 0.4, -0.1, 0.2);
   let market = quotes(&truth, &STRIKES, 0.5);
   let fit = LevyCalibrator::new(LevyModelType::MertonJd, S, R, Q, market)
-    .with_start(LevyParams {
-      values: vec![0.15, 0.4, -0.1, 0.2],
-      model_type: LevyModelType::MertonJd,
-    })
+    .with_start(LevyParams::new(
+      LevyModelType::MertonJd,
+      vec![0.15, 0.4, -0.1, 0.2],
+    ))
     .with_options(pull(4, 1, 1.5))
     .calibrate(None)
     .unwrap();
@@ -194,19 +150,10 @@ fn levy_holds_the_jump_intensity_at_its_anchor() {
 
 #[test]
 fn cgmysv_holds_v0_at_its_anchor_through_its_logistic_coordinates() {
-  let truth = CgmysvParams {
-    alpha: 0.5184,
-    lambda_plus: 25.4592,
-    lambda_minus: 4.6040,
-    kappa: 1.0029,
-    eta: 0.0711,
-    zeta: 0.3443,
-    rho: -2.0283,
-    v0: 0.01115,
-  };
-  let model = CgmysvModel {
-    params: truth.clone(),
-  };
+  let truth = CgmysvParams::new(
+    0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
+  );
+  let model = CgmysvModel::new(truth.clone());
   let fit = CgmysvCalibrator::new(S, R, Q, quotes(&model, &[90.0, 100.0, 110.0], 0.25))
     .with_start(truth)
     .with_options(pull(8, 7, 0.05))

@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Logistic growth with multiplicative Brownian noise.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Logistic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inverse carrying-capacity a (equilibrium level is 1/a) in the drift
   /// `X_t(1-aX_t)`.

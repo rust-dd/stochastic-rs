@@ -228,25 +228,25 @@ pub fn draw_seed<S: SeedExt>(seed: &S) -> u64 {
 impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerCoefficients<T> for Gbm<T, S, B> {
   fn euler_spec(&self) -> EulerSpec<T> {
     EulerSpec::GeometricBrownian {
-      mu: self.mu,
-      sigma: self.sigma,
+      mu: self.mu(),
+      sigma: self.sigma(),
     }
   }
 
   fn initial_value(&self) -> T {
-    self.x0
+    self.x0()
   }
 
   fn grid_points(&self) -> usize {
-    self.n
+    self.n()
   }
 
   fn horizon(&self) -> T {
-    self.t.unwrap_or(T::one())
+    self.t().unwrap_or(T::one())
   }
 
   fn device_seed(&self) -> u64 {
-    draw_seed(&self.seed)
+    draw_seed(self.seed())
   }
 
   fn host_sample(&self) -> Array1<T> {
@@ -331,7 +331,7 @@ macro_rules! try_sample_matrix {
       /// The batch as one `m × n` matrix: on a device back-end the launch buffer itself, with no
       /// re-layout into rows. [`ProcessExt::try_sample_par`] is the row form.
       pub fn try_sample_matrix(&self, m: usize) -> Result<Array2<T>, DeviceError> {
-        self.backend.try_euler_matrix(self, m)
+        self.backend().try_euler_matrix(self, m)
       }
     }
   };

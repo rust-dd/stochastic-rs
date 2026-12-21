@@ -1,4 +1,4 @@
-//! `DuffieKan`'s setters agree with a direct field write; `with_rho`, `with_points` and
+//! `DuffieKan`'s setters change only their intended inputs; `with_rho`, `with_points` and
 //! `with_horizon` also sample bit for bit like a fresh `new`, so the `cgns` cache is rebuilt.
 
 use ndarray::Array1;
@@ -62,22 +62,22 @@ struct DkFields {
 
 fn dk_fields<S: SeedExt>(x: &DuffieKan<f64, S>) -> DkFields {
   DkFields {
-    alpha: x.alpha,
-    beta: x.beta,
-    gamma: x.gamma,
-    rho: x.rho,
-    a1: x.a1,
-    b1: x.b1,
-    c1: x.c1,
-    sigma1: x.sigma1,
-    a2: x.a2,
-    b2: x.b2,
-    c2: x.c2,
-    sigma2: x.sigma2,
-    n: x.n,
-    r0: x.r0,
-    x0: x.x0,
-    t: x.t,
+    alpha: x.alpha(),
+    beta: x.beta(),
+    gamma: x.gamma(),
+    rho: x.rho(),
+    a1: x.a1(),
+    b1: x.b1(),
+    c1: x.c1(),
+    sigma1: x.sigma1(),
+    a2: x.a2(),
+    b2: x.b2(),
+    c2: x.c2(),
+    sigma2: x.sigma2(),
+    n: x.n(),
+    r0: x.r0(),
+    x0: x.x0(),
+    t: x.t(),
   }
 }
 
@@ -85,11 +85,11 @@ macro_rules! dk_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let mut expected = dk_base();
+      let mut expected = dk_fields(&dk_base());
       expected.$field = $val;
       let got = dk_base().$setter($val);
-      assert_eq!(got.$field, $val);
-      assert_eq!(dk_fields(&got), dk_fields(&expected));
+      assert_eq!(got.$field(), $val);
+      assert_eq!(dk_fields(&got), expected);
       assert!(finite2(&got.sample()));
     }
   };
@@ -111,11 +111,11 @@ dk_plain_test!(duffie_kan_with_x0_round_trip, with_x0, x0, Some(0.07));
 
 #[test]
 fn duffie_kan_with_rho_rebuilds_cgns_cache() {
-  let mut expected = dk_base();
+  let mut expected = dk_fields(&dk_base());
   expected.rho = -0.6;
   let got = dk_base().with_rho(-0.6);
-  assert_eq!(got.rho, -0.6);
-  assert_eq!(dk_fields(&got), dk_fields(&expected));
+  assert_eq!(got.rho(), -0.6);
+  assert_eq!(dk_fields(&got), expected);
 
   let want = DuffieKan::new(
     0.5,
@@ -148,11 +148,11 @@ fn duffie_kan_with_rho_rebuilds_cgns_cache() {
 
 #[test]
 fn duffie_kan_with_points_rebuilds_cgns_cache() {
-  let mut expected = dk_base();
+  let mut expected = dk_fields(&dk_base());
   expected.n = 128;
   let got = dk_base().with_points(128);
-  assert_eq!(got.n, 128);
-  assert_eq!(dk_fields(&got), dk_fields(&expected));
+  assert_eq!(got.n(), 128);
+  assert_eq!(dk_fields(&got), expected);
   assert!(finite2(&got.sample()));
 
   let want = DuffieKan::new(
@@ -186,11 +186,11 @@ fn duffie_kan_with_points_rebuilds_cgns_cache() {
 
 #[test]
 fn duffie_kan_with_horizon_rebuilds_cgns_cache() {
-  let mut expected = dk_base();
+  let mut expected = dk_fields(&dk_base());
   expected.t = Some(2.0);
   let got = dk_base().with_horizon(Some(2.0));
-  assert_eq!(got.t, Some(2.0));
-  assert_eq!(dk_fields(&got), dk_fields(&expected));
+  assert_eq!(got.t(), Some(2.0));
+  assert_eq!(dk_fields(&got), expected);
 
   let want = DuffieKan::new(
     0.5,

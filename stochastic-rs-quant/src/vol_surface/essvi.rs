@@ -98,6 +98,7 @@ fn calendar_free_pair<T: RealExt>(earlier: &EssviSlice<T>, later: &EssviSlice<T>
 /// Extended SSVI surface: calibrated slices plus the arbitrage-free linear
 /// interpolation of `(θ, ψ, ρψ)` between them.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct EssviSurface<T: RealExt> {
   /// Slices in ascending maturity.
   pub slices: Vec<EssviSlice<T>>,

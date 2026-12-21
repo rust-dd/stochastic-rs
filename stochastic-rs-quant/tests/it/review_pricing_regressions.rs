@@ -27,13 +27,7 @@ fn finite_difference_discounts_deep_in_the_money_puts() {
 fn discrete_variance_swap_recovers_constant_variance_log_return_moment() {
   for (r, q) in [(0.05, 0.0), (0.05, 0.02), (0.0, 0.03)] {
     let variance = 0.04;
-    let constant = HestonParams {
-      v0: variance,
-      kappa: 2.0,
-      theta: variance,
-      sigma: 0.0,
-      rho: 0.0,
-    };
+    let constant = HestonParams::from_array([variance, 2.0, variance, 0.0, 0.0]);
     let expected = variance + (r - q - 0.5 * variance).powi(2) / 12.0;
     let actual = VarianceSwapPricer::fair_strike_heston_discrete(&constant, 12, r, q, 1.0);
     assert!(
@@ -54,13 +48,7 @@ fn discrete_variance_swap_matches_cir_moments_and_zero_reversion_limit() {
     (1e-11, -0.7, 0.090_092_857_142_356_39),
     (0.0, -0.7, 0.090_092_857_142_857_14),
   ] {
-    let params = HestonParams {
-      v0: 0.09,
-      kappa,
-      theta: 0.04,
-      sigma: 0.3,
-      rho,
-    };
+    let params = HestonParams::new(0.09, kappa, 0.04, 0.3, rho);
     let actual = VarianceSwapPricer::fair_strike_heston_discrete(&params, 252, 0.05, 0.02, 2.0);
     assert!(
       (actual - expected).abs() < 1e-14,

@@ -30,26 +30,18 @@ use crate::traits::ProcessExt;
 
 /// Geometric Brownian motion with a lognormal marginal law.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Gbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Constant proportional drift rate μ: the rate `S_t` grows at in expectation, not a long-run
-  /// level, since GBM has no mean reversion.
-  pub mu: T,
-  /// Diffusion scale σ multiplying `S_t dW_t`.
-  pub sigma: T,
-  /// Number of points sampled along the GBM path.
-  pub n: usize,
-  /// Initial value S₀; positive, since a multiplicative process at zero stays there.
-  pub x0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
+  mu: T,
+  sigma: T,
+  n: usize,
+  x0: T,
+  t: Option<T>,
   /// Cached parameters of the terminal log-normal: ln S_T ∼ N(`ln_mu`, `ln_sigma`).
   ln_mu: f64,
   ln_sigma: f64,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  backend: B,
 }
 
 /// The terminal log-normal's `(ln_mu, ln_sigma)` from the four fields they derive from; `new()`
@@ -93,6 +85,27 @@ impl<T: FloatExt, S: SeedExt> Gbm<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Gbm<T, S, B> {
+  parameter_getters! {
+    /// Constant proportional drift rate μ: the rate `S_t` grows at in expectation, not a long-run
+    /// level, since GBM has no mean reversion.
+    mu: T,
+
+    /// Diffusion scale σ multiplying `S_t dW_t`.
+    sigma: T,
+
+    /// Number of points sampled along the GBM path.
+    n: usize,
+
+    /// Initial value S₀; positive, since a multiplicative process at zero stays there.
+    x0: T,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
   fn check_mu(mu: T) {
     require!(mu.is_finite(), mu);
   }

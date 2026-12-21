@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 
 /// Brownian motion with drift evaluated on a gamma clock.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Vg<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift θ in subordinated time (the module display's θ, multiplying the gamma increment
   /// `G_t`): a skewness parameter, not a mean-reversion level, which a Lévy process lacks.

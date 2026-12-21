@@ -28,6 +28,7 @@ use crate::traits::ProcessExt;
 
 /// Ornstein–Uhlenbeck process reverting to μ at speed θ.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Ou<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed θ in `dX = θ(μ − X) dt + σ dW`, which
   /// [`Vasicek::theta`](crate::interest::vasicek::Vasicek::theta) calls `a`.

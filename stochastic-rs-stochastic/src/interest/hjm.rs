@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// HJM-style Euler simulator: `r`, `p` and `f` are user-driven SDE components, and the
 /// no-arbitrage drift restriction between `alpha` and `sigma` is not enforced.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Hjm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent coefficient a(t) in the short rate's drift term
   /// `a(t)·dt`.

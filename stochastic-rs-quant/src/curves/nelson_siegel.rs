@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Nelson-Siegel parametric yield curve model (4 parameters).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NelsonSiegel<T: RealExt> {
   /// Long-term level.
   pub beta0: T,

@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// Asymmetric GARCH(p, q): [`GjrGarch`](crate::autoregressive::gjr_garch::GjrGarch)'s recursion
 /// (1993) with the threshold loading named `delta`; `new` enforces `Σα + Σδ/2 + Σβ < 1`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Agarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,

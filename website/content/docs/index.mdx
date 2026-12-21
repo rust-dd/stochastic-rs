@@ -71,7 +71,7 @@ The host and the device draw different random streams, so no path is shared, but
 ```rust
 use stochastic_rs::quant::pricing::heston::{HestonParams, HestonPricer};
 
-let model = HestonPricer::new(HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.7 });
+let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7));
 let call = model.price_call(100.0, 100.0, 0.05, 0.02, 0.75);   // 7.7311
 ```
 

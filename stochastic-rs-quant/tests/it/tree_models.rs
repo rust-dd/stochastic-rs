@@ -21,28 +21,11 @@ use stochastic_rs_quant::lattice::G2ppTreeModel;
 use stochastic_rs_quant::lattice::HullWhiteTree;
 use stochastic_rs_quant::lattice::HullWhiteTreeModel;
 
-const HW: HullWhiteParams = HullWhiteParams {
-  mean_reversion: 0.1,
-  sigma: 0.012,
-  initial_rate: 0.03,
-  theta: 0.05,
-};
+const HW: HullWhiteParams = HullWhiteParams::new(0.1, 0.012, 0.03, 0.05);
 
-const BK: BlackKarasinskiParams = BlackKarasinskiParams {
-  mean_reversion: 0.6,
-  sigma: 0.15,
-  initial_rate: 0.03,
-  long_run_rate: 0.05,
-};
+const BK: BlackKarasinskiParams = BlackKarasinskiParams::new(0.6, 0.15, 0.03, 0.05);
 
-const G2: G2ppParams = G2ppParams {
-  mean_reversion_x: 0.1,
-  mean_reversion_y: 0.5,
-  sigma_x: 0.01,
-  sigma_y: 0.005,
-  rho: -0.3,
-  phi: 0.04,
-};
+const G2: G2ppParams = G2ppParams::new(0.1, 0.5, 0.01, 0.005, -0.3, 0.04);
 
 fn hw_tree() -> HullWhiteTree<f64> {
   HullWhiteTree::new(HullWhiteTreeModel::new(HW), 5.0, 20)
@@ -169,7 +152,7 @@ struct OwnTree(HullWhiteTree<f64>);
 
 impl BermudanTree<f64> for OwnTree {
   fn bermudan_valuation(&self, swaption: &BermudanSwaption<f64>) -> BermudanSwaptionValuation<f64> {
-    one_factor_valuation(swaption, &self.0.tree, &self.0.model)
+    one_factor_valuation(swaption, self.0.tree(), self.0.model())
   }
 }
 
@@ -201,17 +184,20 @@ fn a_bermudan_swaption_snaps_its_dates_to_tree_levels() {
 fn the_domains_boundaries_build_and_price() {
   let mean = |t: f64| 0.05 + (0.03 - 0.05) * (-0.1 * t).exp();
   let left_sum = (0..20).map(|i| mean(i as f64 * 0.25) * 0.25).sum::<f64>();
-  let flat = HullWhiteTreeModel::<f64>::new(HullWhiteParams { sigma: 0.0, ..HW });
+  let mut params = HW;
+  params.sigma = 0.0;
+  let flat = HullWhiteTreeModel::<f64>::new(params);
   let bond = HullWhiteTree::new(flat, 5.0, 20).zero_coupon_bond_price();
   assert!((bond - (-left_sum).exp()).abs() < 1e-14, "{bond}");
-  let ho_lee = HullWhiteTreeModel::<f64>::new(HullWhiteParams {
-    mean_reversion: 0.0,
-    ..HW
-  });
+  let mut params = HW;
+  params.mean_reversion = 0.0;
+  let ho_lee = HullWhiteTreeModel::<f64>::new(params);
   let bond = HullWhiteTree::new(ho_lee, 5.0, 20).zero_coupon_bond_price();
   assert!(bond.is_finite() && bond > 0.0 && bond < 1.0, "{bond}");
   for rho in [-1.0, 1.0] {
-    let model = G2ppTreeModel::<f64>::new(0.002, -0.001, G2ppParams { rho, ..G2 });
+    let mut params = G2;
+    params.rho = rho;
+    let model = G2ppTreeModel::<f64>::new(0.002, -0.001, params);
     let bond = G2ppTree::new(model, 5.0, 20).zero_coupon_bond_price();
     assert!(
       bond.is_finite() && bond > 0.0 && bond < 1.0,
@@ -225,19 +211,17 @@ fn the_domains_boundaries_build_and_price() {
   expected = "mean_reversion must satisfy `mean_reversion.is_finite() && mean_reversion >= T::zero()`, got mean_reversion = -0.1"
 )]
 fn a_mean_fleeing_hull_white_model_is_a_precondition() {
-  HullWhiteTreeModel::<f64>::new(HullWhiteParams {
-    mean_reversion: -0.1,
-    ..HW
-  });
+  let mut params = HW;
+  params.mean_reversion = -0.1;
+  HullWhiteTreeModel::<f64>::new(params);
 }
 
 #[test]
 #[should_panic(expected = "theta must satisfy `theta.is_finite()`, got theta = NaN")]
 fn a_nan_hull_white_level_is_a_precondition() {
-  HullWhiteTreeModel::<f64>::new(HullWhiteParams {
-    theta: f64::NAN,
-    ..HW
-  });
+  let mut params = HW;
+  params.theta = f64::NAN;
+  HullWhiteTreeModel::<f64>::new(params);
 }
 
 #[test]
@@ -245,10 +229,9 @@ fn a_nan_hull_white_level_is_a_precondition() {
   expected = "long_run_rate must satisfy `long_run_rate.is_finite() && long_run_rate > T::zero()`, got long_run_rate = 0.0"
 )]
 fn a_black_karasinski_rate_at_zero_is_a_precondition() {
-  BlackKarasinskiTreeModel::<f64>::new(BlackKarasinskiParams {
-    long_run_rate: 0.0,
-    ..BK
-  });
+  let mut params = BK;
+  params.long_run_rate = 0.0;
+  BlackKarasinskiTreeModel::<f64>::new(params);
 }
 
 #[test]
@@ -256,10 +239,9 @@ fn a_black_karasinski_rate_at_zero_is_a_precondition() {
   expected = "sigma must satisfy `sigma.is_finite() && sigma >= T::zero()`, got sigma = inf"
 )]
 fn an_infinite_black_karasinski_volatility_is_a_precondition() {
-  BlackKarasinskiTreeModel::<f64>::new(BlackKarasinskiParams {
-    sigma: f64::INFINITY,
-    ..BK
-  });
+  let mut params = BK;
+  params.sigma = f64::INFINITY;
+  BlackKarasinskiTreeModel::<f64>::new(params);
 }
 
 #[test]
@@ -267,7 +249,9 @@ fn an_infinite_black_karasinski_volatility_is_a_precondition() {
   expected = "rho must satisfy `(-T::one()..=T::one()).contains(&rho)`, got rho = 1.5"
 )]
 fn a_g2pp_correlation_past_one_is_a_precondition() {
-  G2ppTreeModel::<f64>::new(0.0, 0.0, G2ppParams { rho: 1.5, ..G2 });
+  let mut params = G2;
+  params.rho = 1.5;
+  G2ppTreeModel::<f64>::new(0.0, 0.0, params);
 }
 
 #[test]
@@ -275,14 +259,9 @@ fn a_g2pp_correlation_past_one_is_a_precondition() {
   expected = "rho must satisfy `(-T::one()..=T::one()).contains(&rho)`, got rho = NaN"
 )]
 fn a_nan_g2pp_correlation_is_a_precondition() {
-  G2ppTreeModel::<f64>::new(
-    0.0,
-    0.0,
-    G2ppParams {
-      rho: f64::NAN,
-      ..G2
-    },
-  );
+  let mut params = G2;
+  params.rho = f64::NAN;
+  G2ppTreeModel::<f64>::new(0.0, 0.0, params);
 }
 
 #[test]
@@ -290,14 +269,9 @@ fn a_nan_g2pp_correlation_is_a_precondition() {
   expected = "sigma_y must satisfy `sigma_y.is_finite() && sigma_y >= T::zero()`, got sigma_y = -0.005"
 )]
 fn a_negative_g2pp_volatility_is_a_precondition() {
-  G2ppTreeModel::<f64>::new(
-    0.0,
-    0.0,
-    G2ppParams {
-      sigma_y: -0.005,
-      ..G2
-    },
-  );
+  let mut params = G2;
+  params.sigma_y = -0.005;
+  G2ppTreeModel::<f64>::new(0.0, 0.0, params);
 }
 
 #[test]

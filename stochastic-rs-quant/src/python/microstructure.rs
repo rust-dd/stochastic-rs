@@ -39,17 +39,17 @@ impl PyAlmgrenChrissPlan {
           )));
         }
       };
-      let params = AlmgrenChrissParams {
-        side: dir,
+      let params = AlmgrenChrissParams::new(
+        dir,
         total_shares,
         horizon,
         n_intervals,
         volatility,
         gamma,
         eta,
-        epsilon,
-        lambda: lambda_,
-      };
+        lambda_,
+      )
+      .with_epsilon(epsilon);
       Ok(Self {
         inner: optimal_execution(&params),
       })

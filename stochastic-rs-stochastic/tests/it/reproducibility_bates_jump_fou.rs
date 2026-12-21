@@ -235,7 +235,7 @@ fn jump_fou_sample_par_paths_are_distinct() {
 #[test]
 fn lambda_is_single_sourced_at_construction() {
   let b = bates_with_jumps(SEED);
-  assert_eq!(b.lambda, LAMBDA);
+  assert_eq!(b.lambda(), LAMBDA);
   assert_eq!(EulerSystem::jump_intensity(&b), Some(LAMBDA));
 
   let j = jump_fou_with_jumps(SEED);
