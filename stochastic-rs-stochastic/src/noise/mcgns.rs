@@ -28,6 +28,7 @@ use crate::traits::ProcessExt;
 
 /// Gaussian increment vectors coupled by a Cholesky factor.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Mcgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   rho: Array2<T>,
   n: usize,

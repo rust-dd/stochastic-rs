@@ -36,6 +36,7 @@ use crate::traits::ProcessExt;
 
 /// Positive semidefinite matrix process with exact grid transitions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Wishart<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   alpha: T,
   b: Array2<T>,

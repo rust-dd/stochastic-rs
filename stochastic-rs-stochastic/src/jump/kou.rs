@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Kou's (2002) jump diffusion, <https://www.columbia.edu/~sk75/MagSci02.pdf>. No `Default`: the
 /// crate ships no double-exponential `D`, and a Gaussian one is Merton (1976) under Kou's name.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Kou<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

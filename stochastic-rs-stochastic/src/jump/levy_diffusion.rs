@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 
 /// Continuous diffusion combined with a Lévy jump driver.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LevyDiffusion<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

@@ -30,6 +30,7 @@ use crate::traits::ProcessExt;
 
 /// Geometric Brownian motion with a lognormal marginal law.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Gbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   mu: T,
   sigma: T,

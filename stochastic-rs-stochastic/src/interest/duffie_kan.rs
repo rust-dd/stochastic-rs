@@ -20,6 +20,7 @@ use crate::traits::ProcessExt;
 /// Duffie–Kan two-factor model without jumps: `a1..c2` and `alpha`, `beta`, `gamma` are the
 /// numeric form of the module's `K(Θ-X)dt+√(A+BX)dW`; each field's doc names its term.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DuffieKan<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   alpha: T,
   beta: T,

@@ -20,6 +20,7 @@ use crate::traits::ProcessExt;
 /// Duffie–Kan with exponential-inter-arrival jumps on the auxiliary factor `x_t`: `a1..c2`,
 /// `alpha`, `beta`, `gamma` are the numeric form of the module's `K(Θ-X)dt+√(A+BX)dW`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DuffieKanJumpExp<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   alpha: T,
   beta: T,

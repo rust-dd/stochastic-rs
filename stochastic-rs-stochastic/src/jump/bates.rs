@@ -32,6 +32,7 @@ use crate::traits::ProcessExt;
 /// The Bates (1996) model for any law `D` of the relative jump `Y − 1`, `SimdNormal` by default.
 /// The paper's [`LogNormalJump`], exact in log space, steps `ln S` so `S > 0`; others step `S`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bates<T, D = SimdNormal<T>, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

@@ -30,6 +30,7 @@ use crate::traits::ProcessExt;
 
 /// Geometric Brownian motions driven by correlated Gaussian increments.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultiGbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   mu: Array1<T>,
   sigma: Array1<T>,

@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 
 /// Two Gaussian factors driving a common short rate.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhite2F<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   theta: Fn1D<T>,
   a: T,

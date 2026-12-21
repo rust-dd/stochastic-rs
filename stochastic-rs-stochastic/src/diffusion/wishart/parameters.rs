@@ -28,7 +28,8 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
     /// Horizon of the path; `None` is a unit horizon.
     t: Option<T>,
 
-    /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    /// [`Unseeded`](stochastic_rs_core::simd_rng::Unseeded) or a
+    /// [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
     seed: &S,
   }
 

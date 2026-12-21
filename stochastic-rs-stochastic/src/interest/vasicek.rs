@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// Vasicek short rate on an [`Ou`]: [`theta`](Self::theta) is `a` and [`mu`](Self::mu) is `b`.
 /// The constructor and setters keep the embedded [`Ou`] in sync with the short-rate inputs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Vasicek<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   theta: T,
   mu: T,
