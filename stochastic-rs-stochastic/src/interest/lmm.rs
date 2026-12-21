@@ -82,41 +82,31 @@ impl<T: FloatExt, S: SeedExt> Lmm<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Lmm<T, S, B> {
-  /// Strictly increasing tenor dates `T_0 < T_1 < … < T_M`. Forward `L_n` covers
-  /// `[T_n, T_{n+1}]` with accrual `δ_n = T_{n+1} − T_n` and resets at `T_n`.
-  pub fn tenor(&self) -> &Array1<T> {
-    &self.tenor
-  }
+  parameter_getters! {
+    /// Strictly increasing tenor dates `T_0 < T_1 < … < T_M`. Forward `L_n` covers
+    /// `[T_n, T_{n+1}]` with accrual `δ_n = T_{n+1} − T_n` and resets at `T_n`.
+    tenor: &Array1<T>,
 
-  /// The `M` positive initial forward rates `L_n(0)` in tenor order.
-  pub fn l0(&self) -> &Array1<T> {
-    &self.l0
-  }
+    /// The `M` positive initial forward rates `L_n(0)` in tenor order.
+    l0: &Array1<T>,
 
-  /// The `M` time-independent volatilities `σ_n`, one per forward rate.
-  pub fn sigma(&self) -> &Array1<T> {
-    &self.sigma
+    /// The `M` time-independent volatilities `σ_n`, one per forward rate.
+    sigma: &Array1<T>,
+
+    /// Number of grid points in each row, with `dt = horizon / (n − 1)`.
+    n: usize,
+
+    /// Simulation horizon in `(0, T_M]`. `None` uses the last tenor date `T_M`.
+    t: Option<T>,
+
+    /// The seed source from which the sampler draws each stream.
+    seed: &S,
   }
 
   /// Lower-triangular `M × M` factor `L` of the correlation matrix `ρ = L Lᵀ`.
   /// `None` means independent drivers.
   pub fn chol(&self) -> Option<&Array2<T>> {
     self.chol.as_ref()
-  }
-
-  /// Number of grid points in each row, with `dt = horizon / (n − 1)`.
-  pub fn n(&self) -> usize {
-    self.n
-  }
-
-  /// Simulation horizon in `(0, T_M]`. `None` uses the last tenor date `T_M`.
-  pub fn t(&self) -> Option<T> {
-    self.t
-  }
-
-  /// The seed source from which the sampler draws each stream.
-  pub fn seed(&self) -> &S {
-    &self.seed
   }
 
   fn check_tenor(tenor: &Array1<T>) {
