@@ -119,32 +119,41 @@ pub fn check_calendar_spread(
 
 /// Roger Lee moment formula asymptotic slope bounds.
 ///
-/// Returns `(right_slope, left_slope)` estimated from the outermost points.
+/// Estimate `(right_slope, left_slope)` from the outermost points. Mismatched arrays,
+/// fewer than two observations or invalid endpoints give two NaNs. A missing wing
+/// gives NaN for that side.
 pub fn lee_moment_slopes<T: RealExt>(ks: &[T], ws: &[T]) -> (T, T) {
-  assert!(
-    ks.len() >= 2,
-    "ks must satisfy `ks.len() >= 2`, got ks.len() = {}",
-    ks.len()
-  );
   let n = ks.len();
   let zero = T::zero();
+  if n < 2
+    || n != ws.len()
+    || !ks[0].is_finite()
+    || !ks[n - 1].is_finite()
+    || ks[0] >= ks[n - 1]
+    || !ws[0].is_finite()
+    || !ws[n - 1].is_finite()
+    || ws[0] < zero
+    || ws[n - 1] < zero
+  {
+    return (T::nan(), T::nan());
+  }
 
   let right_slope = if ks[n - 1] > zero {
     ws[n - 1] / ks[n - 1]
   } else {
-    zero
+    T::nan()
   };
 
   let left_slope = if ks[0] < zero {
     ws[0] / ks[0].abs()
   } else {
-    zero
+    T::nan()
   };
 
   (right_slope, left_slope)
 }
 
-/// Check whether wing slopes satisfy Roger Lee bounds ($\leq 2$).
+/// Check whether both wings are present and satisfy Roger Lee bounds ($\leq 2$).
 pub fn check_lee_bounds<T: RealExt>(ks: &[T], ws: &[T]) -> bool {
   let (right, left) = lee_moment_slopes(ks, ws);
   let two = T::from_f64_fast(2.0);
@@ -271,5 +280,34 @@ mod tests {
       check_calendar_spread(one.view(), &[1.0]),
       (true, f64::INFINITY)
     );
+  }
+
+  #[test]
+  fn lee_bounds_need_aligned_finite_wings() {
+    for (ks, ws) in [
+      (&[][..], &[][..]),
+      (&[0.0], &[0.01]),
+      (&[-1.0, 1.0], &[0.01]),
+      (&[-1.0, 1.0], &[0.01, 0.02, 0.03]),
+      (&[1.0, -1.0], &[0.01, 0.02]),
+    ] {
+      let (right, left) = lee_moment_slopes::<f64>(ks, ws);
+      assert!(right.is_nan() && left.is_nan());
+      assert!(!check_lee_bounds(ks, ws));
+    }
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      assert!(!check_lee_bounds(&[bad, 1.0], &[0.03, 0.02]));
+      assert!(!check_lee_bounds(&[-1.0, bad], &[0.03, 0.02]));
+      assert!(!check_lee_bounds(&[-1.0, 1.0], &[bad, 0.02]));
+      assert!(!check_lee_bounds(&[-1.0, 1.0], &[0.03, bad]));
+    }
+    assert!(!check_lee_bounds(&[-1.0, 1.0], &[-0.1, 0.1]));
+    let (right, left) = lee_moment_slopes::<f64>(&[0.0, 2.0], &[0.1, 0.5]);
+    assert_eq!(right, 0.25);
+    assert!(left.is_nan());
+    assert!(!check_lee_bounds(&[0.0, 2.0], &[0.1, 0.5]));
+    assert_eq!(lee_moment_slopes(&[-2.0, 1.0], &[0.5, 2.0]), (2.0, 0.25));
+    assert!(check_lee_bounds(&[-2.0, 1.0], &[0.5, 2.0]));
+    assert!(!check_lee_bounds(&[-2.0, 1.0], &[0.5, 2.01]));
   }
 }
