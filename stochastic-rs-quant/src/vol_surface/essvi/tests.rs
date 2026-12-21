@@ -190,3 +190,29 @@ fn infeasible_anchors_return_a_calibration_error() {
   let error = try_calibrate_essvi(&slices, &[1.0, 2.0]).unwrap_err();
   assert!(error.to_string().contains("slice 1 has no admissible"));
 }
+
+#[test]
+fn essvi_calendar_rejects_an_invalid_slice_in_any_position() {
+  let early = EssviSlice::<f64>::new(1.0, 0.04, -0.3, 0.1);
+  let late = EssviSlice::new(2.0, 0.08, -0.3, 0.15);
+  for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    for slot in 0..2 {
+      for field in 0..4 {
+        let mut s = EssviSurface::new(vec![early, late]);
+        let slice = &mut s.slices[slot];
+        match field {
+          0 => slice.maturity = bad,
+          1 => slice.theta = bad,
+          2 => slice.psi = bad,
+          _ => slice.rho = bad,
+        }
+        assert!(!EssviSurface::new(vec![*slice]).is_calendar_spread_free());
+        assert!(!s.is_calendar_spread_free());
+      }
+    }
+  }
+  let mut s = EssviSurface::new(vec![early, late]);
+  assert!(s.is_calendar_spread_free());
+  s.slices[1].maturity = early.maturity;
+  assert!(!s.is_calendar_spread_free());
+}

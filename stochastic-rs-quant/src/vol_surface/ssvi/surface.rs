@@ -1,5 +1,6 @@
 use super::params::SsviParams;
 use crate::traits::RealExt;
+use crate::vol_surface::arbitrage::valid_maturities;
 
 /// Full SSVI volatility surface.
 #[derive(Clone, Debug)]
@@ -75,26 +76,37 @@ impl<T: RealExt> SsviSurface<T> {
   /// Calendar check on a log-moneyness grid (Gatheral & Jacquier 2014, Thm 4.2): `θ_t`
   /// non-decreasing and `w(k, θ_{n+1}) ≥ w(k, θ_n)` for each adjacent pair at each grid `k`.
   pub fn is_calendar_spread_free(&self, ks: &[T]) -> bool {
-    if !self.thetas.windows(2).all(|w| w[1] >= w[0]) {
+    if !self.is_atm_calendar_spread_free()
+      || (!self.thetas.is_empty() && !self.params.has_valid_parameters())
+    {
       return false;
     }
-    for win in self.thetas.windows(2) {
-      let (theta_lo, theta_hi) = (win[0], win[1]);
-      for &k in ks {
-        let w_lo = self.params.total_variance(k, theta_lo);
-        let w_hi = self.params.total_variance(k, theta_hi);
-        if w_hi < w_lo {
+    for &k in ks {
+      if !k.is_finite() {
+        return false;
+      }
+      let mut previous = T::zero();
+      for &theta in &self.thetas {
+        let w = self.params.total_variance(k, theta);
+        if !w.is_finite() || w <= T::zero() || w < previous {
           return false;
         }
+        previous = w;
       }
     }
     true
   }
 
-  /// The ATM-only calendar condition, `θ_t` non-decreasing: necessary, not sufficient (see
-  /// [`Self::is_calendar_spread_free`]).
+  /// Positive, non-decreasing ATM variances at strictly increasing, positive maturities.
+  /// This necessary condition alone does not certify the full smile.
   pub fn is_atm_calendar_spread_free(&self) -> bool {
-    self.thetas.windows(2).all(|w| w[1] >= w[0])
+    self.thetas.len() == self.maturities.len()
+      && valid_maturities(&self.maturities)
+      && self
+        .thetas
+        .iter()
+        .all(|&theta| theta.is_finite() && theta > T::zero())
+      && self.thetas.windows(2).all(|w| w[1] >= w[0])
   }
 
   /// Dupire local variance `σ²_loc(k, T)` from SSVI's analytic derivatives, in total-variance form:

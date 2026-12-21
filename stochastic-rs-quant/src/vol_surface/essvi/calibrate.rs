@@ -152,7 +152,7 @@ fn calibrate_slice(
     rho,
     psi,
   );
-  if previous.is_some_and(|prev| !calendar_free_pair(prev, &calibrated)) {
+  if !calibrated.is_valid() || previous.is_some_and(|prev| !calendar_free_pair(prev, &calibrated)) {
     return None;
   }
   Some(calibrated)

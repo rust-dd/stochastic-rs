@@ -279,3 +279,29 @@ fn a_non_finite_start_cannot_fit_a_flat_ssvi_slice() {
     assert!([fit.params.rho, fit.params.eta, fit.params.gamma][axis].is_nan());
   }
 }
+
+#[test]
+fn ssvi_calendar_checks_all_knots_even_without_an_adjacent_pair() {
+  let p = SsviParams::<f64>::new(-0.3, 0.5, 0.5);
+  for ts in [
+    [1.0, 1.0],
+    [1.0, 0.5],
+    [1.0, f64::INFINITY],
+    [f64::NAN, 2.0],
+  ] {
+    let surface = SsviSurface::new(p, vec![0.04, 0.08], ts.to_vec());
+    assert!(!surface.is_atm_calendar_spread_free());
+    assert!(!surface.is_calendar_spread_free(&[0.0]));
+  }
+  let mut s = SsviSurface::new(p, vec![0.04], vec![1.0]);
+  assert!(s.is_calendar_spread_free(&[0.0]));
+  assert!(!s.is_calendar_spread_free(&[0.0, f64::NAN]));
+  s.params.rho = f64::NAN;
+  assert!(s.is_atm_calendar_spread_free());
+  assert!(!s.is_calendar_spread_free(&[0.0]));
+  s.params = p;
+  s.thetas[0] = f64::NAN;
+  assert!(!s.is_atm_calendar_spread_free());
+  s.thetas.clear();
+  assert!(!s.is_calendar_spread_free(&[0.0]));
+}

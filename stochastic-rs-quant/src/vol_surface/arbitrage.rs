@@ -81,28 +81,39 @@ pub fn check_butterfly_ssvi<T: RealExt>(params: &SsviParams<T>, theta: T, ks: &[
   })
 }
 
-/// Calendar-spread check `∂_t w(k, t) ≥ 0` over the grid; returns `(is_free, worst_violation)`.
+pub(super) fn valid_maturities<T: RealExt>(ts: &[T]) -> bool {
+  let mut previous = T::zero();
+  for &t in ts {
+    if !t.is_finite() || t <= previous {
+      return false;
+    }
+    previous = t;
+  }
+  true
+}
+
+/// Return the smallest change in variance between consecutive rows and its sign verdict.
+/// Maturities must be finite, positive, strictly increasing and aligned with the rows.
+/// Invalid inputs give `(false, NaN)`. Without a pair to compare the minimum is +∞.
 pub fn check_calendar_spread(
   total_variance: ndarray::ArrayView2<f64>,
   maturities: &[f64],
 ) -> (bool, f64) {
-  let nt = maturities.len();
-  let nk = total_variance.ncols();
+  if total_variance.nrows() != maturities.len()
+    || !valid_maturities(maturities)
+    || total_variance.iter().any(|&w| !w.is_finite() || w < 0.0)
+  {
+    return (false, f64::NAN);
+  }
   let mut worst = f64::INFINITY;
-
-  for j in 1..nt {
-    let dt = maturities[j] - maturities[j - 1];
-    if dt <= 0.0 {
-      continue;
-    }
-    for i in 0..nk {
+  for j in 1..total_variance.nrows() {
+    for i in 0..total_variance.ncols() {
       let dw = total_variance[[j, i]] - total_variance[[j - 1, i]];
-      if dw.is_finite() && dw < worst {
+      if dw < worst {
         worst = dw;
       }
     }
   }
-
   (worst >= 0.0, worst)
 }
 
@@ -227,5 +238,38 @@ mod tests {
       assert!(!free && g.is_nan());
       assert!(!flat.is_butterfly_arb_free(&[0.0]));
     }
+  }
+
+  #[test]
+  fn calendar_spread_checks_the_axes_and_all_observations() {
+    let data = ndarray::array![[0.04], [0.08], [0.02]];
+    let (free, worst) = check_calendar_spread(data.view(), &[1.0, 2.0, 3.0]);
+    assert!(!free);
+    assert_eq!(worst, 0.02 - 0.08);
+    for ts in [
+      &[1.0, 2.0][..],
+      &[1.0, 2.0, 3.0, 4.0],
+      &[1.0, 2.0, 2.0],
+      &[1.0, 3.0, 2.0],
+      &[1.0, f64::NAN, 3.0],
+      &[1.0, 2.0, f64::INFINITY],
+      &[0.0, 1.0, 2.0],
+    ] {
+      let (free, worst) = check_calendar_spread(data.view(), ts);
+      assert!(!free && worst.is_nan(), "{ts:?}");
+    }
+    for bad in [-0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let row = ndarray::array![[0.03, bad]];
+      let (free, worst) = check_calendar_spread(row.view(), &[1.0]);
+      assert!(!free && worst.is_nan());
+      let rows = ndarray::array![[0.02, 0.04], [0.04, bad]];
+      let (free, worst) = check_calendar_spread(rows.view(), &[1.0, 2.0]);
+      assert!(!free && worst.is_nan());
+    }
+    let one = ndarray::array![[0.02]];
+    assert_eq!(
+      check_calendar_spread(one.view(), &[1.0]),
+      (true, f64::INFINITY)
+    );
   }
 }
