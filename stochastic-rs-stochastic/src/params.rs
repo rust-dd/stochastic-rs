@@ -140,9 +140,9 @@ impl<T: FloatExt> fmt::Debug for HoLeeDrift<T> {
 
 /// No process carries a `use_sym` flag: the step's boundary is a [`VarianceBoundary`].
 ///
-/// ```compile_fail,E0560
+/// ```compile_fail,E0609
 /// use stochastic_rs_stochastic::diffusion::cir::Cir;
-/// let c = Cir::<f64> { use_sym: Some(true), ..Cir::default() };
+/// let _ = Cir::<f64>::default().use_sym;
 /// ```
 #[cfg(doctest)]
 pub struct UseSymIsGone;

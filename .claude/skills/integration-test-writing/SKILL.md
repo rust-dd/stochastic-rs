@@ -121,7 +121,7 @@ When a test asserts agreement with a paper's published table:
 #[test]
 fn heston_table1_row4() {
     // Model parameters on the struct.
-    let model = HestonPricer::new(HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.5, rho: -0.5 });
+    let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.5, -0.5));
     // Market query at the call: s, k, r, q, tau.
     let call = model.price_call(100.0, 100.0, 0.0, 0.0, 0.5);
     assert!(
