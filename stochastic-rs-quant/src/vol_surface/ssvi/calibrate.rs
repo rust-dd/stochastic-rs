@@ -5,15 +5,33 @@ use ndarray::ArrayView1;
 use super::params::SsviParams;
 use super::params::SsviSlice;
 use crate::LossMetric;
+use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
 use crate::calibration::least_squares::minimize;
 use crate::traits::RealExt;
 
-/// SSVI's global $(\rho, \eta, \gamma)$ fitted to every slice at once by Levenberg–Marquardt; the
-/// loss is in total variance, and a parameter the projection moves stops the fit at its bound.
+/// Fit SSVI in total variance by Levenberg–Marquardt. Projection stops the fit at a bound.
+/// Returns [`QuantError::DimensionMismatch`] if a slice has unequal strike and variance counts.
 pub fn calibrate_ssvi<T: RealExt>(
+  slices: &[SsviSlice<T>],
+  initial: Option<SsviParams<T>>,
+) -> Result<Calibrated<SsviParams<T>>, QuantError> {
+  for slice in slices {
+    if slice.total_variance.len() != slice.log_moneyness.len() {
+      return Err(QuantError::DimensionMismatch {
+        what: "total variances in an SSVI slice",
+        expected: slice.log_moneyness.len(),
+        got: slice.total_variance.len(),
+      });
+    }
+  }
+  Ok(fit_paired_slices(slices, initial))
+}
+
+/// Both the checked input and the smiles built by `ImpliedVolSurface` pair every quote.
+pub(in crate::vol_surface) fn fit_paired_slices<T: RealExt>(
   slices: &[SsviSlice<T>],
   initial: Option<SsviParams<T>>,
 ) -> Calibrated<SsviParams<T>> {
