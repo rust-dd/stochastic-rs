@@ -116,6 +116,40 @@ fn a_bermudan_swaption_prices_on_any_bermudan_tree() {
 }
 
 #[test]
+fn a_nan_strike_propagates_at_early_and_terminal_exercise() {
+  let hw = hw_tree();
+  let g2 = g2_tree();
+  for direction in [SwaptionDirection::Payer, SwaptionDirection::Receiver] {
+    let mut option = struck(direction, f64::NAN);
+    for levels in [vec![4, 8, 12, 16], vec![20]] {
+      option.exercise_schedule = ExerciseSchedule::new(levels);
+      for valuation in [option.valuation(&hw), option.valuation(&g2)] {
+        assert!(valuation.npv.is_nan());
+        assert_eq!(
+          valuation.exercise_count,
+          option.exercise_schedule.levels.len()
+        );
+      }
+    }
+  }
+}
+
+#[test]
+fn an_undefined_early_coupon_cannot_be_replaced_by_continuation() {
+  let mut option = swaption(SwaptionDirection::Receiver);
+  option.coupon_schedule.accrual_factors[0] = f64::NAN;
+  assert!(option.npv(&hw_tree()).is_nan());
+  assert!(option.npv(&g2_tree()).is_nan());
+}
+
+#[test]
+fn a_bermudan_with_no_profitable_exercise_is_worth_zero() {
+  let payer = struck(SwaptionDirection::Payer, 1.0);
+  assert_eq!(payer.npv(&hw_tree()), 0.0);
+  assert_eq!(payer.npv(&g2_tree()), 0.0);
+}
+
+#[test]
 fn a_curve_fitted_tree_and_a_generic_caller_price_through_the_trait() {
   fn npv_on(tree: &impl BermudanTree<f64>, swaption: &BermudanSwaption<f64>) -> f64 {
     tree.bermudan_valuation(swaption).npv

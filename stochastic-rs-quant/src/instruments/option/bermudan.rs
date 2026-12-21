@@ -58,12 +58,13 @@ impl<T: RealExt> BermudanSwaption<T> {
     }
   }
 
-  /// Net present value and number of exercise opportunities on the tree.
+  /// Net present value and exercise count. On the built-in trees, a NaN exercise value
+  /// or continuation value propagates to the price.
   pub fn valuation(&self, tree: &impl BermudanTree<T>) -> BermudanSwaptionValuation<T> {
     tree.bermudan_valuation(self)
   }
 
-  /// Discounted net cash flows from the position holder's perspective.
+  /// Net present value from [`Self::valuation`], including NaN for an undefined exercise payoff.
   pub fn npv(&self, tree: &impl BermudanTree<T>) -> T {
     self.valuation(tree).npv
   }
@@ -229,7 +230,7 @@ fn price_on_one_factor_tree<T: RealExt, M: OneFactorShortRateModel<T>>(
   let mut option = Array1::zeros(tree.states[terminal].len());
   if exercise_schedule.contains(terminal) {
     for node in 0..tree.states[terminal].len() {
-      option[node] = intrinsic_at(terminal, node).max(T::zero());
+      option[node] = intrinsic_at(terminal, node).max_or_nan(T::zero());
     }
   }
 
@@ -250,7 +251,7 @@ fn price_on_one_factor_tree<T: RealExt, M: OneFactorShortRateModel<T>>(
     if exercise_schedule.contains(level) {
       for node in 0..width {
         let intrinsic = intrinsic_at(level, node);
-        step[node] = step[node].max(intrinsic);
+        step[node] = step[node].max_or_nan(intrinsic);
       }
     }
 
@@ -391,7 +392,7 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
   if exercise_schedule.contains(terminal) {
     for ix in 0..x_width_terminal {
       for iy in 0..y_width_terminal {
-        option[[ix, iy]] = intrinsic(terminal, ix, iy).max(T::zero());
+        option[[ix, iy]] = intrinsic(terminal, ix, iy).max_or_nan(T::zero());
       }
     }
   }
@@ -432,7 +433,7 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
       for ix in 0..x_width {
         for iy in 0..y_width {
           let ex = intrinsic(level, ix, iy);
-          step[[ix, iy]] = step[[ix, iy]].max(ex);
+          step[[ix, iy]] = step[[ix, iy]].max_or_nan(ex);
         }
       }
     }
