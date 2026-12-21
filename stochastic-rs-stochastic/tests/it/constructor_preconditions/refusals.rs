@@ -205,6 +205,16 @@ refuses! {
     => GammaSubordinator::<f64>::new(1.0, f64::NAN, 64, None, None, Unseeded);
   a_rough_process_refuses_a_nan_hurst: "hurst must satisfy `hurst.is_finite()`, got hurst = NaN"
     => RlFbm::<f64>::new(f64::NAN, 64, None, None, Unseeded);
+  a_fractional_sheet_refuses_zero_hurst: "hurst must satisfy"
+    => Fbs::<f64>::new(0.0, 8, 8, 1.0, Unseeded);
+  a_fractional_sheet_refuses_unit_hurst: "hurst must satisfy"
+    => Fbs::<f64>::new(1.0, 8, 8, 2.0, Unseeded);
+  a_fractional_sheet_refuses_a_zero_cutoff: "r must satisfy"
+    => Fbs::<f32>::new(0.7, 8, 8, 0.0, Unseeded);
+  a_fractional_sheet_refuses_a_short_tail: "r must satisfy"
+    => Fbs::<f64>::new(0.9, 8, 8, 0.5, Unseeded);
+  a_fractional_sheet_refuses_an_overflowing_tail_denominator: "r must satisfy"
+    => Fbs::<f32>::new(0.9, 8, 8, 1.0e22, Unseeded);
   a_fractional_sheet_refuses_a_nan_hurst: "hurst must satisfy `hurst.is_finite()`, got hurst = NaN"
     => Fbs::<f64>::new(f64::NAN, 16, 16, 1.0, Unseeded);
   a_volatility_model_refuses_a_nan_correlation: "rho must satisfy `rho.is_finite()`, got rho = NaN"

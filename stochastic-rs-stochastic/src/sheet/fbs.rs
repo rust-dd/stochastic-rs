@@ -1,5 +1,6 @@
-//! Stein's (2002) isotropic fractional Brownian field, not the product-form sheet, by his exact
-//! intrinsic embedding. The correction is eq. (16)'s; the listed MATLAB's `kron` is not Gaussian.
+//! Stein's (2002) intrinsic embedding for the isotropic fractional Brownian field.
+//! The Gaussian correction follows eq. (16). The formulas below describe the target
+//! increments. Clipping negative eigenvalues of the discrete embedding changes their variance.
 //!
 //! $$
 //! \operatorname{Cov}(X_s, X_t)=\\|s\\|^{\alpha}+\\|t\\|^{\alpha}-\\|s-t\\|^{\alpha},\qquad \alpha=2H,
@@ -44,6 +45,15 @@ pub(crate) mod cuda;
 pub(crate) mod metal;
 
 /// Isotropic fractional Brownian field constructed by circulant embedding.
+///
+/// For `0 < hurst <= 0.75` the cutoff must be finite and positive. For
+/// `0.75 < hurst < 1` the outer branch divides by `3r(r² − 1)`, so `r > 1` and
+/// that denominator must be finite. Kroese and Botev (§4.4, Table 1) use
+/// `r = 1` and `r = 2`, respectively.
+///
+/// These checks do not certify a nonnegative spectrum for a particular grid.
+/// The embedding clips negative eigenvalues to zero. At extreme grid scales
+/// the random linear correction can overflow even with a finite cutoff.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -62,7 +72,8 @@ pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
 }
 
 impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
-  /// Panics unless `rows >= 2`, `cols >= 2` and every parameter is finite.
+  /// Panics unless both dimensions are at least two, `0 < hurst < 1` and
+  /// the finite, positive cutoff `r` meets the [embedding conditions](Fbs).
   pub fn new(hurst: T, rows: usize, cols: usize, r: T, seed: S) -> Self {
     Self::build(hurst, rows, cols, r, seed, Cpu)
   }
@@ -87,22 +98,11 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   }
 
   fn build(hurst: T, rows: usize, cols: usize, r: T, seed: S, backend: B) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      r.is_finite(),
-      "r must satisfy `r.is_finite()`, got r = {r:?}"
-    );
-    assert!(
-      rows >= 2,
-      "rows must satisfy `rows >= 2`, got rows = {rows:?}"
-    );
-    assert!(
-      cols >= 2,
-      "cols must satisfy `cols >= 2`, got cols = {cols:?}"
-    );
+    require!(hurst.is_finite(), hurst);
+    require!(hurst > T::zero() && hurst < T::one(), hurst);
+    require!(r.is_finite() && r > T::zero(), r);
+    require!(rows >= 2, rows);
+    require!(cols >= 2, cols);
     let (lam, c2) = Self::embedding(hurst, rows, cols, r);
     Self {
       backend,
@@ -116,7 +116,8 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     }
   }
 
-  /// Rebuild the embedding and linear correction for a finite Hurst exponent.
+  /// Rebuild for `0 < hurst < 1`. Before raising `hurst` above `0.75`, use
+  /// [`with_r`](Self::with_r) to set `r > 1` or the new pair will panic.
   #[must_use]
   pub fn with_hurst(self, hurst: T) -> Self {
     Self::build(hurst, self.rows, self.cols, self.r, self.seed, self.backend)
@@ -134,7 +135,8 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     Self::build(self.hurst, self.rows, cols, self.r, self.seed, self.backend)
   }
 
-  /// Rebuild the covariance grid and linear correction for a finite extent.
+  /// Rebuild for a finite, positive cutoff satisfying the [embedding conditions](Fbs).
+  /// Before reducing `r` to one or less, lower [`hurst`](Self::with_hurst) to at most `0.75`.
   #[must_use]
   pub fn with_r(self, r: T) -> Self {
     Self::build(self.hurst, self.rows, self.cols, r, self.seed, self.backend)
@@ -149,7 +151,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   /// The square roots of the positive eigenvalues of the `2(m − 1) × 2(n − 1)` circulant that
   /// mirrors the covariance block against the first grid point, with the embedding's `c₂`.
   fn embedding(hurst: T, m: usize, n: usize, r: T) -> (Array2<T>, T) {
-    let alpha = T::from_usize_(2) * hurst;
+    let (rho, c2) = Self::covariance(hurst, r);
 
     let tx = Array1::linspace(r / T::from_usize_(n), r, n);
     let ty = Array1::linspace(r / T::from_usize_(m), r, m);
@@ -157,7 +159,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     let mut cov = Array2::<T>::zeros((m, n));
     for i in 0..n {
       for j in 0..m {
-        cov[[j, i]] = Self::rho((tx[i], ty[j]), (tx[0], ty[0]), r, alpha).0;
+        cov[[j, i]] = rho(tx[i] - tx[0], ty[j] - ty[0]);
       }
     }
 
@@ -190,7 +192,6 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     ndfft(&fft_tmp, &mut fft_freq, &fft_handler1, 1);
 
     let lam = fft_freq.mapv(|c| (c.re / scale).max(T::zero()).sqrt());
-    let (_, _, c2) = Self::rho((T::zero(), T::zero()), (T::zero(), T::zero()), r, alpha);
     (lam, c2)
   }
 }
@@ -366,11 +367,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FbsSampler<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
-  fn rho(x: (T, T), y: (T, T), r: T, alpha: T) -> (T, T, T) {
+  /// Compute the coefficients once, before allocating the covariance grid.
+  fn covariance(hurst: T, r: T) -> (impl Fn(T, T) -> T, T) {
     let one = T::one();
     let two = T::from_usize_(2);
     let three = T::from_usize_(3);
     let half = one / two;
+    let alpha = two * hurst;
     let one_point_five = three * half;
 
     let (beta, c2, c0) = if alpha <= one_point_five {
@@ -378,23 +381,32 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       let c0 = one - alpha * half;
       (T::zero(), c2, c0)
     } else {
-      let beta = alpha * (two - alpha) / (three * r * (r * r - one));
+      assert!(
+        r > one,
+        "r must satisfy `r > 1` when `hurst > 0.75`, got r = {r:?}, hurst = {hurst:?}"
+      );
+      let denominator = three * r * (r * r - one);
+      assert!(
+        denominator.is_finite(),
+        "r must satisfy `3r(r² − 1) is finite` when `hurst > 0.75`, got r = {r:?}"
+      );
+      let beta = alpha * (two - alpha) / denominator;
       let c2 = (alpha - beta * (r - one).powi(2) * (r + two)) * half;
       let c0 = beta * (r - one).powi(3) + one - c2;
       (beta, c2, c0)
     };
 
-    let dx = x.0 - y.0;
-    let dy = x.1 - y.1;
-    let dist = (dx * dx + dy * dy).sqrt();
-    let out = if dist <= one {
-      c0 - dist.powf(alpha) + c2 * dist * dist
-    } else if dist <= r {
-      beta * (r - dist).powi(3) / dist
-    } else {
-      T::zero()
+    let rho = move |dx: T, dy: T| {
+      let dist = (dx * dx + dy * dy).sqrt();
+      if dist <= one {
+        c0 - dist.powf(alpha) + c2 * dist * dist
+      } else if beta > T::zero() && dist <= r {
+        beta * (r - dist).powi(3) / dist
+      } else {
+        T::zero()
+      }
     };
-    (out, c0, c2)
+    (rho, c2)
   }
 }
 
