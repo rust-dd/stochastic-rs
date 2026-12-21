@@ -133,7 +133,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   }
 
   /// Replace the domestic leg and apply its current spread to the new coupons.
-  /// Panics unless the leg consists of one or more floating coupons, optionally followed by a redemption.
+  /// Requires at least one floating coupon and allows an optional final redemption.
   #[must_use]
   pub fn with_domestic_leg(mut self, mut domestic_leg: Leg<T>) -> Self {
     check_floating_leg(&domestic_leg, true);
@@ -151,7 +151,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   }
 
   /// Replace the foreign leg and apply its current spread to the new coupons.
-  /// Panics unless the leg consists of one or more floating coupons, optionally followed by a redemption.
+  /// Requires at least one floating coupon and allows an optional final redemption.
   #[must_use]
   pub fn with_foreign_leg(mut self, mut foreign_leg: Leg<T>) -> Self {
     check_floating_leg(&foreign_leg, true);

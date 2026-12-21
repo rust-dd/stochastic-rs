@@ -87,7 +87,8 @@ impl<T: FloatExt, S: SeedExt, B> Fvasicek<T, S, B> {
     self.fou.t()
   }
 
-  /// The parent seed used by device launches. The host samples from its child in [`Self::fou`].
+  /// The parent stream for device launches. To restart its host child in [`Self::fou`] too,
+  /// use [`Self::with_seed`].
   pub fn seed(&self) -> &S {
     &self.seed
   }

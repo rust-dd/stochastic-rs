@@ -65,7 +65,7 @@ impl SmileSlice {
     self.tau
   }
 
-  /// Replace the log-moneyness coordinates. Panics if the quote count changes.
+  /// Supply ascending log-moneyness coordinates. Panics if the quote count changes.
   #[must_use]
   pub fn with_log_moneyness(self, log_moneyness: Vec<f64>) -> Self {
     Self::new(log_moneyness, self.implied_vols, self.forward, self.tau)
