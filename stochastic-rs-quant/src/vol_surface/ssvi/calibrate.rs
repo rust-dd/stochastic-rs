@@ -10,10 +10,11 @@ use crate::calibration::Calibrated;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
 use crate::calibration::least_squares::minimize;
+use crate::calibration::quote::check_finite_start;
 use crate::traits::RealExt;
 
 /// Fit SSVI in total variance by Levenberg–Marquardt. Projection stops the fit at a bound.
-/// Returns [`QuantError::DimensionMismatch`] if a slice has unequal strike and variance counts.
+/// Reject unequal counts within a slice and non-finite starting parameters before fitting.
 pub fn calibrate_ssvi<T: RealExt>(
   slices: &[SsviSlice<T>],
   initial: Option<SsviParams<T>>,
@@ -26,6 +27,13 @@ pub fn calibrate_ssvi<T: RealExt>(
         got: slice.total_variance.len(),
       });
     }
+  }
+  if let Some(start) = initial.map(SsviParams::as_f64) {
+    check_finite_start(&[
+      ("rho", start.rho),
+      ("eta", start.eta),
+      ("gamma", start.gamma),
+    ])?;
   }
   Ok(fit_paired_slices(slices, initial))
 }
@@ -134,6 +142,10 @@ impl LeastSquaresProblem for SsviLmProblem {
   fn residuals(&mut self) -> Option<Array1<f64>> {
     let p = SsviParams::<f64>::from_dvector(self.params.view());
     let n: usize = self.slices.iter().map(|s| s.log_moneyness.len()).sum();
+    // At γ = −∞ the power law can give φ = 0 and a spurious exact fit to a flat slice.
+    if !p.parameters_are_finite() {
+      return Some(Array1::from_elem(n, f64::NAN));
+    }
     let mut r = Array1::zeros(n);
     let mut idx = 0;
     for slice in &self.slices {

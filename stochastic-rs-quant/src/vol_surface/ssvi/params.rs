@@ -106,16 +106,35 @@ impl<T: RealExt> SsviParams<T> {
     w / theta + half * theta * phi_p * k * (self.rho + u / r)
   }
 
+  pub(super) fn parameters_are_finite(&self) -> bool {
+    self.rho.is_finite() && self.eta.is_finite() && self.gamma.is_finite()
+  }
+
+  pub(crate) fn has_valid_parameters(&self) -> bool {
+    self.parameters_are_finite()
+      && self.rho.abs() < T::one()
+      && self.eta > T::zero()
+      && (T::zero()..=T::one()).contains(&self.gamma)
+  }
+
   /// Gatheral & Jacquier's (2012) sufficient no-butterfly condition `η(1 + |ρ|) ≤ 2`, Theorem 4.1.
   pub fn satisfies_no_butterfly_condition(&self) -> bool {
     let two = T::from_f64_fast(2.0);
     let one = T::one();
-    self.eta * (one + self.rho.abs()) <= two
+    self.has_valid_parameters() && self.eta * (one + self.rho.abs()) <= two
   }
 
-  /// Projects onto the butterfly bound `η(1 + |ρ|) ≤ 2` (2012, Thm 4.1), not calendar-freedom
-  /// (2014, Thm 4.2), which needs the `θ_t` schedule: see [`Self::project_with_theta_range`].
+  /// Project finite inputs onto the butterfly bound `η(1 + |ρ|) ≤ 2` (2012, Thm 4.1).
+  /// If any coordinate is non-finite, replace only the non-finite coordinates with NaN.
   pub fn project(&mut self) {
+    if !self.parameters_are_finite() {
+      for value in [&mut self.rho, &mut self.eta, &mut self.gamma] {
+        if !value.is_finite() {
+          *value = T::nan();
+        }
+      }
+      return;
+    }
     let zero = T::zero();
     let one = T::one();
     let two = T::from_f64_fast(2.0);
@@ -139,7 +158,7 @@ impl<T: RealExt> SsviParams<T> {
   /// so `∂_θ w ≥ 0` for every `k`; `theta_max` is the surface's largest θ, or a bound on it.
   pub fn project_with_theta_range(&mut self, theta_max: T) {
     self.project();
-    if theta_max <= T::zero() || !theta_max.is_finite() {
+    if !self.parameters_are_finite() || theta_max <= T::zero() || !theta_max.is_finite() {
       return;
     }
     let one = T::one();

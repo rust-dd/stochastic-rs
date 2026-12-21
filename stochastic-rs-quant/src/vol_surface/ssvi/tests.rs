@@ -1,4 +1,5 @@
 use super::calibrate::calibrate_ssvi;
+use super::calibrate::fit_paired_slices;
 use super::params::SsviParams;
 use super::params::SsviSlice;
 use super::surface::SsviSurface;
@@ -187,4 +188,94 @@ fn ssvi_empty_slices_have_no_residuals() {
   let fit = calibrate_ssvi(&[empty, five_strikes(5)], None).unwrap();
   assert!(fit.converged, "{fit:?}");
   assert_eq!(fit.rmse(), 0.0);
+}
+
+fn non_finite_starts() -> impl Iterator<Item = (usize, SsviParams<f64>)> {
+  [f64::NAN, f64::INFINITY, f64::NEG_INFINITY]
+    .into_iter()
+    .flat_map(|bad| {
+      (0..3).map(move |axis| {
+        let mut values = [-0.2, 0.8, 0.4];
+        values[axis] = bad;
+        (axis, SsviParams::new(values[0], values[1], values[2]))
+      })
+    })
+}
+
+#[test]
+fn neither_ssvi_projection_repairs_a_non_finite_coordinate() {
+  for (axis, start) in non_finite_starts() {
+    let mut plain = start;
+    plain.project();
+    let mut ranged = start;
+    ranged.project_with_theta_range(0.01);
+    for p in [plain, ranged] {
+      assert!(
+        !p.has_valid_parameters() && !p.satisfies_no_butterfly_condition(),
+        "{p:?}"
+      );
+      for (i, value) in [p.rho, p.eta, p.gamma].into_iter().enumerate() {
+        if i == axis {
+          assert!(value.is_nan(), "{start:?} became {p:?}");
+        } else {
+          assert_eq!(value, [start.rho, start.eta, start.gamma][i]);
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn ssvi_projects_finite_coordinates_onto_the_same_bounds() {
+  let mut lower = SsviParams::new(-2.0, -0.5, -0.1);
+  lower.project();
+  assert_eq!((lower.rho, lower.eta, lower.gamma), (-0.9999, 1e-8, 0.0));
+  let mut upper = SsviParams::new(2.0, 3.0, 1.1);
+  upper.project();
+  assert_eq!(
+    (upper.rho, upper.eta, upper.gamma),
+    (0.9999, 2.0 / 1.9999, 1.0)
+  );
+  let mut ranged = SsviParams::new(-0.25, 3.0, 1.0);
+  ranged.project_with_theta_range(0.125);
+  assert_eq!((ranged.rho, ranged.eta, ranged.gamma), (-0.25, 0.4, 1.0));
+  assert!(
+    lower.has_valid_parameters() && upper.has_valid_parameters() && ranged.has_valid_parameters()
+  );
+}
+
+#[test]
+fn ssvi_checks_the_parameter_domain_before_the_butterfly_bound() {
+  for (rho, eta, gamma) in [
+    (-1.0, 0.5, 0.5),
+    (1.0, 0.5, 0.5),
+    (0.0, 0.0, 0.5),
+    (0.0, 0.5, -0.1),
+    (0.0, 0.5, 1.1),
+  ] {
+    let p = SsviParams::new(rho, eta, gamma);
+    assert!(
+      !p.has_valid_parameters() && !p.satisfies_no_butterfly_condition(),
+      "{p:?}"
+    );
+  }
+}
+
+#[test]
+fn a_non_finite_start_cannot_fit_a_flat_ssvi_slice() {
+  let slices = [SsviSlice::new(vec![-0.2, 0.0, 0.2], vec![0.04; 3], 0.04)];
+  for (axis, start) in non_finite_starts() {
+    let name = ["rho", "eta", "gamma"][axis];
+    let error = calibrate_ssvi(&slices, Some(start)).unwrap_err();
+    assert!(
+      matches!(&error, QuantError::InvalidInput { what: "start", reason } if reason.starts_with(name)),
+      "{error}"
+    );
+    let fit = fit_paired_slices(&slices, Some(start));
+    assert!(
+      !fit.converged && fit.rmse().is_nan(),
+      "{start:?} became {fit:?}"
+    );
+    assert!([fit.params.rho, fit.params.eta, fit.params.gamma][axis].is_nan());
+  }
 }
