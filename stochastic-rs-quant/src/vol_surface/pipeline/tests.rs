@@ -470,3 +470,43 @@ fn an_empty_smile_does_not_supply_zero_variance_to_the_calendar_check() {
     assert_eq!(result.is_arbitrage_free(), None);
   }
 }
+
+#[test]
+fn supplied_invalid_vols_cannot_be_squared_into_a_clean_smile() {
+  let (strikes, maturities, forwards, prices) = make_test_prices();
+  let grid = build_surface(
+    strikes,
+    maturities,
+    forwards,
+    prices.view(),
+    OptionType::Call,
+  )
+  .iv_surface;
+  for bad in [-0.2, 0.0, f64::INFINITY, f64::NEG_INFINITY, f64::MAX] {
+    let mut ivs = grid.ivs().clone();
+    ivs[[0, 0]] = bad;
+    let result = build_surface_from_iv(&grid.clone().with_ivs(ivs));
+    let (free, g) = result.butterfly_checks[0];
+    assert!(!free && g.is_nan());
+    assert_eq!(result.is_arbitrage_free(), Some(false));
+  }
+  let negative = grid.clone().with_ivs(grid.ivs().mapv(|iv| -iv));
+  assert!(negative.smile_slice(0).log_moneyness().is_empty());
+  assert_eq!(
+    build_surface_from_iv(&negative).is_arbitrage_free(),
+    Some(false)
+  );
+}
+
+#[test]
+fn an_empty_smile_cannot_hide_an_invalid_maturity() {
+  let surface = ImpliedVolSurface::from_iv_grid(
+    vec![100.0],
+    vec![f64::NAN],
+    vec![100.0],
+    Array2::from_elem((1, 1), f64::NAN),
+  );
+  let result = build_surface_from_iv(&surface);
+  assert!(!result.calendar_spread_free);
+  assert_eq!(result.is_arbitrage_free(), Some(false));
+}

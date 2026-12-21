@@ -144,6 +144,16 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
   let mut calendar_ks: Vec<f64> = Vec::new();
   let butterfly_checks: Vec<(bool, f64)> = (0..nt)
     .map(|j| {
+      // NaN marks a missing quote. A supplied vol must have a usable total variance.
+      let ivs = iv_surface.ivs().row(j);
+      let variances = iv_surface.total_variance().row(j);
+      if ivs
+        .iter()
+        .zip(variances)
+        .any(|(&iv, &w)| !iv.is_nan() && (!w.is_finite() || w <= 0.0))
+      {
+        return (false, f64::NAN);
+      }
       let slice = iv_surface.smile_slice(j);
       let ks = slice.log_moneyness();
       calendar_ks.extend_from_slice(ks);
@@ -157,7 +167,9 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
 
   // An empty smile has a placeholder ATM variance of zero. Compare only observed slices,
   // including the pair on either side of a gap.
-  let calendar_spread_free = if butterfly_checks.iter().any(|&(_, g)| g == f64::INFINITY) {
+  let calendar_spread_free = if !super::arbitrage::valid_maturities(iv_surface.maturities()) {
+    false
+  } else if butterfly_checks.iter().any(|&(_, g)| g == f64::INFINITY) {
     let (thetas, maturities) = butterfly_checks
       .iter()
       .enumerate()
