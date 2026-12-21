@@ -25,6 +25,7 @@ mod process_clone_seed_semantics;
 mod reproducibility_all_processes;
 mod reproducibility_bates_jump_fou;
 mod reproducibility_jump_family;
+mod rough_cache;
 mod setter_preconditions_mirror;
 mod sheet_metal_migration;
 mod stream_pins;

@@ -166,18 +166,18 @@ fn grid_changes_use_the_same_lift_as_a_fresh_process() {
       Deterministic::new(27),
     )
   };
-  let mut changed = build(0.1, 25, None, None);
-  changed.hurst = 0.3;
-  changed.n = 129;
-  changed.t = Some(0.5);
-  changed.degree = Some(22);
+  let changed = build(0.1, 25, None, None)
+    .with_hurst(0.3)
+    .with_points(129)
+    .with_horizon(Some(0.5))
+    .with_degree(Some(22));
   let fresh = build(0.3, 129, Some(0.5), Some(22));
   assert_eq!(changed.sample(), fresh.sample());
 }
 
 #[test]
-fn the_device_lift_accepts_stochastic_variance_and_rejects_a_stale_grid() {
-  let mut process = RlHeston::new(
+fn the_device_lift_tracks_stochastic_variance_after_a_grid_change() {
+  let process = RlHeston::new(
     0.1_f32,
     1.0,
     0.04,
@@ -196,8 +196,9 @@ fn the_device_lift_accepts_stochastic_variance_and_rejects_a_stale_grid() {
     process.lift_spec().unwrap().weight.len(),
     process.hybrid.weight.len()
   );
-  process.hurst = 0.2;
-  assert!(process.device_fallback().is_some());
+  let process = process.with_hurst(0.2).with_degree(Some(9));
+  assert!(process.device_ready());
+  assert_eq!(process.lift_spec().unwrap().weight.len(), 9);
 }
 
 #[test]

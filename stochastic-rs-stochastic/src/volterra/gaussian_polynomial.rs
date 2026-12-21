@@ -27,27 +27,20 @@ use crate::volterra::lift::VolterraLift;
 
 /// Volatility as a polynomial of a Gaussian Volterra process.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct GaussianPolynomialVolatility<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// Kernel $K$ of the driving Gaussian Volterra process.
-  pub kernel: K,
-  /// Polynomial coefficients $c_0,\dots,c_d$ in ascending order, so
-  /// `coefficients[k]` multiplies $X^k$.
-  pub coefficients: Array1<T>,
-  /// Number of points sampled along the path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  kernel: K,
+  coefficients: Array1<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   /// The Markov lift of `kernel` at the grid spacing, which the host steps and a device replays
-  /// node by node. The grid setters rebuild it; a direct write to `n` or `t` leaves it stale.
-  pub(crate) lift: VolterraLift<T, K>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  /// node by node. Changing the grid or kernel rebuilds it.
+  lift: VolterraLift<T, K>,
+  backend: B,
 }
 
 impl<T: FloatExt, K, S: SeedExt> GaussianPolynomialVolatility<T, K, S>
@@ -97,6 +90,32 @@ impl<T: FloatExt, K, S: SeedExt, B> GaussianPolynomialVolatility<T, K, S, B>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// Kernel $K$ of the driving Gaussian Volterra process.
+    kernel: &K,
+
+    /// Polynomial coefficients $c_0,\dots,c_d$ in ascending order, so
+    /// `coefficients[k]` multiplies $X^k$.
+    coefficients: &Array1<T>,
+
+    /// Number of points sampled along the path.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  /// Rebuilds the lift for this kernel at the existing grid spacing.
+  #[must_use]
+  pub fn with_kernel(mut self, kernel: K) -> Self {
+    self.lift = VolterraLift::new(kernel.clone(), grid_spacing(self.n, self.t));
+    self.kernel = kernel;
+    self
+  }
+
   fn check_coefficients(coefficients: &Array1<T>) {
     assert_entries(
       "coefficients",

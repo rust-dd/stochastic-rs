@@ -23,29 +23,19 @@ use crate::traits::ProcessExt;
 
 /// Fractional Ornstein–Uhlenbeck driven by RL-fBM noise.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RlFou<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent of the driving fBM.
-  pub hurst: T,
-  /// Mean-reversion speed $\kappa$.
-  pub kappa: T,
-  /// Long-run mean $\mu$.
-  pub mu: T,
-  /// Diffusion scale $\nu$.
-  pub nu: T,
-  /// Number of simulation points.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Quadrature degree passed through to the underlying [`RlFbm`].
-  pub degree: Option<usize>,
-  /// Seed strategy.
-  pub seed: S,
+  hurst: T,
+  kappa: T,
+  mu: T,
+  nu: T,
+  n: usize,
+  x0: Option<T>,
+  t: Option<T>,
+  degree: Option<usize>,
+  seed: S,
   fbm: RlFbm<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> RlFou<T, S> {
@@ -63,31 +53,13 @@ impl<T: FloatExt, S: SeedExt> RlFou<T, S> {
     degree: Option<usize>,
     seed: S,
   ) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      kappa.is_finite(),
-      "kappa must satisfy `kappa.is_finite()`, got kappa = {kappa:?}"
-    );
-    assert!(
-      mu.is_finite(),
-      "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
-    );
-    assert!(
-      nu.is_finite(),
-      "nu must satisfy `nu.is_finite()`, got nu = {nu:?}"
-    );
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
+    super::check_hurst_finite(hurst);
+    super::check_kappa_finite(kappa);
+    super::check_mu_finite(mu);
+    super::check_nu_finite(nu);
+    Self::check_x0(x0);
+    crate::precondition::check_t(t);
+    crate::precondition::check_n(n);
     Self {
       backend: Cpu,
       hurst,
@@ -101,6 +73,79 @@ impl<T: FloatExt, S: SeedExt> RlFou<T, S> {
       seed,
       fbm: RlFbm::new(hurst, n, t, degree, Unseeded),
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> RlFou<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent of the driving fBM.
+    hurst: T,
+
+    /// Mean-reversion speed $\kappa$.
+    kappa: T,
+
+    /// Long-run mean $\mu$.
+    mu: T,
+
+    /// Diffusion scale $\nu$.
+    nu: T,
+
+    /// Number of simulation points.
+    n: usize,
+
+    /// Initial value; `None` starts at zero.
+    x0: Option<T>,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Quadrature degree passed through to the underlying [`RlFbm`].
+    degree: Option<usize>,
+
+    /// Seed strategy.
+    seed: &S,
+  }
+
+  fn rebuild_lift(&mut self) {
+    self.fbm = RlFbm::new(self.hurst, self.n, self.t, self.degree, Unseeded);
+  }
+
+  rl_grid_setters!();
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_kappa(mut self, kappa: T) -> Self {
+    super::check_kappa_finite(kappa);
+    self.kappa = kappa;
+    self
+  }
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_mu(mut self, mu: T) -> Self {
+    super::check_mu_finite(mu);
+    self.mu = mu;
+    self
+  }
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_nu(mut self, nu: T) -> Self {
+    super::check_nu_finite(nu);
+    self.nu = nu;
+    self
+  }
+
+  fn check_x0(x0: Option<T>) {
+    require!(x0.is_none_or(|v| v.is_finite()), x0);
+  }
+
+  /// Panics unless a supplied value is finite.
+  #[must_use]
+  pub fn with_x0(mut self, x0: Option<T>) -> Self {
+    Self::check_x0(x0);
+    self.x0 = x0;
+    self
   }
 }
 

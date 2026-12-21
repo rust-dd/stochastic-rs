@@ -107,76 +107,24 @@ enum VolterraEngine<T: FloatExt> {
 
 /// Generic Volterra process with configurable kernel.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Volterra<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Kernel specification.
-  pub kernel: VolterraKernelSpec<T>,
-  /// Number of grid points.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed strategy (compile-time: `Unseeded` or `Deterministic`).
-  pub seed: S,
+  kernel: VolterraKernelSpec<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   engine: VolterraEngine<T>,
   /// The Markov lift a device steps in the lift branch, built once here;
   /// `None` in the reference branch, which stays on the host.
   lift: Option<crate::rough::MarkovLift<T>>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Volterra<T, S> {
   /// Builds the kernel's engine once. Panics unless `n >= 2`, a given `t` is positive and finite,
   /// and the kernel's parameter is finite with `0 < h < 1`, `gamma > -0.5` or `beta > 0`.
   pub fn new(kernel: VolterraKernelSpec<T>, n: usize, t: Option<T>, seed: S) -> Self {
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    match kernel {
-      VolterraKernelSpec::FractionalBM { h } => {
-        assert!(
-          h > T::zero() && h < T::one(),
-          "h must satisfy `h > T::zero() && h < T::one()`, got h = {h:?}"
-        )
-      }
-      VolterraKernelSpec::PowerLaw { gamma } => {
-        assert!(
-          gamma.is_finite() && gamma > T::from_f64_fast(-0.5),
-          "gamma must satisfy `gamma.is_finite() && gamma > T::from_f64_fast(-0.5)`, got gamma = {gamma:?}"
-        )
-      }
-      VolterraKernelSpec::Exponential { beta } => {
-        assert!(
-          beta.is_finite() && beta > T::zero(),
-          "beta must satisfy `beta.is_finite() && beta > T::zero()`, got beta = {beta:?}"
-        )
-      }
-    }
-    let engine = match kernel {
-      VolterraKernelSpec::FractionalBM { h } if h < T::from_f64_fast(0.5) => {
-        let degree = RlKernel::<T>::default_degree(n);
-        VolterraEngine::Lift(RlKernel::<T>::new(h, degree))
-      }
-      _ => VolterraEngine::Reference(kernel.prepare()),
-    };
-    let lift = match &engine {
-      VolterraEngine::Lift(rl) if n > 1 => Some(crate::rough::MarkovLift::new(
-        rl.clone(),
-        t.unwrap_or(T::one()) / T::from_usize_(n - 1),
-      )),
-      _ => None,
-    };
-    Self {
-      backend: Cpu,
-      kernel,
-      n,
-      t,
-      seed,
-      engine,
-      lift,
-    }
+    Self::from_parts(kernel, n, t, seed, Cpu)
   }
 }
 
@@ -196,6 +144,92 @@ fn lift_one<T: FloatExt>(_t: T, _x: T) -> T {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Volterra<T, S, B> {
+  parameter_getters! {
+    /// Kernel specification.
+    kernel: VolterraKernelSpec<T>,
+
+    /// Number of grid points.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Seed strategy (compile-time: `Unseeded` or `Deterministic`).
+    seed: &S,
+  }
+
+  fn check_kernel(kernel: VolterraKernelSpec<T>) {
+    match kernel {
+      VolterraKernelSpec::FractionalBM { h } => require!(h > T::zero() && h < T::one(), h),
+      VolterraKernelSpec::PowerLaw { gamma } => {
+        require!(gamma.is_finite() && gamma > T::from_f64_fast(-0.5), gamma)
+      }
+      VolterraKernelSpec::Exponential { beta } => {
+        require!(beta.is_finite() && beta > T::zero(), beta)
+      }
+    }
+  }
+
+  fn from_parts(
+    kernel: VolterraKernelSpec<T>,
+    n: usize,
+    t: Option<T>,
+    seed: S,
+    backend: B,
+  ) -> Self {
+    crate::precondition::check_n(n);
+    crate::precondition::check_t(t);
+    Self::check_kernel(kernel);
+    let engine = match kernel {
+      VolterraKernelSpec::FractionalBM { h } if h < T::from_f64_fast(0.5) => {
+        let degree = RlKernel::<T>::default_degree(n);
+        VolterraEngine::Lift(RlKernel::<T>::new(h, degree))
+      }
+      _ => VolterraEngine::Reference(kernel.prepare()),
+    };
+    let lift = match &engine {
+      VolterraEngine::Lift(rl) if n > 1 => Some(crate::rough::MarkovLift::new(
+        rl.clone(),
+        t.unwrap_or(T::one()) / T::from_usize_(n - 1),
+      )),
+      _ => None,
+    };
+    Self {
+      backend,
+      kernel,
+      n,
+      t,
+      seed,
+      engine,
+      lift,
+    }
+  }
+
+  /// Selects the engine for the new kernel. Panics on the same invalid inputs as `new`.
+  #[must_use]
+  pub fn with_kernel(self, kernel: VolterraKernelSpec<T>) -> Self {
+    Self::from_parts(kernel, self.n, self.t, self.seed, self.backend)
+  }
+
+  /// Recomputes the active grid and quadrature. Panics unless `n >= 2`.
+  #[must_use]
+  pub fn with_points(self, n: usize) -> Self {
+    Self::from_parts(self.kernel, n, self.t, self.seed, self.backend)
+  }
+
+  /// Recomputes the grid spacing. Panics if a supplied horizon is nonpositive or non-finite.
+  #[must_use]
+  pub fn with_horizon(self, t: Option<T>) -> Self {
+    Self::from_parts(self.kernel, self.n, t, self.seed, self.backend)
+  }
+
+  /// Replaces the stream without rebuilding the kernel.
+  #[must_use]
+  pub fn with_seed(mut self, seed: S) -> Self {
+    self.seed = seed;
+    self
+  }
+
   /// The grid spacing, the horizon itself for a single point.
   fn dt(&self) -> T {
     let t = self.t.unwrap_or(T::one());

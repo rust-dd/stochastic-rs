@@ -231,7 +231,7 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
     },
     SystemProbe {
       spec: rough.euler_spec(),
-      x0: [rough.s0, rough.v0],
+      x0: [rough.s0(), rough.v0()],
       lift: Some(ProbeLift {
         decay: lift.decay.to_vec(),
         weight: lift.weight.to_vec(),

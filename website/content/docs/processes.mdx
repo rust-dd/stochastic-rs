@@ -105,6 +105,8 @@ spot, variance = model.sample_par(32)
 
 Both arrays have shape `(32, 253)`. The second contains the raw variance, which can go negative in a discrete step. The drift of the factors uses this raw value. The log-price step and the square roots use its positive part.
 
+In Rust, read the number of grid points with `model.n()` and the optional horizon with `model.t()`. Use `let model = model.with_points(505).with_horizon(Some(2.0))` to change both. The setters update the factor weights and preserve the position in the random stream.
+
 See [Abi Jaber, *Lifting the Heston model*, Appendix C](https://arxiv.org/abs/1810.04868) for the time-stepping scheme.
 
 ### Heston stochastic-local volatility
@@ -456,6 +458,8 @@ Solved by Markovian lift at `O(n N')` rather than the naive `O(n^2)` convolution
 | `Volterra` | The Gaussian process `∫ K(t,s) dW_s` under an fBM, power-law or exponential kernel, by Markov lift for an fBM with `H < 1/2` and by the direct convolution otherwise |
 
 Kernels implementing `VolterraKernel`: `RlKernel` (Riemann–Liouville), `ExponentialKernel` (exact at one mode), `GammaKernel`, `SumOfExponentials`.
+
+In Rust, `ExponentialKernel::with_beta` updates the decay rate. For `GammaKernel`, use `with_hurst`, `with_lambda` or `with_degree` to rebuild the nodes and weights. Pass the new kernel to `process.with_kernel(kernel)` to refresh the solver’s tables. To change the step size on a `VolterraLift`, use `lift.with_dt(dt)`.
 
 A weakly singular kernel makes $X$ neither Markov nor a semimartingale, so every step of the direct convolution needs the whole path. Writing $K(t) \approx \sum_{l=1}^{N'} w_l e^{-x_l t}$ turns the equation into $N' \ll n$ coupled Ornstein–Uhlenbeck-like factors, each updated from its own previous value. A `VolterraKernel` supplies the nodes and weights and two closed forms the sum cannot give for the current step, which has no history yet: $K(\delta t)$ and $\int_0^{\delta t} K(u)\,du$. `VolterraLift` is the stepper, `VolterraSde` the process built on it, and `rough::MarkovLift` the same lift for `RlKernel` and coefficients of the state alone. `volterra::reference::reference_path` is the direct $O(n^2)$ discretisation with the exact kernel: the cross-implementation oracle of the lift, and the sampler `Volterra` uses for a kernel the lift cannot represent, such as an fBM kernel with $H \ge 1/2$.
 

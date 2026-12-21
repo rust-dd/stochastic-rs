@@ -141,6 +141,10 @@ fn rl_black_scholes_agrees_with_the_cpu_law() {
 }
 
 fn rough_heston(nu: f32) -> RlHeston<f32, Deterministic> {
+  rough_heston_grid(nu, N)
+}
+
+fn rough_heston_grid(nu: f32, n: usize) -> RlHeston<f32, Deterministic> {
   RlHeston::new(
     0.3,
     100.0,
@@ -150,7 +154,7 @@ fn rough_heston(nu: f32) -> RlHeston<f32, Deterministic> {
     nu,
     -0.6,
     0.03,
-    N,
+    n,
     Some(1.0),
     None,
     Deterministic::new(43),
@@ -295,11 +299,7 @@ where
 
 #[test]
 fn rl_heston_chunks_keep_the_global_path_and_seed() {
-  let build = |seed| {
-    let mut p = rough_heston(0.3);
-    p.seed = Deterministic::new(seed);
-    p
-  };
+  let build = |seed| rough_heston(0.3).with_seed(Deterministic::new(seed));
   let paths = build(13).on::<Device>().try_sample_par(35).unwrap();
   let budget = 7 * 2 * N * size_of::<f32>();
   let chunked = build(13).with_backend(Device::default().with_batch_budget(budget));
@@ -310,32 +310,29 @@ fn rl_heston_chunks_keep_the_global_path_and_seed() {
 }
 
 #[test]
-fn direct_rough_heston_calls_check_the_cached_grid_before_drawing() {
+fn direct_rough_heston_calls_use_the_rebuilt_grid_without_drawing_extra_seeds() {
   for nu in [0.0, 0.3] {
-    let mut host = rough_heston(nu);
-    let mut device = rough_heston(nu).on::<Device>();
-    host.n += 1;
-    device.n += 1;
-    assert!(device.device_fallback().is_some());
-    let backend = &device.backend;
-    assert_eq!(backend.try_system_sample(&device).unwrap(), host.sample());
+    let fresh = rough_heston_grid(nu, N + 1).on::<Device>();
+    let device = rough_heston(nu).on::<Device>().with_points(N + 1);
+    assert!(device.device_ready());
+    let backend = device.backend();
+    assert_eq!(backend.try_system_sample(&device).unwrap(), fresh.sample());
     assert_eq!(
       backend.try_system_paths(&device, 67).unwrap(),
-      host.sample_par(67)
+      fresh.sample_par(67)
     );
     assert_eq!(
       backend
-        .try_system_paths_map(&device, 67, |[s, _]| s[N - 1])
+        .try_system_paths_map(&device, 67, |[s, _]| s[N])
         .unwrap(),
-      host.sample_map(67, |[s, _]| s[N - 1])
+      fresh.sample_map(67, |[s, _]| s[N])
     );
   }
 }
 
 #[test]
 fn deterministic_rough_heston_variance_stays_on_device() {
-  let mut host = rough_heston(0.0);
-  host.theta = 0.08;
+  let host = rough_heston(0.0).with_theta(0.08);
   let device = host.clone().on::<Device>();
   assert!(device.device_ready());
   let [_, expected] = host.sample();

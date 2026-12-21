@@ -23,21 +23,15 @@ use crate::traits::ProcessExt;
 
 /// Riemann–Liouville fractional Brownian motion, Hurst $H \in (0, 1/2)$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RlFbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent.
-  pub hurst: T,
-  /// Number of points sampled along the RL-fBM path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Quadrature degree $N\'$ (defaults to [`RlKernel::default_degree`] of `n`).
-  pub degree: Option<usize>,
-  /// Seed strategy.
-  pub seed: S,
+  hurst: T,
+  n: usize,
+  t: Option<T>,
+  degree: Option<usize>,
+  seed: S,
   markov: MarkovLift<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 fn build_markov<T: FloatExt>(
@@ -46,6 +40,9 @@ fn build_markov<T: FloatExt>(
   t: Option<T>,
   degree: Option<usize>,
 ) -> MarkovLift<T> {
+  super::check_hurst_finite(hurst);
+  crate::precondition::check_t(t);
+  crate::precondition::check_n(n);
   let dt = t.unwrap_or(T::one()) / T::from_usize_(n - 1);
   let deg = degree.unwrap_or_else(|| RlKernel::<T>::default_degree(n));
   let kernel = RlKernel::<T>::new(hurst, deg);
@@ -57,15 +54,6 @@ impl<T: FloatExt, S: SeedExt> RlFbm<T, S> {
   /// `0 < hurst < 0.5`, `n >= 2`, a given `t` is positive and finite, a given `1 <= degree <= 175`.
   #[must_use]
   pub fn new(hurst: T, n: usize, t: Option<T>, degree: Option<usize>, seed: S) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
     let markov = build_markov(hurst, n, t, degree);
     Self {
       backend: Cpu,
@@ -83,6 +71,31 @@ impl<T: FloatExt, S: SeedExt> RlFbm<T, S> {
   pub(crate) fn markov(&self) -> &MarkovLift<T> {
     &self.markov
   }
+}
+
+impl<T: FloatExt, S: SeedExt, B> RlFbm<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent.
+    hurst: T,
+
+    /// Number of points sampled along the RL-fBM path.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Quadrature degree $N\'$ (defaults to [`RlKernel::default_degree`] of `n`).
+    degree: Option<usize>,
+
+    /// Seed strategy.
+    seed: &S,
+  }
+
+  fn rebuild_lift(&mut self) {
+    self.markov = build_markov(self.hurst, self.n, self.t, self.degree);
+  }
+
+  rl_grid_setters!();
 }
 
 /// The Euler engine's view: the lift ships as node constants and boundary terms, and the device

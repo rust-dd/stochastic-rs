@@ -31,32 +31,23 @@ use crate::volterra::lift::VolterraLift;
 
 /// Volterra square-root process with a nonnegativity-preserving scheme.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VolterraSquareRoot<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// Kernel $K$ — the Riemann–Liouville kernel gives rough Heston's variance.
-  pub kernel: K,
-  /// Mean-reversion speed $\kappa > 0$.
-  pub kappa: T,
-  /// Long-run level $\theta \ge 0$.
-  pub theta: T,
-  /// Volatility of volatility $\nu > 0$.
-  pub nu: T,
-  /// Number of points sampled along the path.
-  pub n: usize,
-  /// Initial variance $V_0 \ge 0$.
-  pub v0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  kernel: K,
+  kappa: T,
+  theta: T,
+  nu: T,
+  n: usize,
+  v0: T,
+  t: Option<T>,
+  seed: S,
   /// The Markov lift of `kernel` at the grid spacing, which the host steps and a device replays
-  /// node by node. The grid setters rebuild it; a direct write to `n` or `t` leaves it stale.
-  pub(crate) lift: VolterraLift<T, K>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  /// node by node. Changing the grid or kernel rebuilds it.
+  lift: VolterraLift<T, K>,
+  backend: B,
 }
 
 impl<T: FloatExt, K, S: SeedExt> VolterraSquareRoot<T, K, S>
@@ -98,6 +89,40 @@ impl<T: FloatExt, K, S: SeedExt, B> VolterraSquareRoot<T, K, S, B>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// Kernel $K$ — the Riemann–Liouville kernel gives rough Heston's variance.
+    kernel: &K,
+
+    /// Mean-reversion speed $\kappa > 0$.
+    kappa: T,
+
+    /// Long-run level $\theta \ge 0$.
+    theta: T,
+
+    /// Volatility of volatility $\nu > 0$.
+    nu: T,
+
+    /// Number of points sampled along the path.
+    n: usize,
+
+    /// Initial variance $V_0 \ge 0$.
+    v0: T,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  /// Rebuilds the lift for this kernel at the existing grid spacing.
+  #[must_use]
+  pub fn with_kernel(mut self, kernel: K) -> Self {
+    self.lift = VolterraLift::new(kernel.clone(), grid_spacing(self.n, self.t));
+    self.kernel = kernel;
+    self
+  }
+
   fn check_kappa(kappa: T) {
     require!(kappa.is_finite(), kappa);
     require!(kappa > T::zero(), kappa);
