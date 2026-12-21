@@ -17,7 +17,7 @@ fn raw_svi_fits_a_heston_smile() {
   assert!(fit.converged); // the Levenberg–Marquardt stop's verdict, with its `message`
   let svi = fit.params;
   assert!(svi.is_admissible());
-  for (&k, &w) in smile.log_moneyness.iter().zip(&smile.total_variance) {
+  for (&k, &w) in smile.log_moneyness().iter().zip(smile.total_variance()) {
     assert!((svi.total_variance(k) - w).abs() < 1e-5);
   }
 

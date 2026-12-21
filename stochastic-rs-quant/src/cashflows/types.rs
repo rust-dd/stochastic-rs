@@ -247,7 +247,7 @@ impl<T: RealExt> NotionalSchedule<T> {
 }
 
 /// IBOR-style simple forward index.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IborIndex<T: RealExt> {
   /// Human-readable name.
   pub name: String,
@@ -309,7 +309,7 @@ fn simple_forward<T: RealExt>(
 }
 
 /// OIS-style overnight compounded index.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OvernightIndex<T: RealExt> {
   /// Human-readable name.
   pub name: String,
@@ -350,7 +350,7 @@ impl<T: RealExt> RateIndex<T> for OvernightIndex<T> {
 }
 
 /// Built-in floating indices supported by [`crate::cashflows::Leg`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum FloatingIndex<T: RealExt> {
   /// Term rate fixed for the accrual period.

@@ -56,11 +56,13 @@ impl<T: RealExt> FloatingRateBond<T> {
     self
   }
 
-  /// Switch the index and clear fixings observed for the previous one.
+  /// Keep fixings for the same index. Changing the index clears its predecessor’s fixings.
   #[must_use]
   pub fn with_index(mut self, index: FloatingIndex<T>) -> Self {
-    self.leg.set_index(&index);
-    self.index = index;
+    if self.index != index {
+      self.leg.set_index(&index);
+      self.index = index;
+    }
     self
   }
 

@@ -157,6 +157,11 @@ fn a_new_spread_keeps_known_fixings_and_a_new_index_clears_them() {
     .with_spread(0.02);
   let fresh = FloatingRateBond::new(&s, 125.0, index("USD-3M"), 0.02, A365).with_fixings(&fixes);
   assert_same_leg(b.leg(), fresh.leg());
+  let same = b.clone().with_index(b.index().clone());
+  let Cashflow::Floating(coupon) = &same.leg().cashflows()[0] else {
+    panic!()
+  };
+  assert_eq!(coupon.observed_rate, Some(0.039));
   let replaced = b.with_index(index("EUR-3M"));
   let Cashflow::Floating(coupon) = &replaced.leg().cashflows()[0] else {
     panic!()

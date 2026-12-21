@@ -118,10 +118,10 @@ fn cap_minus_floor_equals_forward_swap_intrinsic() {
       continue;
     };
     let tau_payment =
-      DayCountConvention::Actual365Fixed.year_fraction(valuation, coupon.period.payment_date);
+      DayCountConvention::Actual365Fixed.year_fraction(valuation, coupon.period.payment_date());
     let df = curve.discount_factor(tau_payment);
     let forward = val.cap.forward_rates[i];
-    manual += df * notional * coupon.period.accrual_factor * (forward - strike);
+    manual += df * notional * coupon.period.accrual_factor() * (forward - strike);
   }
 
   approx(val.npv, manual, TOL);
