@@ -19,12 +19,7 @@ use stochastic_rs_quant::lattice::HullWhiteTree;
 use stochastic_rs_quant::lattice::HullWhiteTreeModel;
 use stochastic_rs_quant::traits::ShortRatePricer;
 
-const HW: HullWhiteParams = HullWhiteParams {
-  mean_reversion: 0.1,
-  sigma: 0.012,
-  initial_rate: 0.03,
-  theta: 0.05,
-};
+const HW: HullWhiteParams = HullWhiteParams::new(0.1, 0.012, 0.03, 0.05);
 
 /// Each refinement halves the error of a first-order tree.
 fn assert_first_order(errors: &[f64], last: f64) {
@@ -39,12 +34,7 @@ fn assert_first_order(errors: &[f64], last: f64) {
 /// The tree discounts at each step's start, so its bond is `O(Δt)` off: `+7.2e-4` at 20 steps.
 #[test]
 fn the_hull_white_bond_converges_at_first_order_to_vasiceks() {
-  let vasicek = Vasicek {
-    theta: 0.1,
-    mu: 0.05,
-    sigma: 0.012,
-  }
-  .zero_coupon_price(0.03, 5.0);
+  let vasicek = Vasicek::new(0.1, 0.05, 0.012).zero_coupon_price(0.03, 5.0);
   let errors = [20, 40, 80, 160].map(|steps| {
     let tree = HullWhiteTree::new(HullWhiteTreeModel::new(HW), 5.0, steps);
     tree.zero_coupon_bond_price() - vasicek
@@ -65,14 +55,7 @@ fn g2pp_bond(p: &G2ppParams, x0: f64, y0: f64, t: f64) -> f64 {
 
 #[test]
 fn the_g2pp_bond_converges_at_first_order_to_brigo_mercurios() {
-  let params = G2ppParams {
-    mean_reversion_x: 0.1,
-    mean_reversion_y: 0.5,
-    sigma_x: 0.01,
-    sigma_y: 0.005,
-    rho: -0.3,
-    phi: 0.04,
-  };
+  let params = G2ppParams::new(0.1, 0.5, 0.01, 0.005, -0.3, 0.04);
   let closed = g2pp_bond(&params, 0.002, -0.001, 5.0);
   let errors = [20, 40, 80, 160].map(|steps| {
     let tree = G2ppTree::new(G2ppTreeModel::new(0.002, -0.001, params), 5.0, steps);
@@ -118,11 +101,7 @@ fn jamshidian_atm(curve: &DiscountCurve<f64>, a: f64, sigma: f64) -> (f64, f64) 
 /// On Vasicek's own curve Jamshidian prices the constant-`θ` model: `−6.4e-2` at 4 steps a year.
 #[test]
 fn the_hull_white_european_swaption_converges_to_jamshidians() {
-  let vasicek = Vasicek {
-    theta: 0.1,
-    mu: 0.05,
-    sigma: 0.012,
-  };
+  let vasicek = Vasicek::new(0.1, 0.05, 0.012);
   let times = [0.25, 1.0, 1.5, 2.0, 2.5, 3.0];
   let rates = times.map(|t| -vasicek.zero_coupon_price(0.03, t).ln() / t);
   let curve = DiscountCurve::from_zero_rates(

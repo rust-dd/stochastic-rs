@@ -13,6 +13,7 @@ use crate::traits::VanillaEuropeanCall;
 /// Cox–Ross–Rubinstein binomial model for European and American options, on
 /// $u = e^{\sigma\sqrt{\Delta t}}$, $d = 1/u$ and $p = (e^{(r-q)\Delta t} - d)/(u - d)$.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CrrModel<T: RealExt> {
   /// Lognormal volatility $\sigma$.
   pub sigma: T,

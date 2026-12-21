@@ -11,6 +11,7 @@ use crate::traits::ShortRatePricer;
 /// CIR parameters of `dR = θ(μ − R) dt + σ √R dW`; the short rate and the maturity are the query
 /// of [`ShortRatePricer::zero_coupon_price`], so one `Cir` prices a maturity grid.
 #[derive(Default, Debug)]
+#[non_exhaustive]
 pub struct Cir {
   /// Mean-reversion speed (κ in the Brigo SDE).
   pub theta: f64,
@@ -18,6 +19,13 @@ pub struct Cir {
   pub mu: f64,
   /// Volatility σ of the square-root diffusion term `σ√r dW`.
   pub sigma: f64,
+}
+
+impl Cir {
+  /// Mean reversion speed, long-run short rate and square-root volatility, in that order.
+  pub const fn new(theta: f64, mu: f64, sigma: f64) -> Self {
+    Self { theta, mu, sigma }
+  }
 }
 
 impl ShortRatePricer for Cir {

@@ -121,10 +121,8 @@ fn a_swap_and_a_swaption_share_one_direction_and_an_order_side_drives_execution(
 
   let sell = AlmgrenChrissParams::new(Side::Sell, 1.0e6, 1.0, 10, 0.5, 0.0, 0.02, 0.0);
   assert_eq!(sell.side, Side::Sell);
-  let buy = AlmgrenChrissParams {
-    side: Side::Buy,
-    ..sell.clone()
-  };
+  let mut buy = sell.clone();
+  buy.side = Side::Buy;
   assert_eq!(
     optimal_execution(&buy).inventory,
     -optimal_execution(&sell).inventory

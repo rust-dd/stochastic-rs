@@ -76,7 +76,7 @@ impl PyBsmCalibrator {
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       let quotes = quotes_as(slices, parse_option_type(option_type)?);
-      let start = crate::calibration::bsm::BsmParams { sigma: sigma_init };
+      let start = crate::calibration::bsm::BsmParams::new(sigma_init);
       Ok(Self {
         inner: crate::calibration::bsm::BsmCalibrator::new(s, r, q.unwrap_or(0.0), quotes)
           .with_start(start),
@@ -326,13 +326,13 @@ fn caplet_start(
       "forward {forward} and the vol nearest it give no positive starting alpha, got {alpha}"
     )));
   }
-  Ok(crate::calibration::sabr_caplet::SabrCapletParams {
-    sabr: crate::pricing::sabr::SabrParams {
+  Ok(crate::calibration::sabr_caplet::SabrCapletParams::new(
+    crate::pricing::sabr::SabrParams {
       alpha,
       beta,
       rho: -0.2,
       nu: 0.4,
     },
-    shift: 0.0,
-  })
+    0.0,
+  ))
 }

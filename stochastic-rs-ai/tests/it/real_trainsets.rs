@@ -114,8 +114,8 @@ fn heston_set_is_the_fourier_surface_on_inverse_strikes() -> Result<()> {
     for t in 0..grid::MATURITIES.len() {
       for i in 0..n_k {
         let want = f64::from(surfaces[[r, t * n_k + i]]);
-        on_inverse.push((inverse.ivs[[t, n_k - 1 - i]] - want).abs());
-        on_direct.push((direct.ivs[[t, i]] - want).abs());
+        on_inverse.push((inverse.ivs()[[t, n_k - 1 - i]] - want).abs());
+        on_direct.push((direct.ivs()[[t, i]] - want).abs());
       }
     }
   }

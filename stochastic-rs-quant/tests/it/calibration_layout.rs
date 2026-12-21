@@ -108,12 +108,7 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
     direction: SwaptionDirection::Payer,
     weight: None,
   });
-  let start = HullWhiteParams {
-    mean_reversion: 0.05,
-    sigma: 0.01,
-    initial_rate: 0.03,
-    theta: 0.03,
-  };
+  let start = HullWhiteParams::new(0.05, 0.01, 0.03, 0.03);
   let fit = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
     .calibrate(None)
     .unwrap();
@@ -121,11 +116,10 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
   let model = fit.to_short_rate_model();
   assert_eq!(model.initial_rate, 0.03);
   assert_eq!(model.sigma, fit.params.sigma);
+  let mut guess = start;
+  guess.initial_rate = 0.02;
   let other = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
-    .calibrate(Some(HullWhiteParams {
-      initial_rate: 0.02,
-      ..start
-    }))
+    .calibrate(Some(guess))
     .unwrap();
   assert_eq!(
     other.params.initial_rate, 0.02,
@@ -136,12 +130,7 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
     &curve,
     1.0,
     8,
-    BlackKarasinskiParams {
-      mean_reversion: 0.1,
-      sigma: 0.2,
-      initial_rate: 0.03,
-      long_run_rate: 0.03,
-    },
+    BlackKarasinskiParams::new(0.1, 0.2, 0.03, 0.03),
   )
   .with_options(CalibrationOptions::default().with_max_iterations(200))
   .calibrate(None)
@@ -203,15 +192,15 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
     .iter()
     .map(|&k| hagan_implied_vol(k / 1000.0, 0.1, 2.0, &caplet_truth))
     .collect();
-  let start = SabrCapletParams {
-    sabr: SabrParams {
+  let start = SabrCapletParams::new(
+    SabrParams {
       alpha: 0.02,
       beta: 0.5,
       rho: 0.0,
       nu: 0.3,
     },
-    shift: 0.0,
-  };
+    0.0,
+  );
   let caplet = SabrCapletCalibrator::new(
     0.1,
     2.0,
@@ -441,10 +430,10 @@ fn the_levy_and_cgmysv_calibrators_take_quotes_and_params() {
     })
     .collect();
   let fit = LevyCalibrator::new(LevyModelType::MertonJd, 100.0, 0.02, 0.0, quotes.clone())
-    .with_start(LevyParams {
-      values: vec![0.2, 0.3, -0.05, 0.15],
-      model_type: LevyModelType::MertonJd,
-    })
+    .with_start(LevyParams::new(
+      LevyModelType::MertonJd,
+      vec![0.2, 0.3, -0.05, 0.15],
+    ))
     .calibrate(None)
     .unwrap();
   assert!(
@@ -456,10 +445,8 @@ fn the_levy_and_cgmysv_calibrators_take_quotes_and_params() {
     - truth.price_call(100.0, 100.0, 0.02, 0.0, 1.0);
   assert!(gap.abs() < 5e-2, "{gap}");
   let wrong = std::panic::catch_unwind(|| {
-    LevyCalibrator::new(LevyModelType::Kou, 100.0, 0.02, 0.0, Vec::new()).with_start(LevyParams {
-      values: vec![0.2],
-      model_type: LevyModelType::Kou,
-    })
+    LevyCalibrator::new(LevyModelType::Kou, 100.0, 0.02, 0.0, Vec::new())
+      .with_start(LevyParams::new(LevyModelType::Kou, vec![0.2]))
   });
   assert!(
     wrong.is_err(),

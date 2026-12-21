@@ -235,12 +235,7 @@ fn the_basket_closed_forms_follow_the_expiry_rule() {
 }
 
 fn rbergomi_params() -> RBergomiParams {
-  RBergomiParams {
-    hurst: 0.12,
-    rho: -0.72,
-    eta: 1.6,
-    xi0: RBergomiXi0::Constant(0.04),
-  }
+  RBergomiParams::new(0.12, -0.72, 1.6, RBergomiXi0::Constant(0.04))
 }
 
 #[test]

@@ -20,6 +20,7 @@ use crate::traits::RealExt;
 
 /// Nelson-Siegel-Svensson parametric yield curve model (6 parameters).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Svensson<T: RealExt> {
   /// Long-term level.
   pub beta0: T,

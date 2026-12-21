@@ -97,10 +97,10 @@ pub fn build_surface_from_model<M: ModelSurface + ?Sized>(
 /// let (s, k, r, tau) = (100.0, 100.0, 0.05, 1.0);
 /// let call = BsmPricer::new(0.2, BsmCoc::Bsm1973).price_call(s, k, r, 0.0, tau);
 /// let quotes = vec![OptionQuote::new(k, tau, call, OptionType::Call)];
-/// let calibrator = BsmCalibrator::new(s, r, 0.0, quotes).with_start(BsmParams { sigma: 0.3 });
+/// let calibrator = BsmCalibrator::new(s, r, 0.0, quotes).with_start(BsmParams::new(0.3));
 /// let result = calibrator.calibrate(None).unwrap();
 /// let surface = build_surface_from_calibration(&result, s, r, 0.0, &[k], &[tau]);
-/// assert_eq!(surface.iv_surface.ivs.dim(), (1, 1));
+/// assert_eq!(surface.iv_surface.ivs().dim(), (1, 1));
 /// ```
 pub fn build_surface_from_calibration<C: ToModel>(
   calibration: &C,
@@ -119,7 +119,7 @@ where
 
 /// Build SVI/SSVI fits and diagnostics from an existing implied vol surface.
 pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult {
-  let nt = iv_surface.maturities.len();
+  let nt = iv_surface.maturities().len();
 
   let svi_fits = iv_surface.fit_svi_slices();
   let ssvi_fit = iv_surface.fit_ssvi(None);
@@ -127,7 +127,7 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
 
   let analytics: Vec<SmileAnalytics<f64>> = svi_fits
     .iter()
-    .zip(iv_surface.maturities.iter())
+    .zip(iv_surface.maturities().iter())
     .map(|(svi, &tau)| super::analytics::svi_analytics(&svi.params, tau))
     .collect();
 

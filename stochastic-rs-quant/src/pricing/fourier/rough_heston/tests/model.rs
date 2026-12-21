@@ -186,7 +186,10 @@ fn the_blankets_price_and_invert_every_selector() {
     }
     let surface = model.vol_surface(100.0, 0.03, 0.01, &[90.0, 100.0, 110.0], &[0.25, 1.0]);
     assert!(
-      surface.ivs.iter().all(|vol| vol.is_finite() && *vol > 0.05),
+      surface
+        .ivs()
+        .iter()
+        .all(|vol| vol.is_finite() && *vol > 0.05),
       "{cf:?}"
     );
     let chf = model.chf(1.0, Complex64::new(3.0, -0.5));

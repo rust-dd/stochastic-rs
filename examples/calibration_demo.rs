@@ -41,7 +41,7 @@ fn bsm_demo() {
     .zip(&market)
     .map(|(&k, &price)| OptionQuote::new(k, tau, price, OptionType::Call))
     .collect();
-  let calibrator = BsmCalibrator::new(s0, r, q, quotes).with_start(BsmParams { sigma: 0.30 });
+  let calibrator = BsmCalibrator::new(s0, r, q, quotes).with_start(BsmParams::new(0.30));
 
   let res = calibrator
     .calibrate(None)

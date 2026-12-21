@@ -163,9 +163,9 @@ fn the_surface_takes_an_option_type() {
     OptionType::Put,
   );
   assert!(
-    surface.ivs.iter().all(|v| *v > 0.1 && *v < 0.4),
+    surface.ivs().iter().all(|v| *v > 0.1 && *v < 0.4),
     "{:?}",
-    surface.ivs
+    surface.ivs()
   );
   let built = build_surface(
     strikes,
@@ -174,7 +174,7 @@ fn the_surface_takes_an_option_type() {
     prices.view(),
     OptionType::Put,
   );
-  assert_eq!(built.iv_surface.ivs, surface.ivs);
+  assert_eq!(built.iv_surface.ivs(), surface.ivs());
 }
 
 #[test]

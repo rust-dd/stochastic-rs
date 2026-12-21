@@ -70,7 +70,7 @@ pub fn cases() -> Vec<Case> {
     });
     cases.push(calibration(
       name,
-      BsmCalibrator::new(100.0, 0.03, 0.0, quotes).with_start(BsmParams { sigma: start }),
+      BsmCalibrator::new(100.0, 0.03, 0.0, quotes).with_start(BsmParams::new(start)),
       1e-8,
     ));
   }

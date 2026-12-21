@@ -18,6 +18,7 @@ use crate::traits::RealExt;
 /// Analytical Merton structural model in `f64`. A query at `tau = 0`, the debt's maturity, is
 /// the payoff, or NaN where none exists; one at a negative or NaN `tau` is NaN.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MertonStructural {
   /// Initial asset value $V_0$.
   pub asset_value: f64,

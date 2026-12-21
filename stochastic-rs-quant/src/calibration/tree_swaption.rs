@@ -83,6 +83,7 @@ fn assert_tree_inputs(notional: f64, steps_per_year: usize) {
 
 /// Black–Karasinski parameters; the two rates shape the tree the fit prices on and stay fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BlackKarasinskiParams {
   /// Mean reversion of the log-rate.
   pub mean_reversion: f64,
@@ -95,6 +96,16 @@ pub struct BlackKarasinskiParams {
 }
 
 impl BlackKarasinskiParams {
+  /// Both fixed rates are in rate units, before the tree takes their logarithms.
+  pub const fn new(mean_reversion: f64, sigma: f64, initial_rate: f64, long_run_rate: f64) -> Self {
+    Self {
+      mean_reversion,
+      sigma,
+      initial_rate,
+      long_run_rate,
+    }
+  }
+
   /// `InvalidInput { what: "start" }` unless every field is finite and both rates positive.
   fn check(&self) -> Result<(), QuantError> {
     let rates = [
@@ -126,6 +137,7 @@ impl ToShortRateModel for Calibrated<BlackKarasinskiParams> {
 
 /// Black–Karasinski `(a, σ)` of `d ln r = a (ln θ − ln r) dt + σ dW` against a swaption grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BlackKarasinskiSwaptionCalibrator<'a> {
   /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
@@ -272,6 +284,7 @@ impl CostFunction for BlackKarasinskiCost {
 
 /// G2++ `(a, b, σ, η, ρ)` and the shift `phi` the fit prices on and keeps fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct G2ppParams {
   /// Reversion speed of the first Gaussian factor.
   pub mean_reversion_x: f64,
@@ -288,6 +301,25 @@ pub struct G2ppParams {
 }
 
 impl G2ppParams {
+  /// The fit varies both reversions, both volatilities and their correlation at fixed `phi`.
+  pub const fn new(
+    mean_reversion_x: f64,
+    mean_reversion_y: f64,
+    sigma_x: f64,
+    sigma_y: f64,
+    rho: f64,
+    phi: f64,
+  ) -> Self {
+    Self {
+      mean_reversion_x,
+      mean_reversion_y,
+      sigma_x,
+      sigma_y,
+      rho,
+      phi,
+    }
+  }
+
   fn fields(&self) -> [(&'static str, f64); 6] {
     [
       ("mean_reversion_x", self.mean_reversion_x),
@@ -310,6 +342,7 @@ impl ToShortRateModel for Calibrated<G2ppParams> {
 
 /// G2++ `(a, b, σ, η, ρ)` against a swaption grid priced by Brigo & Mercurio's exact European.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppSwaptionCalibrator<'a> {
   /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],

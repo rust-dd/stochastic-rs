@@ -135,9 +135,9 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
   /// naming the axis, the index and both values unless each axis is the grid's to 1e-12 relative.
   pub fn from_surface(model: &'m M, surface: &ImpliedVolSurface, spot: f64) -> Result<Self> {
     let market = model.nn().spec().network_order(
-      &surface.strikes,
-      &surface.maturities,
-      surface.ivs.view(),
+      surface.strikes(),
+      surface.maturities(),
+      surface.ivs().view(),
       spot,
     )?;
     Self::new(model, market)
@@ -349,12 +349,7 @@ pub fn heston_params_to_surrogate(p: &HestonParams) -> Vec<f64> {
 /// Quant's [`RBergomiParams`] with a flat ξ₀ from the surrogate's input order `[ξ₀, η, ρ, H]`,
 /// which its training box shows: `[0.01, 0.16]`, `[0.3, 4]`, `[−0.95, −0.1]`, `[0.025, 0.5]`.
 pub fn rbergomi_params_from_surrogate(v: &[f64]) -> RBergomiParams {
-  RBergomiParams {
-    hurst: v[3],
-    rho: v[2],
-    eta: v[1],
-    xi0: RBergomiXi0::Constant(v[0]),
-  }
+  RBergomiParams::new(v[3], v[2], v[1], RBergomiXi0::Constant(v[0]))
 }
 
 /// Quant's [`RBergomiParams`] in the rough Bergomi surrogate's input order; a non-constant

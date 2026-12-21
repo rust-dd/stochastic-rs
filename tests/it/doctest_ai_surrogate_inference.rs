@@ -44,8 +44,11 @@ fn predict_a_heston_surface_on_the_training_grid() {
     .predict_implied_vol_surface(&theta, spot, &forwards)
     .unwrap();
 
-  assert_eq!(surface.ivs.dim(), (MATURITIES.len(), heston::STRIKES.len()));
-  assert!(surface.strikes.windows(2).all(|w| w[0] < w[1]));
+  assert_eq!(
+    surface.ivs().dim(),
+    (MATURITIES.len(), heston::STRIKES.len())
+  );
+  assert!(surface.strikes().windows(2).all(|w| w[0] < w[1]));
   let smile = surface.smile_slice(4);
   assert_eq!(smile.tau, MATURITIES[4]);
   assert_eq!(smile.implied_vols.len(), heston::STRIKES.len());

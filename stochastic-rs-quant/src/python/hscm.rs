@@ -4,31 +4,6 @@ use pyo3::prelude::*;
 use crate::calibration::HscmParams;
 use crate::traits::ModelPricer;
 
-fn hscm_start(guess: [f64; 9]) -> HscmParams {
-  let [
-    kappa_v,
-    theta_v,
-    sigma_v,
-    v0,
-    kappa_r,
-    mu_r,
-    sigma_r,
-    rho0,
-    rho2,
-  ] = guess;
-  HscmParams {
-    kappa_v,
-    theta_v,
-    sigma_v,
-    v0,
-    kappa_r,
-    mu_r,
-    sigma_r,
-    rho0,
-    rho2,
-  }
-}
-
 /// Heston with stochastic correlation, priced by Carr-Madan through `ModelPricer`, from
 /// `(v0, kappa_v, theta_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2)`.
 #[pyclass(name = "HscmModel", from_py_object, unsendable)]
@@ -147,7 +122,7 @@ impl PyHscmCalibrator {
     use crate::traits::Calibrator;
     let fit = self
       .inner
-      .calibrate(initial_guess.map(hscm_start))
+      .calibrate(initial_guess.map(HscmParams::new))
       .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
     let p = &fit.params;
     Ok((
@@ -172,7 +147,7 @@ impl PyHscmCalibrator {
     use crate::traits::ToModel;
     let res = self
       .inner
-      .calibrate(initial_guess.map(hscm_start))
+      .calibrate(initial_guess.map(HscmParams::new))
       .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
     Ok(PyHscmModel {
       inner: res.to_model(),

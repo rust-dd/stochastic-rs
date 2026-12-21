@@ -123,6 +123,7 @@ impl DeltaHedgeSpec {
 
 /// Delta hedge of one option position: `c_delta · contract_size` shares against the premium.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct DeltaHedge {
   /// The hedged option and its thresholds.
   pub spec: DeltaHedgeSpec,

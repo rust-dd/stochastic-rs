@@ -5,6 +5,7 @@ use crate::traits::RealExt;
 
 /// SSVI global parameters: $\\{\rho, \eta, \gamma\\}$.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SsviParams<T: RealExt> {
   /// Correlation ($|\rho| < 1$)
   pub rho: T,

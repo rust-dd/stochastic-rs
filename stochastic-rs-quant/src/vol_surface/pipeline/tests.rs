@@ -361,7 +361,7 @@ fn all_nan_surface_reports_nothing_checkable() {
 
   let finite = result
     .iv_surface
-    .ivs
+    .ivs()
     .iter()
     .filter(|v| v.is_finite())
     .count();

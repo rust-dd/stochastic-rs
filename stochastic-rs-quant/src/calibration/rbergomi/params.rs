@@ -210,6 +210,7 @@ impl RBergomiXi0 {
 
 /// Rough Bergomi kernel, leverage and initial forward variance.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RBergomiParams {
   /// Hurst exponent in $(0,\frac12)$ for rough volatility.
   pub hurst: f64,
@@ -222,6 +223,16 @@ pub struct RBergomiParams {
 }
 
 impl RBergomiParams {
+  /// A start with user-supplied leverage and forward variance, before projection.
+  pub const fn new(hurst: f64, rho: f64, eta: f64, xi0: RBergomiXi0) -> Self {
+    Self {
+      hurst,
+      rho,
+      eta,
+      xi0,
+    }
+  }
+
   /// A start for the projected Adam fit from a fractional-OU fit: the Hurst exponent transfers,
   /// `eta` is `|sigma|`, `xi0` a flat `|mu|` (a long-run variance proxy) and `rho` is `-0.7`.
   pub fn seed_from_fou(fou: stochastic_rs_stats::fou::FouFit) -> Self {

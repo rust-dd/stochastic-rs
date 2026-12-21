@@ -38,19 +38,14 @@ pub(crate) fn black_implied_vol(
 
 /// Implied volatility surface built from market data.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ImpliedVolSurface {
-  /// Strikes (ascending), length N_K
-  pub strikes: Vec<f64>,
-  /// Maturities in years (ascending), length N_T
-  pub maturities: Vec<f64>,
-  /// Forward prices for each maturity, length N_T
-  pub forwards: Vec<f64>,
-  /// Implied volatility grid (N_T, N_K); NaN where inversion failed
-  pub ivs: Array2<f64>,
-  /// Total implied variance grid: $w(k, T) = \sigma^2 T$, shape (N_T, N_K)
-  pub total_variance: Array2<f64>,
-  /// Log-forward moneyness grid: $k = \ln(K / F)$, shape (N_T, N_K)
-  pub log_moneyness: Array2<f64>,
+  strikes: Vec<f64>,
+  maturities: Vec<f64>,
+  forwards: Vec<f64>,
+  ivs: Array2<f64>,
+  total_variance: Array2<f64>,
+  log_moneyness: Array2<f64>,
 }
 
 /// Every grid lookup on the surface assumes both axes ascend strictly.
@@ -121,6 +116,60 @@ impl ImpliedVolSurface {
     }
   }
 
+  /// Ascending strikes, one per grid column.
+  pub fn strikes(&self) -> &[f64] {
+    &self.strikes
+  }
+
+  /// Ascending maturities in years, one per grid row.
+  pub fn maturities(&self) -> &[f64] {
+    &self.maturities
+  }
+
+  /// Forward prices in maturity order.
+  pub fn forwards(&self) -> &[f64] {
+    &self.forwards
+  }
+
+  /// Implied volatilities by maturity and strike, NaN where inversion failed.
+  pub fn ivs(&self) -> &Array2<f64> {
+    &self.ivs
+  }
+
+  /// Total implied variance $w(k, T) = \sigma^2 T$ by maturity and strike.
+  pub fn total_variance(&self) -> &Array2<f64> {
+    &self.total_variance
+  }
+
+  /// Log-forward moneyness $k = \ln(K / F)$ by maturity and strike.
+  pub fn log_moneyness(&self) -> &Array2<f64> {
+    &self.log_moneyness
+  }
+
+  /// Recompute log-moneyness on an ascending strike axis of the same length.
+  #[must_use]
+  pub fn with_strikes(self, strikes: Vec<f64>) -> Self {
+    Self::from_iv_grid(strikes, self.maturities, self.forwards, self.ivs)
+  }
+
+  /// Recompute total variance on an ascending maturity axis of the same length.
+  #[must_use]
+  pub fn with_maturities(self, maturities: Vec<f64>) -> Self {
+    Self::from_iv_grid(self.strikes, maturities, self.forwards, self.ivs)
+  }
+
+  /// Recompute log-moneyness from one forward per maturity.
+  #[must_use]
+  pub fn with_forwards(self, forwards: Vec<f64>) -> Self {
+    Self::from_iv_grid(self.strikes, self.maturities, forwards, self.ivs)
+  }
+
+  /// Recompute total variance on the same grid, leaving invalid vols as NaN in the variance.
+  #[must_use]
+  pub fn with_ivs(self, ivs: Array2<f64>) -> Self {
+    Self::from_iv_grid(self.strikes, self.maturities, self.forwards, ivs)
+  }
+
   /// From `ivs` of shape `(N_T, N_K)`, one forward per maturity; total variance is `NaN` where a
   /// vol is not finite and positive; panics unless both axes ascend strictly and the shapes agree.
   #[must_use]
@@ -185,7 +234,7 @@ impl ImpliedVolSurface {
   /// let surf = ImpliedVolSurface::from_flat_iv_grid(
   ///     strikes, maturities, forwards, &flat,
   /// );
-  /// assert_eq!(surf.ivs.dim(), (2, 3));
+  /// assert_eq!(surf.ivs().dim(), (2, 3));
   /// ```
   #[must_use]
   pub fn from_flat_iv_grid(

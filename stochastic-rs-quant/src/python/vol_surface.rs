@@ -116,17 +116,17 @@ impl PyImpliedVolSurface {
   }
 
   fn strikes(&self) -> Vec<f64> {
-    self.inner.strikes.clone()
+    self.inner.strikes().to_vec()
   }
 
   fn maturities(&self) -> Vec<f64> {
-    self.inner.maturities.clone()
+    self.inner.maturities().to_vec()
   }
 
   /// Returns the IV grid as a flattened `(N_T, N_K)` row-major numpy array.
   fn ivs<'py>(&self, py: Python<'py>) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
     use numpy::IntoPyArray;
-    self.inner.ivs.clone().into_pyarray(py)
+    self.inner.ivs().clone().into_pyarray(py)
   }
 }
 

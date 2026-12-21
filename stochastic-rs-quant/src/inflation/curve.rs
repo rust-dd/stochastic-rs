@@ -37,6 +37,7 @@ pub trait InflationCurve<T: RealExt>: Debug + Send + Sync {
 
 /// Zero-coupon breakeven curve interpolated linearly in the breakeven rate.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ZeroCouponInflationCurve<T: RealExt> {
   /// Sorted maturities (year fractions, strictly positive).
   pub pillars: Array1<T>,
@@ -103,6 +104,7 @@ impl<T: RealExt> InflationCurve<T> for ZeroCouponInflationCurve<T> {
 /// Year-on-year breakeven curve. Stores annualised forward
 /// year-on-year breakeven rates for each interval $\[T_{i-1}, T_i\]$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct YoyInflationCurve<T: RealExt> {
   /// Tenor end points in years, positive and strictly increasing: the intervals are $\[0, t_1\]$,
   /// $\[t_1, t_2\]$, and so on.

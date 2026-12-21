@@ -89,7 +89,7 @@
 //! let cal = SvjCalibrator::new(s0, r, q, quotes).with_start(initial);
 //! let result = cal.calibrate(None).unwrap();
 //! let surface = build_surface_from_calibration(&result, s0, r, q, &strikes, &maturities);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (maturities.len(), strikes.len()));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (maturities.len(), strikes.len()));
 //! ```
 //!
 //! ```
@@ -104,7 +104,7 @@
 //! let result = cal.calibrate(None).unwrap();
 //! let surface = build_surface_from_calibration(&result, 100.0, 0.03, 0.01,
 //!     &[90., 95., 100., 105., 110.], &[0.5]);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (1, 5));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (1, 5));
 //! ```
 //!
 //! ```
@@ -123,7 +123,7 @@
 //!     .unwrap();
 //! let surface = build_surface_from_calibration(&result, 100.0, 0.03, 0.0,
 //!     &[90., 95., 100., 105., 110.], &[0.25, 0.5, 1.0]);
-//! assert!(surface.iv_surface.ivs.iter().any(|v| v.is_finite()));
+//! assert!(surface.iv_surface.ivs().iter().any(|v| v.is_finite()));
 //! ```
 //!
 //! ```
@@ -132,13 +132,12 @@
 //! use stochastic_rs_quant::pricing::RBergomiPricer;
 //! use stochastic_rs_quant::vol_surface::build_surface_from_model;
 //!
-//! let pricer = RBergomiPricer::new(RBergomiParams {
-//!     hurst: 0.1, rho: -0.7, eta: 1.9, xi0: RBergomiXi0::Constant(0.04),
-//! })
-//! .with_paths(2_000)
-//! .with_seed(Deterministic::new(42));
+//! let params = RBergomiParams::new(0.1, -0.7, 1.9, RBergomiXi0::Constant(0.04));
+//! let pricer = RBergomiPricer::new(params)
+//!     .with_paths(2_000)
+//!     .with_seed(Deterministic::new(42));
 //! let surface = build_surface_from_model(&pricer, 100.0, 0.05, 0.0, &[95., 100., 105.], &[0.5]);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (1, 3));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (1, 3));
 //! ```
 //!
 //! ```
@@ -167,7 +166,7 @@
 //! // Use any single slice model for a surface, or stitch via the IV pipeline:
 //! let model = sabr_results[0].to_model();
 //! let surface = build_surface_from_model(&model, s0, r, q, &strikes, &taus);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (taus.len(), strikes.len()));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (taus.len(), strikes.len()));
 //! ```
 //!
 //! ```
@@ -188,7 +187,7 @@
 //! // BSM gives flat vol — useful as a baseline, not a surface model.
 //! let surface = build_surface_from_calibration(&result, s, r, 0.0,
 //!     &[90., 95., 100., 105., 110.], &[1.0]);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (1, 5));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (1, 5));
 //! ```
 //!
 //! ```
@@ -204,7 +203,7 @@
 //!     (forwards[j] - strikes[i] + 10.0_f64).max(0.5_f64) + j as f64
 //! });
 //! let surface = build_surface(strikes, maturities, forwards, prices.view(), OptionType::Call);
-//! assert_eq!(surface.iv_surface.ivs.dim(), (3, 5));
+//! assert_eq!(surface.iv_surface.ivs().dim(), (3, 5));
 //! ```
 //!
 //! Reference: Gatheral & Jacquier (2012), arXiv:1204.0646

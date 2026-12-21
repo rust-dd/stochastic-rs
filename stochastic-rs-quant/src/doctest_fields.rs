@@ -113,7 +113,7 @@ pub struct MtGreeksIsSetThroughNew;
 /// use stochastic_rs_quant::calibration::rbergomi::RBergomiXi0;
 ///
 /// let xi0 = RBergomiXi0::Constant(0.04);
-/// let start = RBergomiParams { hurst: 0.1, rho: -0.7, eta: 2.0, xi0 };
+/// let start = RBergomiParams::new(0.1, -0.7, 2.0, xi0);
 /// let config = RBergomiCalibrationConfig::default();
 /// let mut calibrator = RBergomiCalibrator::new(100.0, 0.01, 0.0, start, Vec::new(), config);
 /// calibrator.config.paths = 0;

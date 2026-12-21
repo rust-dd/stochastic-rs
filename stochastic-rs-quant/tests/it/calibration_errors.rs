@@ -46,7 +46,7 @@ const HESTON_NAN: HestonParams = HestonParams {
 };
 
 fn bsm(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(BsmParams { sigma: NAN });
+  let start = nan_start.then_some(BsmParams::new(NAN));
   BsmCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
@@ -92,10 +92,7 @@ fn double_heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan: bool) -> Result<
     v0: 0.04,
     ..HESTON_NAN
   };
-  let start = nan.then_some(DoubleHestonParams {
-    first,
-    second: HESTON_NAN,
-  });
+  let start = nan.then_some(DoubleHestonParams::new(first, HESTON_NAN));
   DoubleHestonCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
@@ -119,10 +116,10 @@ fn hkde(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(),
 }
 
 fn levy(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(LevyParams {
-    values: vec![0.15, NAN, -0.1, 0.2],
-    model_type: LevyModelType::MertonJd,
-  });
+  let start = nan_start.then_some(LevyParams::new(
+    LevyModelType::MertonJd,
+    vec![0.15, NAN, -0.1, 0.2],
+  ));
   let calibrator = LevyCalibrator::new(LevyModelType::MertonJd, s, R, q, quotes);
   calibrator.calibrate(start).map(drop)
 }
@@ -144,17 +141,9 @@ fn cgmysv(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(
 }
 
 fn hscm(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(HscmParams {
-    kappa_v: 2.0,
-    theta_v: 0.04,
-    sigma_v: 0.3,
-    v0: NAN,
-    kappa_r: 5.0,
-    mu_r: -0.5,
-    sigma_r: 0.2,
-    rho0: -0.7,
-    rho2: 0.3,
-  });
+  let start = nan_start.then_some(HscmParams::new([
+    2.0, 0.04, 0.3, NAN, 5.0, -0.5, 0.2, -0.7, 0.3,
+  ]));
   HscmCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
@@ -390,12 +379,7 @@ fn every_calibrator_reads_back_the_spot_and_rates_its_new_checked() {
       (c.s(), c.r(), c.q())
     },
     {
-      let start = RBergomiParams {
-        hurst: 0.1,
-        rho: -0.7,
-        eta: 1.5,
-        xi0: RBergomiXi0::Constant(0.04),
-      };
+      let start = RBergomiParams::new(0.1, -0.7, 1.5, RBergomiXi0::Constant(0.04));
       let config = RBergomiCalibrationConfig::default();
       let c = RBergomiCalibrator::new(s, r, q, start, Vec::new(), config);
       (c.s(), c.r(), c.q())

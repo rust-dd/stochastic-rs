@@ -73,12 +73,12 @@ fn heston_params() -> HestonParams {
 #[test]
 fn a_lognormal_model_pricer_is_nan_for_a_spot_or_strike_that_is_not_positive() {
   let fd = |style, method| FiniteDifferencePricer::new(0.2, 40, 40, style, method);
-  let rbergomi = RBergomiPricer::new(RBergomiParams {
-    hurst: 0.12,
-    rho: -0.72,
-    eta: 1.6,
-    xi0: RBergomiXi0::Constant(0.04),
-  });
+  let rbergomi = RBergomiPricer::new(RBergomiParams::new(
+    0.12,
+    -0.72,
+    1.6,
+    RBergomiXi0::Constant(0.04),
+  ));
   let rbergomi = rbergomi.with_paths(16).with_seed(Deterministic::new(7));
   let malliavin = GbmMalliavinPricer::new(0.2, 64, 8, 0.5).with_seed(Deterministic::new(3));
   let models: [(&str, &dyn ModelPricer); 18] = [

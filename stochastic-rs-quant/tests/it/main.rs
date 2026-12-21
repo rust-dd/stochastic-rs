@@ -20,6 +20,7 @@ mod helper_axis;
 mod heston_head;
 mod heston_mle_seed;
 mod heston_share_measure;
+mod market_models;
 mod maturity_and_views;
 mod mc_seeds;
 mod parameter_sets;

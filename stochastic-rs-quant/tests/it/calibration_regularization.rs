@@ -138,10 +138,7 @@ fn double_heston_holds_the_second_kappa_at_its_anchor() {
     sigma: 0.2,
     rho: -0.3,
   };
-  let truth = DoubleHestonParams {
-    first: HESTON,
-    second,
-  };
+  let truth = DoubleHestonParams::new(HESTON, second);
   let model = DoubleHestonFourier::new(HESTON, second);
   let fit = DoubleHestonCalibrator::new(S, R, Q, quotes(&model, &STRIKES, 0.5))
     .with_start(truth)
@@ -182,10 +179,10 @@ fn levy_holds_the_jump_intensity_at_its_anchor() {
   };
   let market = quotes(&truth, &STRIKES, 0.5);
   let fit = LevyCalibrator::new(LevyModelType::MertonJd, S, R, Q, market)
-    .with_start(LevyParams {
-      values: vec![0.15, 0.4, -0.1, 0.2],
-      model_type: LevyModelType::MertonJd,
-    })
+    .with_start(LevyParams::new(
+      LevyModelType::MertonJd,
+      vec![0.15, 0.4, -0.1, 0.2],
+    ))
     .with_options(pull(4, 1, 1.5))
     .calibrate(None)
     .unwrap();

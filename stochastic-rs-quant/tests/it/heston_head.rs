@@ -47,7 +47,7 @@ fn the_short_maturity_surface_has_no_negative_price_and_inverts_every_time_value
       let price = pricer.price_call(100.0, k, 0.05, 0.0, tau);
       assert!(price > -1e-8, "k = {k}, tau = {tau}: {price}");
       let time_value = price - (100.0 - k * (-0.05 * tau).exp()).max(0.0);
-      let vol = surface.ivs[[j, i]];
+      let vol = surface.ivs()[[j, i]];
       assert!(
         time_value <= 1e-6 || !vol.is_nan(),
         "k = {k}, tau = {tau}: {price} has no vol"

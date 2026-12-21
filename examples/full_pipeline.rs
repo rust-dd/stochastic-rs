@@ -189,17 +189,16 @@ fn main() {
   println!("  VaR(95%) = {:.4}", var_95);
   println!("  VaR(99%) = {:.4}\n", var_99);
 
-  let exec = AlmgrenChrissParams {
-    side: Side::Sell,
-    total_shares: 50_000.0,
-    horizon: 1.0,
-    n_intervals: 20,
-    volatility: vol_q.value(),
-    gamma: 1e-7,
-    eta: 5e-6,
-    epsilon: 0.0,
-    lambda: 0.5,
-  };
+  let exec = AlmgrenChrissParams::new(
+    Side::Sell,
+    50_000.0,
+    1.0,
+    20,
+    vol_q.value(),
+    1e-7,
+    5e-6,
+    0.5,
+  );
   let liquidity_var_95 = liquidity_adjusted_var(
     ArrayView1::from(&pnl_arr),
     0.95,

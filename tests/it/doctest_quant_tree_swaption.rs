@@ -32,12 +32,7 @@ fn black_karasinski_fits_a_small_swaption_grid() {
   let quotes = [quote(1.0, 2.0, 0.22), quote(2.0, 2.0, 0.20)];
 
   // (a, σ) of the log-rate, repriced on the Black–Karasinski tree at 8 levels per year.
-  let start = BlackKarasinskiParams {
-    mean_reversion: 0.1,
-    sigma: 0.2,
-    initial_rate: 0.03,
-    long_run_rate: 0.03,
-  };
+  let start = BlackKarasinskiParams::new(0.1, 0.2, 0.03, 0.03);
   let fit = BlackKarasinskiSwaptionCalibrator::new(&quotes, &curve, 1.0, 8, start)
     .with_options(CalibrationOptions::default().with_max_iterations(200))
     .calibrate(None)

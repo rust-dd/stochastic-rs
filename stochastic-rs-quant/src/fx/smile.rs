@@ -46,6 +46,7 @@ impl FxMarketQuotes {
 
 /// Vanna–Volga smile from market quotes pinned at three strikes.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct VannaVolgaSmile {
   /// Strike of the put wing at the quoted delta.
   pub k_put: f64,
@@ -62,6 +63,18 @@ pub struct VannaVolgaSmile {
 }
 
 impl VannaVolgaSmile {
+  /// Three observed `(strike, volatility)` pivots without a delta-to-strike conversion.
+  pub const fn from_pivots(put: (f64, f64), atm: (f64, f64), call: (f64, f64)) -> Self {
+    Self {
+      k_put: put.0,
+      k_atm: atm.0,
+      k_call: call.0,
+      vol_put: put.1,
+      vol_atm: atm.1,
+      vol_call: call.1,
+    }
+  }
+
   /// Build the smile by solving for the three pivot strikes from market
   /// quotes and the supplied forward / rate environment.
   pub fn build(quotes: FxMarketQuotes, forward: f64, tau: f64, r_f: f64) -> Self {
@@ -86,14 +99,11 @@ impl VannaVolgaSmile {
       quotes.delta_convention,
     );
 
-    Self {
-      k_put,
-      k_atm,
-      k_call,
-      vol_put: quotes.vol_put_25(),
-      vol_atm: quotes.atm,
-      vol_call: quotes.vol_call_25(),
-    }
+    Self::from_pivots(
+      (k_put, quotes.vol_put_25()),
+      (k_atm, quotes.atm),
+      (k_call, quotes.vol_call_25()),
+    )
   }
 
   /// Implied vol at strike `k` by Lagrange interpolation in log-strike: the market quote at the

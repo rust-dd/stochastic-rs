@@ -22,12 +22,9 @@ impl PyHullWhiteCallableBond {
     steps: usize,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let model = crate::lattice::HullWhiteTreeModel::new(crate::calibration::HullWhiteParams {
-        mean_reversion,
-        sigma,
-        initial_rate,
-        theta,
-      });
+      let model = crate::lattice::HullWhiteTreeModel::new(
+        crate::calibration::HullWhiteParams::new(mean_reversion, sigma, initial_rate, theta),
+      );
       Self {
         tree: crate::lattice::HullWhiteTree::new(model, horizon, steps),
       }
@@ -52,7 +49,7 @@ impl PyHullWhiteCallableBond {
     if let Some(schedule) = puts {
       spec = spec.with_puts(schedule);
     }
-    let priced = crate::lattice::price_callable_bond(&self.tree.tree, &self.tree.model, &spec);
+    let priced = crate::lattice::price_callable_bond(self.tree.tree(), self.tree.model(), &spec);
     (
       priced.price,
       priced.straight_price,

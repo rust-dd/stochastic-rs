@@ -98,12 +98,7 @@ fn hw_calibration_recovers_self_consistent_params() {
     });
   }
 
-  let start = HullWhiteParams {
-    mean_reversion: 0.03,
-    sigma: 0.008,
-    initial_rate: 0.03,
-    theta: 0.03,
-  };
+  let start = HullWhiteParams::new(0.03, 0.008, 0.03, 0.03);
   let fit = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
     .calibrate(None)
     .unwrap()
@@ -172,15 +167,15 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
     .map(|&k| hagan_implied_vol(k, forward, tau, &target))
     .collect();
 
-  let start = SabrCapletParams {
-    sabr: SabrParams {
+  let start = SabrCapletParams::new(
+    SabrParams {
       alpha: 0.03,
       beta: target_beta,
       rho: -0.1,
       nu: 0.3,
     },
-    shift: 0.0,
-  };
+    0.0,
+  );
   let cal = SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start).with_options(
     CalibrationOptions::default()
       .with_max_iterations(800)
@@ -197,15 +192,15 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
 
 fn caplet_start(shift: f64) -> stochastic_rs::quant::calibration::SabrCapletParams {
   use stochastic_rs::quant::pricing::sabr::SabrParams;
-  stochastic_rs::quant::calibration::SabrCapletParams {
-    sabr: SabrParams {
+  stochastic_rs::quant::calibration::SabrCapletParams::new(
+    SabrParams {
       alpha: 0.5,
       beta: 1.0,
       rho: -0.2,
       nu: 0.4,
     },
     shift,
-  }
+  )
 }
 
 /// A negative forward and strikes with no shift configured: `calibrate` answers `Err` naming the
@@ -290,15 +285,15 @@ fn sabr_caplet_calibration_recovers_self_consistent_params_negative_forward() {
     .map(|&k| hagan_implied_vol(k + shift, shifted_forward, tau, &target))
     .collect();
 
-  let start = SabrCapletParams {
-    sabr: SabrParams {
+  let start = SabrCapletParams::new(
+    SabrParams {
       alpha: 0.03,
       beta: target_beta,
       rho: -0.1,
       nu: 0.3,
     },
     shift,
-  };
+  );
   let cal = SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start).with_options(
     CalibrationOptions::default()
       .with_max_iterations(800)

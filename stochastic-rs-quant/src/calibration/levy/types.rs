@@ -35,11 +35,19 @@ pub enum LevyModelType {
 /// Calibrated parameter set for a Lévy model — the parameter vector together
 /// with its [`LevyModelType`] tag (the vector layout depends on the model).
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LevyParams {
   /// Calibrated parameter vector. Layout is model-specific.
   pub values: Vec<f64>,
   /// Lévy model variant the vector belongs to.
   pub model_type: LevyModelType,
+}
+
+impl LevyParams {
+  /// Keep the model-specific parameter order. The calibrator checks the start against its model.
+  pub const fn new(model_type: LevyModelType, values: Vec<f64>) -> Self {
+    Self { model_type, values }
+  }
 }
 
 /// The five Lévy Fourier models behind one enum, so a Lévy fit's

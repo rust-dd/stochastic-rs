@@ -345,10 +345,11 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
     coupon_schedule,
   } = swaption;
   let (direction, strike, notional) = (*direction, *strike, *notional);
-  let n_levels = tree.x_tree.states.len();
+  let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
+  let n_levels = x_tree.states.len();
   assert!(n_levels > 0, "G2++ tree must contain at least one level");
   let terminal = n_levels - 1;
-  let dt = tree.dt;
+  let dt = tree.dt();
 
   let injection_at = |level: usize| -> T {
     for (i, &l) in coupon_schedule.levels.iter().enumerate() {
@@ -360,8 +361,8 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
   };
 
   let zcb = backward_expectation_2d(tree, |level, _| {
-    let x_width = tree.x_tree.states[level].len();
-    let y_width = tree.y_tree.states[level].len();
+    let x_width = x_tree.states[level].len();
+    let y_width = y_tree.states[level].len();
     if level == terminal {
       Array2::from_elem((x_width, y_width), T::one())
     } else {
@@ -383,8 +384,8 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
     direction_sign * (float - fixed)
   };
 
-  let x_width_terminal = tree.x_tree.states[terminal].len();
-  let y_width_terminal = tree.y_tree.states[terminal].len();
+  let x_width_terminal = x_tree.states[terminal].len();
+  let y_width_terminal = y_tree.states[terminal].len();
   let mut option = Array2::zeros((x_width_terminal, y_width_terminal));
   if exercise_schedule.contains(terminal) {
     for ix in 0..x_width_terminal {
@@ -395,20 +396,20 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
   }
 
   for level in (0..terminal).rev() {
-    let x_width = tree.x_tree.states[level].len();
-    let y_width = tree.y_tree.states[level].len();
+    let x_width = x_tree.states[level].len();
+    let y_width = y_tree.states[level].len();
     let mut step = Array2::zeros((x_width, y_width));
     let time = T::from_usize_(level) * dt;
-    let rho = tree.model.correlation();
+    let rho = model.correlation();
     for ix in 0..x_width {
-      let x_branch = tree.x_tree.branches[level][ix];
+      let x_branch = x_tree.branches[level][ix];
       let x_children = [
         x_branch.center_index - 1,
         x_branch.center_index,
         x_branch.center_index + 1,
       ];
       for iy in 0..y_width {
-        let y_branch = tree.y_tree.branches[level][iy];
+        let y_branch = y_tree.branches[level][iy];
         let y_children = [
           y_branch.center_index - 1,
           y_branch.center_index,
@@ -421,11 +422,7 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
             expected += joint[ax][ay] * option[[x_children[ax], y_children[ay]]];
           }
         }
-        let rate = tree.model.short_rate(
-          time,
-          tree.x_tree.states[level][ix],
-          tree.y_tree.states[level][iy],
-        );
+        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
         step[[ix, iy]] = (-rate * dt).exp() * expected;
       }
     }
@@ -449,36 +446,32 @@ fn backward_expectation_2d<T: RealExt>(
   tree: &G2ppTree<T>,
   seed: impl Fn(usize, &G2ppTree<T>) -> Array2<T>,
 ) -> Vec<Array2<T>> {
-  let n_levels = tree.x_tree.states.len();
+  let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
+  let n_levels = x_tree.states.len();
   let terminal = n_levels - 1;
-  let dt = tree.dt;
-  let rho = tree.model.correlation();
+  let dt = tree.dt();
+  let rho = model.correlation();
 
   let mut storage: Vec<Array2<T>> = (0..n_levels)
-    .map(|level| {
-      Array2::zeros((
-        tree.x_tree.states[level].len(),
-        tree.y_tree.states[level].len(),
-      ))
-    })
+    .map(|level| Array2::zeros((x_tree.states[level].len(), y_tree.states[level].len())))
     .collect();
   storage[terminal] = seed(terminal, tree);
 
   let mut values = storage[terminal].clone();
   for level in (0..terminal).rev() {
-    let x_width = tree.x_tree.states[level].len();
-    let y_width = tree.y_tree.states[level].len();
+    let x_width = x_tree.states[level].len();
+    let y_width = y_tree.states[level].len();
     let mut step = Array2::zeros((x_width, y_width));
     let time = T::from_usize_(level) * dt;
     for ix in 0..x_width {
-      let x_branch = tree.x_tree.branches[level][ix];
+      let x_branch = x_tree.branches[level][ix];
       let x_children = [
         x_branch.center_index - 1,
         x_branch.center_index,
         x_branch.center_index + 1,
       ];
       for iy in 0..y_width {
-        let y_branch = tree.y_tree.branches[level][iy];
+        let y_branch = y_tree.branches[level][iy];
         let y_children = [
           y_branch.center_index - 1,
           y_branch.center_index,
@@ -491,11 +484,7 @@ fn backward_expectation_2d<T: RealExt>(
             expected += joint[ax][ay] * values[[x_children[ax], y_children[ay]]];
           }
         }
-        let rate = tree.model.short_rate(
-          time,
-          tree.x_tree.states[level][ix],
-          tree.y_tree.states[level][iy],
-        );
+        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
         step[[ix, iy]] = (-rate * dt).exp() * expected;
       }
     }
@@ -510,43 +499,36 @@ fn backward_expectation_2d_with_injection<T: RealExt>(
   tree: &G2ppTree<T>,
   injection: impl Fn(usize) -> T,
 ) -> Vec<Array2<T>> {
-  let n_levels = tree.x_tree.states.len();
+  let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
+  let n_levels = x_tree.states.len();
   let terminal = n_levels - 1;
-  let dt = tree.dt;
-  let rho = tree.model.correlation();
+  let dt = tree.dt();
+  let rho = model.correlation();
 
   let mut storage: Vec<Array2<T>> = (0..n_levels)
-    .map(|level| {
-      Array2::zeros((
-        tree.x_tree.states[level].len(),
-        tree.y_tree.states[level].len(),
-      ))
-    })
+    .map(|level| Array2::zeros((x_tree.states[level].len(), y_tree.states[level].len())))
     .collect();
   let terminal_inject = injection(terminal);
   let mut values = Array2::from_elem(
-    (
-      tree.x_tree.states[terminal].len(),
-      tree.y_tree.states[terminal].len(),
-    ),
+    (x_tree.states[terminal].len(), y_tree.states[terminal].len()),
     terminal_inject,
   );
   storage[terminal] = values.clone();
 
   for level in (0..terminal).rev() {
-    let x_width = tree.x_tree.states[level].len();
-    let y_width = tree.y_tree.states[level].len();
+    let x_width = x_tree.states[level].len();
+    let y_width = y_tree.states[level].len();
     let mut step = Array2::zeros((x_width, y_width));
     let time = T::from_usize_(level) * dt;
     for ix in 0..x_width {
-      let x_branch = tree.x_tree.branches[level][ix];
+      let x_branch = x_tree.branches[level][ix];
       let x_children = [
         x_branch.center_index - 1,
         x_branch.center_index,
         x_branch.center_index + 1,
       ];
       for iy in 0..y_width {
-        let y_branch = tree.y_tree.branches[level][iy];
+        let y_branch = y_tree.branches[level][iy];
         let y_children = [
           y_branch.center_index - 1,
           y_branch.center_index,
@@ -559,11 +541,7 @@ fn backward_expectation_2d_with_injection<T: RealExt>(
             expected += joint[ax][ay] * values[[x_children[ax], y_children[ay]]];
           }
         }
-        let rate = tree.model.short_rate(
-          time,
-          tree.x_tree.states[level][ix],
-          tree.y_tree.states[level][iy],
-        );
+        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
         step[[ix, iy]] = (-rate * dt).exp() * expected;
       }
     }

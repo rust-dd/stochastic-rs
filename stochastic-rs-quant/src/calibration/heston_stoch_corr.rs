@@ -51,6 +51,7 @@ const NAMES: [&str; 9] = [
 
 /// Calibrated parameter set for the Heston-stochastic-correlation model.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HscmParams {
   /// Reversion speed of the variance factor.
   pub kappa_v: f64,
@@ -73,6 +74,11 @@ pub struct HscmParams {
 }
 
 impl HscmParams {
+  /// Pass `[kappa_v, theta_v, sigma_v, v0, kappa_r, mu_r, sigma_r, rho0, rho2]` in optimizer order.
+  pub const fn new(values: [f64; 9]) -> Self {
+    Self::from_values(&values)
+  }
+
   fn values(&self) -> [f64; 9] {
     [
       self.kappa_v,
@@ -87,7 +93,7 @@ impl HscmParams {
     ]
   }
 
-  fn from_values(x: &[f64]) -> Self {
+  const fn from_values(x: &[f64]) -> Self {
     Self {
       kappa_v: x[0],
       theta_v: x[1],

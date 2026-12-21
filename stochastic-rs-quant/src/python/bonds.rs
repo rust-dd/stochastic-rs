@@ -16,7 +16,7 @@ impl PyVasicekBond {
   #[new]
   fn new(r_t: f64, theta: f64, mu: f64, sigma: f64, tau: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::bonds::vasicek::Vasicek { theta, mu, sigma },
+      inner: crate::bonds::vasicek::Vasicek::new(theta, mu, sigma),
       r_t,
       tau,
     })
@@ -43,7 +43,7 @@ impl PyCirBond {
   #[new]
   fn new(r_t: f64, theta: f64, mu: f64, sigma: f64, tau: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::bonds::cir::Cir { theta, mu, sigma },
+      inner: crate::bonds::cir::Cir::new(theta, mu, sigma),
       r_t,
       tau,
     })
@@ -87,16 +87,15 @@ impl PyHullWhiteBond {
         return Err(PyValueError::new_err("tau must be >= 0"));
       }
       Ok(Self {
-        inner: crate::bonds::hull_white::HullWhite {
+        inner: crate::bonds::hull_white::HullWhite::from_projection(
           alpha,
           sigma,
           t,
           p0_at_t,
           p0_at_maturity,
           f0_at_t,
-          pinned_tau: tau,
-          curve: None,
-        },
+          tau,
+        ),
         r_t,
         tau,
       })

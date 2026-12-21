@@ -230,12 +230,7 @@ fn a_heston_fit_outside_the_domain_is_an_err_naming_the_parameter() {
 /// `RBergomiParams`, both ways.
 #[test]
 fn rbergomi_bridge_round_trips_the_parameter_order() {
-  let params = RBergomiParams {
-    hurst: 0.1,
-    rho: -0.7,
-    eta: 1.9,
-    xi0: RBergomiXi0::Constant(0.04),
-  };
+  let params = RBergomiParams::new(0.1, -0.7, 1.9, RBergomiXi0::Constant(0.04));
   let v = rbergomi_params_to_surrogate(&params);
   assert_eq!(v, vec![0.04, 1.9, -0.7, 0.1]);
   let back = rbergomi_params_from_surrogate(&v);
@@ -316,7 +311,7 @@ fn an_ascending_surface_recovers_theta_and_its_flat_reading_does_not() {
     "{:?}",
     fit.params
   );
-  let flat = surface.ivs.iter().copied().collect::<Vec<f64>>();
+  let flat = surface.ivs().iter().copied().collect::<Vec<f64>>();
   let misread = SurrogateCalibrator::new(&model, flat)
     .unwrap()
     .calibrate(None)
