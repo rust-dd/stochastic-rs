@@ -38,14 +38,14 @@ pub enum MtPayoff<T: FloatExt> {
 }
 
 impl<T: FloatExt> MtPayoff<T> {
-  /// Payoff at the terminal prices `st`; NaN when a price it reads is NaN.
+  /// Returns NaN if a terminal price it reads or a strike is NaN.
   pub fn evaluate(&self, st: &[T]) -> T {
     match self {
       Self::Call { asset, strike } => (st[*asset] - *strike).max_or_nan(T::zero()),
       Self::Put { asset, strike } => (*strike - st[*asset]).max_or_nan(T::zero()),
       Self::DigitalPut2D { strikes } => {
         assert_eq!(st.len(), 2, "DigitalPut2D requires exactly two assets");
-        if st[0].is_nan() || st[1].is_nan() {
+        if st.iter().chain(strikes).any(|x| x.is_nan()) {
           T::nan()
         } else if st[0] >= T::zero()
           && st[0] <= strikes[0]
@@ -137,6 +137,15 @@ mod tests {
       strikes: [100.0, 100.0],
     };
     assert!(digital.evaluate(&[f64::NAN, 50.0]).is_nan());
+    assert!(digital.evaluate(&[50.0, f64::NAN]).is_nan());
+  }
+
+  #[test]
+  fn digital_put_propagates_a_nan_in_either_strike() {
+    for strikes in [[f64::NAN, 100.0], [100.0, f64::NAN]] {
+      let digital = MtPayoff::DigitalPut2D { strikes };
+      assert!(digital.evaluate(&[50.0, 50.0]).is_nan(), "{strikes:?}");
+    }
   }
 
   #[test]

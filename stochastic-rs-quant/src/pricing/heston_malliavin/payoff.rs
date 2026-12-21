@@ -1,6 +1,7 @@
 //! Terminal payoff definitions for the Heston Malliavin estimator.
 
 use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 
 /// A payoff determined only by the terminal underlying price.
 pub trait TerminalPayoff {
@@ -17,7 +18,7 @@ where
   }
 }
 
-/// One signed vanilla option leg.
+/// One signed vanilla option leg. A NaN spot or strike gives a NaN payoff.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct VanillaLeg {
@@ -52,15 +53,11 @@ impl VanillaLeg {
 
 impl TerminalPayoff for VanillaLeg {
   fn value(&self, terminal_spot: f64) -> f64 {
-    let intrinsic = match self.kind {
-      OptionType::Call => (terminal_spot - self.strike).max(0.0),
-      OptionType::Put => (self.strike - terminal_spot).max(0.0),
-    };
-    self.quantity * intrinsic
+    self.quantity * vanilla_payoff(self.kind, terminal_spot, self.strike)
   }
 }
 
-/// A linear portfolio of European call and put legs.
+/// A linear portfolio of European calls and puts. A NaN spot gives NaN even for an empty portfolio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VanillaPortfolio {
   legs: Vec<VanillaLeg>,
@@ -99,6 +96,9 @@ impl VanillaPortfolio {
 
 impl TerminalPayoff for VanillaPortfolio {
   fn value(&self, terminal_spot: f64) -> f64 {
+    if terminal_spot.is_nan() {
+      return f64::NAN;
+    }
     self.legs.iter().map(|leg| leg.value(terminal_spot)).sum()
   }
 }

@@ -113,6 +113,16 @@ def test_slv_particle_overflow_raises_value_error():
         calibrator.calibrate()
 
 
+@pytest.mark.parametrize("count", [4, 6])
+def test_ssvi_requires_one_variance_per_strike_in_every_slice(count):
+    ks = [-0.2, -0.1, 0.0, 0.1, 0.2]
+    params = sr.SsviParams(-0.3, 0.5, 0.5)
+    ws = [params.total_variance(k, 0.04) for k in ks]
+    want = rf"total variances in an SSVI slice: expected 5, got {count}$"
+    with pytest.raises(ValueError, match=want):
+        sr.SsviCalibrator([(ks, (ws + [123.0])[:count], 0.04)])
+
+
 def test_factors_data_error_raises_value_error_with_its_display():
     want = r"observations in a PCA decomposition: needs at least 2, got 1$"
     with pytest.raises(ValueError, match=want):

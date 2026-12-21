@@ -183,7 +183,7 @@ pub fn cases() -> Vec<Case> {
     name: "ssvi",
     max_rmse: 1e-9,
     run: Box::new(move || {
-      let fit = calibrate_ssvi(&slices, None);
+      let fit = calibrate_ssvi(&slices, None).unwrap();
       (Some(fit.converged), fit.rmse())
     }),
   });

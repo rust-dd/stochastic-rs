@@ -2,6 +2,8 @@ use super::calibrate::calibrate_ssvi;
 use super::params::SsviParams;
 use super::params::SsviSlice;
 use super::surface::SsviSurface;
+use crate::QuantError;
+use crate::traits::CalibrationResult;
 
 #[test]
 fn ssvi_evaluation() {
@@ -65,7 +67,7 @@ fn ssvi_calibration_exact() {
     })
     .collect();
 
-  let fit = calibrate_ssvi(&slices, None);
+  let fit = calibrate_ssvi(&slices, None).unwrap();
   assert!(
     fit.converged && fit.message.as_deref() == Some("converged"),
     "{fit:?}"
@@ -121,11 +123,68 @@ fn a_fit_the_projection_moves_stops_at_that_parameters_bound() {
       theta,
     })
     .collect::<Vec<_>>();
-  let fit = calibrate_ssvi(&slices, None);
+  let fit = calibrate_ssvi(&slices, None).unwrap();
   assert!(fit.params.eta < 1.0, "{fit:?}");
   let stop = fit.message.as_deref();
   assert!(
     !fit.converged && stop == Some("stopped at the bound of eta"),
     "{fit:?}"
   );
+}
+
+fn five_strikes(variance_count: usize) -> SsviSlice<f64> {
+  let params = SsviParams::new(-0.3, 0.5, 0.5);
+  let ks = vec![-0.2, -0.1, 0.0, 0.1, 0.2];
+  let mut ws = ks
+    .iter()
+    .map(|&k| params.total_variance(k, 0.04))
+    .collect::<Vec<_>>();
+  ws.resize(variance_count, 123.0);
+  SsviSlice::new(ks, ws, 0.04)
+}
+
+#[test]
+fn ssvi_five_quotes_keep_an_exact_fit() {
+  let fit = calibrate_ssvi(&[five_strikes(5)], None).unwrap();
+  assert!(fit.converged, "{fit:?}");
+  assert_eq!(fit.rmse(), 0.0);
+}
+
+#[test]
+fn ssvi_rejects_missing_and_surplus_variances() {
+  for count in [0, 4, 6] {
+    assert_eq!(
+      calibrate_ssvi(&[five_strikes(count)], None).unwrap_err(),
+      QuantError::DimensionMismatch {
+        what: "total variances in an SSVI slice",
+        expected: 5,
+        got: count,
+      }
+    );
+  }
+}
+
+#[test]
+fn ssvi_checks_each_slice_even_when_the_aggregate_counts_match() {
+  let surplus = SsviSlice::new(vec![], vec![123.0], 0.04);
+  let slices = [five_strikes(5), surplus, five_strikes(4)];
+  assert!(matches!(
+    calibrate_ssvi(&slices, None),
+    Err(QuantError::DimensionMismatch {
+      expected: 0,
+      got: 1,
+      ..
+    })
+  ));
+}
+
+#[test]
+fn ssvi_empty_slices_have_no_residuals() {
+  let empty = SsviSlice::new(Vec::<f64>::new(), vec![], 0.04);
+  for slices in [vec![], vec![empty.clone()]] {
+    assert!(!calibrate_ssvi(&slices, None).unwrap().converged);
+  }
+  let fit = calibrate_ssvi(&[empty, five_strikes(5)], None).unwrap();
+  assert!(fit.converged, "{fit:?}");
+  assert_eq!(fit.rmse(), 0.0);
 }

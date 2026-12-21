@@ -204,6 +204,14 @@ fn no_finite_pathwise_estimate_prices_nan() {
   assert!(call.is_nan() && put.is_nan(), "({call}, {put})");
 }
 
+#[test]
+fn the_conditional_average_keeps_zeroes_and_skips_undefined_estimates() {
+  let p = pricer(SEEDS[0]);
+  let estimates = Array1::from_vec(vec![0.0, f64::NAN, 2.0]);
+  let price = p.price_call_put_from_conditional(S, S, 0.0, 0.0, TAU, &estimates);
+  assert_eq!((price.call, price.put), (1.0, 1.0));
+}
+
 /// At `sigma = 0` the path `S e^{(r−q)t}` is certain, so both estimators price its discounted
 /// payoff and both conditionals hold its `S_t` and conditional call, as `BarrierPricer` does.
 #[test]

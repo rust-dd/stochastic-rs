@@ -6,6 +6,8 @@ use stochastic_rs_stochastic::mc::McEstimate;
 
 use super::estimate;
 use super::undefined;
+use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ProcessExt;
 
 /// Malliavin-weighted Greeks computation for a European call under Gbm dynamics.
@@ -166,7 +168,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
     let discount = (-self.r * self.tau).exp();
     let (mut sum, mut sum_sq) = (0.0, 0.0);
     for i in 0..self.n_paths {
-      let payoff = (s_t[i] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_t[i], self.k);
       let contribution = discount * payoff * weight(w_t[i], self.tau);
       sum += contribution;
       sum_sq += contribution * contribution;
@@ -188,7 +190,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
     let mut sum_rho = 0.0;
 
     for i in 0..self.n_paths {
-      let payoff = (s_t[i] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_t[i], self.k);
       let w = w_t[i];
       let disc_payoff = discount * payoff;
 

@@ -9,6 +9,7 @@ Start with the call that fails to compile. The examples below use the umbrella c
 
 Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Use `Ou::new(theta, mu, sigma, n, x0, t, seed)` or `Gbm::new(mu, sigma, n, x0, t, seed)` and select another device with `with_backend`. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching) before relying on struct literals.
 
+- For `Fbs`, use `0 < hurst < 1` and a finite positive `r`. Above `0.75`, the cutoff must exceed one and `3r(r² − 1)` must be finite. Raise `r` first with `with_r(2.0).with_hurst(0.9)`. To return to a smaller grid, use `with_hurst(0.7).with_r(0.5)`.
 - In `Gbm::new`, replace `Some(x0)` with the positive initial value `x0`. Replace `None` with `1.0` to keep the previous default. Supply `s0` and `v0` explicitly in `Heston::new`.
 - For CIR and Euler Heston, replace `use_sym` with `VarianceBoundary`. Map `true` to `Reflect` and `false` or an omitted value to `Absorption` to keep the previous boundary rule. The new default, `FullTruncation`, can carry a negative state internally while reporting zero. Paths can change after a step crosses zero.
 
@@ -56,6 +57,8 @@ The builder removal also affects `FiniteDifferencePricer`, `SnellEnvelopePricer`
 
 <RustExample path="tests/it/doctest_tutorials_heston_price.rs" />
 
+Malliavin vanilla payoffs now propagate a NaN spot or strike. The two-asset digital put also returns NaN if either spot or strike is NaN. A finite out-of-the-money option still pays zero.
+
 ### Calendar dates
 
 Replace `stochastic_rs::chrono::NaiveDate` with `stochastic_rs::jiff::civil::Date` in instruments, curves, cashflows and custom calendars. For a known date, use `stochastic_rs::jiff::civil::date(2024, 2, 29)`. For user input, replace `NaiveDate::from_ymd_opt(year, month, day)` with `Date::new(year, month, day)` and handle its `Result`. The year is an `i16` from −9999 through 9999. The month and day are `i8` values.
@@ -78,6 +81,7 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 
 - `BsmCalibrator`, `SabrCalibrator`, `SvjCalibrator`, `DoubleHestonCalibrator`, `HkdeCalibrator`, `CgmysvCalibrator` and `HscmCalibrator` take the same four arguments as Heston. `LevyCalibrator` takes `model_type` first. `OptionQuote::new(strike, tau, price, option_type)` replaces the Rust `MarketSlice` and `MarketOption` inputs. Python retains `MarketSlice`.
 - Supply a finite positive spot and finite rates. An empty quote list fails calibration with `InsufficientData`. `InvalidQuote { index, .. }` identifies an unusable strike, maturity or price.
+- Use `let fit = calibrate_ssvi(&slices, initial)?;` to handle `QuantError::DimensionMismatch`. At each maturity, supply one total variance per log-moneyness value. Python’s `SsviCalibrator` raises `ValueError` for a mismatch. `ImpliedVolSurface::fit_ssvi` keeps its existing return type.
 - Replace `Calibrator::InitialGuess` with the fitted parameter type. Where available, use `with_start(params)` or pass the start to `new`. Move Heston's `mle_s`, `mle_v` and `mle_r` inputs to `with_mle_seed(HestonMleSeed::new(spots, variances).with_r(rate))`.
 - Replace individual solver setters with `with_options(CalibrationOptions::default().with_max_iterations(200))`. The options also cover tolerance, patience, history, loss metrics and regularization. A nondefault option unsupported by a fit returns `QuantError::Unsupported`. `SabrSmileCalibrator` keeps its basin-hopping settings.
 - Replace model-specific result types with `Calibrated<Params, D>` and handle `QuantError`. Read `params`, `loss`, `converged`, `iterations`, `message`, `max_error`, `history` and `diagnostics` on the result. The default diagnostics type is `()`. The SABR smile, Heston SLV and rough Heston fits provide additional diagnostics.

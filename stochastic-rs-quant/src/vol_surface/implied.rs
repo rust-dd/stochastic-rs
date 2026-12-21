@@ -412,7 +412,7 @@ impl ImpliedVolSurface {
       .map(|j| self.smile_slice(j).to_ssvi_slice())
       .collect();
 
-    let fit = super::ssvi::calibrate_ssvi(&slices, initial);
+    let fit = super::ssvi::fit_paired_slices(&slices, initial);
 
     let thetas: Vec<f64> = slices.iter().map(|s| s.theta).collect();
 

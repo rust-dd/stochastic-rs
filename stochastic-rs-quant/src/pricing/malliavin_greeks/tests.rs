@@ -253,7 +253,7 @@ fn heston_malliavin_vs_pathwise_consistent() {
 }
 
 #[test]
-fn gbm_greeks_are_nan_for_a_degenerate_spot_or_horizon() {
+fn gbm_greeks_are_nan_for_an_invalid_query() {
   let base = GbmMalliavinGreeks {
     s: 100.0,
     sigma: 0.2,
@@ -279,11 +279,16 @@ fn gbm_greeks_are_nan_for_a_degenerate_spot_or_horizon() {
       ..base.clone()
     },
     GbmMalliavinGreeks {
+      k: f64::NAN,
+      ..base.clone()
+    },
+    GbmMalliavinGreeks {
       q: f64::NAN,
       ..base
     },
   ];
   for g in degenerate {
+    let g = g.with_seed(Deterministic::new(7));
     let all = g.all_greeks();
     let estimates = [
       g.delta().mean,
@@ -300,7 +305,7 @@ fn gbm_greeks_are_nan_for_a_degenerate_spot_or_horizon() {
 }
 
 #[test]
-fn heston_greeks_are_nan_for_a_degenerate_spot_or_horizon() {
+fn heston_greeks_are_nan_for_an_invalid_query() {
   let base = HestonMalliavinGreeks::new(
     HestonParams {
       v0: 0.04,
@@ -326,28 +331,48 @@ fn heston_greeks_are_nan_for_a_degenerate_spot_or_horizon() {
       ..base.clone()
     },
     HestonMalliavinGreeks {
+      k: f64::NAN,
+      ..base.clone()
+    },
+    HestonMalliavinGreeks {
       r: f64::NAN,
       ..base
     },
   ];
   for h in degenerate {
+    let h = h.with_seed(Deterministic::new(7));
     let all = crate::traits::GreeksExt::greeks(&h);
     let estimates = [
       h.delta().mean,
       h.delta_pathwise().mean,
       h.gamma().mean,
       h.vega_v0().mean,
-      h.clone()
-        .with_seed(Deterministic::new(7))
-        .delta_el_khatib()
-        .mean,
+      h.delta_el_khatib().mean,
       all.delta,
       all.gamma,
       all.vega,
     ];
     assert!(estimates.iter().all(|x| x.is_nan()), "{h:?}: {estimates:?}");
-    assert!(h.simulate().0.iter().all(|x| x.is_nan()));
+    let (spots, payoffs, _, _) = h.simulate();
+    assert!(payoffs.iter().all(|x| x.is_nan()));
+    if h.k.is_nan() {
+      assert!(spots.iter().all(|x| x.is_finite()));
+    } else {
+      assert!(spots.iter().all(|x| x.is_nan()));
+    }
   }
+}
+
+#[test]
+fn heston_propagates_nan_terminal_spots_to_payoffs_and_pathwise_delta() {
+  // The first Euler drift overflows to -∞. The next step adds +∞ to that spot.
+  let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7);
+  let h = HestonMalliavinGreeks::new(params, 100.0, 100.0, -1e308, 1.0, 16, 3)
+    .with_seed(Deterministic::new(42));
+  let (spots, payoffs, _, _) = h.simulate();
+  assert!(spots.iter().all(|x| x.is_nan()));
+  assert!(payoffs.iter().all(|x| x.is_nan()));
+  assert!(h.delta_pathwise().mean.is_nan());
 }
 
 #[test]

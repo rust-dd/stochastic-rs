@@ -23,6 +23,7 @@ mod surface;
 mod tests;
 
 pub use calibrate::calibrate_ssvi;
+pub(super) use calibrate::fit_paired_slices;
 pub use params::SsviParams;
 pub use params::SsviSlice;
 pub use surface::SsviSurface;

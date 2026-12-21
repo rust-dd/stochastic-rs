@@ -437,6 +437,15 @@ def test_the_fractional_sheet_names_its_grid_rows_and_cols():
         sr.PyFbs(0.7, m=9, n=5, r=1.0)
 
 
+@pytest.mark.parametrize("dtype", ["f32", "f64"])
+def test_the_fractional_sheet_checks_the_cutoff_at_the_chosen_exponent(dtype):
+    with pytest.raises(ValueError, match="r must satisfy"):
+        sr.PyFbs(0.9, 8, 8, 1.0, seed=42, dtype=dtype)
+    for hurst, r in ((0.75, 1.0), (0.7, 0.5), (0.9, 2.0)):
+        field = sr.PyFbs(hurst, 8, 8, r, seed=42, dtype=dtype)
+        assert np.isfinite(field.sample()).all()
+
+
 def test_the_rough_heston_spot_drift_and_correlation_are_checked_at_construction():
     for bad, match in (({"s0": 0.0}, "s0 must satisfy"), ({"mu": math.nan}, "mu must satisfy"),
                        ({"rho": 1.5}, "rho must satisfy")):

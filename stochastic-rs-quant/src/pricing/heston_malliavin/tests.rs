@@ -4,6 +4,7 @@ use super::HestonMalliavinConfig;
 use super::HestonMalliavinEstimator;
 use super::HestonModel;
 use super::TerminalPayoff;
+use super::VanillaLeg;
 use super::VanillaPortfolio;
 use crate::OptionType;
 use crate::pricing::bsm::BsmCoc;
@@ -234,6 +235,31 @@ fn vanilla_payoffs_cover_calls_puts_and_signed_verticals() {
   assert_eq!(call_vertical.value(120.0), 20.0);
   assert_eq!(put_vertical.value(95.0), 15.0);
   assert_eq!(put_vertical.value(80.0), 20.0);
+  assert_eq!(call.value(90.0), 0.0);
+  assert_eq!(put.value(110.0), 0.0);
+  assert_eq!(call_vertical.value(90.0), 0.0);
+  assert_eq!(put_vertical.value(110.0), 0.0);
+  let short_call = VanillaLeg::new(OptionType::Call, 100.0, -1.0);
+  assert_eq!(short_call.value(90.0).to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
+fn vanilla_legs_propagate_nan_terminal_spots() {
+  assert!(VanillaLeg::call(100.0).value(f64::NAN).is_nan());
+  assert!(VanillaLeg::put(100.0).value(f64::NAN).is_nan());
+}
+
+#[test]
+fn vanilla_portfolios_propagate_nan_terminal_spots_and_leg_values() {
+  for kind in [OptionType::Call, OptionType::Put] {
+    let spread = VanillaPortfolio::vertical(kind, 90.0, 110.0);
+    assert!(spread.value(f64::NAN).is_nan());
+    let bad_strike = VanillaPortfolio::vertical(kind, 90.0, f64::NAN);
+    assert!(bad_strike.value(100.0).is_nan());
+  }
+  let empty = VanillaPortfolio::new(Vec::new());
+  assert_eq!(empty.value(100.0), 0.0);
+  assert!(empty.value(f64::NAN).is_nan());
 }
 
 #[test]

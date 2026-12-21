@@ -186,21 +186,15 @@ impl PySsviCalibrator {
   /// `slices`: list of `(log_moneyness, total_variance, theta_atm)` triplets.
   #[new]
   fn new(slices: Vec<(Vec<f64>, Vec<f64>, f64)>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let inner_slices: Vec<crate::vol_surface::ssvi::SsviSlice<f64>> = slices
-        .into_iter()
-        .map(
-          |(log_moneyness, total_variance, theta)| crate::vol_surface::ssvi::SsviSlice {
-            log_moneyness,
-            total_variance,
-            theta,
-          },
-        )
-        .collect();
-      Self {
-        fit: crate::vol_surface::ssvi::calibrate_ssvi(&inner_slices, None),
-      }
-    })
+    let slices = slices
+      .into_iter()
+      .map(|(ks, ws, theta)| crate::vol_surface::ssvi::SsviSlice::new(ks, ws, theta))
+      .collect::<Vec<_>>();
+    let fit = stochastic_rs_distributions::python::value_error_on_panic(|| {
+      crate::vol_surface::ssvi::calibrate_ssvi(&slices, None)
+    })?
+    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    Ok(Self { fit })
   }
 
   /// `(rho, eta, gamma)`.
