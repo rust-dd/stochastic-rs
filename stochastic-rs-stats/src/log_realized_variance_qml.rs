@@ -177,6 +177,7 @@ impl LogRealizedVarianceQmlConfig {
 
 /// Latent log-variance state parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LogRealizedVarianceParameters {
   /// Stationary mean of latent log variance.
   pub mu: f64,
@@ -184,6 +185,16 @@ pub struct LogRealizedVarianceParameters {
   pub phi: f64,
   /// Positive latent log-state innovation variance.
   pub q: f64,
+}
+
+impl LogRealizedVarianceParameters {
+  /// Supply latent parameters. Panics for non-finite inputs, `|phi| >= 1` or `q <= 0`.
+  #[track_caller]
+  pub fn new(mu: f64, phi: f64, q: f64) -> Self {
+    let parameters = Self { mu, phi, q };
+    math::validate_parameters(parameters);
+    parameters
+  }
 }
 
 /// Deterministic multi-start optimiser and innovation diagnostics.

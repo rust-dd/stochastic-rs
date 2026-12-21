@@ -58,6 +58,7 @@ pub(super) fn validate_bounds(bounds: LogRealizedVarianceQmlBounds) {
   );
 }
 
+#[track_caller]
 pub(super) fn validate_parameters(parameters: LogRealizedVarianceParameters) {
   if let Some((name, predicate, value)) = first_inadmissible(parameters) {
     panic!("{name} must satisfy `{predicate}`, got {name} = {value:?}");

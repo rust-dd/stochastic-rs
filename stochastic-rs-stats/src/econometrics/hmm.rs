@@ -39,6 +39,7 @@ pub struct HmmFit {
 
 /// Gaussian-emission HMM with `K` hidden states.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GaussianHmm {
   /// Initial state distribution $\pi$ (length `K`).
   pub initial: Array1<f64>,
@@ -78,8 +79,7 @@ impl GaussianHmm {
     hmm
   }
 
-  /// [`Self::new`]'s checks, which every entry point repeats for a struct literal; out of line, so
-  /// they do not reshape the callers' loops.
+  /// Recheck the public fields after possible mutation. Keep the checks out of the hot loops.
   #[track_caller]
   #[inline(never)]
   fn assert_parameters(&self) {

@@ -275,11 +275,7 @@ fn samples() -> Vec<(&'static str, Array2<f64>)> {
       .sample(N, &Deterministic::new(SEED))
       .unwrap()
   );
-  let nested = NacNode {
-    theta: 1.5,
-    leaves: vec![2],
-    children: vec![NacNode::leaf_group(3.0, vec![0, 1])],
-  };
+  let nested = NacNode::branch(1.5, vec![2], vec![NacNode::leaf_group(3.0, vec![0, 1])]);
   row!(
     "nac_gumbel_nested",
     NestedArchimedean::new(BivariateFamily::Gumbel, nested, 3)
@@ -295,15 +291,15 @@ fn samples() -> Vec<(&'static str, Array2<f64>)> {
       .sample(N, &Deterministic::new(SEED))
       .unwrap()
   );
-  let clayton_nested = NacNode {
-    theta: 0.5,
-    leaves: vec![3],
-    children: vec![NacNode {
-      theta: 1.5,
-      leaves: vec![2],
-      children: vec![NacNode::leaf_group(4.0, vec![0, 1])],
-    }],
-  };
+  let clayton_nested = NacNode::branch(
+    0.5,
+    vec![3],
+    vec![NacNode::branch(
+      1.5,
+      vec![2],
+      vec![NacNode::leaf_group(4.0, vec![0, 1])],
+    )],
+  );
   row!(
     "nac_clayton_nested",
     NestedArchimedean::new(BivariateFamily::Clayton, clayton_nested, 4)

@@ -86,27 +86,27 @@ fn cvine_bb1(d: usize) -> CVine {
 }
 
 fn nac_d4() -> NestedArchimedean {
-  let root = NacNode {
-    theta: 1.5,
-    leaves: vec![],
-    children: vec![
+  let root = NacNode::branch(
+    1.5,
+    vec![],
+    vec![
       NacNode::leaf_group(3.0, vec![0, 1]),
       NacNode::leaf_group(2.5, vec![2, 3]),
     ],
-  };
+  );
   NestedArchimedean::new(BivariateFamily::Gumbel, root, 4).unwrap()
 }
 
 /// `nac_d4`'s Kendall τ (1/3; 2/3 and 0.6) on Clayton generators.
 fn nac_clayton_d4() -> NestedArchimedean {
-  let root = NacNode {
-    theta: 1.0,
-    leaves: vec![],
-    children: vec![
+  let root = NacNode::branch(
+    1.0,
+    vec![],
+    vec![
       NacNode::leaf_group(4.0, vec![0, 1]),
       NacNode::leaf_group(3.0, vec![2, 3]),
     ],
-  };
+  );
   NestedArchimedean::new(BivariateFamily::Clayton, root, 4).unwrap()
 }
 

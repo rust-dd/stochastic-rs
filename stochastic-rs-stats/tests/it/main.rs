@@ -11,6 +11,7 @@ mod fractal_dim_validation;
 mod hurst_bridges;
 mod hurst_validation;
 mod leybourne_mccabe_bootstrap;
+mod model_construction;
 mod near_collinear_trend;
 mod precondition_messages;
 mod random_walk_transition;

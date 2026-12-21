@@ -117,11 +117,11 @@ fn nac(family: &str, nested: bool, thetas: &[f64]) -> NestedArchimedean {
     _ => BivariateFamily::Gumbel,
   };
   let root = if nested {
-    NacNode {
-      theta: thetas[0],
-      leaves: vec![0],
-      children: vec![NacNode::leaf_group(thetas[1], vec![1, 2])],
-    }
+    NacNode::branch(
+      thetas[0],
+      vec![0],
+      vec![NacNode::leaf_group(thetas[1], vec![1, 2])],
+    )
   } else {
     NacNode::leaf_group(thetas[0], vec![0, 1, 2])
   };
