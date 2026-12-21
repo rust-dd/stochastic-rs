@@ -327,3 +327,60 @@ fn ssvi_invalid_maturities_do_not_enter_the_interpolation_search() {
     assert_eq!(s.implied_vol(0.0, 1.0), 0.2);
   }
 }
+
+#[test]
+fn ssvi_local_variance_uses_the_derivative_of_the_same_term_structure() {
+  use crate::vol_surface::arbitrage::butterfly_density_at;
+
+  let p = SsviParams::<f64>::new(-0.3, 0.5, 0.5);
+  let s = SsviSurface::new(p, vec![0.04, 0.08, 0.10], vec![1.0, 2.0, 4.0]);
+  let h = 1e-5;
+  for k in [-0.25, 0.0, 0.15] {
+    for t in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0] {
+      // Use the interior slope at the two ends and the left slope at an interior knot.
+      let (a, b) = if t == 1.0 {
+        (t, t + h)
+      } else if t == 2.0 || t == 4.0 {
+        (t - h, t)
+      } else {
+        (t - h, t + h)
+      };
+      let dw = (s.total_variance(k, b) - s.total_variance(k, a)) / (b - a);
+      let theta = s.total_variance(0.0, t);
+      let g = butterfly_density_at(
+        k,
+        s.total_variance(k, t),
+        p.w_prime_k(k, theta),
+        p.w_double_prime_k(k, theta),
+      );
+      assert!((s.local_var(k, t) * g - dw).abs() < 1e-7, "k={k}, t={t}");
+    }
+  }
+  for t in [0.5, 5.0] {
+    assert_eq!(s.local_var(0.0, t), 0.0);
+    assert_eq!(s.local_vol(0.0, t), 0.0);
+  }
+  let flat = SsviSurface::new(p, vec![0.04, 0.04], vec![1.0, 2.0]);
+  assert_eq!(flat.local_vol(0.0, 1.5), 0.0);
+  let single = SsviSurface::new(p, vec![0.04], vec![1.0]);
+  assert_eq!(single.local_vol(0.0, 1.0), 0.0);
+  assert!(single.local_vol(f64::NAN, 1.0).is_nan());
+}
+
+#[test]
+fn flat_ssvi_tails_do_not_require_a_representable_phi_derivative() {
+  let small = SsviSurface::new(
+    SsviParams::<f64>::new(0.0, 1.0, 0.5),
+    vec![1e-250],
+    vec![1.0],
+  );
+  let small32 = SsviSurface::new(
+    SsviParams::<f32>::new(0.0, 1.0, 0.5),
+    vec![1e-30],
+    vec![1.0],
+  );
+  for t in [0.5, 2.0] {
+    assert_eq!(small.local_var(0.0, t), 0.0);
+    assert_eq!(small32.local_var(0.0, t as f32), 0.0);
+  }
+}
