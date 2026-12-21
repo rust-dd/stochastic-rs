@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// Inhomogeneous Gbm with time-dependent volatility
 /// dX_t = mu X_t dt + sigma(t) X_t dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GbmIh<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ — no mean reversion (only the
   /// diffusion coefficient is time-inhomogeneous in this model).

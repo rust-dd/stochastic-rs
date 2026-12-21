@@ -35,6 +35,7 @@ use crate::traits::ProcessExt;
 /// Dynamic / multi-factor SABR with piecewise-constant `beta`, `rho` and
 /// `nu` term structures. See module docs for the SDE and discretisation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultifactorSabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,

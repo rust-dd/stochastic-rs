@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 
 /// Nonlinear short-rate diffusion stepped with Euler–Maruyama.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AitSahalia<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inverse-state drift coefficient a₋₁ in `a₋₁/X_t + a_0 + a_1 X_t + a_2 X_t²`.
   pub am1: T,

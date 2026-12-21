@@ -129,15 +129,15 @@ impl<T: FloatExt> GammaKernel<T> {
     let mut nodes = Array1::<T>::zeros(degree);
     let mut weights = Array1::<T>::zeros(degree);
     for l in 0..degree {
-      nodes[l] = rl.nodes[l] + lambda;
-      weights[l] = rl.scaled_weights[l] / rl.gamma_h_half;
+      nodes[l] = rl.nodes()[l] + lambda;
+      weights[l] = rl.scaled_weights()[l] / rl.gamma_h_half();
     }
     Self {
       hurst,
       lambda,
       nodes,
       weights,
-      gamma_h_half: rl.gamma_h_half,
+      gamma_h_half: rl.gamma_h_half(),
     }
   }
 }
@@ -175,6 +175,7 @@ impl<T: FloatExt> VolterraKernel<T> for GammaKernel<T> {
 /// Explicitly supplied exponential-sum kernel $K(t) = \sum_l w_l e^{-x_l t}$, for a fit made
 /// outside this crate: `evaluate` and `integral_from_zero` are the sum itself, term by term.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SumOfExponentials<T: FloatExt> {
   /// Quadrature nodes $x_l$.
   pub nodes: Array1<T>,

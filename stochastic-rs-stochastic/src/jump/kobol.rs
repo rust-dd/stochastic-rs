@@ -45,6 +45,7 @@ use crate::traits::ProcessExt;
 
 /// Tempered stable Lévy process with asymmetric jump tails.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Kobol<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Overall scale D > 0
   pub d: T,

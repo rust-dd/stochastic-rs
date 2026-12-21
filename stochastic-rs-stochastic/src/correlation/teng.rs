@@ -28,6 +28,7 @@ use crate::traits::ProcessExt;
 /// Teng's correlation process, simulated in X-space by the modified OU of Eq. 19; the path
 /// reports $\rho_t = \tanh(X_t) \in (-1, 1)$.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TengScp<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed (κ > 0).
   pub kappa: T,

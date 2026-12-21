@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 /// Van Emmerich's correlation process (Eq. 15 in Teng et al. 2016). Its diffusion vanishes
 /// linearly at ±1, which keeps the process inside (−1, 1) when κ ≥ σ²/(1 ± μ).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VanEmmerich<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ of ρ_t itself, the simulated state; there is no X-space here, unlike
   /// [`TransformedOu`](crate::correlation::TransformedOu).

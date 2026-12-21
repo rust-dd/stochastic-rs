@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Mean reversion with an instantaneous variance quadratic in the state.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Pearson<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ.
   pub kappa: T,

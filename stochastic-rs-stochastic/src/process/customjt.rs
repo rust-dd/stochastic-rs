@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 
 /// Renewal times formed by accumulating interarrival draws.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CustomJt<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

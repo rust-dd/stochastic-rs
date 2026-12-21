@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 
 /// Gaussian mean-reverting short rate with a drift fitted to the term structure.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhite<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent drift target function θ(t), fitted to the initial
   /// term structure — added directly into the drift alongside `-alpha*r`.

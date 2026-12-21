@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Quadratic diffusion
 /// dX_t = (alpha + beta X_t + gamma X_t^2) dt + sigma X_t dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Quadratic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term α in the drift `α + βX_t + γX_t²`.
   pub alpha: T,

@@ -38,6 +38,7 @@ use crate::traits::ProcessExt;
 /// BNS-Gamma stochastic volatility model. See module documentation for
 /// the SDE form and the discretisation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial spot.
   pub s0: T,

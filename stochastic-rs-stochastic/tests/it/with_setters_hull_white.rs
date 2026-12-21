@@ -41,13 +41,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let expected = HullWhite::<f64> {
-        $field: $val,
-        ..HullWhite::<f64>::default()
-      };
+      let mut expected = fields(&HullWhite::<f64>::default());
+      expected.$field = $val;
       let got = HullWhite::<f64>::default().$setter($val);
       assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };

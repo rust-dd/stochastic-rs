@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 
 /// MA(q): Gaussian noise of scale `sigma` plus its last `theta.len()` values weighted by `theta`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ma<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// MA coefficients
   pub theta: Array1<T>,

@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 
 /// Poisson arrivals stopped at a count or a time horizon.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Poisson<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Jump intensity (expected arrivals per unit time).
   pub lambda: T,

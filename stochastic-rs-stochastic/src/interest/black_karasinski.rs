@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Black-Karasinski: `d ln r_t = (θ(t) − a ln r_t) dt + σ dW_t`, reported as `r_t = exp(ln r_t)`
 /// and stepped by the exact OU transition.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BlackKarasinski<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent drift target θ(t), fitted to the initial term structure of the log-rate, as
   /// [`HullWhite::theta`](crate::interest::hull_white::HullWhite::theta).

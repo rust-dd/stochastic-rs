@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// EGARCH(p, q) on standardized residuals $z_t = X_t/\sigma_t$ with $E|z| = \sqrt{2/\pi}$;
 /// `alpha` loads the magnitude, `gamma` the sign, and `new` enforces a stationary `beta`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Egarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term (\(\omega\)) in log-variance
   pub omega: T,

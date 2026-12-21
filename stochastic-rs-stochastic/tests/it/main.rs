@@ -48,6 +48,7 @@ mod with_setters_duffie_kan_jump_exp;
 mod with_setters_fbates_svj;
 mod with_setters_fbm;
 mod with_setters_fgn;
+mod with_setters_fvasicek;
 mod with_setters_gbm;
 mod with_setters_gn;
 mod with_setters_heston;

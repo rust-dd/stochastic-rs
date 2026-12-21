@@ -23,30 +23,11 @@ use crate::traits::ProcessExt;
 
 /// Short rate driven by fractional Gaussian increments.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Fvasicek<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent controlling roughness and long-memory.
-  pub hurst: T,
-  /// Mean-reversion speed, `a` in the module's `a(b − r_t)dt`: the wrapped [`Fou::theta`].
-  pub theta: T,
-  /// Long-run mean level (`b` in the module header) — the wrapped
-  /// [`Fou::mu`], the level `r` reverts to.
-  pub mu: T,
-  /// Diffusion scale σ multiplying `dB_t^H`.
-  pub sigma: T,
-  /// Number of points sampled along the fractional-Vasicek path.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  /// Sampling reads [`fou`](Self::fou)'s child seed, derived from this one in [`Fvasicek::new`].
-  pub seed: S,
-  /// The wrapped fractional OU, which carries the sampling state.
-  pub fou: Fou<T, S>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  fou: Fou<T, S>,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Fvasicek<T, S> {
@@ -62,42 +43,115 @@ impl<T: FloatExt, S: SeedExt> Fvasicek<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      theta.is_finite(),
-      "theta must satisfy `theta.is_finite()`, got theta = {theta:?}"
-    );
-    assert!(
-      mu.is_finite(),
-      "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
-    );
-    assert!(
-      sigma.is_finite(),
-      "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
-    );
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
     Self {
       backend: Cpu,
-      hurst,
-      theta,
-      mu,
-      sigma,
-      n,
-      x0,
-      t,
       fou: Fou::new(hurst, theta, mu, sigma, n, x0, t, seed.derive()),
       seed,
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> Fvasicek<T, S, B> {
+  /// Hurst exponent of the fractional Gaussian increments.
+  pub fn hurst(&self) -> T {
+    self.fou.hurst()
+  }
+
+  /// Mean-reversion speed `a` of the short rate.
+  pub fn theta(&self) -> T {
+    self.fou.theta()
+  }
+
+  /// Long-run mean `b` of the short rate.
+  pub fn mu(&self) -> T {
+    self.fou.mu()
+  }
+
+  /// Diffusion scale of the fractional noise.
+  pub fn sigma(&self) -> T {
+    self.fou.sigma()
+  }
+
+  /// Number of points in the rate path.
+  pub fn n(&self) -> usize {
+    self.fou.n()
+  }
+
+  /// Initial short rate, with `None` starting at zero.
+  pub fn x0(&self) -> Option<T> {
+    self.fou.x0()
+  }
+
+  /// Simulation horizon, with `None` denoting one time unit.
+  pub fn t(&self) -> Option<T> {
+    self.fou.t()
+  }
+
+  /// The parent seed used by device launches. The host samples from its child in [`Self::fou`].
+  pub fn seed(&self) -> &S {
+    &self.seed
+  }
+
+  /// The fractional OU process that owns the increment spectrum and the host stream.
+  pub fn fou(&self) -> &Fou<T, S> {
+    &self.fou
+  }
+
+  /// Rebuilds the noise spectrum for the new exponent. Panics unless `0 <= hurst <= 1`.
+  #[must_use]
+  pub fn with_hurst(mut self, hurst: T) -> Self {
+    self.fou = self.fou.with_hurst(hurst);
+    self
+  }
+
+  /// Sets the mean-reversion speed. Panics unless finite.
+  #[must_use]
+  pub fn with_theta(mut self, theta: T) -> Self {
+    self.fou = self.fou.with_theta(theta);
+    self
+  }
+
+  /// Sets the long-run mean. Panics unless finite.
+  #[must_use]
+  pub fn with_mu(mut self, mu: T) -> Self {
+    self.fou = self.fou.with_mu(mu);
+    self
+  }
+
+  /// Sets the diffusion scale. Panics unless finite.
+  #[must_use]
+  pub fn with_sigma(mut self, sigma: T) -> Self {
+    self.fou = self.fou.with_sigma(sigma);
+    self
+  }
+
+  /// Rebuilds the noise spectrum for `n` grid points. Panics unless `n >= 2`.
+  #[must_use]
+  pub fn with_points(mut self, n: usize) -> Self {
+    self.fou = self.fou.with_points(n);
+    self
+  }
+
+  /// Sets the initial rate. Panics if a supplied rate is non-finite.
+  #[must_use]
+  pub fn with_x0(mut self, x0: Option<T>) -> Self {
+    self.fou = self.fou.with_x0(x0);
+    self
+  }
+
+  /// Rebuilds the noise spectrum for the horizon. Panics unless a supplied `t` is finite and positive.
+  #[must_use]
+  pub fn with_horizon(mut self, t: Option<T>) -> Self {
+    self.fou = self.fou.with_horizon(t);
+    self
+  }
+
+  /// Replaces the parent seed and derives the host stream once, as in [`Self::new`].
+  #[must_use]
+  pub fn with_seed(mut self, seed: S) -> Self {
+    self.fou = self.fou.with_seed(seed.derive());
+    self.seed = seed;
+    self
   }
 }
 
@@ -141,7 +195,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] Fvasicek<T, S> { hurst, theta, mu, sigma, n, x0, t, seed, fou } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] Fvasicek<T, S> { seed, fou } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for Fvasicek<T, S, B>

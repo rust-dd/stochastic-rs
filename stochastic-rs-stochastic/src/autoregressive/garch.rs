@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// GARCH(p, q), started at its unconditional variance `omega / (1 − Σα − Σβ)`; `new` enforces
 /// the stationarity `Σα + Σβ < 1` that makes it finite.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Garch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,

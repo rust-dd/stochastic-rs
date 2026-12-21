@@ -26,26 +26,22 @@ fn finite(out: &Array1<f64>) -> bool {
 
 #[test]
 fn poisson_with_lambda_round_trip() {
-  let expected = Poisson::<f64> {
-    lambda: 4.0,
-    ..Poisson::<f64>::default()
-  };
+  let mut expected = fields(&Poisson::<f64>::default());
+  expected.lambda = 4.0;
   let got = Poisson::<f64>::default().with_lambda(4.0);
   assert_eq!(got.lambda, 4.0);
-  assert_eq!(fields(&got), fields(&expected));
+  assert_eq!(fields(&got), expected);
   assert!(finite(&got.sample()));
 }
 
 #[test]
 fn poisson_with_horizon_round_trip_in_both_regimes() {
   for horizon in [Horizon::Events(64), Horizon::Until(2.0)] {
-    let expected = Poisson::<f64> {
-      horizon,
-      ..Poisson::<f64>::default()
-    };
+    let mut expected = fields(&Poisson::<f64>::default());
+    expected.horizon = horizon;
     let got = Poisson::<f64>::default().with_horizon(horizon);
     assert_eq!(got.horizon, horizon);
-    assert_eq!(fields(&got), fields(&expected));
+    assert_eq!(fields(&got), expected);
     assert!(finite(&got.sample()));
   }
   assert_eq!(

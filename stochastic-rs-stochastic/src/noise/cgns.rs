@@ -18,6 +18,7 @@ use crate::traits::ProcessExt;
 
 /// Two Gaussian increment streams with variance dt and correlation ρ.
 #[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
 pub struct Cgns<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Instantaneous correlation ρ between the two output Gaussian streams.
   pub rho: T,

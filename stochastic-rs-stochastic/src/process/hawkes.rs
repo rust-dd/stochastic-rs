@@ -20,6 +20,7 @@ use crate::traits::ProcessExt;
 
 /// Univariate Hawkes process with exponential kernel.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Hawkes<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Baseline intensity (immigration rate).
   pub mu: T,

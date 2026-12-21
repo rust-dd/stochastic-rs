@@ -33,13 +33,11 @@ macro_rules! plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let expected = BrownianBridge::<f64> {
-        $field: $val,
-        ..BrownianBridge::<f64>::default()
-      };
+      let mut expected = fields(&BrownianBridge::<f64>::default());
+      expected.$field = $val;
       let got = BrownianBridge::<f64>::default().$setter($val);
       assert_eq!(got.$field, $val);
-      assert_eq!(fields(&got), fields(&expected));
+      assert_eq!(fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };

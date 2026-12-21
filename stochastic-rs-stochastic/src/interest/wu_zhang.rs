@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 
 /// Forward rates coupled to square-root stochastic volatility factors.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct WuZhang<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean reversion level for each dimension's volatility.
   pub alpha: Array1<T>,

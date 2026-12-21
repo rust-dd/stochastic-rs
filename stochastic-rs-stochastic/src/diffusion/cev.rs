@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 
 /// Diffusion with volatility proportional to a power of the asset price.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cev<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ — CEV has no mean reversion.
   pub mu: T,

@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 
 /// Jump sums on a renewal clock with user-supplied jump sizes.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CompoundCustom<T, D1, D2, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

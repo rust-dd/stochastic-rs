@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 /// CIR with a deterministic shift: `r_t = x_t + phi(t)` on a [`Cir`] factor `x_t`, whose speed
 /// and level are named `kappa` and `theta` here.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CirPlusPlus<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ of the underlying CIR factor `x_t` (see the
   /// module doc: unlike [`Cir::theta`], the speed here is named `kappa`).

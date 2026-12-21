@@ -199,3 +199,32 @@ fn gaussian_case_matches_closed_form_variance() {
     "sample_var={sample_var} closed_form={closed_form} rel={rel} exceeds REL_TOL={REL_TOL}"
   );
 }
+
+#[test]
+fn changing_the_rl_quadrature_rebuilds_both_weight_scales() {
+  let changed = RlKernel::<f32>::new(0.1, 8).with_hurst(0.3);
+  assert_quadrature(&changed, 8);
+  assert_quadrature(&changed.with_degree(24), 24);
+}
+
+fn assert_quadrature(changed: &RlKernel<f32>, degree: usize) {
+  let fresh = RlKernel::<f32>::new(0.3, degree);
+  assert_eq!((changed.hurst(), changed.degree()), (0.3, degree));
+  assert_eq!(changed.nodes(), fresh.nodes());
+  assert_eq!(changed.scaled_weights(), fresh.scaled_weights());
+  assert_eq!(changed.normalized_weights(), fresh.normalized_weights());
+  assert_eq!(changed.gamma_h_half(), fresh.gamma_h_half());
+  assert_eq!(changed.exp_sum(0.2), fresh.exp_sum(0.2));
+}
+
+#[test]
+#[should_panic(expected = "hurst must satisfy")]
+fn an_invalid_hurst_cannot_replace_the_quadrature() {
+  let _ = RlKernel::<f64>::new(0.1, 8).with_hurst(0.5);
+}
+
+#[test]
+#[should_panic(expected = "degree must satisfy")]
+fn an_empty_quadrature_is_rejected() {
+  let _ = RlKernel::<f64>::new(0.1, 8).with_degree(0);
+}

@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 
 /// Brownian paths on an equally spaced time grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,

@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Variance diffusion with volatility proportional to the 3/2 power of the state.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ThreeHalf<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed parameter.
   pub kappa: T,

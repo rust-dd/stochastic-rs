@@ -37,6 +37,7 @@ use crate::traits::ProcessExt;
 /// BES(δ), sampled as the square root of the Euler BESQ(δ) recursion, since the drift
 /// `(δ−1)/(2X)` is singular at zero; the law identity is exact, the scheme has BESQ's O(dt) bias.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bessel<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Dimension δ (see [`SquaredBessel::delta`] — the same δ ≥ 2 threshold
   /// keeps the process strictly positive).

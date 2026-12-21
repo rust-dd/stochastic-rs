@@ -30,6 +30,7 @@ pub struct AcronymsAreOneWord;
 
 /// AR(p) on Gaussian noise; `x0`, when given, holds the first `phi.len()` values of the path.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ar<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// AR coefficients
   pub phi: Array1<T>,

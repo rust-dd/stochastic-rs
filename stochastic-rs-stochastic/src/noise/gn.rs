@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 
 /// Gaussian increments scaled to the process time grid.
 #[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
 pub struct Gn<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Increments drawn, with no leading zero; `dt = t / n`.
   pub n: usize,

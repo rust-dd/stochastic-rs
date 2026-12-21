@@ -28,6 +28,7 @@ use crate::traits::ProcessExt;
 
 /// Jump sums at Poisson arrival times, with the jump-size law supplied separately.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CompoundPoisson<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,

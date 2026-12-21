@@ -45,13 +45,11 @@ macro_rules! bes_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let expected = Bessel::<f64> {
-        $field: $val,
-        ..Bessel::<f64>::default()
-      };
+      let mut expected = bes_fields(&Bessel::<f64>::default());
+      expected.$field = $val;
       let got = Bessel::<f64>::default().$setter($val);
       assert_eq!(got.$field, $val);
-      assert_eq!(bes_fields(&got), bes_fields(&expected));
+      assert_eq!(bes_fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };
@@ -61,13 +59,11 @@ macro_rules! besq_plain_test {
   ($name:ident, $setter:ident, $field:ident, $val:expr) => {
     #[test]
     fn $name() {
-      let expected = SquaredBessel::<f64> {
-        $field: $val,
-        ..SquaredBessel::<f64>::default()
-      };
+      let mut expected = besq_fields(&SquaredBessel::<f64>::default());
+      expected.$field = $val;
       let got = SquaredBessel::<f64>::default().$setter($val);
       assert_eq!(got.$field, $val);
-      assert_eq!(besq_fields(&got), besq_fields(&expected));
+      assert_eq!(besq_fields(&got), expected);
       assert!(finite(&got.sample()));
     }
   };

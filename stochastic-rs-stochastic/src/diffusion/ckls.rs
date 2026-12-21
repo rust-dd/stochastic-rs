@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Mean-reverting short rate with a free diffusion exponent.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ckls<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept parameter.
   pub theta1: T,

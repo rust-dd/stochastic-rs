@@ -132,6 +132,7 @@ fn assert_positive<T: FloatExt>(name: &str, value: T) {
 
 /// Continuous-time random walk sampled on a fixed output grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ctrw<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inter-arrival-time (waiting-time) distribution between jumps.
   pub waiting: CtrwWaitingLaw<T>,

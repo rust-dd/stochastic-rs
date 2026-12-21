@@ -83,6 +83,7 @@ pub enum SdeMethod {
 
 /// Solver for $d$-dimensional Itô SDEs: `F` is the drift `a(x, t) -> R^d` and `G` the diffusion
 /// `b(x, t) -> R^{d×d}`, whose entry `[i, j]` maps noise dimension `j` to state dimension `i`.
+#[non_exhaustive]
 pub struct Sde<T: FloatExt, F, G, B = Cpu>
 where
   F: Fn(&Array1<T>, T) -> Array1<T>,

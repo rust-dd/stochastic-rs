@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 /// Inverse alpha-stable subordinator:
 /// `E_alpha(t) = inf { u >= 0 : D_alpha(u) > t }`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct InverseAlphaStableSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Stability index in `(0, 1)`.
   pub alpha: T,
