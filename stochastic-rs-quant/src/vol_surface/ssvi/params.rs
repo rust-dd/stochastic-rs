@@ -46,7 +46,7 @@ impl<T: RealExt> SsviParams<T> {
   pub fn implied_vol(&self, k: T, theta: T, t: T) -> T {
     let w = self.total_variance(k, theta);
     let zero = T::zero();
-    if w > zero && t > zero {
+    if w > zero && t.is_finite() && t > zero {
       (w / t).sqrt()
     } else {
       T::nan()

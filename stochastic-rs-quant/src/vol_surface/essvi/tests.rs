@@ -216,3 +216,27 @@ fn essvi_calendar_rejects_an_invalid_slice_in_any_position() {
   s.slices[1].maturity = early.maturity;
   assert!(!s.is_calendar_spread_free());
 }
+
+#[test]
+fn essvi_invalid_maturities_return_an_undefined_slice() {
+  let early = EssviSlice::<f64>::new(1.0, 0.04, -0.3, 0.10);
+  let late = EssviSlice::new(2.0, 0.08, -0.3, 0.15);
+  let infinite = EssviSlice::new(f64::INFINITY, 0.04, -0.3, 0.10);
+  assert!(infinite.implied_vol(0.0).is_nan());
+  let mut empty = EssviSurface::new(vec![early]);
+  empty.slices.clear();
+  assert!(empty.total_variance(0.0, 1.0).is_nan());
+  for s in [
+    EssviSurface::new(vec![early]),
+    EssviSurface::new(vec![early, late]),
+  ] {
+    for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.5] {
+      let slice = s.slice_at(t);
+      assert!(slice.theta.is_nan() && slice.rho.is_nan() && slice.psi.is_nan());
+      assert!(s.total_variance(0.0, t).is_nan());
+      assert!(s.implied_vol(0.0, t).is_nan());
+    }
+    assert_eq!(s.total_variance(0.0, 0.0), 0.0);
+    assert_eq!(s.implied_vol(0.0, 1.0), 0.2);
+  }
+}

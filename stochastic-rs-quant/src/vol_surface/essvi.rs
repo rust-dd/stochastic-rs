@@ -60,7 +60,7 @@ impl<T: RealExt> EssviSlice<T> {
   /// Implied volatility `√(w(k) / t)`.
   pub fn implied_vol(&self, k: T) -> T {
     let w = self.total_variance(k);
-    if w > T::zero() && self.maturity > T::zero() {
+    if w > T::zero() && self.maturity.is_finite() && self.maturity > T::zero() {
       (w / self.maturity).sqrt()
     } else {
       T::nan()
@@ -142,9 +142,15 @@ impl<T: RealExt> EssviSurface<T> {
   }
 
   /// Slice parameters at `t`: linear in `(θ, ψ, ρψ)` between slices, from `(0, 0, 0)` before the
-  /// first, flat after the last.
+  /// first, flat after the last. Negative or non-finite times give NaN slice parameters.
   pub fn slice_at(&self, t: T) -> EssviSlice<T> {
-    let last = self.slices.last().expect("non-empty");
+    let invalid = || EssviSlice::new(t, T::nan(), T::nan(), T::nan());
+    if !t.is_finite() || t < T::zero() {
+      return invalid();
+    }
+    let Some(last) = self.slices.last() else {
+      return invalid();
+    };
     if t >= last.maturity {
       return EssviSlice::new(t, last.theta, last.rho, last.psi);
     }
@@ -152,7 +158,7 @@ impl<T: RealExt> EssviSurface<T> {
     let (lo, hi) = match self.slices.iter().position(|s| s.maturity >= t) {
       Some(0) => (zero, self.slices[0]),
       Some(i) => (self.slices[i - 1], self.slices[i]),
-      None => unreachable!("t is below the last maturity"),
+      None => return invalid(),
     };
     let span = hi.maturity - lo.maturity;
     let a = if span > T::zero() {

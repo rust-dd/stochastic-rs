@@ -32,6 +32,7 @@ impl<T: RealExt> SsviSurface<T> {
   }
 
   /// Evaluate total variance at $(k, T)$ by linearly interpolating $\theta(T)$.
+  /// Negative or non-finite times give NaN for variance and volatility queries.
   pub fn total_variance(&self, k: T, t: T) -> T {
     let theta = self.interpolate_theta(t);
     self.params.total_variance(k, theta)
@@ -51,8 +52,8 @@ impl<T: RealExt> SsviSurface<T> {
   /// Linearly interpolate $\theta(T)$ from the calibrated ATM term structure.
   fn interpolate_theta(&self, t: T) -> T {
     let n = self.maturities.len();
-    if n == 0 {
-      return T::zero();
+    if !t.is_finite() || t < T::zero() || n == 0 || self.thetas.len() != n {
+      return T::nan();
     }
     if t <= self.maturities[0] {
       return self.thetas[0];
@@ -119,6 +120,9 @@ impl<T: RealExt> SsviSurface<T> {
   pub fn local_var(&self, k: T, t: T) -> T {
     let zero = T::zero();
     let theta = self.interpolate_theta(t);
+    if !theta.is_finite() {
+      return T::nan();
+    }
     let theta_prime = self.interpolate_theta_prime(t);
 
     let dw_dt = theta_prime * self.params.w_prime_theta(k, theta);

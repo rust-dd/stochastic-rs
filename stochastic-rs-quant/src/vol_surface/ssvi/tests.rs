@@ -305,3 +305,25 @@ fn ssvi_calendar_checks_all_knots_even_without_an_adjacent_pair() {
   s.thetas.clear();
   assert!(!s.is_calendar_spread_free(&[0.0]));
 }
+
+#[test]
+fn ssvi_invalid_maturities_do_not_enter_the_interpolation_search() {
+  let params = SsviParams::<f64>::new(-0.3, 0.5, 0.5);
+  assert!(params.implied_vol(0.0, 0.04, f64::INFINITY).is_nan());
+  let empty = SsviSurface::new(params, Vec::new(), Vec::new());
+  assert!(empty.local_vol(0.0, 1.0).is_nan());
+  for s in [
+    SsviSurface::new(params, vec![0.04], vec![1.0]),
+    SsviSurface::new(params, vec![0.04, 0.08], vec![1.0, 2.0]),
+  ] {
+    for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.5] {
+      assert!(s.total_variance(0.0, t).is_nan());
+      assert!(s.implied_vol(0.0, t).is_nan());
+      assert!(s.local_var(0.0, t).is_nan());
+      assert!(s.local_vol(0.0, t).is_nan());
+      assert!(s.local_vol_surface(&[0.0], &[t])[[0, 0]].is_nan());
+    }
+    assert_eq!(s.total_variance(0.0, 1.0), 0.04);
+    assert_eq!(s.implied_vol(0.0, 1.0), 0.2);
+  }
+}
