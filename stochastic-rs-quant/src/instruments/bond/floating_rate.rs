@@ -14,6 +14,7 @@ use crate::traits::RealExt;
 
 /// Floating-rate note backed by a floating coupon leg plus redemption.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FloatingRateBond<T: RealExt> {
   /// Face amount redeemed at maturity.
   face_value: T,

@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Deterministic inflation-linked bond using projected index ratios.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct InflationLinkedBond<T: RealExt> {
   /// Real face amount redeemed at maturity before indexation.
   real_face_value: T,

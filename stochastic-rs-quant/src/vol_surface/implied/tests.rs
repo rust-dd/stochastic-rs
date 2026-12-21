@@ -129,9 +129,9 @@ fn smile_slice_filters_nans() {
   };
 
   let slice = surface.smile_slice(0);
-  assert_eq!(slice.implied_vols.len(), 2);
-  assert!((slice.implied_vols[0] - 0.22).abs() < 1e-12);
-  assert!((slice.implied_vols[1] - 0.20).abs() < 1e-12);
+  assert_eq!(slice.implied_vols().len(), 2);
+  assert!((slice.implied_vols()[0] - 0.22).abs() < 1e-12);
+  assert!((slice.implied_vols()[1] - 0.20).abs() < 1e-12);
 }
 
 /// Round trips against mpmath at 50 digits, the deep tail included, and the expiry and bound cases.

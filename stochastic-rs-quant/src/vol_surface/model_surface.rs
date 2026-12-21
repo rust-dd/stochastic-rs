@@ -176,14 +176,14 @@ mod tests {
 
     let slice = surface.smile_slice(2);
     let atm_idx = slice
-      .log_moneyness
+      .log_moneyness()
       .iter()
       .enumerate()
       .min_by(|(_, a), (_, b)| a.abs().nan_last(&b.abs()))
       .map(|(i, _)| i)
       .unwrap();
     assert!(
-      slice.implied_vols[0] > slice.implied_vols[atm_idx],
+      slice.implied_vols()[0] > slice.implied_vols()[atm_idx],
       "OTM put IV should be > ATM IV with rho=-0.7"
     );
   }
@@ -290,14 +290,14 @@ mod tests {
 
     let slice = surface.smile_slice(2);
     let atm_idx = slice
-      .log_moneyness
+      .log_moneyness()
       .iter()
       .enumerate()
       .min_by(|(_, a), (_, b)| a.abs().nan_last(&b.abs()))
       .map(|(i, _)| i)
       .unwrap();
     assert!(
-      slice.implied_vols[0] > slice.implied_vols[atm_idx],
+      slice.implied_vols()[0] > slice.implied_vols()[atm_idx],
       "Double Heston OTM put IV should be > ATM IV with negative rho1/rho2"
     );
   }

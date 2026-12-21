@@ -60,6 +60,29 @@ fn two_asset_paths() -> MultiHestonPaths<f64> {
   }
 }
 
+#[test]
+fn replacing_either_grid_invalidates_the_conditional_weights() {
+  let paths = two_asset_paths();
+  assert!(paths.supports_conditional_malliavin_weights());
+  for changed in [
+    paths.clone().with_prices(paths.prices().clone()),
+    paths.clone().with_vols(paths.vols().clone()),
+  ] {
+    assert!(!changed.supports_conditional_malliavin_weights());
+    assert!(
+      changed
+        .try_malliavin_weights(
+          Array2::eye(2).view(),
+          0,
+          0.03,
+          1.0,
+          array![100.0, 80.0].view()
+        )
+        .is_err()
+    );
+  }
+}
+
 /// The panicking twin of `try_malliavin_weights`, at its signature: the same weights, its error as
 /// the panic.
 #[test]

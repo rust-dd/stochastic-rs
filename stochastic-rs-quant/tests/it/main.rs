@@ -2,6 +2,7 @@ mod barrier_seeded;
 mod bond_solver_nan;
 mod brent_zero;
 mod cached_cashflows;
+mod cached_market_data;
 mod calibration_errors;
 mod calibration_layout;
 mod calibration_regularization;

@@ -27,6 +27,7 @@ use crate::traits::RealExt;
 
 /// Bullet fixed-rate bond backed by a deterministic coupon leg.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FixedRateBond<T: RealExt> {
   /// Face amount redeemed at maturity.
   face_value: T,

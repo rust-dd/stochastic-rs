@@ -24,6 +24,7 @@ use crate::traits::RealExt;
 
 /// Fixed-rate amortizing bond with explicit outstanding-notional schedule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AmortizingFixedRateBond<T: RealExt> {
   /// Annual coupon rate.
   coupon_rate: T,

@@ -95,7 +95,7 @@ fn independent_stochastic_vol_delta_matches_conditional_benchmark() {
     let integrated = (0..2)
       .map(|asset| {
         (0..params.n_steps - 1)
-          .map(|step| paths.vols[[asset, step]] * dt)
+          .map(|step| paths.vols()[[asset, step]] * dt)
           .sum::<f64>()
       })
       .collect::<Vec<_>>();

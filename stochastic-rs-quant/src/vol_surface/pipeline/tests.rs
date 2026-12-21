@@ -335,7 +335,11 @@ fn smile_slice_svi_fit() {
 
   assert!(svi.is_admissible());
 
-  for (&k, &w_mkt) in slice.log_moneyness.iter().zip(slice.total_variance.iter()) {
+  for (&k, &w_mkt) in slice
+    .log_moneyness()
+    .iter()
+    .zip(slice.total_variance().iter())
+  {
     let w_model = svi.total_variance(k);
     let rel_err = (w_model - w_mkt).abs() / w_mkt.max(1e-10);
     assert!(

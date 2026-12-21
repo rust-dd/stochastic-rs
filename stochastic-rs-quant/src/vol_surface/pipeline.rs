@@ -137,11 +137,9 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
   let butterfly_checks: Vec<(bool, f64)> = (0..nt)
     .map(|j| {
       let slice = iv_surface.smile_slice(j);
-      let theta = slice.to_ssvi_slice().theta;
-      let ks: Vec<f64> = slice.log_moneyness.clone();
-      let result = super::arbitrage::check_butterfly_ssvi(&ssvi_surface.params, theta, &ks);
-      calendar_ks.extend(ks);
-      result
+      let ks = slice.log_moneyness();
+      calendar_ks.extend_from_slice(ks);
+      super::arbitrage::check_butterfly_ssvi(&ssvi_surface.params, slice.atm_total_variance(), ks)
     })
     .collect();
 
