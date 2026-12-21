@@ -157,8 +157,7 @@ impl HullWhite {
   }
 }
 
-/// Centred finite-difference estimate of $f^M(0, t)$. The curve needs a pillar at `t = 0`:
-/// log-linear interpolation is flat on `(0, points[0].time]` and the forward degenerates there.
+/// Estimate $f^M(0, t)$ by a centred difference, switching to a forward difference near the origin.
 fn instantaneous_forward(curve: &DiscountCurve<f64>, t: f64) -> f64 {
   let h = (1e-4_f64).max(1e-4 * t);
   if t > h {
@@ -210,8 +209,7 @@ mod tests {
   use crate::curves::types::InterpolationMethod;
 
   fn flat_curve(rate: f64) -> DiscountCurve<f64> {
-    // Anchor t=0 explicitly with D(0)=1 so log-linear interpolation gives the
-    // correct flat-rate forward in the [0, 0.5) region.
+    // The curve drops the explicit origin and interpolates from the implicit D(0) = 1.
     let mut pts = vec![CurvePoint {
       time: 0.0,
       discount_factor: 1.0,
