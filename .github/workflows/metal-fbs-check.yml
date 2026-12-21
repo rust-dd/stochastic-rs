@@ -36,10 +36,25 @@ jobs:
           swift -e 'import Metal; print("SHEET109 GPU", MTLCreateSystemDefaultDevice()!.name)'
           sw_vers
           xcodebuild -version
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
           for dir in base change; do
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$dir"
             cd "$GITHUB_WORKSPACE/$dir"
             git rev-parse HEAD
+            if [ "$dir" = base ]; then
+              roots='self.lam'
+            else
+              roots='self.embedding.roots'
+            fi
+            cat >>stochastic-rs-stochastic/src/sheet/fbs.rs <<RUST
+
+          impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
+            #[doc(hidden)]
+            pub fn measured_fft_shape(&self) -> (usize, usize) {
+              $roots.dim()
+            }
+          }
+          RUST
+            export SHEET_REVISION="$dir"
             cat >>stochastic-rs-stochastic/tests/it/main.rs <<'RUST'
 
           #[cfg(metal_backend)]
@@ -52,6 +67,11 @@ jobs:
             use stochastic_rs_stochastic::sheet::fbs::Fbs;
             use stochastic_rs_stochastic::traits::ProcessExt;
 
+            let field = Fbs::new(0.7_f32, 9, 17, 1.0, Deterministic::new(37)).on::<Metal>();
+            let revision = std::env::var("SHEET_REVISION").unwrap();
+            let shape = field.measured_fft_shape();
+            println!("\nSHEET109 {revision} FFT {shape:?}");
+            assert_eq!(shape, if revision == "base" { (16, 32) } else { (32, 64) });
             let grids = [
               (2, 2),
               (3, 5),
@@ -76,6 +96,8 @@ jobs:
                   process.device_ready(),
                   "host fallback for {m}x{n}, H={h}, R={r}"
                 );
+                let (fft_rows, fft_cols) = process.measured_fft_shape();
+                println!("SHEETGRID {revision} {m} {n} {h} {r} {fft_rows} {fft_cols}");
                 let sheets = process.try_sample_par(3).unwrap();
                 assert_eq!(sheets.len(), 3);
                 for (sheet, values) in sheets.iter().enumerate() {
@@ -95,6 +117,7 @@ jobs:
           }
           RUST
             cargo test --locked -p stochastic-rs-stochastic --features metal --test it record_metal_sheets -- --exact --nocapture --test-threads=1 > "$RUNNER_TEMP/$dir.log" 2>&1 || { tail -60 "$RUNNER_TEMP/$dir.log"; exit 1; }
+            grep -E '^SHEET109|^SHEETGRID' "$RUNNER_TEMP/$dir.log"
             tail -4 "$RUNNER_TEMP/$dir.log"
             grep -Fq 'test result: ok. 1 passed' "$RUNNER_TEMP/$dir.log"
             awk 'NF == 8 && $1 ~ /^[0-9]+$/ && $8 ~ /^[0-9]+$/ {print}' "$RUNNER_TEMP/$dir.log" > "$RUNNER_TEMP/$dir.txt"
@@ -134,10 +157,12 @@ jobs:
           assert set(affected) == expected, expected ^ set(affected)
           PYCOMPARE
       - name: Replay the new recording and test the field law
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-change"
           cd change
+          export SHEET_REVISION=change
           cp "$RUNNER_TEMP/change.txt" stochastic-rs-stochastic/tests/fixtures/metal_sheet.txt
           cargo test --locked -p stochastic-rs-stochastic --features metal --lib sheet::fbs::metal:: -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/lib.log"
           grep -Fq 'direct_sheet_calls_reject_a_stale_embedding_shape ... ok' "$RUNNER_TEMP/lib.log"
