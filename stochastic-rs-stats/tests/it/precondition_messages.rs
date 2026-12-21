@@ -33,10 +33,7 @@ fn ukf(
   out: usize,
   seen: usize,
 ) {
-  let prior = UkfState {
-    mean: Array1::zeros(2),
-    covariance: prior_cov,
-  };
+  let prior = UkfState::new(Array1::zeros(2), prior_cov);
   let _ = unscented_kalman_step(
     &prior,
     move |x: ArrayView1<f64>| Array1::zeros(out.max(1)) + x.sum() * 0.0,

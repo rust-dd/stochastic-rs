@@ -186,10 +186,7 @@ fn every_quote_reprices_on_the_curve_it_built() {
 fn every_forecast_swap_reprices_on_the_curve_it_built() {
   let ois = DiscountCurve::new(
     [0.25, 1.0, 5.0, 10.0]
-      .map(|t: f64| CurvePoint {
-        time: t,
-        discount_factor: (-0.02 * t).exp(),
-      })
+      .map(|t: f64| CurvePoint::new(t, (-0.02 * t).exp()))
       .to_vec(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   );

@@ -16,6 +16,7 @@ use crate::traits::RealExt;
 
 /// Cash deposit / loan on the money market.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Deposit<T: RealExt> {
   /// Notional principal.
   pub notional: T,

@@ -290,66 +290,32 @@ fn bench_exotics(c: &mut Criterion) {
     .sample_size(50)
     .measurement_time(Duration::from_secs(4));
   let barrier = BarrierPricer::new(0.25);
-  let up_out = BarrierOption {
-    strike: 100.0,
-    barrier: 130.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let up_out = BarrierOption::new(100.0, 130.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   group.bench_function("barrier_up_out_call", |b| {
     b.iter(|| black_box(&barrier).price(black_box(&up_out), S, R, Q, 1.0))
   });
   let double = DoubleBarrierPricer::new(0.25);
-  let corridor = DoubleBarrierOption {
-    strike: 100.0,
-    lower: 70.0,
-    upper: 130.0,
-    option_type: OptionType::Call,
-  };
+  let corridor = DoubleBarrierOption::new(100.0, 70.0, 130.0, OptionType::Call);
   group.bench_function("double_barrier", |b| {
     b.iter(|| black_box(&double).price(black_box(&corridor), S, R, Q, 1.0))
   });
   let lookback = LookbackPricer::new(0.25);
-  let floating = LookbackOption {
-    strike: None,
-    running_min: None,
-    running_max: None,
-    option_type: OptionType::Call,
-  };
+  let floating = LookbackOption::new(None, None, None, OptionType::Call);
   group.bench_function("lookback_floating", |b| {
     b.iter(|| black_box(&lookback).price(black_box(&floating), S, R, Q, 1.0))
   });
   let chooser = ChooserPricer::new(0.3);
-  let complex = ComplexChooserOption {
-    call_strike: 105.0,
-    call_tau: 1.0,
-    put_strike: 95.0,
-    put_tau: 0.75,
-    choice_time: 0.4,
-  };
+  let complex = ComplexChooserOption::new(105.0, 1.0, 95.0, 0.75, 0.4);
   group.bench_function("chooser_complex", |b| {
     b.iter(|| black_box(&chooser).price_complex(black_box(&complex), S, R, Q))
   });
   let compound = CompoundPricer::new(0.25);
-  let call_on_call = CompoundOption {
-    outer_strike: 5.0,
-    outer_tau: 0.25,
-    inner_strike: 100.0,
-    compound_type: CompoundType::CallOnCall,
-  };
+  let call_on_call = CompoundOption::new(5.0, 0.25, 100.0, CompoundType::CallOnCall);
   group.bench_function("compound_call_on_call", |b| {
     b.iter(|| black_box(&compound).price(black_box(&call_on_call), S, R, Q, 1.0))
   });
   let cliquet = CliquetPricer::new(0.25);
-  let collar = CliquetOption {
-    notional: 100.0,
-    periods: 12,
-    local_floor: Some(0.0),
-    local_cap: Some(0.05),
-    global_floor: None,
-    global_cap: None,
-  };
+  let collar = CliquetOption::new(100.0, 12, Some(0.0), Some(0.05), None, None);
   group.bench_function("cliquet_12_periods", |b| {
     b.iter(|| black_box(&cliquet).price(black_box(&collar), R, Q, 1.0))
   });
@@ -362,13 +328,7 @@ fn bench_mc_exotics(c: &mut Criterion) {
     .sample_size(10)
     .measurement_time(Duration::from_secs(10));
   let barrier = McBarrierPricer::new(0.2, 20_000, 252).with_seed(Deterministic::new(1));
-  let up_and_out = BarrierOption {
-    strike: 100.0,
-    barrier: 120.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let up_and_out = BarrierOption::new(100.0, 120.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   group.bench_function("mc_barrier_20k_paths_252_steps", |b| {
     b.iter(|| {
       black_box(&barrier).price(
@@ -381,28 +341,21 @@ fn bench_mc_exotics(c: &mut Criterion) {
     })
   });
   let cliquet = McCliquetPricer::new(0.2, 20_000).with_seed(Deterministic::new(2));
-  let capped = CliquetOption {
-    notional: 100.0,
-    periods: 12,
-    local_floor: Some(0.0),
-    local_cap: Some(0.08),
-    global_floor: Some(0.0),
-    global_cap: Some(0.5),
-  };
+  let capped = CliquetOption::new(100.0, 12, Some(0.0), Some(0.08), Some(0.0), Some(0.5));
   group.bench_function("mc_cliquet_20k", |b| {
     b.iter(|| black_box(&cliquet).price(black_box(&capped), R, Q, 1.0))
   });
   let autocallable = AutocallablePricer::new(0.3, 20_000, 8).with_seed(Deterministic::new(3));
-  let note = AutocallableNote {
-    notional: 100.0,
-    observation_times: Array1::from_iter((1..=8).map(|i| 0.25 * i as f64)),
-    autocall_barrier: 1.0,
-    coupon_barrier: 0.75,
-    coupon: 0.025,
-    knock_in_barrier: 0.65,
-    knock_in_style: KnockInStyle::Continuous,
-    memory: false,
-  };
+  let note = AutocallableNote::new(
+    100.0,
+    Array1::from_iter((1..=8).map(|i| 0.25 * i as f64)),
+    1.0,
+    0.75,
+    0.025,
+    0.65,
+    KnockInStyle::Continuous,
+    false,
+  );
   group.bench_function("autocallable_20k_continuous", |b| {
     b.iter(|| black_box(&autocallable).price(black_box(&note), S, 0.03, 0.01))
   });

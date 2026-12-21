@@ -128,11 +128,7 @@ fn an_index_and_a_tranche_answer_npv_from_the_protection_buyers_side() {
   assert!(v.net_npv > 0.0, "a 1 % coupon under a 1.2 % fair spread");
 
   let pool: Vec<PoolName> = (0..20)
-    .map(|_| PoolName {
-      weight: 0.05,
-      recovery: 0.4,
-      survival: flat_survival(0.02),
-    })
+    .map(|_| PoolName::new(0.05, 0.4, flat_survival(0.02)))
     .collect();
   let tranche = CdoTranche::new(0.03, 0.07, 0.01, vec![1.0, 2.0, 3.0, 4.0, 5.0], 1.0, 0.3);
   let tv = tranche.valuation(&pool, &curve);
@@ -147,11 +143,7 @@ fn an_index_and_a_tranche_answer_npv_from_the_protection_buyers_side() {
 fn the_inflation_swaps_answer_a_valuation_beside_npv() {
   let curve =
     ZeroCouponInflationCurve::<f64>::new(array![1.0, 3.0, 5.0], array![0.02, 0.025, 0.03]);
-  let zc = ZeroCouponInflationSwap::<f64> {
-    notional: 1.0e6,
-    fixed_rate: 0.025,
-    tau: 5.0,
-  };
+  let zc = ZeroCouponInflationSwap::<f64>::new(1.0e6, 0.025, 5.0);
   let df = (-0.04_f64 * 5.0).exp();
   let v = zc.valuation(&curve, df);
   assert_eq!(v.npv, zc.npv(&curve, df));
@@ -172,18 +164,18 @@ fn the_inflation_swaps_answer_a_valuation_beside_npv() {
 #[test]
 fn a_cms_caplet_answers_npv_and_a_valuation_with_its_convexity_adjustment() {
   let vol = BlackVolatility::new(0.3_f64);
-  let caplet = CmsCaplet {
-    strike: 0.03,
-    notional: 1.0e6,
-    accrual_factor: 1.0,
-    discount_factor: 0.9,
-    forward_cms: 0.04,
-    t_fix: 2.0,
-    swap_years: 10.0,
-    fixed_freq: Frequency::SemiAnnual,
-    payment_delay: 0.0,
+  let caplet = CmsCaplet::new(
+    0.03,
+    1.0e6,
+    1.0,
+    0.9,
+    0.04,
+    2.0,
+    10.0,
+    Frequency::SemiAnnual,
+    0.0,
     vol,
-  };
+  );
   let v = caplet.valuation();
   assert_eq!(v.npv, caplet.npv());
   assert_eq!(v.forward_swap_rate, 0.04);
@@ -192,18 +184,18 @@ fn a_cms_caplet_answers_npv_and_a_valuation_with_its_convexity_adjustment() {
     hagan_linear_tsr_convexity_adjustment(0.04, 0.3, 2.0, 10.0, Frequency::SemiAnnual, 0.0)
   );
   assert!(v.convexity_adjustment != 0.0 && v.npv > 0.0, "{v:?}");
-  let floorlet = CmsFloorlet {
-    strike: 0.05,
-    notional: 1.0e6,
-    accrual_factor: 1.0,
-    discount_factor: 0.9,
-    forward_cms: 0.04,
-    t_fix: 0.0,
-    swap_years: 10.0,
-    fixed_freq: Frequency::SemiAnnual,
-    payment_delay: 0.0,
+  let floorlet = CmsFloorlet::new(
+    0.05,
+    1.0e6,
+    1.0,
+    0.9,
+    0.04,
+    0.0,
+    10.0,
+    Frequency::SemiAnnual,
+    0.0,
     vol,
-  };
+  );
   let v = floorlet.valuation();
   assert_eq!(
     v.convexity_adjustment, 0.0,
@@ -489,10 +481,7 @@ fn a_read_below_the_first_pillar_moves_the_pillars_after_it_except_under_log_lin
 
 #[test]
 fn a_discount_curve_drops_a_pillar_at_the_origin() {
-  let point = |time: f64, discount_factor: f64| CurvePoint {
-    time,
-    discount_factor,
-  };
+  let point = |time: f64, discount_factor: f64| CurvePoint::new(time, discount_factor);
   let method = InterpolationMethod::LinearOnZeroRates;
   let with_origin = DiscountCurve::new(
     vec![point(2.0, 0.93), point(0.0, 1.0), point(0.5, 0.985)],
@@ -517,10 +506,7 @@ fn a_discount_curve_drops_a_pillar_at_the_origin() {
   expected = "points must satisfy `a.time != b.time` for every pair, got time = 1.0 twice"
 )]
 fn a_discount_curve_needs_distinct_times() {
-  let point = |discount_factor: f64| CurvePoint {
-    time: 1.0,
-    discount_factor,
-  };
+  let point = |discount_factor: f64| CurvePoint::new(1.0, discount_factor);
   DiscountCurve::new(
     vec![point(0.97), point(0.96)],
     InterpolationMethod::LinearOnZeroRates,

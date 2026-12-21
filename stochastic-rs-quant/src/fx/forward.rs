@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 
 /// FX forward pricer using covered interest parity (CIP).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FxForward<T: RealExt> {
   /// The currency pair (base / quote).
   pub pair: CurrencyPair,

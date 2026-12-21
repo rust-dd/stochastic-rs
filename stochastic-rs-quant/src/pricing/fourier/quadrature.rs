@@ -36,6 +36,8 @@ fn control_variance(model: &impl FourierModelExt, t: f64) -> f64 {
 /// \operatorname{Re}\frac{e^{-iu\kappa}\bigl(\phi(u-\tfrac i2)-e^{-w(u^2+1/4)/2}\bigr)}{u^2+\tfrac14}du\Bigr\],
 /// \quad\kappa=\ln\frac KF
 /// $$
+#[derive(Debug, Clone, Copy)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct LewisPricer;
 
 impl LewisPricer {
@@ -91,6 +93,8 @@ impl LewisPricer {
 /// \operatorname{Re}\frac{e^{-iu\kappa}\bigl(\phi_j(u)-e^{iuu_jw-u^2w/2}\bigr)}{iu}du,
 /// \quad u_1=\tfrac12,\ u_2=-\tfrac12
 /// $$
+#[derive(Debug, Clone, Copy)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct GilPelaezPricer;
 
 impl GilPelaezPricer {

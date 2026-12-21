@@ -312,6 +312,7 @@ impl RBergomiParams {
 
 /// Market observations sharing one rough Bergomi expiry.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RBergomiMarketSlice {
   /// Time to maturity in years.
   pub tau: f64,
@@ -320,6 +321,14 @@ pub struct RBergomiMarketSlice {
 }
 
 impl RBergomiMarketSlice {
+  /// Each sample is a terminal spot at the same expiry in years.
+  pub const fn new(tau: f64, terminal_samples: Vec<f64>) -> Self {
+    Self {
+      tau,
+      terminal_samples,
+    }
+  }
+
   pub(super) fn validate(&self, index: usize) -> Result<(), QuantError> {
     if !self.tau.is_finite() || self.tau <= 0.0 {
       return Err(QuantError::invalid(

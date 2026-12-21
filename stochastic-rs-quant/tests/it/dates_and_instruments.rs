@@ -74,16 +74,16 @@ fn currency_leg(
   notional: f64,
   end: Date,
 ) -> CurrencyLeg<f64> {
-  CurrencyLeg {
+  CurrencyLeg::new(
     currency,
     notional,
-    index: ibor_3m(),
-    spread: 0.0,
-    day_count: DayCountConvention::Actual360,
-    schedule: ScheduleBuilder::new(d(2024, 1, 15), end)
+    ibor_3m(),
+    0.0,
+    DayCountConvention::Actual360,
+    ScheduleBuilder::new(d(2024, 1, 15), end)
       .frequency(Frequency::Quarterly)
       .build(),
-  }
+  )
 }
 
 #[test]
@@ -318,10 +318,7 @@ fn a_cds_skips_a_schedule_period_that_ends_before_its_effective_date() {
     1.0,
     0.012,
     0.4,
-    stochastic_rs_quant::calendar::Schedule {
-      dates: rolls.clone(),
-      adjusted_dates: rolls,
-    },
+    stochastic_rs_quant::calendar::Schedule::new(rolls.clone(), rolls),
     DayCountConvention::Actual360,
     effective,
     d(2027, 6, 20),

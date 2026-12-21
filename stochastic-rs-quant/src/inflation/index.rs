@@ -70,6 +70,7 @@ impl Display for PriceIndex {
 
 /// A price index with its realised prints.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct InflationIndex<T: RealExt> {
   /// The index the prints are of.
   pub index: PriceIndex,

@@ -7,9 +7,16 @@ use crate::OptionQuote;
 use crate::OptionType;
 
 #[pyclass(name = "MarketSlice", from_py_object, unsendable)]
-#[derive(Clone)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyMarketSlice {
   pub inner: Vec<OptionQuote>,
+}
+
+impl From<Vec<OptionQuote>> for PyMarketSlice {
+  fn from(inner: Vec<OptionQuote>) -> Self {
+    Self { inner }
+  }
 }
 
 #[pymethods]
@@ -36,8 +43,8 @@ impl PyMarketSlice {
       .zip(prices)
       .zip(is_call)
       .map(|((k, price), call)| OptionQuote::new(k, t, price, side(call)))
-      .collect();
-    Ok(Self { inner })
+      .collect::<Vec<_>>();
+    Ok(Self::from(inner))
   }
 }
 

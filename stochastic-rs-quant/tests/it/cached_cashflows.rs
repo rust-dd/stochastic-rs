@@ -236,14 +236,8 @@ fn swap_rates_and_notionals_update_the_corresponding_legs() {
   assert_same_leg(changed.pay_leg(), fresh.pay_leg());
   assert_same_leg(changed.receive_leg(), fresh.receive_leg());
 
-  let leg = |currency, spread| CurrencyLeg {
-    currency,
-    notional: 100.0,
-    index: index("3M"),
-    spread,
-    day_count: A360,
-    schedule: s.clone(),
-  };
+  let leg =
+    |currency, spread| CurrencyLeg::new(currency, 100.0, index("3M"), spread, A360, s.clone());
   let fx = |domestic, foreign| {
     CrossCurrencyBasisSwap::new(
       CrossCurrencySwapDirection::PayDomesticReceiveForeign,

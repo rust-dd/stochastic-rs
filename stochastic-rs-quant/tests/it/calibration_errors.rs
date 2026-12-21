@@ -347,12 +347,7 @@ fn every_calibrator_reads_back_the_spot_and_rates_its_new_checked() {
     },
   ];
   assert_eq!(read, [(s, r, q); 12]);
-  let smile = SabrSmileQuotes {
-    tau: 0.5,
-    sigma_atm: 0.1,
-    sigma_rr: 0.01,
-    sigma_bf: 0.005,
-  };
+  let smile = SabrSmileQuotes::new(0.5, 0.1, 0.01, 0.005);
   let c = SabrSmileCalibrator::new(1.1, 0.03, 0.01, 1.0, smile);
   assert_eq!((c.s(), c.r_d(), c.r_f()), (1.1, 0.03, 0.01));
 }

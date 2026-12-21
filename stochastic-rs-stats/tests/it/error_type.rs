@@ -61,10 +61,7 @@ fn a_bad_estimator_configuration_is_invalid_parameter() {
 
 #[test]
 fn a_non_finite_log_return_is_an_invalid_observation() {
-  let previous = HestonCekfState {
-    variance: 0.04,
-    error_covariance_bound: 0.0004,
-  };
+  let previous = HestonCekfState::new(0.04, 0.0004);
   let err = heston_cekf_step(
     previous,
     f64::NAN,
@@ -89,10 +86,7 @@ fn a_non_finite_log_return_is_an_invalid_observation() {
 fn a_bad_filter_configuration_panics() {
   let mut cfg = HestonCekfFilterConfig::default();
   cfg.delta = -1.0;
-  let previous = HestonCekfState {
-    variance: 0.04,
-    error_covariance_bound: 0.0004,
-  };
+  let previous = HestonCekfState::new(0.04, 0.0004);
   let _ = heston_cekf_step(previous, 0.001, HestonNmleCekfParams::default(), &cfg);
 }
 

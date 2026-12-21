@@ -49,10 +49,10 @@ fn metropolis_chain_concentrates_around_mode_of_skewed_target() {
 
 #[test]
 fn ukf_remains_finite_under_long_run() {
-  let mut state = UkfState {
-    mean: Array1::from(vec![0.0_f64, 0.0]),
-    covariance: Array2::from_shape_vec((2, 2), vec![1.0_f64, 0.0, 0.0, 1.0]).unwrap(),
-  };
+  let mut state = UkfState::new(
+    Array1::from(vec![0.0_f64, 0.0]),
+    Array2::from_shape_vec((2, 2), vec![1.0_f64, 0.0, 0.0, 1.0]).unwrap(),
+  );
   let q = Array2::from_shape_vec((2, 2), vec![0.05_f64, 0.0, 0.0, 0.05]).unwrap();
   let r = Array2::from_shape_vec((1, 1), vec![0.5_f64]).unwrap();
   let transition = |x: ArrayView1<f64>| Array1::from(vec![x[0] + x[1] * 0.1, x[1]]);

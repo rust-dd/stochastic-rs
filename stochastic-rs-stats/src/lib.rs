@@ -2,6 +2,7 @@
 #![doc = include_str!("../README.md")]
 // Deny, not rustdoc's default warn, so a broken link fails the build.
 #![deny(rustdoc::broken_intra_doc_links)]
+#![deny(clippy::exhaustive_structs)]
 #![warn(missing_docs)]
 
 mod input;

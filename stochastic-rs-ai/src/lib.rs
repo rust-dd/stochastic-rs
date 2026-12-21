@@ -1,5 +1,6 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![doc = include_str!("../README.md")]
+#![deny(clippy::exhaustive_structs)]
 #![warn(missing_docs)]
 
 pub mod volatility;

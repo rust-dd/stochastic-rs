@@ -9,7 +9,9 @@ use crate::pricing::fourier::SvjParams;
 use crate::pricing::heston::HestonParams;
 use crate::traits::ModelPricer;
 
-#[pyclass(name = "BSMFourier", unsendable)]
+#[pyclass(name = "BSMFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyBsmFourier {
   pub inner: crate::pricing::fourier::BsmFourier,
 }
@@ -17,7 +19,7 @@ pub struct PyBsmFourier {
 #[pymethods]
 impl PyBsmFourier {
   #[new]
-  fn new(sigma: f64) -> pyo3::PyResult<Self> {
+  pub fn new(sigma: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::BsmFourier::new(sigma),
     })
@@ -28,7 +30,9 @@ impl PyBsmFourier {
   }
 }
 
-#[pyclass(name = "HestonFourier", unsendable)]
+#[pyclass(name = "HestonFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyHestonFourier {
   pub inner: crate::pricing::fourier::HestonFourier,
 }
@@ -36,7 +40,7 @@ pub struct PyHestonFourier {
 #[pymethods]
 impl PyHestonFourier {
   #[new]
-  fn new(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> pyo3::PyResult<Self> {
+  pub fn new(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::HestonFourier::new(HestonParams::new(
         v0, kappa, theta, sigma, rho,
@@ -49,7 +53,9 @@ impl PyHestonFourier {
   }
 }
 
-#[pyclass(name = "VarianceGammaFourier", unsendable)]
+#[pyclass(name = "VarianceGammaFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyVarianceGammaFourier {
   pub inner: crate::pricing::fourier::VarianceGammaFourier,
 }
@@ -57,7 +63,7 @@ pub struct PyVarianceGammaFourier {
 #[pymethods]
 impl PyVarianceGammaFourier {
   #[new]
-  fn new(sigma: f64, theta: f64, nu: f64) -> pyo3::PyResult<Self> {
+  pub fn new(sigma: f64, theta: f64, nu: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::VarianceGammaFourier::new(sigma, theta, nu),
     })
@@ -68,7 +74,9 @@ impl PyVarianceGammaFourier {
   }
 }
 
-#[pyclass(name = "CGMYFourier", unsendable)]
+#[pyclass(name = "CGMYFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyCgmyFourier {
   pub inner: crate::pricing::fourier::CgmyFourier,
 }
@@ -76,7 +84,7 @@ pub struct PyCgmyFourier {
 #[pymethods]
 impl PyCgmyFourier {
   #[new]
-  fn new(c: f64, g: f64, m: f64, y: f64) -> pyo3::PyResult<Self> {
+  pub fn new(c: f64, g: f64, m: f64, y: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::CgmyFourier::new(c, g, m, y),
     })
@@ -87,7 +95,9 @@ impl PyCgmyFourier {
   }
 }
 
-#[pyclass(name = "MertonJDFourier", unsendable)]
+#[pyclass(name = "MertonJDFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyMertonJdFourier {
   pub inner: crate::pricing::fourier::MertonJdFourier,
 }
@@ -95,7 +105,7 @@ pub struct PyMertonJdFourier {
 #[pymethods]
 impl PyMertonJdFourier {
   #[new]
-  fn new(sigma: f64, lambda: f64, mu_j: f64, sigma_j: f64) -> pyo3::PyResult<Self> {
+  pub fn new(sigma: f64, lambda: f64, mu_j: f64, sigma_j: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::MertonJdFourier::new(sigma, lambda, mu_j, sigma_j),
     })
@@ -106,7 +116,9 @@ impl PyMertonJdFourier {
   }
 }
 
-#[pyclass(name = "KouFourier", unsendable)]
+#[pyclass(name = "KouFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyKouFourier {
   pub inner: crate::pricing::fourier::KouFourier,
 }
@@ -114,7 +126,7 @@ pub struct PyKouFourier {
 #[pymethods]
 impl PyKouFourier {
   #[new]
-  fn new(sigma: f64, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> pyo3::PyResult<Self> {
+  pub fn new(sigma: f64, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::KouFourier::new(sigma, lambda, p_up, eta1, eta2),
     })
@@ -125,7 +137,9 @@ impl PyKouFourier {
   }
 }
 
-#[pyclass(name = "BatesFourier", unsendable)]
+#[pyclass(name = "BatesFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyBatesFourier {
   pub inner: crate::pricing::fourier::BatesFourier,
 }
@@ -133,7 +147,7 @@ pub struct PyBatesFourier {
 #[pymethods]
 impl PyBatesFourier {
   #[new]
-  fn new(
+  pub fn new(
     v0: f64,
     kappa: f64,
     theta: f64,
@@ -223,7 +237,8 @@ impl PyCarrMadanPricer {
 /// NIG (Normal Inverse Gaussian) Lévy model for Fourier pricing: tail heaviness `alpha > 0`,
 /// skewness `|beta| < alpha` and scale `delta > 0`.
 #[pyclass(name = "NigFourier", from_py_object, unsendable)]
-#[derive(Clone)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyNigFourier {
   pub inner: crate::pricing::fourier::NigFourier,
 }
@@ -231,7 +246,7 @@ pub struct PyNigFourier {
 #[pymethods]
 impl PyNigFourier {
   #[new]
-  fn new(alpha: f64, beta: f64, delta: f64) -> PyResult<Self> {
+  pub fn new(alpha: f64, beta: f64, delta: f64) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       if alpha <= 0.0 {
         return Err(PyValueError::new_err("alpha must be > 0"));
@@ -249,7 +264,9 @@ impl PyNigFourier {
   }
 }
 
-#[pyclass(name = "DoubleHestonFourier", unsendable)]
+#[pyclass(name = "DoubleHestonFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyDoubleHestonFourier {
   pub inner: crate::pricing::fourier::DoubleHestonFourier,
 }
@@ -257,7 +274,7 @@ pub struct PyDoubleHestonFourier {
 #[pymethods]
 impl PyDoubleHestonFourier {
   #[new]
-  fn new(
+  pub fn new(
     v1_0: f64,
     kappa1: f64,
     theta1: f64,
@@ -282,7 +299,9 @@ impl PyDoubleHestonFourier {
   }
 }
 
-#[pyclass(name = "HKDEFourier", unsendable)]
+#[pyclass(name = "HKDEFourier", skip_from_py_object, unsendable)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyHkdeFourier {
   pub inner: crate::pricing::fourier::HkdeFourier,
 }
@@ -290,7 +309,7 @@ pub struct PyHkdeFourier {
 #[pymethods]
 impl PyHkdeFourier {
   #[new]
-  fn new(
+  pub fn new(
     v0: f64,
     kappa: f64,
     theta: f64,

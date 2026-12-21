@@ -78,6 +78,7 @@ fn period<T: RealExt>(
 /// Money-market deposit helper: the discount ratio over its period, from `start_date`, is
 /// `1 + rate · accrual`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DepositRateHelper<T: RealExt> {
   /// Quote handle producing the deposit rate.
   pub rate_quote: Handle<dyn Quote<T>>,
@@ -129,6 +130,7 @@ impl<T: RealExt> RateHelper<T> for DepositRateHelper<T> {
 
 /// Forward-rate-agreement helper for curve bootstrapping.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FraRateHelper<T: RealExt> {
   /// Quote handle producing the FRA rate.
   pub rate_quote: Handle<dyn Quote<T>>,
@@ -181,6 +183,7 @@ impl<T: RealExt> RateHelper<T> for FraRateHelper<T> {
 /// Fixed-vs-float swap helper from `settlement_date`: its fixed leg pays on its schedule's dates,
 /// accruing on `day_count`, and on one curve its floating leg telescopes to `D(t_s) − D(t_n)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SwapRateHelper<T: RealExt> {
   /// Quote handle producing the par swap rate.
   pub rate_quote: Handle<dyn Quote<T>>,
@@ -327,6 +330,7 @@ fn fixed_leg<T: RealExt>(
 
 /// Interest-rate futures helper with convexity adjustment.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FuturesRateHelper<T: RealExt> {
   /// Quote handle producing the futures price (100 - rate, in percent points).
   pub price_quote: Handle<dyn Quote<T>>,

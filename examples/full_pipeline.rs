@@ -97,20 +97,16 @@ fn main() {
     k_var_heston.sqrt() * 100.0
   );
 
-  let trs = TotalReturnSwap {
-    notional: 10_000_000.0,
-    s: spot_q.value(),
-    equity_drift_rate: rate_q.value(),
-    schedule: (1..=4)
-      .map(|i| TrsPeriod {
-        end_time: i as f64 * 0.25,
-        accrual: 0.25,
-        funding_rate: rate_q.value(),
-      })
+  let trs = TotalReturnSwap::new(
+    10_000_000.0,
+    spot_q.value(),
+    rate_q.value(),
+    (1..=4)
+      .map(|i| TrsPeriod::new(i as f64 * 0.25, 0.25, rate_q.value()))
       .collect(),
-    spread: 0.0,
-    direction: TrsDirection::ReceiveEquity,
-  };
+    0.0,
+    TrsDirection::ReceiveEquity,
+  );
   let trs_v = trs.value_flat(rate_q.value());
   println!("Portfolio leg 3 — total return swap (1y, quarterly resets):");
   println!("  equity-leg PV  = {:>14.2}", trs_v.equity_leg_pv);
@@ -138,13 +134,13 @@ fn main() {
   );
   spot_q.set_value(100.0);
 
-  let fx_quotes = FxMarketQuotes {
-    atm: 0.10,
-    rr_25: -0.005,
-    bf_25: 0.0015,
-    atm_convention: AtmConvention::DeltaNeutralStraddle,
-    delta_convention: FxDeltaConvention::Forward,
-  };
+  let fx_quotes = FxMarketQuotes::new(
+    0.10,
+    -0.005,
+    0.0015,
+    AtmConvention::DeltaNeutralStraddle,
+    FxDeltaConvention::Forward,
+  );
   let fwd = 1.10;
   let smile = VannaVolgaSmile::build(fx_quotes, fwd, 0.5, 0.02);
   println!("FX vol smile (EUR/USD, 6m, Vanna-Volga):");

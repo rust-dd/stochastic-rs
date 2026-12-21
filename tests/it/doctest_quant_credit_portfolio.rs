@@ -33,11 +33,7 @@ fn index_upfront_and_tranche_spreads() {
 
   // Equity and mezzanine tranches on the same pool under a 30 % Gaussian copula correlation.
   let pool: Vec<PoolName> = (0..125)
-    .map(|_| PoolName {
-      weight: 1.0 / 125.0,
-      recovery: 0.4,
-      survival: flat_survival(0.02),
-    })
+    .map(|_| PoolName::new(1.0 / 125.0, 0.4, flat_survival(0.02)))
     .collect();
   let times: Vec<f64> = (1..=5).map(|i| i as f64).collect();
   let equity =

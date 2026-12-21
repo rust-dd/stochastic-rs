@@ -55,7 +55,7 @@ use crate::traits::FloatExt;
 use crate::traits::ProcessExt;
 
 /// Selects the driving noise process for the SDE.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum NoiseModel {
   /// Standard Brownian motion with i.i.d. Gaussian increments.
@@ -66,7 +66,7 @@ pub enum NoiseModel {
 }
 
 /// Discretisation scheme of [`Sde::solve`]; every scheme takes one Brownian increment per step.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum SdeMethod {
   /// Euler–Maruyama scheme. Strong order 0.5, weak order 1.0.
@@ -83,6 +83,7 @@ pub enum SdeMethod {
 
 /// Solver for $d$-dimensional Itô SDEs: `F` is the drift `a(x, t) -> R^d` and `G` the diffusion
 /// `b(x, t) -> R^{d×d}`, whose entry `[i, j]` maps noise dimension `j` to state dimension `i`.
+#[derive(Clone)]
 #[non_exhaustive]
 pub struct Sde<T: FloatExt, F, G, B = Cpu>
 where

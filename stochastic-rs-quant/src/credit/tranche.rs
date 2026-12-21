@@ -22,6 +22,7 @@ use crate::curves::DiscountCurve;
 
 /// One name of the reference pool.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PoolName {
   /// Notional weight in the pool (weights sum to one).
   pub weight: f64,
@@ -31,9 +32,21 @@ pub struct PoolName {
   pub survival: SurvivalCurve<f64>,
 }
 
+impl PoolName {
+  /// Weight is the fraction of pool notional assigned to this name.
+  pub const fn new(weight: f64, recovery: f64, survival: SurvivalCurve<f64>) -> Self {
+    Self {
+      weight,
+      recovery,
+      survival,
+    }
+  }
+}
+
 /// Tranche `[attachment, detachment]` of the pool, as fractions of the pool
 /// notional, with a running spread on the premium dates.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct CdoTranche {
   /// Pool loss fraction at which the tranche starts absorbing losses.
   pub attachment: f64,

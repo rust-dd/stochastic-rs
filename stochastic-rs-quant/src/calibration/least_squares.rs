@@ -56,6 +56,7 @@ pub trait LeastSquaresProblem {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct LmOptions {
   pub tolerance: Option<f64>,
   pub patience: usize,

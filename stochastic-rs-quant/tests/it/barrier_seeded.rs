@@ -7,13 +7,7 @@ use stochastic_rs_quant::pricing::exotic::BarrierOption;
 const PIN: f64 = 3.833321894842116;
 
 fn price(seed: u64) -> f64 {
-  let option = BarrierOption {
-    strike: 100.0,
-    barrier: 130.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let option = BarrierOption::new(100.0, 130.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   McBarrierPricer::new(0.2, 4_000, 32)
     .with_seed(Deterministic::new(seed))
     .price(&option, 100.0, 0.03, 0.0, 1.0)

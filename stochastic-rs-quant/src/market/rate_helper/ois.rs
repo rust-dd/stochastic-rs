@@ -22,6 +22,7 @@ use crate::traits::RealExt;
 /// Par-OIS quote helper producing the fixed-leg schedule the bootstrap
 /// consumes.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct OisRateHelper<T: RealExt> {
   /// Quote handle producing the par OIS rate.
   pub rate_quote: Handle<dyn Quote<T>>,

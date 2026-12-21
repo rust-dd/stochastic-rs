@@ -53,7 +53,7 @@ pub enum Spread {
 
 /// A stop: the vertex costs' sample standard deviation under its [`Spread`], on a simplex within
 /// `0.001` of the start's step per axis.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct SimplexStandardDeviation {
   spread: Spread,
   start: Rc<Cell<Option<f64>>>,
@@ -156,6 +156,8 @@ impl SimplexStop {
   }
 }
 
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SimplexRun {
   pub best: Vec<f64>,
   pub converged: bool,

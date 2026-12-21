@@ -174,18 +174,9 @@ fn monotone_convex_starts_at_the_origin_as_hagan_and_west_do() {
 #[test]
 fn a_time_before_the_origin_reads_nan() {
   let points: [CurvePoint<f64>; 3] = [
-    CurvePoint {
-      time: 0.5,
-      discount_factor: 0.985,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.969,
-    },
-    CurvePoint {
-      time: 2.0,
-      discount_factor: 0.936,
-    },
+    CurvePoint::new(0.5, 0.985),
+    CurvePoint::new(1.0, 0.969),
+    CurvePoint::new(2.0, 0.936),
   ];
   for method in [
     InterpolationMethod::LinearOnZeroRates,

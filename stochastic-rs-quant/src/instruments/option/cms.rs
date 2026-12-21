@@ -93,6 +93,7 @@ pub struct CmsValuation<T: RealExt> {
 /// CMS caplet: Hagan's (3.5c), or (3.6c) under a normal vol, at the strike's vol; in the money,
 /// the swaplet at the at-the-money vol plus the floorlet, by (2.21b).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CmsCaplet<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$.
   pub strike: T,
@@ -117,6 +118,34 @@ pub struct CmsCaplet<T: RealExt, V: VolatilityModel<T>> {
 }
 
 impl<T: RealExt, V: VolatilityModel<T>> CmsCaplet<T, V> {
+  /// The swap tenor and payment delay are in years from fixing.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    strike: T,
+    notional: T,
+    accrual_factor: T,
+    discount_factor: T,
+    forward_cms: T,
+    t_fix: T,
+    swap_years: T,
+    fixed_freq: Frequency,
+    payment_delay: T,
+    vol: V,
+  ) -> Self {
+    Self {
+      strike,
+      notional,
+      accrual_factor,
+      discount_factor,
+      forward_cms,
+      t_fix,
+      swap_years,
+      fixed_freq,
+      payment_delay,
+      vol,
+    }
+  }
+
   /// Present value; NaN under a lognormal vol whose displacement leaves the forward at or below 0.
   pub fn npv(&self) -> T {
     self.valuation().npv
@@ -142,6 +171,7 @@ impl<T: RealExt, V: VolatilityModel<T>> CmsCaplet<T, V> {
 
 /// CMS floorlet: Hagan's (3.5d), or (3.6d) under a normal vol, with [`CmsCaplet`]'s parity rule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CmsFloorlet<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$.
   pub strike: T,
@@ -166,6 +196,34 @@ pub struct CmsFloorlet<T: RealExt, V: VolatilityModel<T>> {
 }
 
 impl<T: RealExt, V: VolatilityModel<T>> CmsFloorlet<T, V> {
+  /// The swap tenor and payment delay are in years from fixing.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    strike: T,
+    notional: T,
+    accrual_factor: T,
+    discount_factor: T,
+    forward_cms: T,
+    t_fix: T,
+    swap_years: T,
+    fixed_freq: Frequency,
+    payment_delay: T,
+    vol: V,
+  ) -> Self {
+    Self {
+      strike,
+      notional,
+      accrual_factor,
+      discount_factor,
+      forward_cms,
+      t_fix,
+      swap_years,
+      fixed_freq,
+      payment_delay,
+      vol,
+    }
+  }
+
   /// Present value; NaN under a lognormal vol whose displacement leaves the forward at or below 0.
   pub fn npv(&self) -> T {
     self.valuation().npv

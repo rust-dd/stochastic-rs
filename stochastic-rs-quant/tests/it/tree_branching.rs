@@ -170,12 +170,7 @@ fn each_factor_keeps_its_exact_mean_and_variance_on_the_calibrators_coarse_grid(
 
 /// One step from a single node onto three, with the branch as given.
 fn one_step(down: f64, middle: f64, up: f64) -> TrinomialTree<f64> {
-  let branch = TrinomialBranch {
-    center_index: 1,
-    down_probability: down,
-    middle_probability: middle,
-    up_probability: up,
-  };
+  let branch = TrinomialBranch::new(1, down, middle, up);
   let states = vec![ndarray::array![0.0], ndarray::array![-1.0, 0.0, 1.0]];
   TrinomialTree::new(0.5, states, vec![vec![branch]])
 }

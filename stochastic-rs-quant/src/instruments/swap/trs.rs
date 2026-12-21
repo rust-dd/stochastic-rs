@@ -28,6 +28,7 @@ pub enum TrsDirection {
 
 /// Schedule entry: accrual end time (in years) and day-count fraction.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct TrsPeriod<T: RealExt> {
   /// End of the financing period in years.
   pub end_time: T,
@@ -37,9 +38,21 @@ pub struct TrsPeriod<T: RealExt> {
   pub funding_rate: T,
 }
 
+impl<T: RealExt> TrsPeriod<T> {
+  /// The end time is measured from valuation and the accrual covers this period alone.
+  pub const fn new(end_time: T, accrual: T, funding_rate: T) -> Self {
+    Self {
+      end_time,
+      accrual,
+      funding_rate,
+    }
+  }
+}
+
 /// Total return swap on one equity reference or a basket NAV. The reference's total wealth
 /// grows at `equity_drift_rate` in expectation, so the dividend yield is not an input.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TotalReturnSwap<T: RealExt> {
   /// Principal used to scale the cash flows.
   pub notional: T,
@@ -79,6 +92,25 @@ pub struct TrsValuation<T: RealExt> {
 }
 
 impl<T: RealExt> TotalReturnSwap<T> {
+  /// Each period supplies its own funding rate. The spread applies to every period.
+  pub const fn new(
+    notional: T,
+    s: T,
+    equity_drift_rate: T,
+    schedule: Vec<TrsPeriod<T>>,
+    spread: T,
+    direction: TrsDirection,
+  ) -> Self {
+    Self {
+      notional,
+      s,
+      equity_drift_rate,
+      schedule,
+      spread,
+      direction,
+    }
+  }
+
   /// Total-return forward $F_{\mathrm{TR}}(t) = S_0\\,e^{r\\,t}$ — the
   /// reference for per-period total-return calculations.
   pub fn total_return_forward(&self, t: T) -> T {

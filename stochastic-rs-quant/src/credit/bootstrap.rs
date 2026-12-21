@@ -24,6 +24,7 @@ use crate::traits::RealExt;
 
 /// A single CDS quote fed into [`bootstrap_hazard`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CdsQuote {
   /// Contract maturity, after the bootstrap's effective and valuation dates.
   pub maturity: Date,
@@ -38,6 +39,23 @@ pub struct CdsQuote {
 }
 
 impl CdsQuote {
+  /// Use the supplied premium conventions. A missing recovery rate uses the curve default.
+  pub const fn new(
+    maturity: Date,
+    spread: f64,
+    recovery_rate: Option<f64>,
+    frequency: Frequency,
+    premium_day_count: DayCountConvention,
+  ) -> Self {
+    Self {
+      maturity,
+      spread,
+      recovery_rate,
+      frequency,
+      premium_day_count,
+    }
+  }
+
   /// Build a quote with ISDA defaults (quarterly schedule, ACT/360).
   pub fn isda(maturity: Date, spread: f64) -> Self {
     Self {

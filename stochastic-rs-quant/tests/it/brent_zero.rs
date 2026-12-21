@@ -25,13 +25,13 @@ fn curve() -> DiscountCurve<f64> {
 }
 
 fn quote(years: i16, recovery_rate: Option<f64>) -> CdsQuote {
-  CdsQuote {
-    maturity: d(2026 + years, 6, 20),
-    spread: 0.005,
+  CdsQuote::new(
+    d(2026 + years, 6, 20),
+    0.005,
     recovery_rate,
-    frequency: Frequency::Quarterly,
-    premium_day_count: DayCountConvention::Actual360,
-  }
+    Frequency::Quarterly,
+    DayCountConvention::Actual360,
+  )
 }
 
 #[test]

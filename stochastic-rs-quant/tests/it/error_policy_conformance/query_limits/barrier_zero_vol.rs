@@ -30,13 +30,7 @@ fn a_barrier_at_zero_volatility_prices_its_deterministic_path() {
     (DownAndIn, Call, 90.0, 80.0, 0.01, 0.06),
     (UpAndOut, Put, 105.0, 110.0, 0.03, 0.03),
   ] {
-    let option = BarrierOption {
-      strike: k,
-      barrier: h,
-      rebate,
-      barrier_type,
-      option_type,
-    };
+    let option = BarrierOption::new(k, h, rebate, barrier_type, option_type);
     let terminal = s * ((r - q) * tau).exp();
     let hit = if h > s { terminal >= h } else { terminal <= h };
     let knock_in = matches!(barrier_type, UpAndIn | DownAndIn);
@@ -67,13 +61,7 @@ fn a_barrier_at_zero_volatility_prices_its_deterministic_path() {
       mc.mean
     );
   }
-  let call = BarrierOption {
-    strike: NAN,
-    barrier: 120.0,
-    rebate,
-    barrier_type: UpAndOut,
-    option_type: Call,
-  };
+  let call = BarrierOption::new(NAN, 120.0, rebate, UpAndOut, Call);
   assert!(BarrierPricer::new(0.0).price(&call, s, R, Q, tau).is_nan());
 }
 
@@ -92,13 +80,7 @@ fn a_knocked_in_barrier_at_zero_volatility_with_its_forward_at_the_strike_is_wor
       for barrier in barriers {
         for rebate in [0.0, 3.0] {
           for tau in [0.5, 1.0, 2.0] {
-            let option = BarrierOption {
-              strike: k,
-              barrier,
-              rebate,
-              barrier_type,
-              option_type,
-            };
+            let option = BarrierOption::new(k, barrier, rebate, barrier_type, option_type);
             let closed = BarrierPricer::new(0.0).price(&option, s, r, q, tau);
             let mc = McBarrierPricer::new(0.0, 1, 2000).price(&option, s, r, q, tau);
             assert_eq!((closed, mc.mean), (0.0, 0.0), "{option:?} at tau = {tau}");
@@ -115,13 +97,7 @@ fn a_knocked_in_barrier_at_zero_volatility_with_its_forward_at_the_strike_is_wor
 #[test]
 fn a_knocked_in_barrier_at_zero_volatility_stays_knocked_in() {
   let (s, tau, r, q) = (100.0_f64, 1.0_f64, 0.01_f64, 0.06_f64);
-  let option = BarrierOption {
-    strike: 90.0,
-    barrier: 97.0,
-    rebate: 3.0,
-    barrier_type: BarrierType::UpAndIn,
-    option_type: OptionType::Call,
-  };
+  let option = BarrierOption::new(90.0, 97.0, 3.0, BarrierType::UpAndIn, OptionType::Call);
   let terminal = s * ((r - q) * tau).exp();
   assert!(terminal < option.barrier);
   let want = (terminal - 90.0) * (-r * tau).exp();
@@ -129,10 +105,8 @@ fn a_knocked_in_barrier_at_zero_volatility_stays_knocked_in() {
   assert!((closed - want).abs() < 1e-12, "{closed} vs {want}");
   let mc = McBarrierPricer::new(0.0, 1, 2000).price(&option, s, r, q, tau);
   assert!((mc.mean - closed).abs() < 1e-10, "{} vs {closed}", mc.mean);
-  let nan_strike = BarrierOption {
-    strike: NAN,
-    ..option
-  };
+  let mut nan_strike = option;
+  nan_strike.strike = NAN;
   let closed = BarrierPricer::new(0.0).price(&nan_strike, s, r, q, tau);
   assert!(closed.is_nan());
 }
@@ -142,13 +116,7 @@ fn a_knocked_in_barrier_at_zero_volatility_stays_knocked_in() {
 #[test]
 fn a_knocked_in_barrier_is_nan_at_a_strike_that_is_not_positive_at_any_volatility() {
   for k in [0.0, -5.0] {
-    let option = BarrierOption {
-      strike: k,
-      barrier: 97.0,
-      rebate: 3.0,
-      barrier_type: BarrierType::UpAndIn,
-      option_type: OptionType::Call,
-    };
+    let option = BarrierOption::new(k, 97.0, 3.0, BarrierType::UpAndIn, OptionType::Call);
     for sigma in [0.0, 0.2] {
       let price = BarrierPricer::new(sigma).price(&option, 100.0, R, Q, 1.0);
       assert!(price.is_nan(), "k = {k}, sigma = {sigma}: {price}");
@@ -171,13 +139,7 @@ fn an_unbreached_barrier_is_nan_before_expiry_at_a_strike_that_is_not_positive()
   ] {
     for option_type in [OptionType::Call, OptionType::Put] {
       for k in [0.0, -5.0] {
-        let option = BarrierOption {
-          strike: k,
-          barrier,
-          rebate: 3.0,
-          barrier_type,
-          option_type,
-        };
+        let option = BarrierOption::new(k, barrier, 3.0, barrier_type, option_type);
         let knock_in = matches!(barrier_type, UpAndIn | DownAndIn);
         let payoff = match option_type {
           OptionType::Call => 100.0 - k,
@@ -193,13 +155,7 @@ fn an_unbreached_barrier_is_nan_before_expiry_at_a_strike_that_is_not_positive()
       }
     }
   }
-  let knocked_out = BarrierOption {
-    strike: 0.0,
-    barrier: 95.0,
-    rebate: 3.0,
-    barrier_type: UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let knocked_out = BarrierOption::new(0.0, 95.0, 3.0, UpAndOut, OptionType::Call);
   assert_eq!(
     BarrierPricer::new(0.2).price(&knocked_out, 100.0, R, Q, 1.0),
     3.0
@@ -213,13 +169,7 @@ fn a_barrier_that_is_not_finite_is_nan() {
   for barrier in [f64::INFINITY, f64::NEG_INFINITY] {
     for barrier_type in [UpAndOut, UpAndIn, DownAndOut, DownAndIn] {
       for option_type in [OptionType::Call, OptionType::Put] {
-        let option = BarrierOption {
-          strike: 100.0,
-          barrier,
-          rebate: 3.0,
-          barrier_type,
-          option_type,
-        };
+        let option = BarrierOption::new(100.0, barrier, 3.0, barrier_type, option_type);
         for (sigma, tau) in [(0.0, 1.0), (0.2, 1.0), (0.2, 0.0)] {
           let price = BarrierPricer::new(sigma).price(&option, 100.0, R, Q, tau);
           assert!(
@@ -254,13 +204,7 @@ fn a_monte_carlo_barrier_is_nan_where_the_closed_form_is() {
         for strike in [100.0, 0.0, -5.0, nan] {
           for rebate in [3.0, nan] {
             for tau in [1.0, 0.0, inf] {
-              let option = BarrierOption {
-                strike,
-                barrier,
-                rebate,
-                barrier_type,
-                option_type,
-              };
+              let option = BarrierOption::new(strike, barrier, rebate, barrier_type, option_type);
               let closed = BarrierPricer::new(sigma).price(&option, 100.0, R, Q, tau);
               let estimate = mc.price(&option, 100.0, R, Q, tau);
               let none = estimate.mean.is_nan() && estimate.std_err.is_nan();

@@ -140,6 +140,7 @@ pub trait SeedExt: seed_seal::Sealed + Clone + Send + Sync + 'static {
 
 /// No seed — each RNG is independently random. Zero overhead.
 #[derive(Copy, Clone, Debug, Default)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct Unseeded;
 
 /// Reproducible seed from a fixed `u64`, its state an [`AtomicU64`] that `derive`/`rng` advance

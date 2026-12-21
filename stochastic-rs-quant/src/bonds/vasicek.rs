@@ -8,7 +8,7 @@ use crate::traits::ShortRatePricer;
 
 /// Vasicek parameters of `dR = θ(μ − R) dt + σ dW`; the short rate and the maturity are the query
 /// of [`ShortRatePricer::zero_coupon_price`], so one `Vasicek` prices a maturity grid.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 #[non_exhaustive]
 pub struct Vasicek {
   /// Mean-reversion speed (κ in the SDE).

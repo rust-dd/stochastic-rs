@@ -48,6 +48,8 @@ impl Display for ResamplingScheme {
 
 /// Bootstrap particle filter: `transition` is $x_t = f(x_{t-1}, v_t)$, drawing its noise from the
 /// supplied RNG, and `log_observation_lik` is $\log p(y_t | x_t)$.
+/// Cloning copies the particles, weights and RNG state. Both callbacks must implement `Clone`.
+#[derive(Clone)]
 pub struct ParticleFilter<F, G>
 where
   F: Fn(ArrayView1<f64>, &mut SimdRng) -> Array1<f64>,
@@ -271,7 +273,7 @@ where
 /// draw from the filter's rng; panics unless every scale is positive.
 pub fn gaussian_random_walk_transition(
   scales: Array1<f64>,
-) -> impl Fn(ArrayView1<f64>, &mut SimdRng) -> Array1<f64> {
+) -> impl Fn(ArrayView1<f64>, &mut SimdRng) -> Array1<f64> + Clone {
   let laws = scales
     .iter()
     .enumerate()
@@ -337,6 +339,26 @@ mod tests {
     }
     let mean_err: f64 = errs.iter().sum::<f64>() / errs.len() as f64;
     assert!(mean_err < 1.0, "mean error {mean_err}");
+  }
+
+  #[test]
+  fn a_cloned_filter_resumes_the_same_random_stream_independently() {
+    let mut filter = ParticleFilter::new(
+      16,
+      |_| Array1::zeros(1),
+      gaussian_random_walk_transition(Array1::from_vec(vec![0.5])),
+      |x, y| -0.5 * (x[0] - y[0]).powi(2),
+      42,
+    );
+    let y = Array1::from_vec(vec![1.0]);
+    filter.step(y.view());
+    let mut snapshot = filter.clone();
+    let before = filter.particles.clone();
+    let log_likelihood = filter.step(y.view());
+    assert_eq!(snapshot.particles, before);
+    assert_eq!(snapshot.step(y.view()), log_likelihood);
+    assert_eq!(snapshot.particles, filter.particles);
+    assert_eq!(snapshot.log_weights, filter.log_weights);
   }
 
   #[test]

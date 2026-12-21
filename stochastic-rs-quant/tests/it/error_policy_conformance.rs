@@ -406,9 +406,10 @@ fn no_quote_is_an_insufficient_data_error() {
 #[test]
 fn a_cds_quote_outside_its_domain_is_an_invalid_quote_at_its_index_not_a_panic() {
   let (now, year_ago) = (date(2026, 6, 20), date(2025, 6, 20));
-  let one_year = |spread, recovery_rate| CdsQuote {
-    recovery_rate,
-    ..CdsQuote::isda(date(2027, 6, 20), spread)
+  let one_year = |spread, recovery_rate| {
+    let mut quote = CdsQuote::isda(date(2027, 6, 20), spread);
+    quote.recovery_rate = recovery_rate;
+    quote
   };
   let at = |maturity| CdsQuote::isda(maturity, 0.01);
   let cases = [
@@ -439,10 +440,8 @@ fn a_recovery_that_rounds_to_one_in_the_curves_float_is_an_invalid_quote() {
     InterpolationMethod::LogLinearOnDiscountFactors,
   );
   // Below 1 as an f64, 1.0 as the f32 the contract holds.
-  let quotes = [CdsQuote {
-    recovery_rate: Some(0.999_999_99),
-    ..CdsQuote::isda(date(2031, 6, 20), 0.01)
-  }];
+  let mut quotes = [CdsQuote::isda(date(2031, 6, 20), 0.01)];
+  quotes[0].recovery_rate = Some(0.999_999_99);
   let (valuation, dcc) = (date(2026, 6, 20), DayCountConvention::Actual365Fixed);
   let err = bootstrap_hazard(valuation, valuation, &quotes, 0.4_f32, &curve, dcc).unwrap_err();
   assert!(

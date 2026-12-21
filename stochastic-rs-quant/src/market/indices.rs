@@ -169,6 +169,7 @@ impl<T: RealExt> Observable for FixingHistory<T> {
 /// IBOR-style index with canonical conventions, a calendar, and a fixing
 /// history. Wraps the basic [`IborIndex`] used by the cashflow engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NamedIborIndex<T: RealExt> {
   /// Underlying typed index consumed by coupons.
   pub index: IborIndex<T>,
@@ -203,6 +204,7 @@ impl<T: RealExt> NamedIborIndex<T> {
 /// Overnight index with canonical conventions, a calendar, and a fixing
 /// history. Wraps the basic [`OvernightIndex`] used by the cashflow engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NamedOvernightIndex<T: RealExt> {
   /// Underlying typed index consumed by coupons.
   pub index: OvernightIndex<T>,

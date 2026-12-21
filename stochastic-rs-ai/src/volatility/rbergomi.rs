@@ -32,6 +32,7 @@ pub const PARAM_UB: [f32; INPUT_DIM] = [0.16, 4.0, -0.1, 0.5];
 pub const STRIKES: [f64; grid::MONEYNESS.len()] = grid::MONEYNESS;
 
 /// Rough Bergomi surrogate with flat initial forward variance.
+#[derive(Debug)]
 pub struct RBergomiNn {
   inner: StochVolNn,
 }

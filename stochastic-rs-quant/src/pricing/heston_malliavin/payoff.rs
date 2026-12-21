@@ -19,6 +19,7 @@ where
 
 /// One signed vanilla option leg.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct VanillaLeg {
   /// Call or put direction.
   pub kind: OptionType,

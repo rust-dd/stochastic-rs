@@ -186,11 +186,22 @@ impl<T: RealExt> BootstrapInstrument<T> {
 
 /// A single calibrated point on the curve: `(time, discount_factor)`.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CurvePoint<T: RealExt> {
   /// Year fraction from the valuation date.
   pub time: T,
   /// Present value of one unit paid at this time.
   pub discount_factor: T,
+}
+
+impl<T: RealExt> CurvePoint<T> {
+  /// Time is measured in years from the discount curve origin.
+  pub const fn new(time: T, discount_factor: T) -> Self {
+    Self {
+      time,
+      discount_factor,
+    }
+  }
 }
 
 #[cfg(test)]

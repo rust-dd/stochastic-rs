@@ -25,6 +25,7 @@ use crate::traits::RealExt;
 
 /// European swaption struck at `strike` on the forward swap rate of `swap`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EuropeanSwaption<T: RealExt, V: VolatilityModel<T>> {
   /// Payoff direction (Payer = call, Receiver = put).
   pub direction: SwaptionDirection,

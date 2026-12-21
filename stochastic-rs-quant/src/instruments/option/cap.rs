@@ -23,6 +23,7 @@ use crate::traits::RealExt;
 
 /// Interest-rate cap struck at `strike` on the floating coupons of `leg`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cap<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$ applied to every caplet.
   pub strike: T,
@@ -75,6 +76,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
 
 /// Interest-rate floor struck at `strike` on the floating coupons of `leg`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Floor<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$ applied to every floorlet.
   pub strike: T,
@@ -127,6 +129,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
 
 /// Zero-cost collar constructed from a long cap and a short floor.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Collar<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> {
   /// Long cap leg.
   pub cap: Cap<T, VC>,

@@ -420,10 +420,7 @@ fn a_realext_only_scalar_bootstraps_the_bench_ladder_in_a_few_hundred_exp_and_ln
 fn a_realext_only_scalar_bootstraps_a_forecast_curve_in_a_few_trial_curves_per_swap() {
   fn ois<T: RealExt>() -> DiscountCurve<T> {
     let points = [0.25, 1.0, 5.0, 10.0]
-      .map(|t: f64| CurvePoint {
-        time: T::from_f64_fast(t),
-        discount_factor: T::from_f64_fast((-0.02 * t).exp()),
-      })
+      .map(|t: f64| CurvePoint::new(T::from_f64_fast(t), T::from_f64_fast((-0.02 * t).exp())))
       .to_vec();
     DiscountCurve::new(points, InterpolationMethod::LogLinearOnDiscountFactors)
   }

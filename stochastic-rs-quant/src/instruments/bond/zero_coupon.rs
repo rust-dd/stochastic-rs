@@ -9,6 +9,7 @@ use crate::traits::RealExt;
 
 /// Zero-coupon bond priced directly from the discount curve.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ZeroCouponBond<T: RealExt> {
   /// Face amount paid at maturity.
   pub face_value: T,

@@ -102,6 +102,7 @@ impl<T: RealExt> BinomialTree<T> {
 
 /// Trinomial branch centered on a node of the next level.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct TrinomialBranch<T: RealExt> {
   /// Index of the middle child on the next level.
   pub center_index: usize,
@@ -114,6 +115,21 @@ pub struct TrinomialBranch<T: RealExt> {
 }
 
 impl<T: RealExt> TrinomialBranch<T> {
+  /// The middle branch reaches the center index, with the other branches one node away.
+  pub const fn new(
+    center_index: usize,
+    down_probability: T,
+    middle_probability: T,
+    up_probability: T,
+  ) -> Self {
+    Self {
+      center_index,
+      down_probability,
+      middle_probability,
+      up_probability,
+    }
+  }
+
   /// Probabilities as `[down, middle, up]`.
   pub fn probabilities(&self) -> [T; 3] {
     [

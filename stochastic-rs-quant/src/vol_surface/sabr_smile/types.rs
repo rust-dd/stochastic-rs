@@ -2,6 +2,7 @@ use crate::QuantError;
 
 /// ATM volatility and 25-delta risk reversal and butterfly spreads for one FX expiry.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SabrSmileQuotes {
   /// Time to maturity in years.
   pub tau: f64,
@@ -14,6 +15,16 @@ pub struct SabrSmileQuotes {
 }
 
 impl SabrSmileQuotes {
+  /// The at-the-money volatility, risk reversal and butterfly share one expiry in years.
+  pub const fn new(tau: f64, sigma_atm: f64, sigma_rr: f64, sigma_bf: f64) -> Self {
+    Self {
+      tau,
+      sigma_atm,
+      sigma_rr,
+      sigma_bf,
+    }
+  }
+
   /// `InvalidInput` unless `tau` and `sigma_atm` are finite and positive, both spreads finite and
   /// the strangle's quoting vol `sigma_atm + sigma_bf` positive.
   pub(super) fn validate(&self) -> Result<(), QuantError> {

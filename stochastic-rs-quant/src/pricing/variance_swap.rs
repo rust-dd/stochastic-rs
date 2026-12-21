@@ -29,6 +29,7 @@ mod discrete;
 
 /// Variance-swap fair strikes, realised variance and P&L; each takes the query it needs.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct VarianceSwapPricer;
 
 impl VarianceSwapPricer {
@@ -210,6 +211,8 @@ pub fn replication_weights(strikes: &[f64], maturity: f64) -> Vec<f64> {
 /// $$
 /// K_{\text{vol}} \approx \sqrt{K_{\text{var}}} - \frac{\text{Var}(V)}{8\\,K_{\text{var}}^{3/2}}
 /// $$
+#[derive(Debug, Clone, Copy)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct VolatilitySwapPricer;
 
 impl VolatilitySwapPricer {

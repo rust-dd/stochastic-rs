@@ -176,6 +176,7 @@ impl SsviParams<f64> {
 
 /// A single SSVI maturity slice with its ATM total variance.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SsviSlice<T: RealExt> {
   /// Log-forward moneyness values $k_i$
   pub log_moneyness: Vec<T>,
@@ -183,4 +184,15 @@ pub struct SsviSlice<T: RealExt> {
   pub total_variance: Vec<T>,
   /// ATM total variance $\theta_t$ for this slice
   pub theta: T,
+}
+
+impl<T: RealExt> SsviSlice<T> {
+  /// The two vectors pair log-moneyness with total variance in quote order.
+  pub const fn new(log_moneyness: Vec<T>, total_variance: Vec<T>, theta: T) -> Self {
+    Self {
+      log_moneyness,
+      total_variance,
+      theta,
+    }
+  }
 }

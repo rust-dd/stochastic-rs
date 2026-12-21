@@ -51,10 +51,10 @@ fn bench_ukf(c: &mut Criterion) {
   let transition = |x: ArrayView1<f64>| Array1::from(vec![x[0] + x[1] * 0.1, x[1]]);
   let measurement = |x: ArrayView1<f64>| Array1::from(vec![x[0]]);
   c.bench_function("ukf_step_state2_obs1", |b| {
-    let mut state = UkfState {
-      mean: Array1::from(vec![0.0_f64, 0.0]),
-      covariance: Array2::from_shape_vec((2, 2), vec![1.0_f64, 0.0, 0.0, 1.0]).unwrap(),
-    };
+    let mut state = UkfState::new(
+      Array1::from(vec![0.0_f64, 0.0]),
+      Array2::from_shape_vec((2, 2), vec![1.0_f64, 0.0, 0.0, 1.0]).unwrap(),
+    );
     let y = Array1::from(vec![0.0_f64]);
     b.iter(|| {
       state = unscented_kalman_step(

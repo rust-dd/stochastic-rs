@@ -99,7 +99,7 @@ fn a_format_1_directory_is_rejected_with_a_retrain_message() -> Result<()> {
   let _ = fs::remove_dir_all(&dir);
   let message = format!(
     "{:#}",
-    result.err().expect("a format 1 directory must not load")
+    result.expect_err("a format 1 directory must not load")
   );
   assert!(
     message.contains("format 1")

@@ -138,10 +138,7 @@ fn amortizing_panics_on_a_rising_profile() {
 /// `−ln Dᵢ / tᵢ` per pillar.
 #[test]
 fn zero_rates_from_points_is_minus_log_discount_over_time() {
-  let point = |time: f64, rate: f64| CurvePoint {
-    time,
-    discount_factor: (-rate * time).exp(),
-  };
+  let point = |time: f64, rate: f64| CurvePoint::new(time, (-rate * time).exp());
   let points = [point(0.5, 0.03), point(2.0, 0.035), point(10.0, 0.041)];
   let rates = zero_rates_from_points(&points);
   for (rate, expected) in rates.iter().zip([0.03, 0.035, 0.041]) {
