@@ -15,6 +15,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 /// The SDE's `drift(t, x)` and `diffusion(t, x)`, and an optional `jump_term(t, x, dt)`, the jump
 /// increment over a step of `dt`.
+#[non_exhaustive]
 pub struct DiffusionProcessFn {
   /// Coefficient of the time increment.
   pub drift: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
@@ -24,11 +25,34 @@ pub struct DiffusionProcessFn {
   pub jump_term: Option<Box<dyn Fn(f64, f64, f64) -> f64 + Send + Sync>>,
 }
 
+impl DiffusionProcessFn {
+  /// The callbacks take time and state. The jump callback also takes the step length `dt`.
+  pub const fn new(
+    drift: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
+    diffusion: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
+    jump_term: Option<Box<dyn Fn(f64, f64, f64) -> f64 + Send + Sync>>,
+  ) -> Self {
+    Self {
+      drift,
+      diffusion,
+      jump_term,
+    }
+  }
+}
+
 /// A 2D function \(\, f(t, x) \), used for Ito's lemma transformations.
 /// * `eval(t, x) -> f64`: Evaluate the function at the point \((t, x)\).
+#[non_exhaustive]
 pub struct Function2D {
   /// Value of the function at the supplied time and process state.
   pub eval: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>,
+}
+
+impl Function2D {
+  /// The function receives time first and state second.
+  pub const fn new(eval: Box<dyn Fn(f64, f64) -> f64 + Send + Sync>) -> Self {
+    Self { eval }
+  }
 }
 
 impl fmt::Debug for DiffusionProcessFn {
@@ -44,7 +68,7 @@ impl fmt::Debug for Function2D {
 }
 
 /// A simple result structure holding the drift and diffusion terms from the Ito transformation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ItoResult {
   /// Combined `dt`-coefficient `∂f/∂t + μ ∂f/∂x + ½σ² ∂²f/∂x²` from Ito's

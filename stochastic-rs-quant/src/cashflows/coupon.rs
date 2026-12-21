@@ -16,6 +16,7 @@ use crate::traits::RealExt;
 
 /// Fixed-rate coupon.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FixedRateCoupon<T: RealExt> {
   /// Coupon accrual period.
   pub period: AccrualPeriod<T>,
@@ -26,6 +27,15 @@ pub struct FixedRateCoupon<T: RealExt> {
 }
 
 impl<T: RealExt> FixedRateCoupon<T> {
+  /// The fixed rate is annualized over the supplied accrual period.
+  pub const fn new(period: AccrualPeriod<T>, notional: T, fixed_rate: T) -> Self {
+    Self {
+      period,
+      notional,
+      fixed_rate,
+    }
+  }
+
   /// Coupon amount.
   pub fn amount(&self) -> T {
     self.notional * self.fixed_rate * self.period.accrual_factor()
@@ -39,6 +49,7 @@ impl<T: RealExt> FixedRateCoupon<T> {
 
 /// Floating-rate coupon linked to IBOR or overnight indices.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FloatingRateCoupon<T: RealExt> {
   /// Coupon accrual period.
   pub period: AccrualPeriod<T>,
@@ -53,6 +64,23 @@ pub struct FloatingRateCoupon<T: RealExt> {
 }
 
 impl<T: RealExt> FloatingRateCoupon<T> {
+  /// An observed rate fixes the coupon without a forward projection.
+  pub const fn new(
+    period: AccrualPeriod<T>,
+    notional: T,
+    index: FloatingIndex<T>,
+    spread: T,
+    observed_rate: Option<T>,
+  ) -> Self {
+    Self {
+      period,
+      notional,
+      index,
+      spread,
+      observed_rate,
+    }
+  }
+
   /// The observed rate, else the index's projection on the pricer's axis, plus the spread; NaN
   /// for a coupon that fixed before the valuation date with no observed rate.
   pub fn rate(
@@ -98,6 +126,7 @@ impl<T: RealExt> FloatingRateCoupon<T> {
 
 /// CMS coupon with a forward swap-rate fixing.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CmsCoupon<T: RealExt> {
   /// Coupon accrual period.
   pub period: AccrualPeriod<T>,
@@ -112,6 +141,23 @@ pub struct CmsCoupon<T: RealExt> {
 }
 
 impl<T: RealExt> CmsCoupon<T> {
+  /// An observed rate fixes the coupon without a forward projection.
+  pub const fn new(
+    period: AccrualPeriod<T>,
+    notional: T,
+    index: CmsIndex<T>,
+    spread: T,
+    observed_rate: Option<T>,
+  ) -> Self {
+    Self {
+      period,
+      notional,
+      index,
+      spread,
+      observed_rate,
+    }
+  }
+
   /// The observed rate, else the index's projection on the pricer's axis, plus the spread; NaN
   /// for a coupon that fixed before the valuation date with no observed rate.
   pub fn rate(
@@ -157,11 +203,22 @@ impl<T: RealExt> CmsCoupon<T> {
 
 /// Simple deterministic payment.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SimpleCashflow<T: RealExt> {
   /// Date the amount changes hands; the discount factor is read here.
   pub payment_date: Date,
   /// Amount paid on the payment date.
   pub amount: T,
+}
+
+impl<T: RealExt> SimpleCashflow<T> {
+  /// The amount is signed from the perspective of the holder.
+  pub const fn new(payment_date: Date, amount: T) -> Self {
+    Self {
+      payment_date,
+      amount,
+    }
+  }
 }
 
 /// User-facing cashflow variants supported by [`crate::cashflows::Leg`].

@@ -7,7 +7,8 @@ use crate::traits::ModelPricer;
 /// Heston with stochastic correlation, priced by Carr-Madan through `ModelPricer`, from
 /// `(v0, kappa_v, theta_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2)`.
 #[pyclass(name = "HscmModel", from_py_object, unsendable)]
-#[derive(Clone)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyHscmModel {
   pub inner: crate::pricing::heston_stoch_corr::HestonStochCorrPricer,
 }
@@ -15,7 +16,7 @@ pub struct PyHscmModel {
 #[pymethods]
 impl PyHscmModel {
   #[new]
-  fn new(
+  pub fn new(
     v0: f64,
     kappa_v: f64,
     theta_v: f64,
@@ -42,7 +43,8 @@ impl PyHscmModel {
 /// Market option for HSCM calibration: strike, maturity, observed call price and the rate it was
 /// quoted at, which every option given to one `HscmCalibrator` shares.
 #[pyclass(name = "HscmMarketOption", from_py_object, unsendable)]
-#[derive(Clone)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyHscmMarketOption {
   pub inner: crate::OptionQuote,
   pub rate: f64,
@@ -51,7 +53,7 @@ pub struct PyHscmMarketOption {
 #[pymethods]
 impl PyHscmMarketOption {
   #[new]
-  fn new(strike: f64, maturity: f64, price: f64, rate: f64) -> Self {
+  pub fn new(strike: f64, maturity: f64, price: f64, rate: f64) -> Self {
     Self {
       inner: crate::OptionQuote::new(strike, maturity, price, crate::OptionType::Call),
       rate,

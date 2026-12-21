@@ -34,6 +34,23 @@ fn box_point(lb: &[f32], ub: &[f32], fractions: &[f64]) -> Vec<f64> {
     .collect()
 }
 
+#[test]
+fn cloned_calibrators_share_only_the_borrowed_model() {
+  let model = HestonNn::with_hidden(&Device::Cpu, 4, 7).unwrap();
+  let original = SurrogateCalibrator::new(&model, vec![0.2; heston::OUTPUT_DIM])
+    .unwrap()
+    .with_initial(vec![0.1; heston::INPUT_DIM])
+    .unwrap();
+  let mut copy = original.clone();
+  assert!(std::ptr::eq(copy.model, original.model));
+  copy.market[0] = 0.3;
+  copy.weights[0] = 2.0;
+  copy.initial.as_mut().unwrap()[0] = 0.5;
+  assert_eq!(original.market[0], 0.2);
+  assert_eq!(original.weights[0], 1.0);
+  assert_eq!(original.initial.unwrap()[0], 0.1);
+}
+
 /// The reverse-mode Jacobian agrees with central finite differences of the
 /// plain prediction (both in parameter / implied-vol units).
 #[test]
@@ -350,9 +367,7 @@ fn a_surface_off_the_grid_names_the_axis_the_index_and_both_values() {
   ] {
     let message = format!(
       "{:#}",
-      SurrogateCalibrator::from_surface(&model, &bad, 100.0)
-        .err()
-        .unwrap()
+      SurrogateCalibrator::from_surface(&model, &bad, 100.0).unwrap_err()
     );
     assert!(
       message.contains(axis)

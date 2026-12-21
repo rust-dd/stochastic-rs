@@ -22,6 +22,7 @@ use crate::traits::RealExt;
 
 /// One eSSVI maturity slice `(θ, ρ, ψ)` with `ψ = θ φ`.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct EssviSlice<T: RealExt> {
   /// Maturity in years.
   pub maturity: T,

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs;
 use std::path::Path;
 
@@ -52,6 +53,17 @@ pub struct StochVolNn {
   model: FeedForwardNet,
   param_scaler: BoundedScaler,
   output_scaler: Option<StandardScaler>,
+}
+
+impl fmt::Debug for StochVolNn {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("StochVolNn")
+      .field("device", &crate::device::describe(&self.device))
+      .field("input_dim", &self.spec.input_dim())
+      .field("hidden_dim", &self.spec.hidden_dim)
+      .field("output_dim", &self.spec.output_dim())
+      .finish_non_exhaustive()
+  }
 }
 
 impl StochVolNn {

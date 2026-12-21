@@ -101,6 +101,7 @@ impl std::fmt::Display for DateGenerationRule {
 
 /// A generated schedule of dates.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Schedule {
   /// Unadjusted schedule dates.
   pub dates: Vec<Date>,
@@ -109,6 +110,14 @@ pub struct Schedule {
 }
 
 impl Schedule {
+  /// Use supplied dates as-is. Use ScheduleBuilder to generate or adjust dates.
+  pub const fn new(dates: Vec<Date>, adjusted_dates: Vec<Date>) -> Self {
+    Self {
+      dates,
+      adjusted_dates,
+    }
+  }
+
   /// Compute year fractions between consecutive adjusted dates.
   pub fn year_fractions<T: RealExt>(&self, convention: DayCountConvention) -> Vec<T> {
     self

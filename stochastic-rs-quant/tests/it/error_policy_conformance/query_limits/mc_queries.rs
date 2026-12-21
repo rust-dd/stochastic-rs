@@ -153,16 +153,16 @@ fn a_monte_carlo_rainbow_or_basket_is_nan_before_expiry_at_a_strike_that_is_not_
 
 #[test]
 fn an_autocallable_is_nan_for_a_nan_query_or_a_spot_that_is_not_positive() {
-  let note = AutocallableNote {
-    notional: 100.0,
-    observation_times: array![0.5, 1.0],
-    autocall_barrier: 1.0,
-    coupon_barrier: 0.8,
-    coupon: 0.04,
-    knock_in_barrier: 0.6,
-    knock_in_style: KnockInStyle::EuropeanAtMaturity,
-    memory: true,
-  };
+  let note = AutocallableNote::new(
+    100.0,
+    array![0.5, 1.0],
+    1.0,
+    0.8,
+    0.04,
+    0.6,
+    KnockInStyle::EuropeanAtMaturity,
+    true,
+  );
   let pricer = AutocallablePricer::new(0.25, 64, 4).with_seed(Deterministic::new(3));
   for (s, r, q) in [
     (NAN, R, Q),

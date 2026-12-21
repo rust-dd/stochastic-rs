@@ -9,6 +9,7 @@
 //! Reference: Horvath et al. (2021), Quant. Finance 21(1), 11–27, DOI 10.1080/14697688.2020.1817974
 
 use std::cell::RefCell;
+use std::fmt;
 
 use anyhow::Result;
 use anyhow::bail;
@@ -105,6 +106,27 @@ pub struct SurrogateCalibrator<'m, M: SurrogateModel> {
   initial: Option<Vec<f64>>,
   tolerance: f64,
   patience: usize,
+}
+
+impl<M: SurrogateModel> fmt::Debug for SurrogateCalibrator<'_, M> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("SurrogateCalibrator")
+      .field("grid_points", &self.market.len())
+      .field("tolerance", &self.tolerance)
+      .field("patience", &self.patience)
+      .finish_non_exhaustive()
+  }
+}
+
+impl<M: SurrogateModel> Clone for SurrogateCalibrator<'_, M> {
+  fn clone(&self) -> Self {
+    Self {
+      market: self.market.clone(),
+      weights: self.weights.clone(),
+      initial: self.initial.clone(),
+      ..*self
+    }
+  }
 }
 
 impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
@@ -216,15 +238,11 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
       x: x0,
       cache: RefCell::new(None),
     };
-    let (problem, report) = minimize(
-      problem,
-      LmOptions {
-        tolerance: Some(self.tolerance),
-        patience: self.patience,
-        pivoted_qr: true,
-        ..LmOptions::default()
-      },
-    );
+    let mut options = LmOptions::default();
+    options.tolerance = Some(self.tolerance);
+    options.patience = self.patience;
+    options.pivoted_qr = true;
+    let (problem, report) = minimize(problem, options);
     let (surface, _) = problem
       .evaluate()
       .ok_or_else(|| anyhow::anyhow!("the surrogate could not be evaluated at the solution"))?;
@@ -358,6 +376,7 @@ pub fn rbergomi_params_to_surrogate(p: &RBergomiParams) -> Vec<f64> {
 
 /// Heston calibration on the [`HestonNn`] surrogate, producing
 /// [`HestonParams`] and a [`HestonFourier`] pricer.
+#[derive(Clone, Debug)]
 pub struct HestonSurrogateCalibrator<'m> {
   inner: SurrogateCalibrator<'m, HestonNn>,
 }
@@ -466,6 +485,7 @@ fn fitted_heston_params(fit: &SurrogateCalibrationResult) -> Result<HestonParams
 
 /// Rough Bergomi calibration on the [`RBergomiNn`] surrogate, producing
 /// [`RBergomiParams`] and an [`RBergomiPricer`].
+#[derive(Clone, Debug)]
 pub struct RBergomiSurrogateCalibrator<'m> {
   inner: SurrogateCalibrator<'m, RBergomiNn>,
 }

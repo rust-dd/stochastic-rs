@@ -37,6 +37,7 @@ impl std::fmt::Display for FraPosition {
 
 /// Dated Forward Rate Agreement.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ForwardRateAgreement<T: RealExt, I: RateIndex<T>> {
   /// Pay/receive side.
   pub position: FraPosition,

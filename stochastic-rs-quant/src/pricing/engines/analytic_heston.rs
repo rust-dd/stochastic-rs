@@ -16,7 +16,7 @@ use crate::traits::StandardResult;
 use crate::traits::TimeExt;
 
 /// [`PricingEngine`] pricing a European option with the semi-closed-form Heston formula.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct AnalyticHestonEngine {
   /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,

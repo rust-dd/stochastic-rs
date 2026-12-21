@@ -8,6 +8,7 @@ use crate::calendar::DayCountConvention;
 
 /// One vanilla option quote: strike, maturity, market price and whether it is a call or a put.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct OptionQuote {
   /// Exercise price in units of the underlying.
   pub strike: f64,

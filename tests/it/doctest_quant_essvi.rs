@@ -14,13 +14,14 @@ fn essvi_slices_recover_a_global_ssvi_surface_and_interpolate_without_arbitrage(
   let ks: Vec<f64> = (0..21).map(|i| -0.5 + 0.05 * i as f64).collect();
   let slices: Vec<SsviSlice<f64>> = maturities
     .iter()
-    .map(|&t| SsviSlice {
-      log_moneyness: ks.clone(),
-      total_variance: ks
-        .iter()
-        .map(|&k| params.total_variance(k, 0.04 * t))
-        .collect(),
-      theta: 0.04 * t,
+    .map(|&t| {
+      SsviSlice::new(
+        ks.clone(),
+        ks.iter()
+          .map(|&k| params.total_variance(k, 0.04 * t))
+          .collect(),
+        0.04 * t,
+      )
     })
     .collect();
 

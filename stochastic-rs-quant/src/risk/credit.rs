@@ -11,8 +11,8 @@
 //! // (time, survival) points keep this example self-contained.
 //! let curve = SurvivalCurve::new(
 //!     vec![
-//!         SurvivalPoint { time: 1.0, survival_probability: 0.98 },
-//!         SurvivalPoint { time: 5.0, survival_probability: 0.90 },
+//!         SurvivalPoint::new(1.0, 0.98),
+//!         SurvivalPoint::new(5.0, 0.90),
 //!     ],
 //!     HazardInterpolation::PiecewiseConstantHazard,
 //! );

@@ -19,6 +19,7 @@ use crate::OptionType;
 /// FX quotes in absolute vol (`0.10` is 10 %): ATM, `rr = σ(25Δ call) − σ(25Δ put)` and
 /// `bf = ½ (σ(25Δ call) + σ(25Δ put)) − σ(ATM)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct FxMarketQuotes {
   /// At-the-money implied volatility in decimal units.
   pub atm: f64,
@@ -33,6 +34,23 @@ pub struct FxMarketQuotes {
 }
 
 impl FxMarketQuotes {
+  /// The risk reversal and butterfly are quoted at 25 delta under the supplied conventions.
+  pub const fn new(
+    atm: f64,
+    rr_25: f64,
+    bf_25: f64,
+    atm_convention: AtmConvention,
+    delta_convention: FxDeltaConvention,
+  ) -> Self {
+    Self {
+      atm,
+      rr_25,
+      bf_25,
+      atm_convention,
+      delta_convention,
+    }
+  }
+
   /// 25Δ call vol from the triplet.
   pub fn vol_call_25(&self) -> f64 {
     self.atm + self.bf_25 + 0.5 * self.rr_25

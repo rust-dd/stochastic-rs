@@ -21,13 +21,8 @@ fn black_karasinski_fits_a_small_swaption_grid() {
     Array1::from_vec(vec![0.03; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   );
-  let quote = |tau: f64, tenor: f64, black_vol: f64| SwaptionQuote {
-    tau,
-    tenor,
-    black_vol,
-    fixed_accrual: 0.5,
-    direction: SwaptionDirection::Payer,
-    weight: None,
+  let quote = |tau: f64, tenor: f64, black_vol: f64| {
+    SwaptionQuote::new(tau, tenor, black_vol, 0.5, SwaptionDirection::Payer, None)
   };
   let quotes = [quote(1.0, 2.0, 0.22), quote(2.0, 2.0, 0.20)];
 

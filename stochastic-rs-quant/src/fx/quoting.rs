@@ -9,6 +9,7 @@ use crate::traits::RealExt;
 /// An FX pair base/quote: its rate is the units of quote currency that buy one unit of base
 /// (EUR/USD = 1.10 means 1 EUR costs 1.10 USD).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct CurrencyPair {
   /// Currency represented by one unit of the quoted pair.
   pub base: Currency,

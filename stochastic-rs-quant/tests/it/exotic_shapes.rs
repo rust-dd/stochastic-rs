@@ -126,7 +126,7 @@ fn the_order_book_answers_with_structs() {
   book.add_order(Side::Buy, 99.0, 1.0);
   book.add_order(Side::Buy, 98.5, 2.0);
   book.add_order(Side::Sell, 102.0, 3.0);
-  let level = |price, size| Level { price, size };
+  let level = |price, size| Level::new(price, size);
   assert_eq!(book.best_bid(), Some(level(99.0, 1.0)));
   assert_eq!(book.best_ask(), Some(level(102.0, 3.0)));
   let depth: Depth = book.depth();
@@ -173,15 +173,7 @@ fn the_surface_takes_an_option_type() {
 
 #[test]
 fn a_chain_quote_names_its_option_type() {
-  let quote = ChainQuote {
-    strike: 100.0,
-    tau: 0.5,
-    last: 4.0,
-    bid: 3.9,
-    ask: 4.1,
-    implied_vol: 0.2,
-    option_type: OptionType::Put,
-  };
+  let quote = ChainQuote::new(100.0, 0.5, 4.0, 3.9, 4.1, 0.2, OptionType::Put);
   assert_eq!(quote.option_type, OptionType::Put);
 }
 
@@ -368,14 +360,7 @@ fn the_vocabulary_is_one_word_per_concept() {
     1.0,
   );
   assert_eq!((forward.r_d, forward.r_f), (0.03, 0.01));
-  let quote = SwaptionQuote {
-    tau: 1.0,
-    tenor: 2.0,
-    black_vol: 0.2,
-    fixed_accrual: 0.5,
-    direction: SwaptionDirection::Payer,
-    weight: None,
-  };
+  let quote = SwaptionQuote::new(1.0, 2.0, 0.2, 0.5, SwaptionDirection::Payer, None);
   assert_eq!(quote.tau, 1.0);
 }
 

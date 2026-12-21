@@ -63,18 +63,9 @@ fn semiannual_compounding_roundtrip() {
 fn discount_to_zero_rate() {
   let curve = DiscountCurve::new(
     vec![
-      CurvePoint {
-        time: 0.0,
-        discount_factor: 1.0,
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: 0.95,
-      },
-      CurvePoint {
-        time: 2.0,
-        discount_factor: 0.90,
-      },
+      CurvePoint::new(0.0, 1.0),
+      CurvePoint::new(1.0, 0.95),
+      CurvePoint::new(2.0, 0.90),
     ],
     InterpolationMethod::LinearOnZeroRates,
   );
@@ -88,18 +79,9 @@ fn discount_to_zero_rate() {
 fn forward_rate_from_discount_factors() {
   let curve = DiscountCurve::new(
     vec![
-      CurvePoint {
-        time: 0.0,
-        discount_factor: 1.0,
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: 0.95,
-      },
-      CurvePoint {
-        time: 2.0,
-        discount_factor: 0.90,
-      },
+      CurvePoint::new(0.0, 1.0),
+      CurvePoint::new(1.0, 0.95),
+      CurvePoint::new(2.0, 0.90),
     ],
     InterpolationMethod::LinearOnZeroRates,
   );
@@ -112,18 +94,9 @@ fn forward_rate_from_discount_factors() {
 fn simple_forward_rate_from_discount_factors() {
   let curve = DiscountCurve::new(
     vec![
-      CurvePoint {
-        time: 0.0,
-        discount_factor: 1.0,
-      },
-      CurvePoint {
-        time: 0.5,
-        discount_factor: 0.98,
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: 0.95,
-      },
+      CurvePoint::new(0.0, 1.0),
+      CurvePoint::new(0.5, 0.98),
+      CurvePoint::new(1.0, 0.95),
     ],
     InterpolationMethod::LinearOnZeroRates,
   );
@@ -334,18 +307,9 @@ fn par_rate_semiannual() {
   // par = 2 * (1 - 0.950) / (0.975 + 0.950) = 0.100 / 1.925 = 0.051948
   let curve = DiscountCurve::new(
     vec![
-      CurvePoint {
-        time: 0.0,
-        discount_factor: 1.0,
-      },
-      CurvePoint {
-        time: 0.5,
-        discount_factor: 0.975,
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: 0.950,
-      },
+      CurvePoint::new(0.0, 1.0),
+      CurvePoint::new(0.5, 0.975),
+      CurvePoint::new(1.0, 0.950),
     ],
     InterpolationMethod::LinearOnZeroRates,
   );
@@ -359,18 +323,9 @@ fn par_rate_annual() {
   // par = (1 - 0.90) / (0.95 + 0.90) = 0.10 / 1.85 = 0.054054
   let curve = DiscountCurve::new(
     vec![
-      CurvePoint {
-        time: 0.0,
-        discount_factor: 1.0,
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: 0.95,
-      },
-      CurvePoint {
-        time: 2.0,
-        discount_factor: 0.90,
-      },
+      CurvePoint::new(0.0, 1.0),
+      CurvePoint::new(1.0, 0.95),
+      CurvePoint::new(2.0, 0.90),
     ],
     InterpolationMethod::LinearOnZeroRates,
   );
@@ -386,18 +341,9 @@ fn log_linear_preserves_constant_forward() {
   // If r is constant, D(t) = exp(-r*t), and log-linear interpolation is exact.
   let r = 0.05_f64;
   let pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: (-r).exp(),
-    },
-    CurvePoint {
-      time: 2.0,
-      discount_factor: (-2.0 * r).exp(),
-    },
+    CurvePoint::new(0.0, 1.0),
+    CurvePoint::new(1.0, (-r).exp()),
+    CurvePoint::new(2.0, (-2.0 * r).exp()),
   ];
   let curve = DiscountCurve::new(pts, InterpolationMethod::LogLinearOnDiscountFactors);
 
@@ -409,18 +355,9 @@ fn log_linear_preserves_constant_forward() {
 #[test]
 fn linear_on_zero_rates_interpolates_correctly() {
   let pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: (-0.04_f64).exp(),
-    },
-    CurvePoint {
-      time: 2.0,
-      discount_factor: (-0.10_f64).exp(),
-    },
+    CurvePoint::new(0.0, 1.0),
+    CurvePoint::new(1.0, (-0.04_f64).exp()),
+    CurvePoint::new(2.0, (-0.10_f64).exp()),
   ];
   let curve = DiscountCurve::new(pts, InterpolationMethod::LinearOnZeroRates);
 
@@ -453,18 +390,9 @@ fn from_zero_rates_consistency() {
 fn multi_curve_fair_swap_rate_single_curve() {
   // When discount == forecast, fair swap rate should equal par rate
   let pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 0.5,
-      discount_factor: 0.975,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.950,
-    },
+    CurvePoint::new(0.0, 1.0),
+    CurvePoint::new(0.5, 0.975),
+    CurvePoint::new(1.0, 0.950),
   ];
   let curve = DiscountCurve::new(pts.clone(), InterpolationMethod::LinearOnZeroRates);
   let forecast = DiscountCurve::new(pts, InterpolationMethod::LinearOnZeroRates);
@@ -483,26 +411,8 @@ fn multi_curve_fair_swap_rate_single_curve() {
 
 #[test]
 fn multi_curve_basis_spread() {
-  let ois_pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.96,
-    },
-  ];
-  let forecast_pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.955,
-    },
-  ];
+  let ois_pts = vec![CurvePoint::new(0.0, 1.0), CurvePoint::new(1.0, 0.96)];
+  let forecast_pts = vec![CurvePoint::new(0.0, 1.0), CurvePoint::new(1.0, 0.955)];
 
   let ois = DiscountCurve::new(ois_pts, InterpolationMethod::LinearOnZeroRates);
   let forecast = DiscountCurve::new(forecast_pts, InterpolationMethod::LinearOnZeroRates);
@@ -524,32 +434,14 @@ fn multi_curve_basis_spread() {
 #[test]
 fn multi_curve_pv_floating_leg() {
   let ois_pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 0.5,
-      discount_factor: 0.98,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.96,
-    },
+    CurvePoint::new(0.0, 1.0),
+    CurvePoint::new(0.5, 0.98),
+    CurvePoint::new(1.0, 0.96),
   ];
   let forecast_pts = vec![
-    CurvePoint {
-      time: 0.0,
-      discount_factor: 1.0,
-    },
-    CurvePoint {
-      time: 0.5,
-      discount_factor: 0.979,
-    },
-    CurvePoint {
-      time: 1.0,
-      discount_factor: 0.957,
-    },
+    CurvePoint::new(0.0, 1.0),
+    CurvePoint::new(0.5, 0.979),
+    CurvePoint::new(1.0, 0.957),
   ];
 
   let ois = DiscountCurve::new(ois_pts, InterpolationMethod::LinearOnZeroRates);

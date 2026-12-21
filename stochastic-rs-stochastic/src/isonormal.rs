@@ -34,6 +34,7 @@ use crate::traits::FloatExt;
 /// let mut iso_normal = IsoNormal::new(inner_product, index_functions, Deterministic::new(7));
 /// let _path = iso_normal.path();
 /// ```
+#[derive(Clone)]
 pub struct IsoNormal<F, S: SeedExt = Unseeded>
 where
   F: Fn(usize, usize) -> f64,
@@ -239,7 +240,7 @@ mod tests {
 
   use super::*;
 
-  fn fbm_space(seed: u64) -> IsoNormal<impl Fn(usize, usize) -> f64, Deterministic> {
+  fn fbm_space(seed: u64) -> IsoNormal<impl Fn(usize, usize) -> f64 + Clone, Deterministic> {
     IsoNormal::new(
       |_, idx| fbm_custom_inc_cov(idx, 0.7),
       (0..64).collect(),
@@ -251,6 +252,16 @@ mod tests {
   fn a_seeded_space_is_a_function_of_the_seed() {
     assert_eq!(fbm_space(1).path(), fbm_space(1).path());
     assert_ne!(fbm_space(1).path(), fbm_space(2).path());
+  }
+
+  #[test]
+  fn a_clone_reuses_the_cached_transform_and_resumes_the_seed() {
+    let mut space = fbm_space(1);
+    let first = space.path();
+    let mut copy = space.clone();
+    let next = space.path();
+    assert_ne!(first, next);
+    assert_eq!(copy.path(), next);
   }
 
   #[test]

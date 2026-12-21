@@ -10,7 +10,15 @@ use crate::params::VarianceBoundary;
 use crate::traits::Fn1D;
 
 /// `"full_truncation"`, `"absorption"` or `"reflect"`; any other value is a `ValueError`.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct PyVarianceBoundary(pub VarianceBoundary);
+
+impl From<VarianceBoundary> for PyVarianceBoundary {
+  fn from(boundary: VarianceBoundary) -> Self {
+    Self(boundary)
+  }
+}
 
 impl<'a, 'py> FromPyObject<'a, 'py> for PyVarianceBoundary {
   type Error = PyErr;

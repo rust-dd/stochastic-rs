@@ -38,13 +38,7 @@ use stochastic_rs_quant::pricing::spread::McSpreadPricer;
 use stochastic_rs_quant::traits::ModelPricer;
 
 fn barrier(barrier: f64, rebate: f64, barrier_type: BarrierType) -> BarrierOption {
-  BarrierOption {
-    strike: 100.0,
-    barrier,
-    rebate,
-    barrier_type,
-    option_type: OptionType::Call,
-  }
+  BarrierOption::new(100.0, barrier, rebate, barrier_type, OptionType::Call)
 }
 
 #[test]
@@ -85,10 +79,8 @@ fn the_mc_barrier_pays_the_rebate_the_closed_form_pays() {
     let est = mc
       .with_seed(Deterministic::new(5))
       .price(&option, 100.0, 0.05, 0.02, 1.0);
-    let continuous = BarrierOption {
-      barrier: shifted,
-      ..option
-    };
+    let mut continuous = option;
+    continuous.barrier = shifted;
     let analytic = closed.price(&continuous, 100.0, 0.05, 0.02, 1.0);
     assert!(
       (est.mean - analytic).abs() < 4.0 * est.std_err + 0.05,
@@ -145,14 +137,7 @@ fn the_mc_barrier_and_cliquet_answer_nan_off_their_domain() {
     .with_seed(Deterministic::new(3))
     .price(&option, 110.0, 0.05, 0.0, 0.0);
   assert_eq!(at_expiry.mean, 10.0);
-  let cliquet = CliquetOption {
-    notional: 100.0,
-    periods: 4,
-    local_floor: Some(0.01),
-    local_cap: Some(0.05),
-    global_floor: None,
-    global_cap: Some(0.03),
-  };
+  let cliquet = CliquetOption::new(100.0, 4, Some(0.01), Some(0.05), None, Some(0.03));
   let mc = McCliquetPricer::new(0.2, 64);
   assert!(mc.price(&cliquet, 0.03, 0.0, -1.0).mean.is_nan());
   assert!(mc.price(&cliquet, f64::NAN, 0.0, 1.0).mean.is_nan());
@@ -197,27 +182,20 @@ fn every_monte_carlo_estimator_is_seeded_the_same_way() {
     c.price(&option, 100.0, 0.05, 0.0, 1.0).mean
   );
 
-  let cliquet = CliquetOption {
-    notional: 1.0,
-    periods: 4,
-    local_floor: Some(0.0),
-    local_cap: Some(0.05),
-    global_floor: None,
-    global_cap: None,
-  };
+  let cliquet = CliquetOption::new(1.0, 4, Some(0.0), Some(0.05), None, None);
   let seeded = McCliquetPricer::new(0.2, 2_000).with_seed(Deterministic::new(5));
   reproduces("cliquet", || pair(seeded.price(&cliquet, 0.03, 0.0, 1.0)));
 
-  let note = AutocallableNote {
-    notional: 100.0,
-    observation_times: array![0.5, 1.0],
-    autocall_barrier: 1.0,
-    coupon_barrier: 0.8,
-    coupon: 0.04,
-    knock_in_barrier: 0.6,
-    knock_in_style: KnockInStyle::EuropeanAtMaturity,
-    memory: true,
-  };
+  let note = AutocallableNote::new(
+    100.0,
+    array![0.5, 1.0],
+    1.0,
+    0.8,
+    0.04,
+    0.6,
+    KnockInStyle::EuropeanAtMaturity,
+    true,
+  );
   let auto = AutocallablePricer::new(0.25, 2_000, 12).with_seed(Deterministic::new(3));
   reproduces("autocallable", || pair(auto.price(&note, 100.0, 0.02, 0.0)));
 

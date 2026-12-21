@@ -5,6 +5,7 @@
 
 /// An ISO 4217 currency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Currency {
   /// ISO 4217 alphabetic code (e.g. "USD").
   pub code: &'static str,
@@ -16,6 +17,25 @@ pub struct Currency {
   pub symbol: &'static str,
   /// Number of minor-unit decimal places (e.g. 2 for cents).
   pub minor_unit: u8,
+}
+
+impl Currency {
+  /// The minor unit counts decimal places, e.g. two for a US dollar.
+  pub const fn new(
+    code: &'static str,
+    numeric: u16,
+    name: &'static str,
+    symbol: &'static str,
+    minor_unit: u8,
+  ) -> Self {
+    Self {
+      code,
+      numeric,
+      name,
+      symbol,
+      minor_unit,
+    }
+  }
 }
 
 impl std::fmt::Display for Currency {

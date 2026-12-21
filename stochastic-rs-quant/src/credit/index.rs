@@ -23,6 +23,7 @@ use crate::credit::survival_curve::SurvivalCurve;
 
 /// One constituent of the index.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct IndexName {
   /// Notional weight (the weights sum to one).
   pub weight: f64,
@@ -30,6 +31,17 @@ pub struct IndexName {
   pub recovery: f64,
   /// Survival curve of the name.
   pub survival: SurvivalCurve<f64>,
+}
+
+impl IndexName {
+  /// Weight is the fraction of index notional assigned to this name.
+  pub const fn new(weight: f64, recovery: f64, survival: SurvivalCurve<f64>) -> Self {
+    Self {
+      weight,
+      recovery,
+      survival,
+    }
+  }
 }
 
 /// Index valuation from the protection buyer's side.
@@ -50,6 +62,7 @@ pub struct IndexValuation {
 
 /// Untranched CDS index on a running coupon.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct CdsIndex {
   /// Constituents and their weights in the credit index.
   pub names: Vec<IndexName>,

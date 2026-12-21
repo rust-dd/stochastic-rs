@@ -473,30 +473,30 @@ fn cross_currency_basis_swap_fair_domestic_spread_zeroes_npv() {
   let xccy = CrossCurrencyBasisSwap::new(
     CrossCurrencySwapDirection::PayDomesticReceiveForeign,
     1.2,
-    CurrencyLeg {
-      currency: USD,
-      notional: 1_200_000.0,
-      index: FloatingIndex::Ibor(IborIndex::new(
+    CurrencyLeg::new(
+      USD,
+      1_200_000.0,
+      FloatingIndex::Ibor(IborIndex::new(
         "USD-LIBOR-3M",
         RateTenor::ThreeMonths,
         DayCountConvention::Actual365Fixed,
       )),
-      spread: 0.0,
-      day_count: DayCountConvention::Actual365Fixed,
-      schedule: domestic_schedule.clone(),
-    },
-    CurrencyLeg {
-      currency: EUR,
-      notional: 1_000_000.0,
-      index: FloatingIndex::Ibor(IborIndex::new(
+      0.0,
+      DayCountConvention::Actual365Fixed,
+      domestic_schedule.clone(),
+    ),
+    CurrencyLeg::new(
+      EUR,
+      1_000_000.0,
+      FloatingIndex::Ibor(IborIndex::new(
         "EUR-EURIBOR-3M",
         RateTenor::ThreeMonths,
         DayCountConvention::Actual365Fixed,
       )),
-      spread: 0.0,
-      day_count: DayCountConvention::Actual365Fixed,
-      schedule: foreign_schedule.clone(),
-    },
+      0.0,
+      DayCountConvention::Actual365Fixed,
+      foreign_schedule.clone(),
+    ),
     false,
   );
   let valuation_summary = xccy.valuation(
@@ -510,30 +510,30 @@ fn cross_currency_basis_swap_fair_domestic_spread_zeroes_npv() {
   let repriced = CrossCurrencyBasisSwap::new(
     CrossCurrencySwapDirection::PayDomesticReceiveForeign,
     1.2,
-    CurrencyLeg {
-      currency: USD,
-      notional: 1_200_000.0,
-      index: FloatingIndex::Ibor(IborIndex::new(
+    CurrencyLeg::new(
+      USD,
+      1_200_000.0,
+      FloatingIndex::Ibor(IborIndex::new(
         "USD-LIBOR-3M",
         RateTenor::ThreeMonths,
         DayCountConvention::Actual365Fixed,
       )),
-      spread: valuation_summary.fair_domestic_spread,
-      day_count: DayCountConvention::Actual365Fixed,
-      schedule: domestic_schedule.clone(),
-    },
-    CurrencyLeg {
-      currency: EUR,
-      notional: 1_000_000.0,
-      index: FloatingIndex::Ibor(IborIndex::new(
+      valuation_summary.fair_domestic_spread,
+      DayCountConvention::Actual365Fixed,
+      domestic_schedule.clone(),
+    ),
+    CurrencyLeg::new(
+      EUR,
+      1_000_000.0,
+      FloatingIndex::Ibor(IborIndex::new(
         "EUR-EURIBOR-3M",
         RateTenor::ThreeMonths,
         DayCountConvention::Actual365Fixed,
       )),
-      spread: 0.0,
-      day_count: DayCountConvention::Actual365Fixed,
-      schedule: foreign_schedule.clone(),
-    },
+      0.0,
+      DayCountConvention::Actual365Fixed,
+      foreign_schedule.clone(),
+    ),
     false,
   );
   approx(

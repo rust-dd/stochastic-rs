@@ -41,25 +41,15 @@ macro_rules! assert_pinned {
   }};
 }
 
-const CORRIDOR: DoubleBarrierOption = DoubleBarrierOption {
-  strike: 100.0,
-  lower: 70.0,
-  upper: 130.0,
-  option_type: OptionType::Call,
-};
+const CORRIDOR: DoubleBarrierOption =
+  DoubleBarrierOption::new(100.0, 70.0, 130.0, OptionType::Call);
 
 fn barrier(barrier_type: BarrierType, option_type: OptionType, rebate: f64) -> BarrierOption {
   let barrier = match barrier_type {
     BarrierType::UpAndIn | BarrierType::UpAndOut => 130.0,
     BarrierType::DownAndIn | BarrierType::DownAndOut => 80.0,
   };
-  BarrierOption {
-    strike: 100.0,
-    barrier,
-    rebate,
-    barrier_type,
-    option_type,
-  }
+  BarrierOption::new(100.0, barrier, rebate, barrier_type, option_type)
 }
 
 fn lookback(
@@ -68,12 +58,7 @@ fn lookback(
   running_max: Option<f64>,
   option_type: OptionType,
 ) -> LookbackOption {
-  LookbackOption {
-    strike,
-    running_min,
-    running_max,
-    option_type,
-  }
+  LookbackOption::new(strike, running_min, running_max, option_type)
 }
 
 #[test]
@@ -82,10 +67,8 @@ fn an_exotic_pricer_holds_the_model_the_contract_holds_the_terms_and_the_query_t
   let vanilla = BsmPricer::new(SIGMA, BsmCoc::Merton1973);
   let pricer = BarrierPricer::new(SIGMA);
   let up_out = barrier(BarrierType::UpAndOut, OptionType::Call, 0.0);
-  let up_in = BarrierOption {
-    barrier_type: BarrierType::UpAndIn,
-    ..up_out
-  };
+  let mut up_in = up_out;
+  up_in.barrier_type = BarrierType::UpAndIn;
   let out_plus_in = pricer.price(&up_out, S, R, Q, tau) + pricer.price(&up_in, S, R, Q, tau);
   let call = vanilla.price_call(S, 100.0, R, Q, tau);
   assert!((out_plus_in - call).abs() < 1e-10, "{out_plus_in}");
@@ -94,10 +77,7 @@ fn an_exotic_pricer_holds_the_model_the_contract_holds_the_terms_and_the_query_t
   let floating = lookback(None, Some(S), None, OptionType::Call);
   let at_the_low = LookbackPricer::new(SIGMA).price(&floating, S, R, Q, tau);
   assert!(at_the_low > vanilla.price_call(S, S, R, Q, tau));
-  let chooser = ChooserOption {
-    strike: 100.0,
-    choice_time: 0.5,
-  };
+  let chooser = ChooserOption::new(100.0, 0.5);
   let chooser = ChooserPricer::new(SIGMA).price_simple(&chooser, S, R, Q, tau);
   assert!(chooser > call.max(vanilla.price_put(S, 100.0, R, Q, tau)));
 }
@@ -184,13 +164,7 @@ fn the_barrier_prices_match_quantlib_on_either_side_of_the_strike() {
     (DownAndOut, Put, 90.0, 80.0, 0.0, 0.8048873465467201),
     (DownAndOut, Put, 90.0, 80.0, 3.0, 2.6930883983215845),
   ] {
-    let option = BarrierOption {
-      strike: 100.0,
-      barrier: h,
-      rebate,
-      barrier_type,
-      option_type,
-    };
+    let option = BarrierOption::new(100.0, h, rebate, barrier_type, option_type);
     let price = pricer.price(&option, s, R, Q, 1.0);
     let tag = format!("{barrier_type:?} {option_type:?} s={s} h={h} rebate={rebate}");
     assert!(
@@ -228,49 +202,29 @@ fn one_lookback_pricer_prices_both_contracts() {
 
 #[test]
 fn one_chooser_pricer_prices_the_three_contracts() {
-  let haug = ChooserOption {
-    strike: 50.0,
-    choice_time: 0.25,
-  };
+  let haug = ChooserOption::new(50.0, 0.25);
   let haug_price = ChooserPricer::new(0.25).price_simple(&haug, 50.0, 0.08, 0.0, 0.5);
   assert_pinned!(haug_price, 6.10707749816234);
   let pricer = ChooserPricer::new(0.3);
-  let simple = ChooserOption {
-    strike: 95.0,
-    choice_time: 0.4,
-  };
+  let simple = ChooserOption::new(95.0, 0.4);
   assert_pinned!(
     pricer.price_simple(&simple, S, R, Q, 1.0),
     19.398120558726195
   );
-  let complex = ComplexChooserOption {
-    call_strike: 105.0,
-    call_tau: 1.0,
-    put_strike: 95.0,
-    put_tau: 0.75,
-    choice_time: 0.4,
-  };
+  let complex = ComplexChooserOption::new(105.0, 1.0, 95.0, 0.75, 0.4);
   assert_pinned!(pricer.price_complex(&complex, S, R, Q), 15.285108413576715);
-  let same = ComplexChooserOption {
-    call_strike: 95.0,
-    put_tau: 1.0,
-    ..complex
-  };
+  let mut same = complex;
+  same.call_strike = 95.0;
+  same.put_tau = 1.0;
   assert_pinned!(pricer.price_complex(&same, S, R, Q), 19.398120558726188);
-  let forward_start = ForwardStartOption {
-    moneyness: 1.1,
-    start_time: 0.25,
-    option_type: OptionType::Call,
-  };
+  let forward_start = ForwardStartOption::new(1.1, 0.25, OptionType::Call);
   let pricer = ChooserPricer::new(SIGMA);
   assert_pinned!(
     pricer.price_forward_start(&forward_start, S, R, Q, 1.0),
     5.5564185611989085
   );
-  let forward_start = ForwardStartOption {
-    option_type: OptionType::Put,
-    ..forward_start
-  };
+  let mut forward_start = forward_start;
+  forward_start.option_type = OptionType::Put;
   assert_pinned!(
     pricer.price_forward_start(&forward_start, S, R, Q, 1.0),
     12.959502437827553
@@ -286,12 +240,7 @@ fn the_compound_and_cliquet_prices_keep_their_values() {
     (CompoundType::PutOnCall, 0.40641749646062775),
     (CompoundType::PutOnPut, 0.5677385853441723),
   ] {
-    let option = CompoundOption {
-      outer_strike: 5.0,
-      outer_tau: 0.25,
-      inner_strike: 100.0,
-      compound_type,
-    };
+    let option = CompoundOption::new(5.0, 0.25, 100.0, compound_type);
     let price = pricer.price(&option, S, R, Q, 1.0);
     assert_pinned!(price, pinned, "{compound_type:?}");
   }
@@ -303,14 +252,7 @@ fn the_compound_and_cliquet_prices_keep_their_values() {
     (None, Some(0.04), -13.683474058824492),
     (Some(-0.01), Some(0.04), 12.670379765513067),
   ] {
-    let option = CliquetOption {
-      notional: 100.0,
-      periods: 12,
-      local_floor,
-      local_cap,
-      global_floor: None,
-      global_cap: None,
-    };
+    let option = CliquetOption::new(100.0, 12, local_floor, local_cap, None, None);
     assert_pinned!(pricer.price(&option, 0.04, 0.01, 1.0), pinned);
   }
 }
@@ -371,37 +313,21 @@ fn every_exotic_pricer_takes_a_finite_non_negative_sigma() {
 #[test]
 fn an_exotic_at_zero_volatility_prices_its_deterministic_limit_or_nan() {
   let chooser = ChooserPricer::new(0.0);
-  let simple = ChooserOption {
-    strike: 100.0,
-    choice_time: 0.5,
-  };
+  let simple = ChooserOption::new(100.0, 0.5);
   let forward_less_strike = S * (-Q).exp() - 100.0 * (-R).exp();
   assert_eq!(
     chooser.price_simple(&simple, S, R, Q, 1.0),
     forward_less_strike
   );
-  let forward_start = ForwardStartOption {
-    moneyness: 1.0,
-    start_time: 0.25,
-    option_type: OptionType::Call,
-  };
+  let forward_start = ForwardStartOption::new(1.0, 0.25, OptionType::Call);
   let started = S * (-Q * 0.25).exp() * ((-Q * 0.75).exp() - (-R * 0.75).exp());
   assert_pinned!(
     chooser.price_forward_start(&forward_start, S, R, Q, 1.0),
     started
   );
-  let floored = CliquetOption {
-    notional: 100.0,
-    periods: 12,
-    local_floor: Some(0.0),
-    local_cap: None,
-    global_floor: None,
-    global_cap: None,
-  };
-  let plain = CliquetOption {
-    local_floor: None,
-    ..floored
-  };
+  let floored = CliquetOption::new(100.0, 12, Some(0.0), None, None, None);
+  let mut plain = floored;
+  plain.local_floor = None;
   let cliquet = CliquetPricer::new(0.0);
   assert_eq!(
     cliquet.price(&floored, R, Q, 1.0),
@@ -412,15 +338,11 @@ fn an_exotic_at_zero_volatility_prices_its_deterministic_limit_or_nan() {
     double.price(&CORRIDOR, S, R, Q, 1.0),
     S * (-Q).exp() - 100.0 * (-R).exp()
   );
-  let crossed = DoubleBarrierOption {
-    upper: 102.0,
-    ..CORRIDOR
-  };
+  let mut crossed = CORRIDOR;
+  crossed.upper = 102.0;
   assert_eq!(double.price(&crossed, S, R, Q, 1.0), 0.0);
-  let touched = DoubleBarrierOption {
-    upper: S * (R - Q).exp(),
-    ..CORRIDOR
-  };
+  let mut touched = CORRIDOR;
+  touched.upper = S * (R - Q).exp();
   assert!(double.price(&touched, S, R, Q, 1.0).is_nan());
   let lookbacks = LookbackPricer::new(0.0);
   let off_the_low = lookback(None, Some(90.0), None, OptionType::Call);
@@ -429,31 +351,16 @@ fn an_exotic_at_zero_volatility_prices_its_deterministic_limit_or_nan() {
     10.0 * (-R).exp()
   );
 
-  let complex = ComplexChooserOption {
-    call_strike: 105.0,
-    call_tau: 1.0,
-    put_strike: 95.0,
-    put_tau: 0.75,
-    choice_time: 0.4,
-  };
-  let call_on_call = CompoundOption {
-    outer_strike: 5.0,
-    outer_tau: 0.25,
-    inner_strike: 100.0,
-    compound_type: CompoundType::CallOnCall,
-  };
-  let decided_at_0 = CompoundOption {
-    outer_tau: 0.0,
-    ..call_on_call
-  };
+  let complex = ComplexChooserOption::new(105.0, 1.0, 95.0, 0.75, 0.4);
+  let call_on_call = CompoundOption::new(5.0, 0.25, 100.0, CompoundType::CallOnCall);
+  let mut decided_at_0 = call_on_call;
+  decided_at_0.outer_tau = 0.0;
   assert_pinned!(
     CompoundPricer::new(0.0).price(&decided_at_0, 110.0, R, Q, 1.0),
     110.0 * (-Q).exp() - 100.0 * (-R).exp() - 5.0
   );
-  let chosen_at_0 = ComplexChooserOption {
-    choice_time: 0.0,
-    ..complex
-  };
+  let mut chosen_at_0 = complex;
+  chosen_at_0.choice_time = 0.0;
   assert_pinned!(
     chooser.price_complex(&chosen_at_0, 110.0, R, Q),
     110.0 * (-Q).exp() - 105.0 * (-R).exp()

@@ -14,13 +14,14 @@ fn ssvi_recovers_its_parameters_and_is_arbitrage_free() {
   let ks = (0..21).map(|i| -0.5 + 0.05 * i as f64).collect::<Vec<_>>();
   let slices = maturities
     .iter()
-    .map(|&t| SsviSlice {
-      log_moneyness: ks.clone(),
-      total_variance: ks
-        .iter()
-        .map(|&k| truth.total_variance(k, 0.04 * t))
-        .collect(),
-      theta: 0.04 * t, // ATM total variance of the slice
+    .map(|&t| {
+      SsviSlice::new(
+        ks.clone(),
+        ks.iter()
+          .map(|&k| truth.total_variance(k, 0.04 * t))
+          .collect(),
+        0.04 * t,
+      )
     })
     .collect::<Vec<_>>();
 

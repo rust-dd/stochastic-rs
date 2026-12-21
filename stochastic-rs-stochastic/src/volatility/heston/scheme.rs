@@ -38,12 +38,14 @@ pub trait HestonScheme: sealed::Sealed + Send + Sync + 'static {
 /// Euler–Maruyama, the default scheme: the model's `boundary` picks full truncation, absorption
 /// or reflection for a variance that leaves the half-line.
 #[derive(Debug, Clone, Copy)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct Euler;
 
 /// Andersen's Quadratic-Exponential scheme, for the square-root variance only: lower bias than
 /// Euler at large vol-of-vol or a violated Feller condition, at about the same cost per step.
 /// Reference: Andersen (2008), 11(3), 1-42, §3.2 (QE), §4.2 eq. 33, DOI 10.21314/JCF.2008.189
 #[derive(Debug, Clone, Copy)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct AndersenQe;
 
 impl HestonScheme for Euler {

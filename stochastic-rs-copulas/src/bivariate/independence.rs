@@ -22,6 +22,7 @@ use crate::traits::bivariate::checked_percent_point;
 
 /// No parameter, so always fitted: its `theta` is the 0 of the families it is the limit of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct Independence;
 
 impl Independence {

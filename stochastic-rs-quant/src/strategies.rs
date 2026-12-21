@@ -9,11 +9,19 @@ pub mod delta_hedge;
 
 /// A single time-bar of market data fed to a [`Strategy`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct MarketBar {
   /// Time index (e.g. days since epoch, or fractional year).
   pub t: f64,
   /// Reference asset price (mid / close).
   pub price: f64,
+}
+
+impl MarketBar {
+  /// Supply time in the units expected by the trading strategy.
+  pub const fn new(t: f64, price: f64) -> Self {
+    Self { t, price }
+  }
 }
 
 /// What [`Strategy::on_bar`] returns: `target_position` is the signed units to hold after the
@@ -64,6 +72,8 @@ pub struct BacktestResult {
 
 /// Minimal backtest driver: a strategy walked over a price series with a flat `cost_per_unit`
 /// on each change of position; no financing cost and no margin model.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Backtest {
   /// Transaction cost per unit of turnover.
   pub cost_per_unit: f64,

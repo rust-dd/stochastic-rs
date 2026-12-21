@@ -100,13 +100,8 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
     Array1::from_vec(vec![0.03; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   );
-  let quotes = [(1.0, 2.0, 0.22), (2.0, 2.0, 0.20)].map(|(tau, tenor, black_vol)| SwaptionQuote {
-    tau,
-    tenor,
-    black_vol,
-    fixed_accrual: 0.5,
-    direction: SwaptionDirection::Payer,
-    weight: None,
+  let quotes = [(1.0, 2.0, 0.22), (2.0, 2.0, 0.20)].map(|(tau, tenor, black_vol)| {
+    SwaptionQuote::new(tau, tenor, black_vol, 0.5, SwaptionDirection::Payer, None)
   });
   let start = HullWhiteParams::new(0.05, 0.01, 0.03, 0.03);
   let fit = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
@@ -203,12 +198,7 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
     0.02,
     0.01,
     1.0,
-    SabrSmileQuotes {
-      tau: 1.0,
-      sigma_atm: 0.1,
-      sigma_rr: -0.01,
-      sigma_bf: 0.003,
-    },
+    SabrSmileQuotes::new(1.0, 0.1, -0.01, 0.003),
   );
   let out = smile.calibrate(None).unwrap();
   assert!(out.converged && out.diagnostics.strikes.k_atm > 1.0 && out.params.beta == 1.0);
@@ -221,15 +211,7 @@ fn the_smile_plots_go_where_they_are_told() {
   use stochastic_rs_quant::vol_surface::sabr_smile::SabrSmileCalibrator;
   use stochastic_rs_quant::vol_surface::sabr_smile::SabrSmileQuotes;
   let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-  let cases = [(
-    "1Y",
-    SabrSmileQuotes {
-      tau: 1.0,
-      sigma_atm: 0.1,
-      sigma_rr: -0.01,
-      sigma_bf: 0.003,
-    },
-  )];
+  let cases = [("1Y", SabrSmileQuotes::new(1.0, 0.1, -0.01, 0.003))];
   let fits = SabrSmileCalibrator::calibrate_many(1.1, 0.02, 0.01, 1.0, &cases).unwrap();
   let many = dir.join("sabr_smiles.html");
   SabrSmileCalibrator::plot_many(&many, 1.1, 0.02, 0.01, 1.0, &cases, &fits).unwrap();

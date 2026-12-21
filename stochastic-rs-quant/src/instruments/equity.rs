@@ -21,6 +21,7 @@ use crate::traits::TimeExt;
 
 /// European-exercise vanilla equity option.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct EuropeanOption {
   /// Exercise price in units of the underlying.
   pub strike: f64,
@@ -58,6 +59,7 @@ impl TimeExt for EuropeanOption {
 
 /// Cash-or-nothing or asset-or-nothing digital option.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct DigitalOption {
   /// Exercise price in units of the underlying.
   pub strike: f64,
@@ -83,6 +85,21 @@ pub enum DigitalKind {
 }
 
 impl DigitalOption {
+  /// The payoff kind selects a cash amount or a unit of the underlying.
+  pub const fn new(
+    strike: f64,
+    option_type: OptionType,
+    kind: DigitalKind,
+    maturity: Maturity,
+  ) -> Self {
+    Self {
+      strike,
+      option_type,
+      kind,
+      maturity,
+    }
+  }
+
   /// Unchecked, as [`EuropeanOption::new`] is.
   pub const fn cash_or_nothing(
     strike: f64,

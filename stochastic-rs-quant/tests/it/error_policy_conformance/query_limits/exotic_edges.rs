@@ -48,13 +48,7 @@ fn an_exotic_at_expiry_pays_its_payoff_at_a_spot_that_is_not_positive() {
       (UpAndOut, 130.0, Put, 100.0 - s),
       (UpAndIn, 130.0, Call, 3.0),
     ] {
-      let option = BarrierOption {
-        strike: 100.0,
-        barrier: h,
-        rebate: 3.0,
-        barrier_type,
-        option_type,
-      };
+      let option = BarrierOption::new(100.0, h, 3.0, barrier_type, option_type);
       assert_eq!(
         barrier.price(&option, s, R, Q, 0.0),
         at_expiry,
@@ -65,49 +59,29 @@ fn an_exotic_at_expiry_pays_its_payoff_at_a_spot_that_is_not_positive() {
         "{option:?} {s}"
       );
     }
-    let corridor = DoubleBarrierOption {
-      strike: 100.0,
-      lower: 70.0,
-      upper: 130.0,
-      option_type: Put,
-    };
+    let corridor = DoubleBarrierOption::new(100.0, 70.0, 130.0, Put);
     assert_eq!(double.price(&corridor, s, R, Q, 0.0), 0.0, "{s}");
     assert!(double.price(&corridor, s, R, Q, 1.0).is_nan(), "{s}");
-    let fixed_put = LookbackOption {
-      strike: Some(100.0),
-      running_min: Some(90.0),
-      running_max: None,
-      option_type: Put,
-    };
+    let fixed_put = LookbackOption::new(Some(100.0), Some(90.0), None, Put);
     assert_eq!(lookback.price(&fixed_put, s, R, Q, 0.0), 100.0 - s, "{s}");
     assert!(lookback.price(&fixed_put, s, R, Q, 1.0).is_nan(), "{s}");
-    let now = ChooserOption {
-      strike: 100.0,
-      choice_time: 0.0,
-    };
+    let now = ChooserOption::new(100.0, 0.0);
     assert_eq!(chooser.price_simple(&now, s, R, Q, 0.0), 100.0 - s, "{s}");
     for choice_time in [0.0, 0.5] {
-      let option = ChooserOption { choice_time, ..now };
+      let mut option = now;
+      option.choice_time = choice_time;
       assert!(
         chooser.price_simple(&option, s, R, Q, 1.0).is_nan(),
         "{option:?} {s}"
       );
     }
-    let expired = ComplexChooserOption {
-      call_strike: 105.0,
-      call_tau: 0.0,
-      put_strike: 95.0,
-      put_tau: 0.0,
-      choice_time: 0.0,
-    };
+    let expired = ComplexChooserOption::new(105.0, 0.0, 95.0, 0.0, 0.0);
     assert_eq!(chooser.price_complex(&expired, s, R, Q), 95.0 - s, "{s}");
     for choice_time in [0.0, 0.25] {
-      let live = ComplexChooserOption {
-        call_tau: 1.0,
-        put_tau: 0.75,
-        choice_time,
-        ..expired
-      };
+      let mut live = expired;
+      live.call_tau = 1.0;
+      live.put_tau = 0.75;
+      live.choice_time = choice_time;
       assert!(
         chooser.price_complex(&live, s, R, Q).is_nan(),
         "{live:?} {s}"
@@ -119,53 +93,34 @@ fn an_exotic_at_expiry_pays_its_payoff_at_a_spot_that_is_not_positive() {
       (CompoundType::PutOnCall, 5.0),
       (CompoundType::PutOnPut, 0.0),
     ] {
-      let option = CompoundOption {
-        outer_strike: 5.0,
-        outer_tau: 0.0,
-        inner_strike: 100.0,
-        compound_type,
-      };
+      let option = CompoundOption::new(5.0, 0.0, 100.0, compound_type);
       assert_eq!(
         compound.price(&option, s, R, Q, 0.0),
         at_expiry,
         "{option:?} {s}"
       );
       for outer_tau in [0.0, 0.25] {
-        let live = CompoundOption {
-          outer_tau,
-          ..option
-        };
+        let mut live = option;
+        live.outer_tau = outer_tau;
         assert!(compound.price(&live, s, R, Q, 1.0).is_nan(), "{live:?} {s}");
       }
     }
-    let forward = ForwardStartOption {
-      moneyness: 1.0,
-      start_time: 0.0,
-      option_type: Call,
-    };
+    let forward = ForwardStartOption::new(1.0, 0.0, Call);
     assert_eq!(
       chooser.price_forward_start(&forward, s, R, Q, 0.0),
       0.0,
       "{s}"
     );
     for start_time in [0.0, 0.25] {
-      let live = ForwardStartOption {
-        start_time,
-        ..forward
-      };
+      let mut live = forward;
+      live.start_time = start_time;
       assert!(
         chooser.price_forward_start(&live, s, R, Q, 1.0).is_nan(),
         "{live:?} {s}"
       );
     }
   }
-  let knock_in = BarrierOption {
-    strike: 100.0,
-    barrier: 130.0,
-    rebate: 3.0,
-    barrier_type: UpAndIn,
-    option_type: Call,
-  };
+  let knock_in = BarrierOption::new(100.0, 130.0, 3.0, UpAndIn, Call);
   assert!(barrier.price(&knock_in, f64::NAN, R, Q, 0.0).is_nan());
 }
 
@@ -175,10 +130,7 @@ fn an_exotic_at_expiry_pays_its_payoff_at_a_spot_that_is_not_positive() {
 fn a_simple_chooser_deciding_at_0_takes_the_better_leg() {
   let chooser = ChooserPricer::new(SIGMA);
   let vanilla = BsmPricer::new(SIGMA, BsmCoc::Merton1973);
-  let option = ChooserOption {
-    strike: 100.0,
-    choice_time: 0.0,
-  };
+  let option = ChooserOption::new(100.0, 0.0);
   for (s, r, q) in [(100.0, 0.03, 0.03), (90.0, R, Q), (110.0, R, Q)] {
     let better = vanilla
       .price_call(s, 100.0, r, q, 1.0)
@@ -192,10 +144,8 @@ fn a_simple_chooser_deciding_at_0_takes_the_better_leg() {
 #[test]
 fn the_forward_start_pays_out_at_its_edges_and_is_nan_outside_them() {
   let pricer = ChooserPricer::new(SIGMA);
-  let started = |moneyness: f64, start_time: f64, option_type: OptionType| ForwardStartOption {
-    moneyness,
-    start_time,
-    option_type,
+  let started = |moneyness: f64, start_time: f64, option_type: OptionType| {
+    ForwardStartOption::new(moneyness, start_time, option_type)
   };
   for (moneyness, call, put) in [
     (1.0, 0.0, 0.0),
@@ -235,12 +185,7 @@ fn the_forward_start_pays_out_at_its_edges_and_is_nan_outside_them() {
 #[test]
 fn the_double_barrier_at_the_edges_of_its_series() {
   let pricer = DoubleBarrierPricer::new(SIGMA);
-  let mut option = DoubleBarrierOption {
-    strike: 100.0,
-    lower: 0.0,
-    upper: 130.0,
-    option_type: OptionType::Call,
-  };
+  let mut option = DoubleBarrierOption::new(100.0, 0.0, 130.0, OptionType::Call);
   assert!(pricer.price(&option, 100.0, R, Q, 1.0).is_nan());
   assert_eq!(pricer.price(&option, 110.0, R, Q, 0.0), 10.0);
   option.lower = 99.999;

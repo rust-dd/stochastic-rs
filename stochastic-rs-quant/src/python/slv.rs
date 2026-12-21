@@ -28,9 +28,16 @@ fn params_tuple(p: &HestonSlvParams) -> (f64, f64, f64, f64, f64, f64) {
 }
 
 #[pyclass(name = "LeverageSurface", from_py_object)]
-#[derive(Clone)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyLeverageSurface {
   pub inner: LeverageSurface,
+}
+
+impl From<LeverageSurface> for PyLeverageSurface {
+  fn from(inner: LeverageSurface) -> Self {
+    Self { inner }
+  }
 }
 
 #[pymethods]
@@ -74,9 +81,7 @@ impl PyLeverageSurface {
           values.dim()
         )));
       }
-      Ok(Self {
-        inner: LeverageSurface::new(spots, times, values),
-      })
+      Ok(Self::from(LeverageSurface::new(spots, times, values)))
     })?
   }
 

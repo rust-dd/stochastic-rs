@@ -39,11 +39,22 @@ impl Display for HazardInterpolation {
 
 /// Single calibrated node of a survival curve.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SurvivalPoint<T: RealExt> {
   /// Year fraction from the valuation date.
   pub time: T,
   /// Risk-neutral survival probability $Q(t)$.
   pub survival_probability: T,
+}
+
+impl<T: RealExt> SurvivalPoint<T> {
+  /// Time is measured in years from the survival curve origin.
+  pub const fn new(time: T, survival_probability: T) -> Self {
+    Self {
+      time,
+      survival_probability,
+    }
+  }
 }
 
 /// Calibrated survival curve $Q(t)=\mathbb{P}(\tau>t)$.

@@ -124,10 +124,7 @@ fn the_discount_curve_has_no_zero_sentinels() {
 #[test]
 #[should_panic(expected = "points must satisfy `p.time.is_finite()` for every p, got p.time = NaN")]
 fn a_discount_curve_pillar_at_a_nan_time_is_a_precondition() {
-  let point = |time, discount_factor| CurvePoint {
-    time,
-    discount_factor,
-  };
+  let point = |time, discount_factor| CurvePoint::new(time, discount_factor);
   let method = InterpolationMethod::LogLinearOnDiscountFactors;
   DiscountCurve::new(vec![point(1.0, 0.97), point(f64::NAN, 0.95)], method);
 }
@@ -135,10 +132,7 @@ fn a_discount_curve_pillar_at_a_nan_time_is_a_precondition() {
 #[test]
 #[should_panic(expected = "points must satisfy `p.time.is_finite()` for every p, got p.time = NaN")]
 fn a_survival_curve_node_at_a_nan_time_is_a_precondition() {
-  let point = |time, survival_probability| SurvivalPoint {
-    time,
-    survival_probability,
-  };
+  let point = |time, survival_probability| SurvivalPoint::new(time, survival_probability);
   let method = HazardInterpolation::PiecewiseConstantHazard;
   SurvivalCurve::new(vec![point(1.0, 0.98), point(f64::NAN, 0.95)], method);
 }

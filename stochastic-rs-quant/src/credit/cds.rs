@@ -73,6 +73,7 @@ pub struct CdsValuation<T: RealExt> {
 
 /// Running-spread Credit Default Swap contract.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CreditDefaultSwap<T: RealExt> {
   /// Protection buyer / seller flag.
   pub direction: CdsPosition,

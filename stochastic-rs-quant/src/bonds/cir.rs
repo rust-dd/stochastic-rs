@@ -10,7 +10,7 @@ use crate::traits::ShortRatePricer;
 
 /// CIR parameters of `dR = θ(μ − R) dt + σ √R dW`; the short rate and the maturity are the query
 /// of [`ShortRatePricer::zero_coupon_price`], so one `Cir` prices a maturity grid.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 #[non_exhaustive]
 pub struct Cir {
   /// Mean-reversion speed (κ in the Brigo SDE).

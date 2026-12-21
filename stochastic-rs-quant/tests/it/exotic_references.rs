@@ -57,12 +57,7 @@ fn assert_close(got: f64, reference: f64, tolerance: f64, case: &[&str]) {
 
 fn double_barrier(words: &[&str]) -> (f64, f64) {
   let x = |i| number(words, i);
-  let option = DoubleBarrierOption {
-    strike: x(2),
-    lower: x(3),
-    upper: x(4),
-    option_type: option_type(words[0]),
-  };
+  let option = DoubleBarrierOption::new(x(2), x(3), x(4), option_type(words[0]));
   let knock_out = DoubleBarrierPricer::new(x(7)).price(&option, x(1), x(5), x(6), x(8));
   let vanilla = BsmPricer::new(x(7), BsmCoc::Merton1973);
   let call_or_put = vanilla.price_option(x(1), x(2), x(5), x(6), x(8), option.option_type);
@@ -107,24 +102,24 @@ fn the_lookbacks_match_quantlib_and_their_driftless_limit() {
   for (words, reference) in rows("lbfl") {
     let x = |i| number(&words, i);
     let call = words[0] == "call";
-    let option = LookbackOption {
-      strike: None,
-      running_min: call.then_some(x(2)),
-      running_max: (!call).then_some(x(2)),
-      option_type: option_type(words[0]),
-    };
+    let option = LookbackOption::new(
+      None,
+      call.then_some(x(2)),
+      (!call).then_some(x(2)),
+      option_type(words[0]),
+    );
     let price = LookbackPricer::new(x(5)).price(&option, x(1), x(3), x(4), x(6));
     assert_close(price, reference, 1e-13, &words);
   }
   for (words, quantlib) in rows("lbfx") {
     let x = |i| number(&words, i);
     let call = words[0] == "call";
-    let option = LookbackOption {
-      strike: Some(x(2)),
-      running_min: (!call).then_some(x(3)),
-      running_max: call.then_some(x(3)),
-      option_type: option_type(words[0]),
-    };
+    let option = LookbackOption::new(
+      Some(x(2)),
+      (!call).then_some(x(3)),
+      call.then_some(x(3)),
+      option_type(words[0]),
+    );
     let price = LookbackPricer::new(x(6)).price(&option, x(1), x(4), x(5), x(7));
     assert_close(price, quantlib, 1e-13, &words);
   }
@@ -136,22 +131,13 @@ fn the_lookbacks_match_quantlib_and_their_driftless_limit() {
 fn the_choosers_match_quantlib_and_the_complex_one_mpmath() {
   for (words, quantlib) in rows("chs") {
     let x = |i| number(&words, i);
-    let option = ChooserOption {
-      strike: x(1),
-      choice_time: x(5),
-    };
+    let option = ChooserOption::new(x(1), x(5));
     let price = ChooserPricer::new(x(4)).price_simple(&option, x(0), x(2), x(3), x(6));
     assert_close(price, quantlib, 1e-13, &words);
   }
   for (words, mpmath) in rows("chc") {
     let x = |i| number(&words, i);
-    let option = ComplexChooserOption {
-      call_strike: x(1),
-      call_tau: x(2),
-      put_strike: x(3),
-      put_tau: x(4),
-      choice_time: x(5),
-    };
+    let option = ComplexChooserOption::new(x(1), x(2), x(3), x(4), x(5));
     let price = ChooserPricer::new(x(8)).price_complex(&option, x(0), x(6), x(7));
     assert_close(price, mpmath, 1e-13, &words);
   }
@@ -169,12 +155,7 @@ fn the_compound_matches_geske_in_mpmath() {
       "poc" => CompoundType::PutOnCall,
       _ => CompoundType::PutOnPut,
     };
-    let option = CompoundOption {
-      outer_strike: x(2),
-      outer_tau: x(3),
-      inner_strike: x(4),
-      compound_type,
-    };
+    let option = CompoundOption::new(x(2), x(3), x(4), compound_type);
     let price = CompoundPricer::new(x(7)).price(&option, x(1), x(5), x(6), x(8));
     assert_close(price, mpmath, 1e-13, &words);
   }
@@ -186,24 +167,13 @@ fn the_compound_matches_geske_in_mpmath() {
 fn the_forward_start_and_a_one_period_cliquet_match_quantlib() {
   for (words, quantlib) in rows("fws") {
     let x = |i| number(&words, i);
-    let option = ForwardStartOption {
-      moneyness: x(2),
-      start_time: x(3),
-      option_type: option_type(words[0]),
-    };
+    let option = ForwardStartOption::new(x(2), x(3), option_type(words[0]));
     let price = ChooserPricer::new(x(6)).price_forward_start(&option, x(1), x(4), x(5), x(7));
     assert_close(price, quantlib, 1e-13, &words);
   }
   for (words, quantlib) in rows("clq1") {
     let x = |i| number(&words, i);
-    let option = CliquetOption {
-      notional: 1.0,
-      periods: 1,
-      local_floor: Some(x(0)),
-      local_cap: None,
-      global_floor: None,
-      global_cap: None,
-    };
+    let option = CliquetOption::new(1.0, 1, Some(x(0)), None, None, None);
     let price = CliquetPricer::new(x(3)).price(&option, x(1), x(2), x(4));
     assert_close(price, quantlib, 1e-13, &words);
   }

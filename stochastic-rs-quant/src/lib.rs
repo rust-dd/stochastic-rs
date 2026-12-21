@@ -3,6 +3,7 @@
 
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(rustdoc::broken_intra_doc_links)]
+#![deny(clippy::exhaustive_structs)]
 #![warn(missing_docs)]
 
 #[cfg(doctest)]

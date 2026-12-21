@@ -217,12 +217,23 @@ impl HestonCekfFilterConfig {
 
 /// State carried between successive CEKF observations.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonCekfState {
   /// Filtered estimate of the instantaneous variance.
   pub variance: f64,
   /// State-error covariance estimate under `Traditional`; conservative
   /// covariance upper bound under `Consistent`.
   pub error_covariance_bound: f64,
+}
+
+impl HestonCekfState {
+  /// The bound is on the variance estimation error covariance.
+  pub const fn new(variance: f64, error_covariance_bound: f64) -> Self {
+    Self {
+      variance,
+      error_covariance_bound,
+    }
+  }
 }
 
 /// Auditable intermediate quantities from one CEKF transition.

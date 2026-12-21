@@ -16,11 +16,19 @@ use crate::StatsError;
 
 /// State estimate (mean + covariance) on entry to / exit from a UKF step.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct UkfState {
   /// State posterior mean.
   pub mean: Array1<f64>,
   /// State posterior covariance.
   pub covariance: Array2<f64>,
+}
+
+impl UkfState {
+  /// Both covariance axes follow the order of the mean vector.
+  pub const fn new(mean: Array1<f64>, covariance: Array2<f64>) -> Self {
+    Self { mean, covariance }
+  }
 }
 
 /// Sigma-point parameters of [`unscented_kalman_step`] (Wan & van der Merwe 2000); all finite,

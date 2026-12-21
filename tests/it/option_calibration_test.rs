@@ -13,33 +13,33 @@ use stochastic_rs::quant::instruments::SwaptionDirection;
 
 #[test]
 fn cms_caplet_produces_finite_positive_price() {
-  let caplet = CmsCaplet {
-    strike: 0.05_f64,
-    notional: 1_000_000.0,
-    accrual_factor: 0.5,
-    discount_factor: 0.96,
-    forward_cms: 0.04,
-    t_fix: 2.0,
-    swap_years: 10.0,
-    fixed_freq: Frequency::SemiAnnual,
-    payment_delay: 0.25,
-    vol: BlackVolatility::new(0.3_f64),
-  };
+  let caplet = CmsCaplet::new(
+    0.05_f64,
+    1_000_000.0,
+    0.5,
+    0.96,
+    0.04,
+    2.0,
+    10.0,
+    Frequency::SemiAnnual,
+    0.25,
+    BlackVolatility::new(0.3_f64),
+  );
   let price = caplet.npv();
   assert!(price.is_finite() && price >= 0.0, "price={price}");
 
-  let floorlet = CmsFloorlet {
-    strike: 0.05_f64,
-    notional: 1_000_000.0,
-    accrual_factor: 0.5,
-    discount_factor: 0.96,
-    forward_cms: 0.04,
-    t_fix: 2.0,
-    swap_years: 10.0,
-    fixed_freq: Frequency::SemiAnnual,
-    payment_delay: 0.25,
-    vol: BlackVolatility::new(0.3_f64),
-  };
+  let floorlet = CmsFloorlet::new(
+    0.05_f64,
+    1_000_000.0,
+    0.5,
+    0.96,
+    0.04,
+    2.0,
+    10.0,
+    Frequency::SemiAnnual,
+    0.25,
+    BlackVolatility::new(0.3_f64),
+  );
   assert!(floorlet.npv().is_finite() && floorlet.npv() > price * 0.5);
 }
 
@@ -88,14 +88,14 @@ fn hw_calibration_recovers_self_consistent_params() {
     let forward = fair_rate;
     let tau_exp = tau;
     let implied_vol = implied_vol_solve(model_price / annuity, forward, forward, tau_exp);
-    quotes.push(SwaptionQuote {
+    quotes.push(SwaptionQuote::new(
       tau,
       tenor,
-      black_vol: implied_vol,
-      fixed_accrual: 0.5,
-      direction: SwaptionDirection::Payer,
-      weight: None,
-    });
+      implied_vol,
+      0.5,
+      SwaptionDirection::Payer,
+      None,
+    ));
   }
 
   let start = HullWhiteParams::new(0.03, 0.008, 0.03, 0.03);

@@ -26,6 +26,7 @@ use crate::traits::RealExt;
 
 /// Bermudan swaption on tree-level schedules, priced on any [`BermudanTree`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanSwaption<T: RealExt> {
   /// Payoff direction.
   pub direction: SwaptionDirection,

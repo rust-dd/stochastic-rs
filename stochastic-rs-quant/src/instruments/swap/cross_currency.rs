@@ -18,6 +18,7 @@ use crate::traits::RealExt;
 
 /// One floating leg of a cross-currency swap, in its own currency.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CurrencyLeg<T: RealExt> {
   /// Currency the leg pays in.
   pub currency: Currency,
@@ -31,6 +32,27 @@ pub struct CurrencyLeg<T: RealExt> {
   pub day_count: DayCountConvention,
   /// Accrual and payment schedule.
   pub schedule: Schedule,
+}
+
+impl<T: RealExt> CurrencyLeg<T> {
+  /// The schedule belongs to this currency and can differ from the other leg’s.
+  pub const fn new(
+    currency: Currency,
+    notional: T,
+    index: FloatingIndex<T>,
+    spread: T,
+    day_count: DayCountConvention,
+    schedule: Schedule,
+  ) -> Self {
+    Self {
+      currency,
+      notional,
+      index,
+      spread,
+      day_count,
+      schedule,
+    }
+  }
 }
 
 /// Constant-notional cross-currency basis swap with domestic reporting currency.

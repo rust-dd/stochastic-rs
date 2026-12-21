@@ -30,6 +30,7 @@ pub enum Side {
 
 /// A single limit order resting in the order book.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Order {
   /// Unique order identifier.
   pub id: u64,
@@ -40,7 +41,20 @@ pub struct Order {
   /// Order/trade size.
   pub size: f64,
   /// Arrival time in microseconds since the Unix epoch.
-  pub timestamp: u128, // µs since Unix epoch – used for *time* priority
+  pub timestamp: u128,
+}
+
+impl Order {
+  /// The timestamp records arrival. Orders at a given price fill in insertion order.
+  pub const fn new(id: u64, side: Side, price: f64, size: f64, timestamp: u128) -> Self {
+    Self {
+      id,
+      side,
+      price,
+      size,
+      timestamp,
+    }
+  }
 }
 
 /// Executed trade (taker × maker).
@@ -61,11 +75,19 @@ pub struct Trade {
 
 /// One price level: the price and the total size resting at it.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Level {
   /// Limit or execution price per unit of the asset.
   pub price: f64,
   /// Total quantity still resting at this price across all orders.
   pub size: f64,
+}
+
+impl Level {
+  /// The size is aggregated across orders at this price.
+  pub const fn new(price: f64, size: f64) -> Self {
+    Self { price, size }
+  }
 }
 
 /// What a limit order did on arrival: its id and the trades it crossed into.

@@ -44,6 +44,7 @@ mod validation_tests;
 /// assert!(iv.is_finite());
 /// assert_eq!(spot.len(), 3);
 /// ```
+#[derive(Debug, Clone)]
 pub struct FmVol<T: RealExt> {
   /// Precomputed Fourier coefficients of price increments.
   pub(super) dx: Array1<Complex<T>>,

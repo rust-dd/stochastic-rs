@@ -172,10 +172,12 @@ pub fn cases() -> Vec<Case> {
     }),
   });
   let truth = SsviParams::new(-0.4, 0.7, 0.4);
-  let slices = [0.02, 0.04, 0.08].map(|theta| SsviSlice {
-    log_moneyness: ks.clone(),
-    total_variance: ks.iter().map(|&k| truth.total_variance(k, theta)).collect(),
-    theta,
+  let slices = [0.02, 0.04, 0.08].map(|theta| {
+    SsviSlice::new(
+      ks.clone(),
+      ks.iter().map(|&k| truth.total_variance(k, theta)).collect(),
+      theta,
+    )
   });
   cases.push(Case {
     name: "ssvi",

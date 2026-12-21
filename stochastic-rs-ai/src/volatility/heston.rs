@@ -33,6 +33,7 @@ pub const PARAM_UB: [f32; INPUT_DIM] = [0.04, -0.1, 1.0, 0.2, 10.0];
 pub const STRIKES: [f64; grid::MONEYNESS.len()] = grid::inverse(grid::MONEYNESS);
 
 /// Heston surrogate on the strike and maturity grid bundled with its weights.
+#[derive(Debug)]
 pub struct HestonNn {
   inner: StochVolNn,
 }
@@ -227,7 +228,7 @@ mod tests {
     nn.save(&dir)?;
     let result = HestonNn::load(&dir, &Device::Cpu);
     let _ = fs::remove_dir_all(&dir);
-    let message = format!("{:#}", result.err().expect("a foreign grid must not load"));
+    let message = format!("{:#}", result.expect_err("a foreign grid must not load"));
     assert!(
       message.contains("strikes[0]") && message.contains("0.5") && message.contains("2.0"),
       "{message}"

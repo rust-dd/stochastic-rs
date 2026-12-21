@@ -22,19 +22,17 @@ fn mlmc_setters_check_the_level_range() {
 
 #[test]
 fn ito_transform_uses_the_replacement_process_and_function() {
-  let process = |drift, diffusion| DiffusionProcessFn {
-    drift: Box::new(move |_, _| drift),
-    diffusion: Box::new(move |_, _| diffusion),
-    jump_term: None,
+  let process = |drift, diffusion| {
+    DiffusionProcessFn::new(
+      Box::new(move |_, _| drift),
+      Box::new(move |_, _| diffusion),
+      None,
+    )
   };
-  let initial = Function2D {
-    eval: Box::new(|_, x| x),
-  };
+  let initial = Function2D::new(Box::new(|_, x| x));
   let calc = ItoCalculator::new(process(1.0, 1.0), initial, 0.5)
     .with_process(process(3.0, 4.0))
-    .with_function(Function2D {
-      eval: Box::new(|t, x| t + 2.0 * x),
-    })
+    .with_function(Function2D::new(Box::new(|t, x| t + 2.0 * x)))
     .with_h(0.25);
   assert_eq!(calc.h, 0.25);
   let result = calc.ito_transform(0.0, 1.0);

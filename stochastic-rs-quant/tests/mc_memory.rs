@@ -39,13 +39,7 @@ static ALLOCATOR: Counting = Counting;
 
 #[test]
 fn the_barrier_holds_no_payoff_per_path() {
-  let option = BarrierOption {
-    strike: 100.0,
-    barrier: 130.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let option = BarrierOption::new(100.0, 130.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   let price = |n_paths| {
     McBarrierPricer::new(0.2, n_paths, 1)
       .with_seed(Deterministic::new(1))

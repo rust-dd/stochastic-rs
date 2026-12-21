@@ -32,6 +32,7 @@ pub struct InflationSwapValuation<T: RealExt> {
 
 /// Zero-coupon inflation-indexed swap.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ZeroCouponInflationSwap<T: RealExt> {
   /// Notional of the single exchange at maturity.
   pub notional: T,
@@ -42,6 +43,15 @@ pub struct ZeroCouponInflationSwap<T: RealExt> {
 }
 
 impl<T: RealExt> ZeroCouponInflationSwap<T> {
+  /// The fixed rate is annualized and the tenor is in years.
+  pub const fn new(notional: T, fixed_rate: T, tau: T) -> Self {
+    Self {
+      notional,
+      fixed_rate,
+      tau,
+    }
+  }
+
   /// Net present value, inflation leg minus fixed leg, paid at $T$ and discounted by the
   /// caller's `nominal_df`, $P_n(0,T)$.
   pub fn npv(&self, curve: &(impl InflationCurve<T> + ?Sized), nominal_df: T) -> T {
@@ -84,6 +94,7 @@ impl<T: RealExt> ZeroCouponInflationSwap<T> {
 
 /// Year-on-year inflation-indexed swap (YYIIS) with annual settlements.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct YearOnYearInflationSwap<T: RealExt> {
   /// Notional of each annual exchange.
   pub notional: T,
