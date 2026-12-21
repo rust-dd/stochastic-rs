@@ -25,95 +25,21 @@ use crate::traits::ProcessExt;
 /// Two Gaussian factors driving a common short rate.
 #[derive(Debug, Clone)]
 pub struct HullWhite2F<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Time-dependent drift target $\theta(t)$, fitted to the initial term structure, as
-  /// `HullWhite::theta` in the single-factor model.
-  pub theta: Fn1D<T>,
-  /// Mean-reversion speed $a$ of the primary state variable.
-  pub a: T,
-  /// Diffusion/noise scale for factor 1.
-  pub sigma1: T,
-  /// Diffusion/noise scale for factor 2.
-  pub sigma2: T,
-  /// Instantaneous correlation ρ between the two driving Brownian motions
-  /// `dW1`/`dW2`.
-  pub rho: T,
-  /// Mean-reversion speed b of the auxiliary factor u_t, multiplying `-u_{t-1}` in its drift;
-  /// the diffusion terms are `sigma1` and `sigma2`.
-  pub b: T,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Number of points sampled along each of the `r`/`u` paths.
-  pub n: usize,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  theta: Fn1D<T>,
+  a: T,
+  sigma1: T,
+  sigma2: T,
+  rho: T,
+  b: T,
+  x0: Option<T>,
+  t: Option<T>,
+  n: usize,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
-impl<T: FloatExt, S: SeedExt> HullWhite2F<T, S> {
-  /// Panics unless `-1 <= rho <= 1`, `n >= 2`, a given `t` is positive and finite, and every
-  /// parameter is finite.
-  pub fn new(
-    theta: impl Into<Fn1D<T>>,
-    a: T,
-    sigma1: T,
-    sigma2: T,
-    rho: T,
-    b: T,
-    x0: Option<T>,
-    t: Option<T>,
-    n: usize,
-    seed: S,
-  ) -> Self {
-    assert!(
-      a.is_finite(),
-      "a must satisfy `a.is_finite()`, got a = {a:?}"
-    );
-    assert!(
-      sigma1.is_finite(),
-      "sigma1 must satisfy `sigma1.is_finite()`, got sigma1 = {sigma1:?}"
-    );
-    assert!(
-      sigma2.is_finite(),
-      "sigma2 must satisfy `sigma2.is_finite()`, got sigma2 = {sigma2:?}"
-    );
-    assert!(
-      rho.is_finite(),
-      "rho must satisfy `rho.is_finite()`, got rho = {rho:?}"
-    );
-    assert!(
-      b.is_finite(),
-      "b must satisfy `b.is_finite()`, got b = {b:?}"
-    );
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    Self {
-      backend: Cpu,
-      theta: theta.into(),
-      a,
-      sigma1,
-      sigma2,
-      rho,
-      b,
-      x0,
-      t,
-      n,
-      seed,
-      cgns: Cgns::new(rho, n - 1, t, Unseeded),
-    }
-  }
-}
+mod parameters;
 
 /// The Euler engine's view of the two-factor Hull-White model.
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>

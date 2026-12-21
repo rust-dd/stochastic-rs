@@ -433,24 +433,24 @@ where
   .with_backend(device.clone());
   let (once_gbm, once_bergomi) = (gbm.clone(), bergomi.clone());
   let _ = (once_gbm.device_seed(), once_bergomi.device_seed());
-  let (g, b) = (once_gbm.seed.current(), once_bergomi.seed.current());
+  let (g, b) = (once_gbm.seed().current(), once_bergomi.seed.current());
   let refusals: [(Result<(), DeviceError>, u64); 5] = [
     promptly({
       let p = gbm.clone();
-      move || (p.try_sample_par(m).map(drop), p.seed.current())
+      move || (p.try_sample_par(m).map(drop), p.seed().current())
     }),
     promptly({
       let (p, d) = (gbm.clone(), device.clone());
       move || {
         let refusal = d.try_euler_paths_map(&p, m, |path| path[0]).map(drop);
-        (refusal, p.seed.current())
+        (refusal, p.seed().current())
       }
     }),
     promptly({
       let (p, d) = (gbm.clone(), device.clone());
       move || {
         let refusal = d.try_euler_paths_map_view(&p, m, |path| path[0]).map(drop);
-        (refusal, p.seed.current())
+        (refusal, p.seed().current())
       }
     }),
     promptly({

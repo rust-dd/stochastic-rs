@@ -102,12 +102,18 @@ impl<S: SeedExt> DiffusionModel for Gbm<f64, S> {
   }
 
   fn params(&self) -> Array1<f64> {
-    array![self.mu, self.sigma]
+    array![self.mu(), self.sigma()]
   }
 
   fn set_params(&mut self, p: &[f64]) {
-    self.mu = p[0];
-    self.sigma = p[1];
+    *self = Self::new(
+      p[0],
+      p[1],
+      self.n(),
+      self.x0(),
+      self.t(),
+      self.seed().clone(),
+    );
   }
 
   fn param_names(&self) -> Vec<&str> {
@@ -119,15 +125,15 @@ impl<S: SeedExt> DiffusionModel for Gbm<f64, S> {
   }
 
   fn drift(&self, x: f64, _t: f64) -> f64 {
-    self.mu * x
+    self.mu() * x
   }
 
   fn diffusion(&self, x: f64, _t: f64) -> f64 {
-    self.sigma * x
+    self.sigma() * x
   }
 
   fn drift_x(&self, _x: f64, _t: f64) -> f64 {
-    self.mu
+    self.mu()
   }
 
   fn drift_xx(&self, _x: f64, _t: f64) -> f64 {
@@ -135,7 +141,7 @@ impl<S: SeedExt> DiffusionModel for Gbm<f64, S> {
   }
 
   fn diffusion_x(&self, _x: f64, _t: f64) -> f64 {
-    self.sigma
+    self.sigma()
   }
 
   fn diffusion_xx(&self, _x: f64, _t: f64) -> f64 {
@@ -162,7 +168,10 @@ impl<S: SeedExt> DiffusionModel for Gbm<f64, S> {
   }
 
   fn exact_step(&self, _t: f64, dt: f64, x: f64, dz: f64) -> Option<f64> {
-    Some(x * ((self.mu - 0.5 * self.sigma * self.sigma) * dt + self.sigma * dt.sqrt() * dz).exp())
+    Some(
+      x * ((self.mu() - 0.5 * self.sigma() * self.sigma()) * dt + self.sigma() * dt.sqrt() * dz)
+        .exp(),
+    )
   }
 }
 
@@ -236,8 +245,8 @@ fn gbm_log_law<S: SeedExt>(
   if xt <= 0.0 {
     return Err(outside);
   }
-  let log_mean = x0.ln() + (gbm.mu - 0.5 * gbm.sigma * gbm.sigma) * dt;
-  Ok((log_mean, gbm.sigma * gbm.sigma * dt))
+  let log_mean = x0.ln() + (gbm.mu() - 0.5 * gbm.sigma() * gbm.sigma()) * dt;
+  Ok((log_mean, gbm.sigma() * gbm.sigma() * dt))
 }
 
 /// The mean and variance of `X_{t+Δ}` from `x0`, a normal.

@@ -37,44 +37,24 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
-  /// The asset's drift before the `λk` compensator: `μ`, a cost of carry, or `r − r_f`.
-  pub drift: Drift<T>,
-  /// Jump (Poisson) intensity λ of the relative jumps, the one rate the arrivals and the drift's
-  /// `−λk` compensator read.
-  pub lambda: T,
-  /// The compensator `E[Y − 1]` of the jump law, subtracted from the drift times `lambda`; only
-  /// that value keeps the price a martingale ([`LogNormalJump::mean`] for the lognormal law).
-  pub k: T,
-  /// Variance-drift intercept in `dv = (alpha − beta·v)dt + …`, which is `κ(θ−v)dt` with
-  /// `alpha = κθ`.
-  pub alpha: T,
-  /// Variance-drift slope (mean-reversion speed κ) in the same
-  /// reparametrized recursion.
-  pub beta: T,
-  /// Vol-of-vol σ scaling the variance factor's own diffusion.
-  pub sigma: T,
-  /// Instantaneous correlation ρ between the asset's and variance's
-  /// driving Brownian motions.
-  pub rho: T,
-  /// Number of points sampled along the Bates path.
-  pub n: usize,
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
+  drift: Drift<T>,
+  lambda: T,
+  k: T,
+  alpha: T,
+  beta: T,
+  sigma: T,
+  rho: T,
+  n: usize,
+  s0: T,
+  v0: T,
+  t: Option<T>,
+  boundary: VarianceBoundary,
   /// Correlated-Gaussian generator of the price/variance diffusion; the sampler drives it through
   /// `cgns.sample_impl(&self.seed)`, so its own `Unseeded` seed is never read.
   cgns: Cgns<T>,
   jumps: JumpDriver<D, S>,
-  /// The diffusion's seed; the jumps draw from a child of it taken at construction.
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  backend: B,
 }
 
 impl<T, D, S: SeedExt> Bates<T, D, S>
@@ -138,6 +118,52 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// The asset's drift before the `λk` compensator: `μ`, a cost of carry, or `r − r_f`.
+    drift: Drift<T>,
+
+    /// Jump (Poisson) intensity λ of the relative jumps, the one rate the arrivals and the drift's
+    /// `−λk` compensator read.
+    lambda: T,
+
+    /// The compensator `E[Y − 1]` of the jump law, subtracted from the drift times `lambda`; only
+    /// that value keeps the price a martingale ([`LogNormalJump::mean`] for the lognormal law).
+    k: T,
+
+    /// Variance-drift intercept in `dv = (alpha − beta·v)dt + …`, which is `κ(θ−v)dt` with
+    /// `alpha = κθ`.
+    alpha: T,
+
+    /// Variance-drift slope (mean-reversion speed κ) in the same
+    /// reparametrized recursion.
+    beta: T,
+
+    /// Vol-of-vol σ scaling the variance factor's own diffusion.
+    sigma: T,
+
+    /// Instantaneous correlation ρ between the asset's and variance's
+    /// driving Brownian motions.
+    rho: T,
+
+    /// Number of points sampled along the Bates path.
+    n: usize,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Initial variance.
+    v0: T,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// How a negative square-root state is treated after a step; Feller's condition is not required.
+    boundary: VarianceBoundary,
+
+    /// The diffusion's stream. Use [`Self::with_seed`] to restart both the diffusion and jumps.
+    seed: &S,
+  }
+
   fn check_lambda(lambda: T) {
     require!(lambda.is_finite(), lambda);
     require!(lambda >= T::zero(), lambda);

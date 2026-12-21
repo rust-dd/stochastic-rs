@@ -34,28 +34,16 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
-  /// Drift rate μ of the log-price (this field is named `alpha`, not the
-  /// module header's compensator κ).
-  pub alpha: T,
-  /// Diffusion scale σ of the continuous (Brownian) component.
-  pub sigma: T,
-  /// Jump (Poisson) intensity λ, the one rate the sampler and the engine read.
-  pub lambda: T,
-  /// Jump-size compensator κ (the module display's `λκ`), subtracted from the drift scaled by
-  /// `lambda`; not a mean-reversion level, which Merton's jump diffusion does not have.
-  pub theta: T,
-  /// Number of points sampled along the Merton path.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
+  alpha: T,
+  sigma: T,
+  lambda: T,
+  theta: T,
+  n: usize,
+  x0: Option<T>,
+  t: Option<T>,
   jumps: JumpDriver<D, S>,
-  /// The diffusion's seed; the jumps draw from a child of it taken at construction.
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  backend: B,
 }
 
 /// Every field has a `with_*` setter, e.g. `Merton::default().with_alpha(0.06)`; nothing is cached,
@@ -105,6 +93,34 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// Drift rate μ of the log-price (this field is named `alpha`, not the
+    /// module header's compensator κ).
+    alpha: T,
+
+    /// Diffusion scale σ of the continuous (Brownian) component.
+    sigma: T,
+
+    /// Jump (Poisson) intensity λ, the one rate the sampler and the engine read.
+    lambda: T,
+
+    /// Jump-size compensator κ (the module display's `λκ`), subtracted from the drift scaled by
+    /// `lambda`; not a mean-reversion level, which Merton's jump diffusion does not have.
+    theta: T,
+
+    /// Number of points sampled along the Merton path.
+    n: usize,
+
+    /// Initial value; `None` starts at zero.
+    x0: Option<T>,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// The diffusion's stream. Use [`Self::with_seed`] to restart both the diffusion and jumps.
+    seed: &S,
+  }
+
   fn check_alpha(alpha: T) {
     require!(alpha.is_finite(), alpha);
   }

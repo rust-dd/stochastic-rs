@@ -150,11 +150,12 @@ carrying no state; `Deterministic` holds an atomically-advanced state
 and supports `reseed(s)` for sweeping seeds without rebuilding the
 process.
 
-If the struct caches anything derived from its parameters (as `Gbm`
-caches its terminal-log-normal `(ln_mu, ln_sigma)`), factor the
-recomputation into a free function and call it from `new` **and** from
-every `with_*` setter that touches an input — that is the only thing
-keeping the cache from drifting.
+For a process that caches derived data, keep the fields private and expose
+its inputs with `parameter_getters!`. The backend macro supplies `backend()`.
+Share the calculation between `new` and every setter that changes its
+inputs. For example, `Gbm` refreshes its terminal log-normal parameters
+when `mu`, `sigma`, `x0` or the horizon changes. A change to the grid size
+leaves this law intact.
 
 ### `Clone` snapshots the seed — deliberately
 

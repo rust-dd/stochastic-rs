@@ -34,113 +34,19 @@ where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
-  /// Drift rate μ of the log-price (this field is named `alpha`, not the
-  /// module header's jump-size rates η₁/η₂).
-  pub alpha: T,
-  /// Diffusion scale σ of the continuous (Brownian) component.
-  pub sigma: T,
-  /// Jump (Poisson) intensity λ, the one rate the sampler and the engine read.
-  pub lambda: T,
-  /// Jump-size compensator (an `E[Y−1]`-like term), subtracted from the drift scaled by `lambda`;
-  /// not a mean-reversion level, which Kou's process does not have.
-  pub theta: T,
-  /// Number of points sampled along the Kou path.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
+  alpha: T,
+  sigma: T,
+  lambda: T,
+  theta: T,
+  n: usize,
+  x0: Option<T>,
+  t: Option<T>,
   jumps: JumpDriver<D, S>,
-  /// The diffusion's seed; the jumps draw from a child of it taken at construction.
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  backend: B,
 }
 
-impl<T, D, S: SeedExt> Kou<T, D, S>
-where
-  T: FloatExt,
-  D: Distribution<T> + Send + Sync,
-{
-  /// Jumps of law `jump_dist` arrive at rate `lambda`, their seed a child of `seed`. Panics unless
-  /// every parameter is finite, `lambda >= 0`, `n >= 2` and a given `t` is positive and finite.
-  pub fn new(
-    alpha: T,
-    sigma: T,
-    lambda: T,
-    theta: T,
-    jump_dist: D,
-    n: usize,
-    x0: Option<T>,
-    t: Option<T>,
-    seed: S,
-  ) -> Self {
-    assert!(
-      alpha.is_finite(),
-      "alpha must satisfy `alpha.is_finite()`, got alpha = {alpha:?}"
-    );
-    assert!(
-      sigma.is_finite(),
-      "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
-    );
-    Self::check_lambda(lambda);
-    assert!(
-      theta.is_finite(),
-      "theta must satisfy `theta.is_finite()`, got theta = {theta:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    Self {
-      backend: Cpu,
-      alpha,
-      sigma,
-      lambda,
-      theta,
-      n,
-      x0,
-      t,
-      jumps: JumpDriver::new(jump_dist, &seed),
-      seed,
-    }
-  }
-}
-
-impl<T, D, S: SeedExt, B> Kou<T, D, S, B>
-where
-  T: FloatExt,
-  D: Distribution<T> + Send + Sync,
-{
-  fn check_lambda(lambda: T) {
-    require!(lambda.is_finite(), lambda);
-    require!(lambda >= T::zero(), lambda);
-  }
-
-  /// Replace `lambda`; panics unless `lambda >= 0` and `lambda` is finite.
-  pub fn with_lambda(mut self, lambda: T) -> Self {
-    Self::check_lambda(lambda);
-    self.lambda = lambda;
-    self
-  }
-
-  /// Change the distribution of each jump size while keeping the Poisson intensity `lambda`.
-  pub fn with_jump_law(mut self, law: D) -> Self {
-    self.jumps.law = law;
-    self
-  }
-
-  /// The jump-size law.
-  pub fn jump_law(&self) -> &D {
-    &self.jumps.law
-  }
-}
+mod parameters;
 
 impl<T, D, S: SeedExt, B> Kou<T, D, S, B>
 where

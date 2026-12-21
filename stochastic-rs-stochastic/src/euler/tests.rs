@@ -73,7 +73,7 @@ fn launch_scalars_refuse_a_wrapped_index() {
 fn switching_the_backend_keeps_the_parameters() {
   let gbm = Gbm::new(0.05, 0.2, 64, 100.0, Some(2.0), Unseeded).on::<Cpu>();
   assert_eq!(
-    (gbm.mu, gbm.sigma, gbm.n, gbm.x0, gbm.t),
+    (gbm.mu(), gbm.sigma(), gbm.n(), gbm.x0(), gbm.t()),
     (0.05, 0.2, 64, 100.0, Some(2.0))
   );
   let cir = Cir::new(
