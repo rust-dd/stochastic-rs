@@ -13,6 +13,7 @@ use crate::calibration::Knob;
 use crate::calibration::heston::HestonCalibrator;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::error::check_grid_shape;
+use crate::pricing::digital::vanilla_payoff;
 use crate::pricing::dupire::Dupire;
 use crate::pricing::heston::HestonParams;
 use crate::pricing::slv::FokkerPlanckMethod;
@@ -396,7 +397,11 @@ impl<S: SeedExt> HestonSlvCalibrator<S> {
           let discount = (-self.r * self.maturities[j]).exp();
           let paths = cloud.len() as f64;
           for &k in &self.strikes {
-            model.push(discount * cloud.iter().map(|s| (s - k).max(0.0)).sum::<f64>() / paths);
+            let payoff = cloud
+              .iter()
+              .map(|&s| vanilla_payoff(OptionType::Call, s, k))
+              .sum::<f64>();
+            model.push(discount * payoff / paths);
           }
         }
         Ok((run.leverage, model))

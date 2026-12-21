@@ -326,6 +326,33 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
   assert!(!fit.history.is_empty() && result.history.is_empty());
 }
 
+#[test]
+fn an_invalid_particle_cloud_cannot_produce_a_converged_fit() {
+  let fit = |kappa| {
+    HestonSlvCalibrator::new(
+      S,
+      R,
+      Q,
+      vec![90.0, 100.0, 110.0],
+      vec![1.0],
+      Array2::from_shape_vec((1, 3), vec![14.0, 9.0, 5.0]).unwrap(),
+    )
+    .with_mixing(1.0)
+    .with_heston_params(HestonParams::new(0.04, kappa, 2.0, 0.4, -0.6))
+    .with_local_vol(Array2::from_elem((1, 3), 0.2))
+    .with_particle_method(
+      ParticleMethod::default()
+        .with_particles(64)
+        .with_steps_per_year(2)
+        .with_seed(Deterministic::new(42)),
+    )
+    .calibrate(None)
+  };
+  let valid = fit(2.0).unwrap();
+  assert!(valid.converged() && valid.rmse().is_finite());
+  assert!(matches!(fit(1e308), Err(QuantError::Numerical { .. })));
+}
+
 fn small_surface() -> HestonSlvCalibrator<Deterministic> {
   let strikes = Array1::linspace(80.0, 120.0, 9).to_vec();
   let maturities = vec![0.25, 0.5];
