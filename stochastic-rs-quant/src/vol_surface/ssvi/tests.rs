@@ -384,3 +384,19 @@ fn flat_ssvi_tails_do_not_require_a_representable_phi_derivative() {
     assert_eq!(small32.local_var(0.0, t as f32), 0.0);
   }
 }
+
+#[test]
+fn the_ssvi_eta_cap_alone_does_not_certify_short_maturities() {
+  use crate::vol_surface::arbitrage::check_butterfly_ssvi;
+
+  let mut p = SsviParams::<f64>::new(0.0, 1.0, 1.0);
+  p.project();
+  assert_eq!(p.gamma, 1.0);
+  let (free, g) = check_butterfly_ssvi(&p, 0.04, &[0.2]);
+  assert!(!free && g < -0.10);
+  assert!(!p.satisfies_no_butterfly_condition());
+  assert!(check_butterfly_ssvi(&p, 0.04, &[0.0]).0);
+  for gamma in [0.0, 0.4, 0.5] {
+    assert!(SsviParams::new(0.0, 2.0, gamma).satisfies_no_butterfly_condition());
+  }
+}

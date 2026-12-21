@@ -117,15 +117,18 @@ impl<T: RealExt> SsviParams<T> {
       && (T::zero()..=T::one()).contains(&self.gamma)
   }
 
-  /// Gatheral & Jacquier's (2012) sufficient no-butterfly condition `η(1 + |ρ|) ≤ 2`, Theorem 4.1.
+  /// Sufficient butterfly bound at every positive ATM variance for the modified power law
+  /// (Gatheral & Jacquier, Theorem 4.2 and Remark 4.4). For γ > 1/2, θφ² is unbounded
+  /// as θ approaches zero, so the η cap alone cannot certify all maturities.
   pub fn satisfies_no_butterfly_condition(&self) -> bool {
-    let two = T::from_f64_fast(2.0);
-    let one = T::one();
-    self.has_valid_parameters() && self.eta * (one + self.rho.abs()) <= two
+    self.has_valid_parameters()
+      && self.gamma <= T::from_f64_fast(0.5)
+      && self.eta * (T::one() + self.rho.abs()) <= T::from_f64_fast(2.0)
   }
 
-  /// Project finite inputs onto the butterfly bound `η(1 + |ρ|) ≤ 2` (2012, Thm 4.1).
-  /// If any coordinate is non-finite, replace only the non-finite coordinates with NaN.
+  /// Project finite inputs onto the parameter box and the cap `η(1 + |ρ|) ≤ 2`.
+  /// This preserves γ in [0, 1]. See [`Self::satisfies_no_butterfly_condition`] for the
+  /// narrower range that certifies every maturity. Non-finite coordinates become NaN.
   pub fn project(&mut self) {
     if !self.parameters_are_finite() {
       for value in [&mut self.rho, &mut self.eta, &mut self.gamma] {
