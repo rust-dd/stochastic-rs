@@ -47,8 +47,9 @@ where
   backend: B,
 }
 
-/// Every field has a `with_*` setter, e.g. `Merton::default().with_alpha(0.06)`; nothing is cached,
-/// since `sampler()` builds its diffusion source from `self` on every call.
+/// Each call to `sampler()` builds its diffusion source from the current parameters.
+/// Setters such as `Merton::default().with_alpha(0.06)` keep the existing jump stream.
+/// [`Self::with_seed`] replaces both streams.
 impl<T, D, S: SeedExt> Merton<T, D, S>
 where
   T: FloatExt,
