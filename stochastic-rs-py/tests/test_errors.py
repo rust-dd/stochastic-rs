@@ -103,6 +103,16 @@ def test_quant_data_error_raises_value_error_with_its_display():
         calibrator.calibrate()
 
 
+def test_slv_particle_overflow_raises_value_error():
+    calibrator = sr.HestonSlvCalibrator(
+        100.0, 0.02, 0.005, [90.0, 100.0, 110.0], [1.0], np.array([[14.0, 9.0, 5.0]]),
+        heston=(0.04, 1e308, 2.0, 0.4, -0.6), local_vol=np.full((1, 3), 0.2),
+        n_particles=64, steps_per_year=2, seed=42,
+    )
+    with pytest.raises(ValueError, match="SLV particle state"):
+        calibrator.calibrate()
+
+
 def test_factors_data_error_raises_value_error_with_its_display():
     want = r"observations in a PCA decomposition: needs at least 2, got 1$"
     with pytest.raises(ValueError, match=want):

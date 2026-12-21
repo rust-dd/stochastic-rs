@@ -166,6 +166,31 @@ fn bad_inputs_are_errors_not_panics() {
 }
 
 #[test]
+fn the_last_step_checks_spots_variances_and_the_cloud_mean() {
+  let grid = local_vol_grid();
+  let run = |rate, kappa| {
+    let mut p = params(1.0);
+    p.heston = HestonParams::new(0.04, kappa, 2.0, 0.4, -0.6);
+    calibrate_leverage(
+      &p,
+      100.0,
+      rate,
+      0.0,
+      &grid,
+      &[1.0],
+      &method(64).with_steps_per_year(1),
+    )
+  };
+  // Only exp(log spot), the variance drift, or the sum of finite variances overflows.
+  for (rate, kappa) in [(1e3, 2.0), (0.0, 1e308), (0.0, 1e307)] {
+    assert!(
+      matches!(run(rate, kappa), Err(QuantError::Numerical { .. })),
+      "rate = {rate}, kappa = {kappa}"
+    );
+  }
+}
+
+#[test]
 fn the_window_holds_the_kernel_mass_above_epsilon() {
   let h = 1.5;
   let half = window_half_width(h);
@@ -173,6 +198,62 @@ fn the_window_holds_the_kernel_mass_above_epsilon() {
   let at_edge = (-0.5 * (half / h).powi(2)).exp();
   assert!((at_edge - scaled).abs() < 1e-12);
   assert!(window_half_width(1e6).is_infinite());
+}
+
+#[test]
+fn an_exact_match_retains_unit_weight_at_a_subnormal_bandwidth() {
+  let cloud = [(1.0, 0.04), (1.0, 0.08), (1.5, 0.5)];
+  for h in [1e-310, f64::from_bits(1)] {
+    let half_width = window_half_width(h);
+    assert!(half_width.is_finite() && half_width > 0.0);
+    let estimate = conditional_variance(&cloud, 1.0, h, half_width).unwrap();
+    assert_eq!(estimate, 0.06);
+  }
+}
+
+#[test]
+fn a_zero_bandwidth_uses_the_cloud_mean_and_an_infinite_bandwidth_fails() {
+  let grid = Grid2D::new(
+    Array1::from_vec(vec![1.0]),
+    Array1::from_vec(vec![90.0, 100.0, 110.0]),
+    Array2::from_shape_vec((1, 3), vec![0.2, 0.0, 0.3]).unwrap(),
+  );
+  let p = params(1.0);
+  let method = method(16).with_steps_per_year(1);
+  let run = calibrate_leverage(&p, 100.0, 0.0, 0.0, &grid, &[1.0], &method).unwrap();
+  // One year from the long-run variance gives V = 0.04 + 0.06 Z before truncation.
+  let mut shocks = [0.0; 16];
+  SimdNormal::<f64>::new(0.0, 1.0)
+    .seeded(&method.seed)
+    .fill_slice(&mut shocks);
+  let mean = shocks
+    .iter()
+    .map(|z| (0.04 + 0.06 * z).max(0.0))
+    .sum::<f64>()
+    / 16.0;
+  let row = run.leverage.values().row(1);
+  assert!((row[0] - 0.2 / mean.sqrt()).abs() < 1e-14);
+  assert_eq!(row[1], LEVERAGE_BAND.0);
+  assert!((row[2] - 0.3 / mean.sqrt()).abs() < 1e-14);
+  let wide = method.with_bandwidth_factor(f64::MAX);
+  assert!(matches!(
+    calibrate_leverage(&p, 100.0, 0.0, 0.0, &local_vol_grid(), &[1.0], &wide),
+    Err(QuantError::Numerical { .. })
+  ));
+}
+
+#[test]
+fn an_overflowing_weighted_sum_is_not_an_empty_window() {
+  let cloud = [(100.0, f64::MAX), (100.0, f64::MAX)];
+  assert!(matches!(
+    conditional_variance(&cloud, 100.0, 1.0, 2.0),
+    Err(QuantError::Numerical { .. })
+  ));
+  assert!(
+    conditional_variance(&cloud, 110.0, 1.0, 2.0)
+      .unwrap()
+      .is_nan()
+  );
 }
 
 #[test]
