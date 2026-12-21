@@ -16,6 +16,8 @@ use crate::calendar::Schedule;
 use crate::market::FixingHistory;
 use crate::traits::RealExt;
 
+mod terms;
+
 /// Ordered sequence of cash flows.
 #[derive(Debug, Clone)]
 pub struct Leg<T: RealExt> {
@@ -128,8 +130,8 @@ impl<T: RealExt> Leg<T> {
   pub fn with_fixings(mut self, fixings: &FixingHistory<T>) -> Self {
     for cashflow in &mut self.cashflows {
       let (start, observed) = match cashflow {
-        Cashflow::Floating(coupon) => (coupon.period.accrual_start, &mut coupon.observed_rate),
-        Cashflow::Cms(coupon) => (coupon.period.accrual_start, &mut coupon.observed_rate),
+        Cashflow::Floating(coupon) => (coupon.period.accrual_start(), &mut coupon.observed_rate),
+        Cashflow::Cms(coupon) => (coupon.period.accrual_start(), &mut coupon.observed_rate),
         _ => continue,
       };
       if let Some(rate) = fixings.get(start) {

@@ -194,18 +194,19 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
     let Cashflow::Floating(coupon) = cashflow else {
       continue;
     };
-    if coupon.period.payment_date < valuation_date {
+    if coupon.period.payment_date() < valuation_date {
       continue;
     }
-    let tau = expiry_day_count.year_fraction(valuation_date, coupon.period.accrual_start);
-    let tau_payment = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date);
+    let tau = expiry_day_count.year_fraction(valuation_date, coupon.period.accrual_start());
+    let tau_payment =
+      discount_day_count.year_fraction(valuation_date, coupon.period.payment_date());
     let discount_factor = curves.discount_curve().discount_factor(tau_payment);
     let forward = coupon.observed_rate.unwrap_or_else(|| {
       coupon
         .index
         .forward_rate(curves, valuation_date, discount_day_count, &coupon.period)
     }) + coupon.spread;
-    let annuity = discount_factor * coupon.notional * coupon.period.accrual_factor;
+    let annuity = discount_factor * coupon.notional * coupon.period.accrual_factor();
     total_annuity += annuity;
 
     let caplet = if tau <= T::zero() || coupon.observed_rate.is_some() {
@@ -213,14 +214,14 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
         InterestRateOptionKind::Cap => (forward - strike).max_or_nan(T::zero()),
         InterestRateOptionKind::Floor => (strike - forward).max_or_nan(T::zero()),
       };
-      coupon.notional * coupon.period.accrual_factor * discount_factor * payoff
+      coupon.notional * coupon.period.accrual_factor() * discount_factor * payoff
     } else {
       caplet_price(
         forward,
         strike,
         tau,
         coupon.notional,
-        coupon.period.accrual_factor,
+        coupon.period.accrual_factor(),
         discount_factor,
         vol,
         kind,
@@ -230,7 +231,7 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
     total_npv += caplet;
     caplet_prices.push(caplet);
     forward_rates.push(forward);
-    accrual_factors.push(coupon.period.accrual_factor);
+    accrual_factors.push(coupon.period.accrual_factor());
   }
 
   CapFloorValuation {

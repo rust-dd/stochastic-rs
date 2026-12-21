@@ -18,17 +18,18 @@ use crate::traits::RealExt;
 
 /// Single accrual period with a payment date.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AccrualPeriod<T: RealExt> {
   /// Coupon accrual start.
-  pub accrual_start: Date,
+  accrual_start: Date,
   /// Coupon accrual end.
-  pub accrual_end: Date,
+  accrual_end: Date,
   /// Date the coupon is paid, which may lag `accrual_end`.
-  pub payment_date: Date,
+  payment_date: Date,
   /// Day count convention used for accrual.
-  pub day_count: DayCountConvention,
+  day_count: DayCountConvention,
   /// Precomputed accrual factor.
-  pub accrual_factor: T,
+  accrual_factor: T,
 }
 
 impl<T: RealExt> AccrualPeriod<T> {
@@ -46,6 +47,71 @@ impl<T: RealExt> AccrualPeriod<T> {
       day_count,
       accrual_factor: day_count.year_fraction(accrual_start, accrual_end),
     }
+  }
+
+  /// Coupon accrual start.
+  pub fn accrual_start(&self) -> Date {
+    self.accrual_start
+  }
+
+  /// Coupon accrual end.
+  pub fn accrual_end(&self) -> Date {
+    self.accrual_end
+  }
+
+  /// Date the coupon is paid, which may lag `accrual_end`.
+  pub fn payment_date(&self) -> Date {
+    self.payment_date
+  }
+
+  /// Day count convention used for accrual.
+  pub fn day_count(&self) -> DayCountConvention {
+    self.day_count
+  }
+
+  /// Precomputed accrual factor.
+  pub fn accrual_factor(&self) -> T {
+    self.accrual_factor
+  }
+
+  /// Move the start and recompute the year fraction.
+  #[must_use]
+  pub fn with_accrual_start(self, accrual_start: Date) -> Self {
+    Self::new(
+      accrual_start,
+      self.accrual_end,
+      self.payment_date,
+      self.day_count,
+    )
+  }
+
+  /// Move the end and recompute the year fraction, keeping the payment date.
+  #[must_use]
+  pub fn with_accrual_end(self, accrual_end: Date) -> Self {
+    Self::new(
+      self.accrual_start,
+      accrual_end,
+      self.payment_date,
+      self.day_count,
+    )
+  }
+
+  /// Move the payment date without changing the accrual interval.
+  #[must_use]
+  pub fn with_payment_date(mut self, payment_date: Date) -> Self {
+    self.payment_date = payment_date;
+    self
+  }
+
+  /// Change the accrual convention and recompute the year fraction.
+  #[must_use]
+  pub fn with_day_count(self, day_count: DayCountConvention) -> Self {
+    Self::new(
+      self.accrual_start,
+      self.accrual_end,
+      self.payment_date,
+      day_count,
+    )
   }
 
   /// Year fraction from valuation date to the payment date.

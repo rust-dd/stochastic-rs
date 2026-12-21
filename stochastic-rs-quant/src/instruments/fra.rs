@@ -128,7 +128,7 @@ impl<T: RealExt, I: RateIndex<T>> ForwardRateAgreement<T, I> {
   ) -> FraValuation<T> {
     let period =
       crate::cashflows::AccrualPeriod::new(self.start, self.end, self.payment, self.day_count);
-    let alpha = period.accrual_factor;
+    let alpha = period.accrual_factor();
     if self.payment <= valuation_date {
       return FraValuation {
         forward_rate: T::nan(),

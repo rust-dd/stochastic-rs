@@ -29,17 +29,68 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 pub struct FixedRateBond<T: RealExt> {
   /// Face amount redeemed at maturity.
-  pub face_value: T,
+  face_value: T,
   /// Annual coupon rate.
-  pub coupon_rate: T,
+  coupon_rate: T,
   /// Coupon frequency used for the standard market yield convention.
-  pub coupon_frequency: Frequency,
+  coupon_frequency: Frequency,
   /// Coupon accrual day-count convention.
-  pub coupon_day_count: DayCountConvention,
+  coupon_day_count: DayCountConvention,
   leg: Leg<T>,
 }
 
 impl<T: RealExt> FixedRateBond<T> {
+  /// Face amount redeemed at maturity.
+  pub fn face_value(&self) -> T {
+    self.face_value
+  }
+
+  /// Annual coupon rate.
+  pub fn coupon_rate(&self) -> T {
+    self.coupon_rate
+  }
+
+  /// Coupon frequency used for the standard market yield convention.
+  pub fn coupon_frequency(&self) -> Frequency {
+    self.coupon_frequency
+  }
+
+  /// Coupon accrual day-count convention.
+  pub fn coupon_day_count(&self) -> DayCountConvention {
+    self.coupon_day_count
+  }
+
+  /// Change the coupon notional and the principal paid at maturity.
+  #[must_use]
+  pub fn with_face_value(mut self, face_value: T) -> Self {
+    self.leg.set_bullet_notional(face_value);
+    self.face_value = face_value;
+    self
+  }
+
+  /// Apply the new annual rate to every fixed coupon.
+  #[must_use]
+  pub fn with_coupon_rate(mut self, coupon_rate: T) -> Self {
+    self.leg.set_fixed_rate(coupon_rate);
+    self.coupon_rate = coupon_rate;
+    self
+  }
+
+  /// Set the yield compounding frequency. The payment schedule stays fixed.
+  #[must_use]
+  pub fn with_coupon_frequency(mut self, coupon_frequency: Frequency) -> Self {
+    self.coupon_frequency = coupon_frequency;
+    self
+  }
+
+  /// Recompute the year fraction of every coupon on the existing dates.
+  #[must_use]
+  pub fn with_coupon_day_count(mut self, coupon_day_count: DayCountConvention) -> Self {
+    self.leg.set_coupon_day_count(coupon_day_count);
+    self.coupon_day_count = coupon_day_count;
+    self
+  }
+
   /// Panics unless the schedule has at least one accrual period.
   pub fn new(
     schedule: &Schedule,

@@ -166,8 +166,14 @@ fn a_delta_hedge_and_a_cross_currency_swap_take_spec_structs() {
     currency_leg(EUR, 1.0e6, d(2025, 1, 15)),
     true,
   );
-  assert_eq!((xccy.domestic_currency, xccy.foreign_currency), (USD, EUR));
-  assert_eq!((xccy.domestic_leg.len(), xccy.foreign_leg.len()), (5, 5));
+  assert_eq!(
+    (xccy.domestic_currency(), xccy.foreign_currency()),
+    (USD, EUR)
+  );
+  assert_eq!(
+    (xccy.domestic_leg().len(), xccy.foreign_leg().len()),
+    (5, 5)
+  );
 }
 
 #[test]
