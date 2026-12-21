@@ -188,21 +188,17 @@ impl<T: FloatExt, K, S: SeedExt, B: crate::euler::EulerBackend<T>>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// The coefficients in rising order, zero-padded to the kernels' slots. [`ProcessExt::sample`]
-  /// keeps a longer polynomial on the host, so a launch that asks here bypassed that guard.
+  /// Coefficients in rising order, zero-padded to the device slots.
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    assert!(
-      self.device_ready(),
-      "GaussianPolynomialVolatility: a device evaluates at most {DEVICE_COEFFICIENTS} \
-       coefficients; sample through `ProcessExt`, which keeps a longer polynomial on the host"
-    );
+    if let Some(reason) = self.device_fallback() {
+      panic!(
+        "GaussianPolynomialVolatility: {reason}. Sample through `ProcessExt` for host fallback"
+      );
+    }
     let mut coefficients = [T::zero(); DEVICE_COEFFICIENTS];
-    coefficients[..self.coefficients.len()].copy_from_slice(
-      self
-        .coefficients
-        .as_slice()
-        .expect("coefficients must be contiguous"),
-    );
+    for (slot, &coefficient) in coefficients.iter_mut().zip(&self.coefficients) {
+      *slot = coefficient;
+    }
     crate::euler::EulerSpec::GaussianPolynomialVolatility { coefficients }
   }
 
@@ -284,67 +280,14 @@ where
     }
   }
 
-  /// Through the Euler engine when the polynomial fits the kernels' coefficient slots; anything
-  /// else stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_sample(&self.backend, self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
+  volterra_sampling!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map_view(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths(&self.backend, self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_sample(&self.backend, self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_euler_paths(&self.backend, self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
-
-  /// What a device runs here: the polynomial fits the kernels'
-  /// coefficient slots.
   fn device_fallback(&self) -> Option<&'static str> {
-    (!(self.coefficients.len() <= DEVICE_COEFFICIENTS))
-      .then_some("more coefficients than a launch carries")
+    if self.coefficients.len() > DEVICE_COEFFICIENTS {
+      Some("more coefficients than a launch carries")
+    } else {
+      self.lift.device_fallback()
+    }
   }
 }
 

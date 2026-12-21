@@ -96,6 +96,11 @@ impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
     }
   }
 
+  pub(super) fn device_fallback(&self) -> Option<&'static str> {
+    (self.exp_neg_x_dt.len() > crate::euler::LIFT_SLOTS)
+      .then_some("more kernel nodes than a device lift carries")
+  }
+
   /// Recomputes the node tables and the boundary terms at the existing step size.
   #[must_use]
   pub fn with_kernel(self, kernel: K) -> Self {
