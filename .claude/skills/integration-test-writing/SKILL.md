@@ -113,40 +113,33 @@ because that's where the empirical mean lands well within tolerance.
 
 ## 2. Golden numerics from a paper
 
-When a test asserts agreement with a paper's published table:
+Keep the paper's model inputs fixed and vary the query. Take each reference
+price from the paper. Cite the parameter set and the location of each value
+so the next reader can check both.
 
 ```rust
-/// Call price 6.8061 at (S=100, K=100, T=0.5, σ²=0.04, κ=2, θ=0.04, σ_v=0.5, ρ=-0.5).
-/// Reference: Heston (1993), RFS 6(2), 327-343, Table 1, row 4, DOI 10.1093/rfs/6.2.327
+use stochastic_rs_quant::pricing::heston::HestonParams;
+use stochastic_rs_quant::pricing::heston::HestonPricer;
+use stochastic_rs_quant::traits::ModelPricer;
+
+/// Fang and Oosterlee (2008), §5.3, equation (53) and the reference calls in Tables 4 and 5.
+/// <https://ir.cwi.nl/pub/13283/13283B.pdf#page=15>
 #[test]
-fn heston_table1_row4() {
-    // Model parameters on the struct.
-    let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.5, -0.5));
-    // Market query at the call: s, k, r, q, tau.
-    let call = model.price_call(100.0, 100.0, 0.0, 0.0, 0.5);
-    assert!(
-        (call - 6.8061).abs() < 5e-3,
-        "call = {call}, expected 6.8061 ± 5e-3"
-    );
+fn heston_calls_at_both_published_maturities() {
+  let params = HestonParams::new(0.0175, 1.5768, 0.0398, 0.5751, -0.5711);
+  let model = HestonPricer::new(params);
+  for (tau, want, tolerance) in [(1.0, 5.785155450, 3e-8), (10.0, 22.318945791, 1e-9)] {
+    let call = model.price_call(100.0, 100.0, 0.0, 0.0, tau);
+    assert!((call - want).abs() < tolerance, "T={tau}, got {call}, expected {want}");
+  }
 }
 ```
 
-The model/query split is what makes a paper's *whole* table one test
-rather than one test per row — build the model once and sweep the query,
-taking every `want` from the published table and none from your own run:
-
-```rust
-// (strike, published call price) — transcribe these from the paper.
-for &(k, want) in &TABLE_1_ROWS {
-    let call = model.price_call(100.0, k, 0.0, 0.0, 0.5);
-    assert!((call - want).abs() < 5e-3, "K={k}: {call} vs {want}");
-}
-```
-
-Cite the paper + table + row in the doc comment so a future reader can
-verify the constant against the published source. Mark the tolerance
-explicitly (`5e-3` here corresponds to fewer than 0.1 % relative
-error).
+The paper reports both prices to nine decimal places. For the one-year
+call, the independent high-precision integral in
+`stochastic-rs-quant/src/pricing/fourier/cos/tests.rs` differs from the
+printed value by about `1.6e-8`. The ten-year call agrees within `1e-9`.
+Use a tolerance that accounts for the accuracy of each reference.
 
 ## 3. No `#[test] fn debug_*`
 
