@@ -1,6 +1,6 @@
 //! Stein's (2002) intrinsic embedding for the isotropic fractional Brownian field.
-//! The Gaussian correction follows eq. (16). The formulas below describe the target
-//! increments. Clipping negative eigenvalues of the discrete embedding changes their variance.
+//! The Gaussian correction follows eq. (16). If the compact embedding would distort
+//! the target increments, the FFT runs on an extended grid and the output is cropped.
 //!
 //! $$
 //! \operatorname{Cov}(X_s, X_t)=\\|s\\|^{\alpha}+\\|t\\|^{\alpha}-\\|s-t\\|^{\alpha},\qquad \alpha=2H,
@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use ndarray::Array1;
 use ndarray::Array2;
-use ndarray::s;
 use ndrustfft::FftHandler;
 use ndrustfft::ndfft;
 use num_complex::Complex;
@@ -32,6 +31,7 @@ use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
+use self::embedding::Embedding;
 use crate::device::Cpu;
 use crate::device::DeviceError;
 use crate::device::SheetBackend;
@@ -41,6 +41,7 @@ use crate::traits::ProcessExt;
 
 #[cfg(feature = "cuda")]
 pub(crate) mod cuda;
+mod embedding;
 #[cfg(metal_backend)]
 pub(crate) mod metal;
 
@@ -51,9 +52,10 @@ pub(crate) mod metal;
 /// that denominator must be finite. Kroese and Botev (§4.4, Table 1) use
 /// `r = 1` and `r = 2`, respectively.
 ///
-/// These checks do not certify a nonnegative spectrum for a particular grid.
-/// The embedding clips negative eigenvalues to zero. At extreme grid scales
-/// the random linear correction can overflow even with a finite cutoff.
+/// The sampler expands the FFT grid if the compact spectrum has negative
+/// eigenvalues or loses the first increment to rounding. This uses more memory
+/// and changes seeded samples for those grids. Output coordinates stay fixed.
+/// At extreme grid scales the linear correction can overflow.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
@@ -63,12 +65,7 @@ pub struct Fbs<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   r: T,
   seed: S,
   backend: B,
-  /// Square roots of the circulant embedding's `2(rows − 1) × 2(cols − 1)` eigenvalues, which
-  /// scale every sample's complex noise; computed once, uploaded once per device configuration.
-  lam: Arc<Array2<T>>,
-  /// The intrinsic embedding's `c₂` at this Hurst exponent and cutoff: the linear term
-  /// `√(2c₂) (t₁ Z₁ + t₂ Z₂)` restores the `c₂‖s − t‖²` the embedding took out of the variogram.
-  c2: T,
+  embedding: Arc<Embedding<T>>,
 }
 
 impl<T: FloatExt, S: SeedExt> Fbs<T, S> {
@@ -90,7 +87,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     /// Grid points along the sheet's first axis (columns of the output).
     cols: usize,
 
-    /// Extent of the simulation grid `[0, r]²` and distance cutoff for the covariance.
+    /// Extent of the output grid `(0, r]²`. The internal FFT grid can be larger.
     r: T,
 
     /// Seed source at its current stream position.
@@ -103,7 +100,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     require!(r.is_finite() && r > T::zero(), r);
     require!(rows >= 2, rows);
     require!(cols >= 2, cols);
-    let (lam, c2) = Self::embedding(hurst, rows, cols, r);
+    let embedding = Arc::new(Embedding::new(hurst, rows, cols, r));
     Self {
       backend,
       hurst,
@@ -111,8 +108,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       cols,
       r,
       seed,
-      lam: Arc::new(lam),
-      c2,
+      embedding,
     }
   }
 
@@ -147,53 +143,6 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   pub fn with_seed(self, seed: S) -> Self {
     Self { seed, ..self }
   }
-
-  /// The square roots of the positive eigenvalues of the `2(m − 1) × 2(n − 1)` circulant that
-  /// mirrors the covariance block against the first grid point, with the embedding's `c₂`.
-  fn embedding(hurst: T, m: usize, n: usize, r: T) -> (Array2<T>, T) {
-    let (rho, c2) = Self::covariance(hurst, r);
-
-    let tx = Array1::linspace(r / T::from_usize_(n), r, n);
-    let ty = Array1::linspace(r / T::from_usize_(m), r, m);
-
-    let mut cov = Array2::<T>::zeros((m, n));
-    for i in 0..n {
-      for j in 0..m {
-        cov[[j, i]] = rho(tx[i] - tx[0], ty[j] - ty[0]);
-      }
-    }
-
-    let big_m = 2 * (m - 1);
-    let big_n = 2 * (n - 1);
-    let mut blk = Array2::<T>::zeros((big_m, big_n));
-
-    blk.slice_mut(s![..m, ..n]).assign(&cov);
-
-    blk
-      .slice_mut(s![..m, n..])
-      .assign(&cov.slice(s![.., 1..n - 1;-1]));
-
-    blk
-      .slice_mut(s![m.., ..n])
-      .assign(&cov.slice(s![1..m - 1;-1, ..]));
-
-    blk
-      .slice_mut(s![m.., n..])
-      .assign(&cov.slice(s![1..m - 1, 1..n - 1]).slice(s![..;-1, ..;-1]));
-
-    let scale = T::from_usize_(4) * T::from_usize_(m - 1) * T::from_usize_(n - 1);
-    let fft_handler0 = FftHandler::<T>::new(big_m);
-    let fft_handler1 = FftHandler::<T>::new(big_n);
-
-    let blk_c = blk.mapv(|v| Complex::new(v, T::zero()));
-    let mut fft_tmp = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&blk_c, &mut fft_tmp, &fft_handler0, 0);
-    let mut fft_freq = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&fft_tmp, &mut fft_freq, &fft_handler1, 1);
-
-    let lam = fft_freq.mapv(|c| (c.re / scale).max(T::zero()).sqrt());
-    (lam, c2)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> Fbs<T, S, B> {
@@ -206,7 +155,7 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> Fbs<T, S, B> {
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] Fbs<T, S> { hurst, rows, cols, r, seed, lam, c2 } via sheet);
+backend_switch!([T: FloatExt, S: SeedExt] Fbs<T, S> { hurst, rows, cols, r, seed, embedding } via sheet);
 
 impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> crate::traits::Sealed for Fbs<T, S, B> {}
 
@@ -221,17 +170,12 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
   /// chunk `i`'s basis against chunk `i+1`'s, where a raw snapshot leaves them one stride apart.
   fn sampler(&self) -> FbsSampler<T, S> {
     FbsSampler {
-      lam: Arc::clone(&self.lam),
-      c2: self.c2,
-      m: self.rows,
-      n: self.cols,
-      r: self.r,
+      embedding: Arc::clone(&self.embedding),
       seed: self.seed.derive(),
     }
   }
 
-  /// Through the backend's sheet pipeline when both embedding sides are powers of two; any other
-  /// grid samples on the host, chunked as [`ProcessExt`] chunks.
+  /// Use the device on eligible grids and the host's [`ProcessExt`] chunks on other grids.
   fn sample(&self) -> Array2<T> {
     if self.device_ready() {
       self
@@ -281,11 +225,11 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
     }
   }
 
-  /// What a device runs here: both embedding sides, `2(rows − 1)` and `2(cols − 1)`, powers of
-  /// two, as the kernels' radix-2 transforms take; any other grid samples on the host.
+  /// When each output dimension minus one is a power of two, an extended embedding
+  /// also uses radix-two sizes. Other output grids keep their host dispatch.
   fn device_fallback(&self) -> Option<&'static str> {
-    (!((self.rows - 1).is_power_of_two() && (self.cols - 1).is_power_of_two()))
-      .then_some("an embedding side that is not a power of two")
+    (!embedding::device_grid(self.embedding.output))
+      .then_some("an output dimension minus one that is not a power of two")
   }
 }
 
@@ -294,40 +238,29 @@ impl<T: FloatExt, S: SeedExt, B: SheetBackend<T>> ProcessExt<T> for Fbs<T, S, B>
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct FbsSampler<T: FloatExt, S: SeedExt> {
-  lam: Arc<Array2<T>>,
-  c2: T,
-  m: usize,
-  n: usize,
-  r: T,
+  embedding: Arc<Embedding<T>>,
   seed: S,
 }
 
 impl<T: FloatExt, S: SeedExt> FbsSampler<T, S> {
   fn sample_inner(&mut self) -> Array2<T> {
-    let (m, n, r) = (self.m, self.n, self.r);
-    let (big_m, big_n) = self.lam.dim();
+    let (m, n) = self.embedding.output;
+    let r = self.embedding.span;
+    let (big_m, big_n) = self.embedding.roots.dim();
 
     let fft_handler0 = FftHandler::<T>::new(big_m);
     let fft_handler1 = FftHandler::<T>::new(big_n);
 
     let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed);
-    let z = Array2::from_shape_fn((big_m, big_n), |_| {
-      Complex::new(normal.sample(), normal.sample())
+    let mut field_fft = Array2::from_shape_fn((big_m, big_n), |index| {
+      let noise = Complex::new(normal.sample(), normal.sample());
+      Complex::new(self.embedding.roots[index], T::zero()) * noise
     });
+    let mut tmp = Array2::<Complex<T>>::zeros((big_m, big_n));
+    ndfft(&field_fft, &mut tmp, &fft_handler0, 0);
+    ndfft(&tmp, &mut field_fft, &fft_handler1, 1);
 
-    let prod = self.lam.mapv(|v| Complex::new(v, T::zero())) * z;
-    let mut fft_tmp2 = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&prod, &mut fft_tmp2, &fft_handler0, 0);
-    let mut result = Array2::<Complex<T>>::zeros((big_m, big_n));
-    ndfft(&fft_tmp2, &mut result, &fft_handler1, 1);
-
-    let mut field = Array2::<T>::zeros((m, n));
-    for i in 0..m {
-      for j in 0..n {
-        field[[i, j]] = result[[i, j]].re;
-      }
-    }
-
+    let mut field = Array2::from_shape_fn((m, n), |index| field_fft[index].re);
     let shift = field[[0, 0]];
     field.mapv_inplace(|v| v - shift);
 
@@ -341,7 +274,7 @@ impl<T: FloatExt, S: SeedExt> FbsSampler<T, S> {
 
     let tx = Array1::linspace(r / T::from_usize_(n), r, n);
     let ty = Array1::linspace(r / T::from_usize_(m), r, m);
-    let scale = (T::from_usize_(2) * self.c2).sqrt();
+    let scale = self.embedding.correction;
     for i in 0..m {
       for j in 0..n {
         field[[i, j]] += scale * (ty[i] * z1 + tx[j] * z2);
@@ -366,82 +299,40 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FbsSampler<T, S> {
   }
 }
 
-impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
-  /// Compute the coefficients once, before allocating the covariance grid.
-  fn covariance(hurst: T, r: T) -> (impl Fn(T, T) -> T, T) {
-    let one = T::one();
-    let two = T::from_usize_(2);
-    let three = T::from_usize_(3);
-    let half = one / two;
-    let alpha = two * hurst;
-    let one_point_five = three * half;
-
-    let (beta, c2, c0) = if alpha <= one_point_five {
-      let c2 = alpha * half;
-      let c0 = one - alpha * half;
-      (T::zero(), c2, c0)
-    } else {
-      assert!(
-        r > one,
-        "r must satisfy `r > 1` when `hurst > 0.75`, got r = {r:?}, hurst = {hurst:?}"
-      );
-      let denominator = three * r * (r * r - one);
-      assert!(
-        denominator.is_finite(),
-        "r must satisfy `3r(r² − 1) is finite` when `hurst > 0.75`, got r = {r:?}"
-      );
-      let beta = alpha * (two - alpha) / denominator;
-      let c2 = (alpha - beta * (r - one).powi(2) * (r + two)) * half;
-      let c0 = beta * (r - one).powi(3) + one - c2;
-      (beta, c2, c0)
-    };
-
-    let rho = move |dx: T, dy: T| {
-      let dist = (dx * dx + dy * dy).sqrt();
-      if dist <= one {
-        c0 - dist.powf(alpha) + c2 * dist * dist
-      } else if beta > T::zero() && dist <= r {
-        beta * (r - dist).powi(3) / dist
-      } else {
-        T::zero()
-      }
-    };
-    (rho, c2)
-  }
+/// The FFT plans and cached roots depend on both the field and the periodic grid.
+#[cfg(device_backend)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SheetKey {
+  hurst: u64,
+  extent: u64,
+  fft: (usize, usize),
 }
 
-/// The per-launch view the device pipelines share: the eigenvalue roots in the device's
-/// precision, the grid, the extent, `√(2 c₂)`, and a key that tells embeddings apart in a cache.
 #[cfg(device_backend)]
-pub(crate) struct SheetLaunch<'a, F> {
-  pub(crate) lam: &'a [F],
-  pub(crate) m: usize,
-  pub(crate) n: usize,
-  pub(crate) r: F,
-  pub(crate) corr: F,
-  pub(crate) key: (u64, u64),
+struct SheetLaunch<'a, F> {
+  lam: &'a [F],
+  m: usize,
+  n: usize,
+  r: F,
+  corr: F,
+  key: SheetKey,
 }
 
 #[cfg(device_backend)]
 impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
-  /// The embedding's cells: `2(rows − 1) · 2(cols − 1)`.
-  #[cfg(feature = "cuda")]
-  pub(crate) fn cells(&self) -> usize {
-    4 * (self.rows - 1) * (self.cols - 1)
-  }
-
-  /// The key a per-size cache tells this embedding by: the Hurst exponent's
-  /// and the extent's bits.
-  pub(crate) fn launch_key(&self) -> (u64, u64) {
-    (
-      self.hurst.to_f64().unwrap_or(0.0).to_bits(),
-      self.r.to_f64().unwrap_or(0.0).to_bits(),
-    )
-  }
-
-  /// `√(2 c₂)`, the linear correction's coefficient.
-  pub(crate) fn correction(&self) -> T {
-    (T::from_usize_(2) * self.c2).sqrt()
+  fn launch<'a, F: FloatExt>(&self, lam: &'a [F]) -> SheetLaunch<'a, F> {
+    SheetLaunch {
+      lam,
+      m: self.rows,
+      n: self.cols,
+      r: F::from_f64_fast(self.embedding.span.to_f64().unwrap()),
+      corr: F::from_f64_fast(self.embedding.correction.to_f64().unwrap()),
+      key: SheetKey {
+        hurst: self.hurst.to_f64().unwrap().to_bits(),
+        extent: self.r.to_f64().unwrap().to_bits(),
+        fft: self.embedding.roots.dim(),
+      },
+    }
   }
 
   /// A batch's flat `sheets · rows · cols` values as one array per sheet.

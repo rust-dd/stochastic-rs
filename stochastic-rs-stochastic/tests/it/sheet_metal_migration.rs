@@ -76,7 +76,14 @@ fn rectangular_sheets_keep_their_stream_across_chunk_boundaries() {
   ] {
     let make = || process(m, n, 0.7, 1.0, 41);
     let whole = make().try_sample_par(7).unwrap();
-    let bytes = (4 * 4 * (m - 1) * (n - 1) + m * n) * 4;
+    // These H = 0.7, r = 1 grids need one extra period step before
+    // rounding to a power of two, except the already valid 2 × 2 field.
+    let cells = if (m, n) == (2, 2) {
+      4
+    } else {
+      16 * (m - 1) * (n - 1)
+    };
+    let bytes = (4 * cells + m * n) * 4;
     for chunk in [1, 2, 3, 5] {
       let chunked = make()
         .with_backend(Metal::default().with_batch_budget(bytes * chunk))
