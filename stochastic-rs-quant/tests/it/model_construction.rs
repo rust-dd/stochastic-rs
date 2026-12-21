@@ -215,3 +215,35 @@ fn custom_derivatives_are_inputs_independent_of_finite_differences() {
       .is_err()
   );
 }
+
+#[test]
+fn kou_does_not_require_a_moment_from_an_inactive_upward_jump_law() {
+  use stochastic_rs_quant::pricing::KouFourier;
+  use stochastic_rs_quant::pricing::fourier::FourierModelExt;
+  use stochastic_rs_quant::traits::ModelPricer;
+
+  for (lambda, p_up) in [(0.8, 0.0), (0.0, 0.3)] {
+    let model = |eta1| KouFourier::new(0.2, lambda, p_up, eta1, 7.0);
+    let price = |eta1| model(eta1).price_call(100.0, 100.0, 0.03, 0.01, 1.0);
+    assert!(price(0.75).is_finite());
+    assert_eq!(price(0.75), price(2.5));
+    assert_eq!(model(0.75).eta1, 0.75);
+    let a = model(0.75).cumulants(1.0);
+    let b = model(2.5).cumulants(1.0);
+    assert_eq!((a.c1, a.c2, a.c4), (b.c1, b.c2, b.c4));
+  }
+}
+
+#[test]
+#[should_panic(expected = "eta1 must satisfy")]
+fn an_inactive_upward_jump_still_cannot_hit_the_compensator_pole() {
+  use stochastic_rs_quant::pricing::KouFourier;
+  let _ = KouFourier::new(0.2, 0.8, 0.0, 1.0, 5.0);
+}
+
+#[test]
+#[should_panic(expected = "eta1 must satisfy")]
+fn hkde_keeps_its_strict_rate_domain_when_upward_jumps_are_inactive() {
+  let heston = HestonParams::new(0.03, 1.4, 0.05, 0.6, -0.75);
+  let _ = HkdeParams::new(heston, 0.8, 0.0, 0.75, 5.0);
+}

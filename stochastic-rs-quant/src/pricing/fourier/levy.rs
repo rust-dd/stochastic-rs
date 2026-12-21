@@ -209,8 +209,8 @@ pub struct KouFourier {
 }
 
 impl KouFourier {
-  /// Panics unless all inputs are finite, σ and λ are nonnegative, the up probability is in
-  /// `[0, 1]` and the jump rates satisfy η₁ > 1 and η₂ > 0.
+  /// Panics unless inputs are finite, σ and λ are nonnegative, p ∈ `[0, 1]` and rates positive.
+  /// Active upward jumps require η₁ > 1. The compensator is singular at η₁ = 1 even if λp = 0.
   pub fn new(sigma: f64, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> Self {
     check_nonnegative("sigma", sigma);
     let model = Self {
@@ -220,13 +220,13 @@ impl KouFourier {
       eta1,
       eta2,
     };
-    if let Some(reason) = model.jump_violation() {
+    if let Some(reason) = model.jump_violation(lambda > 0.0 && p_up > 0.0) {
       panic!("{reason}");
     }
     model
   }
 
-  pub(super) fn jump_violation(&self) -> Option<String> {
+  pub(super) fn jump_violation(&self, require_up_moment: bool) -> Option<String> {
     let Self {
       lambda,
       p_up,
@@ -234,6 +234,17 @@ impl KouFourier {
       eta2,
       ..
     } = *self;
+    let up_rate = if require_up_moment {
+      (
+        "eta1.is_finite() && eta1 > 1.0",
+        eta1.is_finite() && eta1 > 1.0,
+      )
+    } else {
+      (
+        "eta1.is_finite() && eta1 > 0.0 && eta1 != 1.0",
+        eta1.is_finite() && eta1 > 0.0 && eta1 != 1.0,
+      )
+    };
     first_violation(&[
       (
         "lambda",
@@ -247,12 +258,7 @@ impl KouFourier {
         "(0.0..=1.0).contains(&p_up)",
         (0.0..=1.0).contains(&p_up),
       ),
-      (
-        "eta1",
-        eta1,
-        "eta1.is_finite() && eta1 > 1.0",
-        eta1.is_finite() && eta1 > 1.0,
-      ),
+      ("eta1", eta1, up_rate.0, up_rate.1),
       (
         "eta2",
         eta2,

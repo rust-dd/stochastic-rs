@@ -90,7 +90,8 @@ impl HkdeParams {
     self
       .heston()
       .violation()
-      .or_else(|| self.jumps().jump_violation())
+      // HKDE requires the upward moment even when its intensity is zero.
+      .or_else(|| self.jumps().jump_violation(true))
   }
 }
 
