@@ -2,9 +2,11 @@
 //!
 //! $$
 //! V_{\mathrm{float}}(t)=N\\,\bigl\[1-P(t,T_N)\bigr\],\qquad
-//! V_{\mathrm{fixed}}(t)=N\\,K\\,\sum_{T_i>t}\delta_i\\,P(t,T_i)
+//! V_{\mathrm{fixed}}(t)=N\\,K\\,\sum_{T_i\ge t}\delta_i\\,P(t,T_i)
 //! $$
-//! so `V_swap = V_float ± V_fixed` at every node by backward induction, exercise at chosen levels.
+//! Here $T_i$ is the payment time snapped to the lattice. Exercise includes all coupons
+//! at that level. The payer receives the floating leg and pays the fixed leg, and the
+//! receiver takes the other side.
 //! Reference: Hull & White (1994), J. Deriv. 2(1), 7–16, DOI 10.3905/jod.1994.407902
 //! Reference: Brigo & Mercurio (2006), 2nd ed., §13, DOI 10.1007/978-3-540-34604-3
 
@@ -36,7 +38,7 @@ pub struct BermudanSwaption<T: RealExt> {
   pub notional: T,
   /// Tree levels at which the holder may exercise.
   pub exercise_schedule: ExerciseSchedule,
-  /// Tree levels carrying fixed-leg coupon payments.
+  /// Fixed-leg coupons. The built-in trees sum accruals at each payment level.
   pub coupon_schedule: TreeCouponSchedule<T>,
 }
 
@@ -58,6 +60,21 @@ impl<T: RealExt> BermudanSwaption<T> {
     }
   }
 
+  // Group by tree level once, in payment order. A missing coupon contributes zero
+  // even when the strike is undefined. Coupons past the horizon are never paid.
+  fn coupon_injection(&self, n_levels: usize) -> impl Fn(usize) -> T {
+    let schedule = &self.coupon_schedule;
+    let mut accruals = Array1::from_elem(n_levels, None);
+    for (i, &level) in schedule.levels.iter().enumerate() {
+      if let Some(total) = accruals.get_mut(level) {
+        let factor = schedule.accrual_factors[i];
+        *total = Some(total.map_or(factor, |sum| sum + factor));
+      }
+    }
+    let amount = self.notional * self.strike;
+    move |level| accruals[level].map_or(T::zero(), |factor| amount * factor)
+  }
+
   /// Net present value and exercise count. On the built-in trees, a NaN exercise value
   /// or continuation value propagates to the price.
   pub fn valuation(&self, tree: &impl BermudanTree<T>) -> BermudanSwaptionValuation<T> {
@@ -70,7 +87,8 @@ impl<T: RealExt> BermudanSwaption<T> {
   }
 
   /// Snaps each date to the nearest level of a tree stepping by `dt` years from the valuation
-  /// date; panics unless `coupon_dates` and `accrual_factors` have one length.
+  /// date. Coupons that snap to the same level all contribute to the fixed leg.
+  /// Panics unless `coupon_dates` and `accrual_factors` have the same length.
   pub fn from_dates(
     direction: SwaptionDirection,
     strike: T,
@@ -183,14 +201,9 @@ fn price_on_one_factor_tree<T: RealExt, M: OneFactorShortRateModel<T>>(
   tree: &TrinomialTree<T>,
   model: &M,
 ) -> T {
-  let BermudanSwaption {
-    direction,
-    strike,
-    notional,
-    exercise_schedule,
-    coupon_schedule,
-  } = swaption;
-  let (direction, strike, notional) = (*direction, *strike, *notional);
+  let direction = swaption.direction;
+  let notional = swaption.notional;
+  let exercise_schedule = &swaption.exercise_schedule;
   let n_levels = tree.states.len();
   assert!(n_levels > 0, "tree must contain at least one level");
   let terminal = n_levels - 1;
@@ -204,16 +217,8 @@ fn price_on_one_factor_tree<T: RealExt, M: OneFactorShortRateModel<T>>(
     }
   });
 
-  let coupon_injection = |level: usize| -> T {
-    for (i, &l) in coupon_schedule.levels.iter().enumerate() {
-      if l == level {
-        return notional * strike * coupon_schedule.accrual_factors[i];
-      }
-    }
-    T::zero()
-  };
-
-  let fixed_leg = backward_expectation_with_injection(tree, model, coupon_injection);
+  let fixed_leg =
+    backward_expectation_with_injection(tree, model, swaption.coupon_injection(n_levels));
 
   let direction_sign = match direction {
     SwaptionDirection::Payer => T::one(),
@@ -339,28 +344,14 @@ fn backward_expectation_with_injection<T: RealExt, M: OneFactorShortRateModel<T>
 }
 
 fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G2ppTree<T>) -> T {
-  let BermudanSwaption {
-    direction,
-    strike,
-    notional,
-    exercise_schedule,
-    coupon_schedule,
-  } = swaption;
-  let (direction, strike, notional) = (*direction, *strike, *notional);
+  let direction = swaption.direction;
+  let notional = swaption.notional;
+  let exercise_schedule = &swaption.exercise_schedule;
   let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
   let n_levels = x_tree.states.len();
   assert!(n_levels > 0, "G2++ tree must contain at least one level");
   let terminal = n_levels - 1;
   let dt = tree.dt();
-
-  let injection_at = |level: usize| -> T {
-    for (i, &l) in coupon_schedule.levels.iter().enumerate() {
-      if l == level {
-        return notional * strike * coupon_schedule.accrual_factors[i];
-      }
-    }
-    T::zero()
-  };
 
   let zcb = backward_expectation_2d(tree, |level, _| {
     let x_width = x_tree.states[level].len();
@@ -372,7 +363,7 @@ fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G
     }
   });
 
-  let fixed_leg = backward_expectation_2d_with_injection(tree, injection_at);
+  let fixed_leg = backward_expectation_2d_with_injection(tree, swaption.coupon_injection(n_levels));
 
   let direction_sign = match direction {
     SwaptionDirection::Payer => T::one(),
