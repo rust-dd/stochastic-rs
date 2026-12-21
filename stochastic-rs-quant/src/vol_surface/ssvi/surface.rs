@@ -1,5 +1,6 @@
 use super::params::SsviParams;
 use crate::traits::RealExt;
+use crate::vol_surface::arbitrage::valid_maturities;
 
 /// Full SSVI volatility surface.
 #[derive(Clone, Debug)]
@@ -31,8 +32,10 @@ impl<T: RealExt> SsviSurface<T> {
   }
 
   /// Evaluate total variance at $(k, T)$ by linearly interpolating $\theta(T)$.
+  /// ATM variance stays flat outside the calibrated maturities.
+  /// Negative or non-finite times give NaN for variance and volatility queries.
   pub fn total_variance(&self, k: T, t: T) -> T {
-    let theta = self.interpolate_theta(t);
+    let (theta, _) = self.theta_and_slope(t);
     self.params.total_variance(k, theta)
   }
 
@@ -47,54 +50,63 @@ impl<T: RealExt> SsviSurface<T> {
     }
   }
 
-  /// Linearly interpolate $\theta(T)$ from the calibrated ATM term structure.
-  fn interpolate_theta(&self, t: T) -> T {
+  // At knots use the slope from the left, except at the first one where only
+  // the right interval is calibrated. Use the same interval for value and slope.
+  #[inline]
+  fn theta_and_slope(&self, t: T) -> (T, T) {
     let n = self.maturities.len();
-    if n == 0 {
-      return T::zero();
+    if !t.is_finite() || t < T::zero() || n == 0 || self.thetas.len() != n {
+      return (T::nan(), T::nan());
     }
-    if t <= self.maturities[0] {
-      return self.thetas[0];
+    if n == 1 || t < self.maturities[0] {
+      return (self.thetas[0], T::zero());
     }
-    if t >= self.maturities[n - 1] {
-      return self.thetas[n - 1];
+    if t > self.maturities[n - 1] {
+      return (self.thetas[n - 1], T::zero());
     }
 
-    let idx = self
-      .maturities
-      .partition_point(|&m| m < t)
-      .min(n - 1)
-      .max(1);
-    let t0 = self.maturities[idx - 1];
-    let t1 = self.maturities[idx];
-    let one = T::one();
-    let alpha = (t - t0) / (t1 - t0);
-    self.thetas[idx - 1] * (one - alpha) + self.thetas[idx] * alpha
+    let hi = self.maturities.partition_point(|&m| m < t).clamp(1, n - 1);
+    let lo = hi - 1;
+    let dt = self.maturities[hi] - self.maturities[lo];
+    let alpha = (t - self.maturities[lo]) / dt;
+    let theta = self.thetas[lo] * (T::one() - alpha) + self.thetas[hi] * alpha;
+    (theta, (self.thetas[hi] - self.thetas[lo]) / dt)
   }
 
   /// Calendar check on a log-moneyness grid (Gatheral & Jacquier 2014, Thm 4.2): `θ_t`
   /// non-decreasing and `w(k, θ_{n+1}) ≥ w(k, θ_n)` for each adjacent pair at each grid `k`.
   pub fn is_calendar_spread_free(&self, ks: &[T]) -> bool {
-    if !self.thetas.windows(2).all(|w| w[1] >= w[0]) {
+    if !self.is_atm_calendar_spread_free()
+      || (!self.thetas.is_empty() && !self.params.has_valid_parameters())
+    {
       return false;
     }
-    for win in self.thetas.windows(2) {
-      let (theta_lo, theta_hi) = (win[0], win[1]);
-      for &k in ks {
-        let w_lo = self.params.total_variance(k, theta_lo);
-        let w_hi = self.params.total_variance(k, theta_hi);
-        if w_hi < w_lo {
+    for &k in ks {
+      if !k.is_finite() {
+        return false;
+      }
+      let mut previous = T::zero();
+      for &theta in &self.thetas {
+        let w = self.params.total_variance(k, theta);
+        if !w.is_finite() || w <= T::zero() || w < previous {
           return false;
         }
+        previous = w;
       }
     }
     true
   }
 
-  /// The ATM-only calendar condition, `θ_t` non-decreasing: necessary, not sufficient (see
-  /// [`Self::is_calendar_spread_free`]).
+  /// Positive, non-decreasing ATM variances at strictly increasing, positive maturities.
+  /// This necessary condition alone does not certify the full smile.
   pub fn is_atm_calendar_spread_free(&self) -> bool {
-    self.thetas.windows(2).all(|w| w[1] >= w[0])
+    self.thetas.len() == self.maturities.len()
+      && valid_maturities(&self.maturities)
+      && self
+        .thetas
+        .iter()
+        .all(|&theta| theta.is_finite() && theta > T::zero())
+      && self.thetas.windows(2).all(|w| w[1] >= w[0])
   }
 
   /// Dupire local variance `σ²_loc(k, T)` from SSVI's analytic derivatives, in total-variance form:
@@ -104,19 +116,25 @@ impl<T: RealExt> SsviSurface<T> {
   /// $$
   ///
   /// with `g(k)` the butterfly density and `∂_T w = θ'(T) ∂_θ w`.
+  /// The time derivative is zero on the flat tails. At the first knot use the right
+  /// derivative and at each subsequent knot use the left derivative.
   pub fn local_var(&self, k: T, t: T) -> T {
     let zero = T::zero();
-    let theta = self.interpolate_theta(t);
-    let theta_prime = self.interpolate_theta_prime(t);
-
-    let dw_dt = theta_prime * self.params.w_prime_theta(k, theta);
-
+    let (theta, theta_prime) = self.theta_and_slope(t);
     let w = self.params.total_variance(k, theta);
     let wp = self.params.w_prime_k(k, theta);
     let wpp = self.params.w_double_prime_k(k, theta);
     let g = crate::vol_surface::arbitrage::butterfly_density_at(k, w, wp, wpp);
 
-    if g > zero && dw_dt.is_finite() && g.is_finite() {
+    if !g.is_finite() || g <= zero {
+      return T::nan();
+    }
+    // A flat term structure has zero time derivative even if φ′ overflows at tiny θ.
+    if theta_prime == zero {
+      return zero;
+    }
+    let dw_dt = theta_prime * self.params.w_prime_theta(k, theta);
+    if dw_dt.is_finite() {
       dw_dt / g
     } else {
       T::nan()
@@ -126,7 +144,7 @@ impl<T: RealExt> SsviSurface<T> {
   /// Dupire local volatility $\sigma_{\mathrm{loc}}(k, T) = \sqrt{\sigma^2_{\mathrm{loc}}}$.
   pub fn local_vol(&self, k: T, t: T) -> T {
     let lv2 = self.local_var(k, t);
-    if lv2 > T::zero() {
+    if lv2 >= T::zero() {
       lv2.sqrt()
     } else {
       T::nan()
@@ -148,28 +166,5 @@ impl<T: RealExt> SsviSurface<T> {
     }
 
     surface
-  }
-
-  /// Derivative $\theta\'(T)$ from linear interpolation of the term structure.
-  fn interpolate_theta_prime(&self, t: T) -> T {
-    let n = self.maturities.len();
-    if n < 2 {
-      return T::zero();
-    }
-
-    if t <= self.maturities[0] {
-      return (self.thetas[1] - self.thetas[0]) / (self.maturities[1] - self.maturities[0]);
-    }
-    if t >= self.maturities[n - 1] {
-      return (self.thetas[n - 1] - self.thetas[n - 2])
-        / (self.maturities[n - 1] - self.maturities[n - 2]);
-    }
-
-    let idx = self
-      .maturities
-      .partition_point(|&m| m < t)
-      .min(n - 1)
-      .max(1);
-    (self.thetas[idx] - self.thetas[idx - 1]) / (self.maturities[idx] - self.maturities[idx - 1])
   }
 }

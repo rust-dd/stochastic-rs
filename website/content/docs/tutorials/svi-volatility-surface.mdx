@@ -109,7 +109,9 @@ print(fit.converged(), fit.message())                                # True conv
 </Tab>
 </Tabs>
 
-`satisfies_no_butterfly_condition()` checks $\eta(1 + \lvert\rho\rvert) \le 2$, and `SsviSurface::is_calendar_spread_free` checks that total variance does not decrease with maturity at any strike of the grid. The surface answers `implied_vol(k, t)` and `local_vol(k, t)` — Dupire's local volatility from the surface's analytic derivatives — at any maturity between the fitted ones.
+`satisfies_no_butterfly_condition()` checks the sufficient bound $\eta(1 + \lvert\rho\rvert) \le 2$ for $0 \le \gamma \le 1/2$. For larger exponents, the cap alone gives no guarantee at short maturities. `SsviSurface::is_calendar_spread_free` checks that total variance does not decrease with maturity at any strike of the grid.
+
+Between fitted maturities, `implied_vol(k, t)` and `local_vol(k, t)` use the same linear interpolation of ATM variance. Outside the fitted range, ATM variance is flat and Dupire local volatility is zero wherever the density is positive and finite.
 
 ## Step 4 — when one ρ is not enough
 

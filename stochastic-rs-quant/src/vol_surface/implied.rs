@@ -369,7 +369,7 @@ impl ImpliedVolSurface {
     Self::try_from_quotes(&quotes, &forwards, r)
   }
 
-  /// Extract a single smile slice (implied vols for one maturity).
+  /// Extract finite, positive implied vols for one maturity.
   #[must_use]
   pub fn smile_slice(&self, maturity_idx: usize) -> SmileSlice {
     assert!(
@@ -384,7 +384,7 @@ impl ImpliedVolSurface {
 
     for i in 0..nk {
       let iv = self.ivs[[maturity_idx, i]];
-      if iv.is_finite() {
+      if iv.is_finite() && iv > 0.0 {
         ks.push(self.log_moneyness[[maturity_idx, i]]);
         vols.push(iv);
       }
