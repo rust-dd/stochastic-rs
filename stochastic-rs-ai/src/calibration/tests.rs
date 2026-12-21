@@ -172,13 +172,7 @@ fn an_exact_surrogate_fit_is_converged_on_the_networks_rounding_noise() {
 #[test]
 fn heston_bridge_maps_the_parameter_order_and_builds_the_pricer() {
   let model = trained_heston(7);
-  let truth = HestonParams {
-    v0: 0.02,
-    kappa: 3.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
+  let truth = HestonParams::new(0.02, 3.0, 0.05, 0.4, -0.6);
   let as_surrogate = heston_params_to_surrogate(&truth);
   assert_eq!(as_surrogate, vec![0.02, -0.6, 0.4, 0.05, 3.0]);
   assert_eq!(heston_params_from_surrogate(&as_surrogate), truth);

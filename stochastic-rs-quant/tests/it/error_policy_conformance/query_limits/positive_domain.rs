@@ -61,13 +61,7 @@ fn sweep(what: &str, model: &dyn ModelPricer) -> Vec<(String, f64)> {
 }
 
 fn heston_params() -> HestonParams {
-  HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  }
+  HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7)
 }
 
 #[test]
@@ -139,7 +133,7 @@ fn a_lognormal_model_pricer_is_nan_for_a_spot_or_strike_that_is_not_positive() {
     for leg in TYPES {
       let american = crr.price_american(s, k, R, Q, TAU, leg);
       cells.push((format!("CRR American {leg:?} at {s}, {k}"), american));
-      let cos = CosEngine::default().price(&BsmFourier { sigma: 0.2 }, s, k, R, Q, TAU, leg);
+      let cos = CosEngine::default().price(&BsmFourier::new(0.2), s, k, R, Q, TAU, leg);
       cells.push((format!("CosEngine {leg:?} at {s}, {k}"), cos));
     }
   }

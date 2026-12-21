@@ -24,7 +24,7 @@ use crate::traits::VanillaEuropeanCall;
 /// use stochastic_rs_quant::pricing::fourier::BsmFourier;
 /// use stochastic_rs_quant::vol_surface::ModelSurface;
 ///
-/// let model = BsmFourier { sigma: 0.35 };
+/// let model = BsmFourier::new(0.35);
 /// let surface = model.vol_surface(100.0, 0.05, 0.0, &[100.0], &[1.0]);
 /// assert!((surface.ivs()[[0, 0]] - 0.35).abs() < 1e-6);
 /// ```

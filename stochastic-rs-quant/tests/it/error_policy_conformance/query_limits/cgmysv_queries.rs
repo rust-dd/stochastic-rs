@@ -14,25 +14,18 @@ const TAU: f64 = 1.0;
 const TYPES: [OptionType; 2] = [OptionType::Call, OptionType::Put];
 
 fn cgmysv(s: f64, r: f64) -> CgmysvPricer<Deterministic> {
-  CgmysvPricer {
-    params: CgmysvParams {
-      alpha: 0.5184,
-      lambda_plus: 25.4592,
-      lambda_minus: 4.6040,
-      kappa: 1.0029,
-      eta: 0.0711,
-      zeta: 0.3443,
-      rho: -2.0283,
-      v0: 0.01115,
-    },
+  CgmysvPricer::new(
+    CgmysvParams::new(
+      0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
+    ),
     s,
     r,
-    q: Q,
-    n_paths: 16,
-    n_steps: 8,
-    n_jumps: 16,
-    seed: Deterministic::new(7),
-  }
+    Q,
+    16,
+    8,
+    16,
+  )
+  .with_seed(Deterministic::new(7))
 }
 
 /// §14: a `0.0` is never a sentinel, so an off-domain query is a NaN estimate from no path.

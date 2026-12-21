@@ -28,6 +28,7 @@ mod greeks;
 /// assert!(atm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Merton1976Pricer {
   /// Volatility
   pub sigma: f64,

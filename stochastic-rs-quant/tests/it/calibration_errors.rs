@@ -37,13 +37,7 @@ type Fit = fn(f64, f64, Vec<OptionQuote>, bool) -> Result<(), QuantError>;
 
 const NAN: f64 = f64::NAN;
 
-const HESTON_NAN: HestonParams = HestonParams {
-  v0: NAN,
-  kappa: 1.5,
-  theta: 0.04,
-  sigma: 0.3,
-  rho: -0.7,
-};
+const HESTON_NAN: HestonParams = HestonParams::from_array([NAN, 1.5, 0.04, 0.3, -0.7]);
 
 fn bsm(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
   let start = nan_start.then_some(BsmParams::new(NAN));
@@ -60,38 +54,23 @@ fn heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(
 }
 
 fn sabr(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(SabrParams {
-    alpha: NAN,
-    beta: 1.0,
-    rho: 0.0,
-    nu: 0.5,
-  });
+  let start = nan_start.then_some(SabrParams::from(ndarray::array![NAN, 1.0, 0.0, 0.5]));
   SabrCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
 }
 
 fn svj(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(SvjParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: NAN,
-    mu_j: -0.05,
-    sigma_j: 0.1,
-  });
+  let start = nan_start.then_some(SvjParams::from(ndarray::array![
+    0.04, 1.5, 0.04, 0.3, -0.7, NAN, -0.05, 0.1
+  ]));
   SvjCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
 }
 
 fn double_heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan: bool) -> Result<(), QuantError> {
-  let first = HestonParams {
-    v0: 0.04,
-    ..HESTON_NAN
-  };
+  let first = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
   let start = nan.then_some(DoubleHestonParams::new(first, HESTON_NAN));
   DoubleHestonCalibrator::new(s, R, q, quotes)
     .calibrate(start)
@@ -99,17 +78,9 @@ fn double_heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan: bool) -> Result<
 }
 
 fn hkde(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(HkdeParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-    lambda: 0.5,
-    p_up: NAN,
-    eta1: 10.0,
-    eta2: 5.0,
-  });
+  let start = nan_start.then_some(HkdeParams::from(ndarray::array![
+    0.04, 1.5, 0.04, 0.3, -0.7, 0.5, NAN, 10.0, 5.0
+  ]));
   HkdeCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)
@@ -125,15 +96,10 @@ fn levy(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(),
 }
 
 fn cgmysv(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some(CgmysvParams {
-    alpha: 0.5,
-    lambda_plus: 20.0,
-    lambda_minus: 5.0,
-    kappa: 1.0,
-    eta: NAN,
-    zeta: 0.3,
-    rho: -1.0,
-    v0: 0.01,
+  let start = nan_start.then_some({
+    let mut params = CgmysvParams::new(0.5, 20.0, 5.0, 1.0, 0.04, 0.3, -1.0, 0.01);
+    params.eta = NAN;
+    params
   });
   CgmysvCalibrator::new(s, R, q, quotes)
     .calibrate(start)
@@ -150,14 +116,9 @@ fn hscm(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(),
 }
 
 fn rough_heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan: bool) -> Result<(), QuantError> {
-  let start = nan.then_some(RoughHestonParams {
-    v0: 0.04,
-    kappa: 1.0,
-    theta: 0.04,
-    nu: 0.4,
-    rho: -0.65,
-    hurst: NAN,
-  });
+  let start = nan.then_some(RoughHestonParams::from(ndarray::array![
+    0.04, 1.0, 0.04, 0.4, -0.65, NAN
+  ]));
   RoughHestonCalibrator::new(s, R, q, quotes)
     .calibrate(start)
     .map(drop)

@@ -74,13 +74,7 @@ pub fn cases() -> Vec<Case> {
       1e-8,
     ));
   }
-  let heston = HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.6,
-  });
+  let heston = HestonPricer::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.6));
   let heston_quotes = calls(&strikes, &[0.25, 1.0, 2.0], |k, tau| {
     heston.price_call(100.0, k, 0.03, 0.0, tau)
   });
@@ -89,13 +83,7 @@ pub fn cases() -> Vec<Case> {
     ("heston/analytic", HestonJacobianMethod::CuiAnalytic),
   ] {
     let cal = HestonCalibrator::new(100.0, 0.03, 0.0, heston_quotes.clone())
-      .with_start(HestonParams {
-        v0: 0.06,
-        kappa: 2.0,
-        theta: 0.05,
-        sigma: 0.25,
-        rho: -0.4,
-      })
+      .with_start(HestonParams::new(0.06, 2.0, 0.05, 0.25, -0.4))
       .with_jacobian_method(method);
     // The analytic and numerical Heston pricers use different quadratures.
     // The pre-migration analytic fit has a price RMSE of 2.10e-5.
@@ -106,12 +94,7 @@ pub fn cases() -> Vec<Case> {
     };
     cases.push(calibration(name, cal, max_rmse));
   }
-  let sabr = SabrPricer::new(SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  });
+  let sabr = SabrPricer::new(SabrParams::new(0.2, 1.0, -0.3, 0.6));
   let sabr_quotes = strikes
     .iter()
     .map(|&k| {
@@ -121,12 +104,8 @@ pub fn cases() -> Vec<Case> {
     .collect();
   cases.push(calibration(
     "sabr",
-    SabrCalibrator::new(100.0, 0.03, 0.0, sabr_quotes).with_start(SabrParams {
-      alpha: 0.25,
-      beta: 1.0,
-      rho: 0.0,
-      nu: 0.8,
-    }),
+    SabrCalibrator::new(100.0, 0.03, 0.0, sabr_quotes)
+      .with_start(SabrParams::new(0.25, 1.0, 0.0, 0.8)),
     1e-5,
   ));
   for (name, model, prices) in [

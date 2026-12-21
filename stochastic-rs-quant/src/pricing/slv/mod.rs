@@ -39,15 +39,21 @@ use crate::pricing::heston::HestonParams;
 
 /// Heston model parameters augmented with the SLV mixing factor.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonSlvParams {
   /// Parameters of the stochastic variance component.
   pub heston: HestonParams,
-  /// Mixing factor in $\left\[0,1\right\]$. $\eta=0$: pure local vol,
-  /// $\eta=1$: full stochastic vol.
+  /// Nonnegative volatility multiplier. Zero gives pure local volatility, one full stochastic
+  /// volatility.
   pub eta: f64,
 }
 
 impl HestonSlvParams {
+  /// Scales the volatility of variance by `eta`. Calibration checks both inputs against its grid.
+  pub fn new(heston: HestonParams, eta: f64) -> Self {
+    Self { heston, eta }
+  }
+
   /// Effective vol-of-vol after mixing: $\sigma_{\text{mix}} = \eta\\,\sigma$.
   pub fn sigma_mixed(&self) -> f64 {
     self.eta * self.heston.sigma

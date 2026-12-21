@@ -22,6 +22,7 @@ use crate::traits::VanillaEuropeanCall;
 /// Bachelier (normal) pricer holding the normal volatility `σ_N`, quoted in
 /// the underlying's price units per square-root year.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BachelierPricer {
   /// Normal volatility σ_N.
   pub sigma: f64,

@@ -6,13 +6,7 @@ use stochastic_rs_quant::pricing::heston::HestonPricer;
 use stochastic_rs_quant::traits::ModelPricer;
 
 const fn heston(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> HestonParams {
-  HestonParams {
-    v0,
-    kappa,
-    theta,
-    sigma,
-    rho,
-  }
+  HestonParams::from_array([v0, kappa, theta, sigma, rho])
 }
 
 const BASE: HestonParams = heston(0.04, 1.5, 0.04, 0.3, -0.7);

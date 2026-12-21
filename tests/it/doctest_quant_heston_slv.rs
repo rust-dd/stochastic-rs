@@ -17,13 +17,7 @@ use stochastic_rs::traits::ToModel;
 #[test]
 fn heston_slv_calibrates_a_vanilla_surface_and_prices_under_half_mixing() {
   let (s, r, q) = (100.0, 0.02, 0.0);
-  let heston = HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
+  let heston = HestonParams::new(0.04, 2.0, 0.05, 0.4, -0.6);
   // The vanilla surface — generated from a Heston model here, market quotes
   // in practice: `calls[[j, i]]` is the call at `strikes[i]`, `maturities[j]`.
   let strikes = Array1::linspace(70.0, 140.0, 36).to_vec();

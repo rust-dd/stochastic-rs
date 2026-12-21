@@ -36,6 +36,7 @@ use crate::traits::RealExt;
 /// assert!(american > 42.0 - 40.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BjerksundStensland2002Pricer {
   /// Volatility
   pub sigma: f64,

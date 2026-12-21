@@ -39,6 +39,7 @@ use crate::pricing::digital::vanilla_payoff;
 /// let _ = model.price_call(100.0, 95.0, 0.05, 0.02, 1.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct KirkSpreadPricer {
   /// Volatility of asset 1
   pub sigma1: f64,

@@ -57,13 +57,7 @@ fn a_dated_option_prices_as_the_year_fraction_its_dates_give() {
   assert!(expired.tau() < 0.0 && engine.calculate(&expired).npv().is_nan());
 }
 
-const P: HestonParams = HestonParams {
-  v0: 0.04,
-  kappa: 1.5,
-  theta: 0.04,
-  sigma: 0.3,
-  rho: -0.7,
-};
+const P: HestonParams = HestonParams::from_array([0.04, 1.5, 0.04, 0.3, -0.7]);
 
 #[test]
 fn the_heston_engine_and_the_adi_pricer_hand_out_their_checked_parameters() {

@@ -14,14 +14,9 @@ const STRIKES: [f64; 3] = [0.9, 1.0, 1.1];
 const TAU: f64 = 0.5;
 const PATHS: usize = 40_000;
 
-const P: RoughHestonParams = RoughHestonParams {
-  v0: 0.04,
-  kappa: 1.0,
-  theta: 0.04,
-  nu: 0.15,
-  rho: -0.7,
-  hurst: 0.1,
-};
+fn params() -> RoughHestonParams {
+  RoughHestonParams::new(0.04, 1.0, 0.04, 0.15, -0.7, 0.1)
+}
 
 /// Each strike's mean call payoff and its standard error.
 fn estimates(terminal: &[f64], deltas: [f64; 3]) -> [(f64, f64); 3] {
@@ -52,16 +47,17 @@ fn assert_within_error_bars(what: &str, terminal: &[f64], model: &RoughHeston, d
 #[test]
 fn rl_heston_paths_price_as_the_adams_characteristic_function() {
   const POINTS: usize = 257;
-  let model = RoughHeston::new(P, RoughHestonCf::Adams { steps: 100 });
+  let p = params();
+  let model = RoughHeston::new(p, RoughHestonCf::Adams { steps: 100 });
   let seed = Deterministic::new(20_261_123);
   let process = RlHeston::new(
-    P.hurst,
+    p.hurst,
     1.0,
-    P.v0,
-    P.kappa,
-    P.theta,
-    P.nu,
-    P.rho,
+    p.v0,
+    p.kappa,
+    p.theta,
+    p.nu,
+    p.rho,
     0.0,
     POINTS,
     Some(TAU),
@@ -69,7 +65,7 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
     seed,
   );
   let terminal = process.sample_map(2 * PATHS, |[s, _]| s[POINTS - 1]);
-  let total_vol = (P.theta * TAU).sqrt();
+  let total_vol = (p.theta * TAU).sqrt();
   let deltas = STRIKES.map(|k| norm_cdf(-k.ln() / total_vol + 0.5 * total_vol));
   assert_within_error_bars("RlHeston", &terminal, &model, deltas);
 }
@@ -78,16 +74,17 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
 /// Reference: Abi Jaber (2019), eqs. (C.3)–(C.4), DOI 10.1080/14697688.2019.1615113
 #[test]
 fn the_lifted_scheme_s_paths_price_as_the_lifted_characteristic_function() {
-  let model = RoughHeston::new(P, RoughHestonCf::LIFTED);
+  let p = params();
+  let model = RoughHeston::new(p, RoughHestonCf::LIFTED);
   const STEPS: usize = 200;
   let process = LiftedHeston::new(
-    P.hurst,
+    p.hurst,
     1.0,
-    P.v0,
-    P.kappa,
-    P.theta,
-    P.nu,
-    P.rho,
+    p.v0,
+    p.kappa,
+    p.theta,
+    p.nu,
+    p.rho,
     0.0,
     STEPS + 1,
     Some(TAU),

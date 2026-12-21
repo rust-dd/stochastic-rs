@@ -112,10 +112,7 @@ fn custom_trees_strategies_and_portfolio_inputs_are_constructible() {
 
 #[test]
 fn heston_slv_accepts_a_manually_built_start() {
-  let params = HestonSlvParams {
-    heston: HestonParams::new(0.05, 1.5, 0.04, 0.5, -0.5),
-    eta: 0.9,
-  };
+  let params = HestonSlvParams::new(HestonParams::new(0.05, 1.5, 0.04, 0.5, -0.5), 0.9);
   let leverage = LeverageSurface::new(array![100.0], array![1.0], array![[1.25]]);
   let guess: <HestonSlvCalibrator as Calibrator>::Params =
     HestonSlvFit::new(params, leverage, 0.03, 0.01);

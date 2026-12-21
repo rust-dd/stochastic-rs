@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// Monte Carlo pricer for the CGMYSV model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvPricer<S: SeedExt = Unseeded> {
   /// CGMYSV model parameters.
   pub params: CgmysvParams,
@@ -38,6 +39,41 @@ pub struct CgmysvPricer<S: SeedExt = Unseeded> {
   pub n_jumps: usize,
   /// Each call samples from a clone, so a `Deterministic` seed replays.
   pub seed: S,
+}
+
+impl CgmysvPricer {
+  /// Panics on invalid [`CgmysvParams`], zero paths or a step count outside `1..usize::MAX`.
+  /// The pricing methods check spot and rates at the requested expiry.
+  #[track_caller]
+  pub fn new(
+    params: CgmysvParams,
+    s: f64,
+    r: f64,
+    q: f64,
+    n_paths: usize,
+    n_steps: usize,
+    n_jumps: usize,
+  ) -> Self {
+    params.check();
+    assert!(
+      n_paths > 0,
+      "n_paths must satisfy `n_paths > 0`, got n_paths = {n_paths:?}"
+    );
+    assert!(
+      (1..usize::MAX).contains(&n_steps),
+      "n_steps must satisfy `(1..usize::MAX).contains(&n_steps)`, got n_steps = {n_steps:?}"
+    );
+    Self {
+      params,
+      s,
+      r,
+      q,
+      n_paths,
+      n_steps,
+      n_jumps,
+      seed: Unseeded,
+    }
+  }
 }
 
 impl<S: SeedExt> CgmysvPricer<S> {

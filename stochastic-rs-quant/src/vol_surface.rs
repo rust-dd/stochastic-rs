@@ -41,7 +41,7 @@
 //! let q = 0.0;
 //! // Synthesise a market from a known parameter set so calibration has a
 //! // guaranteed-recoverable target.
-//! let true_params = HestonParams { v0: 0.04, kappa: 1.5, theta: 0.04, sigma: 0.30, rho: -0.6 };
+//! let true_params = HestonParams::new(0.04, 1.5, 0.04, 0.30, -0.6);
 //! let model_true = HestonFourier::new(true_params);
 //! let strikes = [90., 100., 110.];
 //! let maturities = [0.25, 0.5, 1.0];
@@ -51,7 +51,7 @@
 //!
 //! // A reasonable initial guess keeps the optimiser fast; without one the fit
 //! // starts from a generic default and costs many more iterations.
-//! let initial = HestonParams { v0: 0.05, kappa: 2.5, theta: 0.06, sigma: 0.5, rho: -0.3 };
+//! let initial = HestonParams::new(0.05, 2.5, 0.06, 0.5, -0.3);
 //! let cal = HestonCalibrator::new(s0, r, q, quotes).with_start(initial);
 //! let params = cal.calibrate(None).unwrap();
 //! let surface = build_surface_from_calibration(&params, s0, r, q, &strikes, &maturities);
@@ -61,6 +61,7 @@
 //! ```
 //! use stochastic_rs_quant::{OptionQuote, OptionType};
 //! use stochastic_rs_quant::calibration::SvjCalibrator;
+//! use stochastic_rs_quant::pricing::HestonParams;
 //! use stochastic_rs_quant::pricing::fourier::SvjParams;
 //! use stochastic_rs_quant::pricing::fourier::BatesFourier;
 //! use stochastic_rs_quant::traits::{Calibrator, ModelPricer};
@@ -69,10 +70,8 @@
 //! let s0 = 100.0;
 //! let r = 0.03;
 //! let q = 0.0;
-//! let true_params = SvjParams {
-//!     v0: 0.04, kappa: 1.5, theta: 0.04, sigma: 0.3, rho: -0.6,
-//!     lambda: 0.3, mu_j: -0.05, sigma_j: 0.15,
-//! };
+//! let heston = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.6);
+//! let true_params = SvjParams::new(heston, 0.3, -0.05, 0.15);
 //! let model_true = BatesFourier::new(true_params);
 //! let strikes = [90., 95., 100., 105., 110.];
 //! let maturities = [0.25, 0.5, 1.0];
@@ -82,10 +81,8 @@
 //!
 //! // A reasonable initial guess keeps the optimiser fast; without one the fit
 //! // starts from a generic default and costs many more iterations.
-//! let initial = SvjParams {
-//!     v0: 0.05, kappa: 2.0, theta: 0.05, sigma: 0.4, rho: -0.4,
-//!     lambda: 0.2, mu_j: -0.02, sigma_j: 0.1,
-//! };
+//! let heston = HestonParams::new(0.05, 2.0, 0.05, 0.4, -0.4);
+//! let initial = SvjParams::new(heston, 0.2, -0.02, 0.1);
 //! let cal = SvjCalibrator::new(s0, r, q, quotes).with_start(initial);
 //! let result = cal.calibrate(None).unwrap();
 //! let surface = build_surface_from_calibration(&result, s0, r, q, &strikes, &maturities);
@@ -152,7 +149,7 @@
 //! let r = 0.02;
 //! let q = 0.01;
 //! let taus = [0.25, 0.5, 1.0];
-//! let true_p = SabrParams { alpha: 0.2, beta: 1.0, rho: -0.4, nu: 0.6 };
+//! let true_p = SabrParams::new(0.2, 1.0, -0.4, 0.6);
 //!
 //! // Calibrate Sabr per slice, from synthetic (round-trippable) market prices.
 //! let sabr_results: Vec<_> = taus.iter().map(|&tau| {

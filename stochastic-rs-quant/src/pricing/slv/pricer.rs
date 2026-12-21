@@ -25,6 +25,7 @@ const RATE_MATCH_TOL: f64 = 1e-12;
 /// Heston-SLV Monte Carlo under a calibrated leverage surface: NaN outside the surface's `(s, tau)`
 /// extent, where it would hold flat, and, from [`new`](Self::new), at rates other than its own.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonSlvPricer<S: SeedExt = Unseeded> {
   /// Model parameters.
   pub params: HestonSlvParams,

@@ -214,13 +214,7 @@ fn the_forward_start_and_a_one_period_cliquet_match_quantlib() {
 fn the_heston_vol_strike_matches_brockhaus_long_in_mpmath() {
   for (words, mpmath) in rows("vs") {
     let x = |i| number(&words, i);
-    let params = HestonParams {
-      v0: x(0),
-      kappa: x(1),
-      theta: x(2),
-      sigma: x(3),
-      rho: -0.7,
-    };
+    let params = HestonParams::from_array([x(0), x(1), x(2), x(3), -0.7]);
     let strike = VolatilitySwapPricer::fair_strike_heston(&params, x(4));
     assert_close(strike, mpmath, 1e-13, &words);
   }

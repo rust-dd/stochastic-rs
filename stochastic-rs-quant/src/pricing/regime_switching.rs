@@ -69,15 +69,16 @@ fn matrix_exp_complex(a: &Array2<Complex64>) -> Array2<Complex64> {
 /// use stochastic_rs_quant::pricing::regime_switching::RegimeSwitchingModel;
 /// use stochastic_rs_quant::pricing::fourier::{FourierModelExt, LewisPricer};
 ///
-/// let model = RegimeSwitchingModel {
-///   q_matrix: array![[-0.5, 0.5], [1.0, -1.0]],
-///   vols: array![0.15, 0.35],
-///   initial_state: 0,
-/// };
+/// let model = RegimeSwitchingModel::new(
+///     array![[-0.5, 0.5], [1.0, -1.0]],
+///     array![0.15, 0.35],
+///     0,
+/// );
 /// let price = LewisPricer::price_call(&model, 100.0, 100.0, 0.05, 0.01, 1.0);
 /// assert!(price > 0.0);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RegimeSwitchingModel {
   /// M x M generator matrix for the continuous-time Markov chain.
   /// Each row must sum to zero. Off-diagonal entries are non-negative.
@@ -130,6 +131,43 @@ impl FourierModelExt for RegimeSwitchingModel {
 }
 
 impl RegimeSwitchingModel {
+  /// Panics on negative or non-finite volatilities, an invalid state index, or a generator
+  /// with wrong shape, non-finite rates, negative off-diagonal entries or nonzero row sums.
+  pub fn new(q_matrix: Array2<f64>, vols: Array1<f64>, initial_state: usize) -> Self {
+    let n = vols.len();
+    assert!(
+      q_matrix.dim() == (n, n),
+      "q_matrix must satisfy `q_matrix.dim() == (n, n)`, got q_matrix.dim() = {:?}, n = {n}",
+      q_matrix.dim()
+    );
+    assert!(
+      initial_state < n,
+      "initial_state must satisfy `initial_state < n`, got initial_state = {initial_state}, n = {n}"
+    );
+    for &vol in &vols {
+      crate::error::check_nonnegative("vol", vol);
+    }
+    for (i, row) in q_matrix.rows().into_iter().enumerate() {
+      for (j, &rate) in row.iter().enumerate() {
+        assert!(
+          rate.is_finite() && (i == j || rate >= 0.0),
+          "rate must satisfy `rate.is_finite() && (i == j || rate >= 0.0)`, got rate = {rate:?} at ({i}, {j})"
+        );
+      }
+      let sum = row.sum();
+      let tolerance = 2.0 * n as f64 * f64::EPSILON * row[i].abs();
+      assert!(
+        sum.abs() <= tolerance,
+        "row sum must satisfy `sum.abs() <= tolerance`, got sum = {sum:?}, tolerance = {tolerance:?} at row {i}"
+      );
+    }
+    Self {
+      q_matrix,
+      vols,
+      initial_state,
+    }
+  }
+
   /// `E[(I − c)ᵏ] = k!·B₁,ₖ₊₁1` at the initial state for `k ≤ order`, `B` the first block row of
   /// `exp(A)`, `A` with `tQ` on and `diag(σᵢ²t − c)` above its block diagonal; `c = E[I]` centres.
   /// Reference: Carbonell et al. (2008), J. Comput. Appl. Math. 213, DOI 10.1016/j.cam.2007.01.007
@@ -163,6 +201,7 @@ impl RegimeSwitchingModel {
 /// Reference: Fang & Oosterlee (2008), SIAM J. Sci. Comput. 31(2), 826–848, DOI 10.1137/080718061
 /// Reference: Kirkby, PROJ, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CosPricer {
   /// Cosine terms, as [`CosEngine`]'s: `None`, the default, follows the chf's decay.
   pub n: Option<usize>,
@@ -177,6 +216,19 @@ impl Default for CosPricer {
 }
 
 impl CosPricer {
+  /// `None` uses adaptive term selection. Panics on fewer than two fixed terms or a nonpositive
+  /// or non-finite half-width.
+  pub fn new(n: Option<usize>, l: f64) -> Self {
+    let grid = match n {
+      Some(n) => CosEngine::new(n, l),
+      None => CosEngine::adaptive(l),
+    };
+    Self {
+      n: grid.n,
+      l: grid.l,
+    }
+  }
+
   /// Price a European call option under regime-switching diffusion.
   // The query, then the chain's generator, volatilities and starting state.
   #[allow(clippy::too_many_arguments)]

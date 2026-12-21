@@ -4,6 +4,7 @@ use num_complex::Complex64;
 use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
 
+use crate::error::check_positive;
 use crate::pricing::fourier::Cumulants;
 use crate::pricing::fourier::FourierModelExt;
 use crate::pricing::fourier::expm1_over_complex;
@@ -26,6 +27,7 @@ const POLE_BAND: f64 = 0.1;
 ///
 /// Reference: Carr et al. (2002), J. Bus. 75(2), Thm. 1 and eqs. (7)–(10), DOI 10.1086/338705
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmyFourier {
   /// Overall intensity scale of the Lévy density.
   pub c: f64,
@@ -47,6 +49,22 @@ enum Form {
 }
 
 impl CgmyFourier {
+  /// Panics unless all inputs are finite, C and G are positive, Y < 2 and M > 1
+  /// (M = 1 is also allowed for Y > 0).
+  pub fn new(c: f64, g: f64, m: f64, y: f64) -> Self {
+    check_positive("c", c);
+    check_positive("g", g);
+    assert!(
+      y.is_finite() && y < 2.0,
+      "y must satisfy `y.is_finite() && y < 2.0`, got y = {y:?}"
+    );
+    assert!(
+      m.is_finite() && (m > 1.0 || (m == 1.0 && y > 0.0)),
+      "m must satisfy `m.is_finite() && (m > 1.0 || (m == 1.0 && y > 0.0))`, got m = {m:?}, y = {y:?}"
+    );
+    Self { c, g, m, y }
+  }
+
   fn form(&self) -> Form {
     if self.y.abs() < POLE_BAND {
       Form::BesideZero

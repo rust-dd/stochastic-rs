@@ -161,16 +161,10 @@ impl PyHestonSlvPricer {
           "n_paths and steps_per_year must be positive",
         ));
       }
-      let params = HestonSlvParams {
-        heston: HestonParams {
-          v0,
-          kappa,
-          theta,
-          sigma,
-          rho,
-        },
+      let params = HestonSlvParams::new(
+        HestonParams::from_array([v0, kappa, theta, sigma, rho]),
         eta,
-      };
+      );
       let inner = match (r, q) {
         (Some(r), Some(q)) => HestonSlvPricer::new(params, leverage.inner, r, q),
         (None, None) => HestonSlvPricer::unanchored(params, leverage.inner),
@@ -333,7 +327,7 @@ impl PyHestonSlvCalibrator {
   fn start(&self) -> Option<HestonSlvFit> {
     let c = &self.inner;
     self.heston_start.map(|heston| HestonSlvFit {
-      params: HestonSlvParams { heston, eta: c.eta },
+      params: HestonSlvParams::new(heston, c.eta),
       leverage: LeverageSurface::new(
         Array1::from_elem(1, c.s()),
         Array1::from_elem(1, 1.0),
@@ -374,14 +368,9 @@ impl PyHestonSlvCalibrator {
     inner_iterations: usize,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let heston_params =
-        |(v0, kappa, theta, sigma, rho): (f64, f64, f64, f64, f64)| HestonParams {
-          v0,
-          kappa,
-          theta,
-          sigma,
-          rho,
-        };
+      let heston_params = |(v0, kappa, theta, sigma, rho): (f64, f64, f64, f64, f64)| {
+        HestonParams::from_array([v0, kappa, theta, sigma, rho])
+      };
       let calls = calls.as_array().to_owned();
       let particle = ParticleMethod::default()
         .with_particles(n_particles)

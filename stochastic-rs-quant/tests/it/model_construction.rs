@@ -1,0 +1,217 @@
+use ndarray::array;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_quant::OptionType;
+use stochastic_rs_quant::pricing::BatesFourier;
+use stochastic_rs_quant::pricing::CgmysvModel;
+use stochastic_rs_quant::pricing::CgmysvParams;
+use stochastic_rs_quant::pricing::CgmysvPricer;
+use stochastic_rs_quant::pricing::HestonParams;
+use stochastic_rs_quant::pricing::HkdeFourier;
+use stochastic_rs_quant::pricing::HkdeParams;
+use stochastic_rs_quant::pricing::SvjParams;
+use stochastic_rs_quant::pricing::malliavin_thalmaier::AssetParams;
+use stochastic_rs_quant::pricing::malliavin_thalmaier::MultiHestonParams;
+
+#[test]
+fn the_hybrid_models_share_the_diffusion_and_keep_their_own_jump_laws() {
+  let heston = HestonParams::new(0.03, 1.4, 0.05, 0.6, -0.75);
+  let kou = HkdeFourier::new(HkdeParams::new(heston, 0.7, 0.35, 3.2, 4.1)).params();
+  let bates = BatesFourier::new(SvjParams::new(heston, 0.4, -0.15, 0.25)).params();
+  let diffusion = (
+    heston.v0,
+    heston.kappa,
+    heston.theta,
+    heston.sigma,
+    heston.rho,
+  );
+  assert_eq!(
+    (kou.v0, kou.kappa, kou.theta, kou.sigma, kou.rho),
+    diffusion
+  );
+  assert_eq!(
+    (bates.v0, bates.kappa, bates.theta, bates.sigma, bates.rho),
+    diffusion
+  );
+  assert_eq!(
+    (kou.lambda, kou.p_up, kou.eta1, kou.eta2),
+    (0.7, 0.35, 3.2, 4.1)
+  );
+  assert_eq!(
+    (bates.lambda, bates.mu_j, bates.sigma_j),
+    (0.4, -0.15, 0.25)
+  );
+}
+
+#[test]
+fn the_cgmysv_coupling_is_not_a_correlation_and_expiry_uses_no_draws() {
+  let params = CgmysvParams::new(0.8, 3.0, 4.0, 1.5, 0.04, 0.3, -2.0, 0.05);
+  let model = CgmysvModel::new(params.clone());
+  assert_eq!(
+    (model.params.lambda_plus, model.params.lambda_minus),
+    (3.0, 4.0)
+  );
+  assert_eq!(
+    (model.params.kappa, model.params.eta, model.params.zeta),
+    (1.5, 0.04, 0.3)
+  );
+  assert_eq!(
+    (model.params.alpha, model.params.rho, model.params.v0),
+    (0.8, -2.0, 0.05)
+  );
+  let pricer =
+    CgmysvPricer::new(params, 101.0, 0.03, 0.02, 16, 8, 4).with_seed(Deterministic::new(73));
+  assert_eq!((pricer.n_paths, pricer.n_steps, pricer.n_jumps), (16, 8, 4));
+  assert_eq!((pricer.s, pricer.r, pricer.q), (101.0, 0.03, 0.02));
+  assert_eq!(
+    pricer.price_european(100.0, 0.0, OptionType::Call).mean,
+    1.0
+  );
+  assert!(
+    pricer
+      .price_european(0.0, 1.0, OptionType::Call)
+      .mean
+      .is_nan()
+  );
+  assert_eq!(pricer.seed.current(), 73);
+}
+
+#[test]
+fn a_mismatched_correlation_matrix_still_fails_at_validation() {
+  let asset = AssetParams::new(101.0_f32, 0.03, 1.4, 0.05, 0.6, -0.75);
+  let model = MultiHestonParams::new(vec![asset.clone()], array![[1.0, 0.0]], 0.02, 1.0, 64);
+  assert!(model.validate().is_err());
+  let model = MultiHestonParams::new(vec![asset], array![[1.0]], 0.02, 1.0, 64);
+  assert!(model.validate().is_ok());
+  assert_eq!((model.assets[0].s, model.assets[0].rho), (101.0_f32, -0.75));
+}
+
+#[test]
+fn the_fixed_heston_grid_uses_the_same_order_as_the_calibration_vector() {
+  const P: HestonParams = HestonParams::from_array([0.03, 1.4, 0.05, 0.6, -0.75]);
+  assert_eq!(P, HestonParams::new(0.03, 1.4, 0.05, 0.6, -0.75));
+  assert_eq!(P, HestonParams::from(array![0.03, 1.4, 0.05, 0.6, -0.75]));
+  let trial = HestonParams::from_array([0.04, 1.0, 0.04, 0.0, 0.1]);
+  assert_eq!(trial.sigma, 0.0);
+}
+
+#[test]
+fn the_frequency_and_cosine_grids_keep_their_own_resolution() {
+  use stochastic_rs_quant::pricing::CarrMadanPricer;
+  use stochastic_rs_quant::pricing::regime_switching::CosPricer;
+
+  let fft = CarrMadanPricer::new(1024, 0.7).with_eta(0.125);
+  assert_eq!((fft.n, fft.alpha, fft.eta), (1024, 0.7, 0.125));
+  let fixed = CosPricer::new(Some(256), 15.0);
+  assert_eq!((fixed.n, fixed.l), (Some(256), 15.0));
+  let adaptive = CosPricer::new(None, 11.0);
+  assert_eq!((adaptive.n, adaptive.l), (None, 11.0));
+}
+
+#[test]
+#[should_panic(expected = "q_matrix must satisfy")]
+fn a_regime_generator_needs_one_row_and_column_per_volatility() {
+  use stochastic_rs_quant::pricing::regime_switching::RegimeSwitchingModel;
+  let _ = RegimeSwitchingModel::new(array![[0.0]], array![0.2, 0.3], 0);
+}
+
+#[test]
+#[should_panic(expected = "eta1 must satisfy")]
+fn kou_requires_a_finite_exponential_moment() {
+  use stochastic_rs_quant::pricing::KouFourier;
+  let _ = KouFourier::new(0.2, 0.5, 0.3, 1.0, 7.0);
+}
+
+#[test]
+#[should_panic(expected = "y must satisfy")]
+fn the_cgmy_activity_cannot_reach_two() {
+  use stochastic_rs_quant::pricing::CgmyFourier;
+  let _ = CgmyFourier::new(1.0, 5.0, 10.0, 2.0);
+}
+
+#[test]
+fn the_levy_moment_boundaries_are_inclusive_when_the_moment_exists() {
+  use stochastic_rs_quant::pricing::CgmyFourier;
+  use stochastic_rs_quant::pricing::fourier::FourierModelExt;
+  use stochastic_rs_quant::pricing::fourier::NigFourier;
+
+  let cgmy = CgmyFourier::new(0.7, 4.0, 1.0, 1.0);
+  let nig = NigFourier::new(1.5, 0.5, 0.8);
+  assert!(cgmy.cumulants(1.0).c1.is_finite());
+  assert!(nig.cumulants(1.0).c1.is_finite());
+  let clock = CgmysvParams::new(0.8, 1.0, 4.0, 1.5, 0.04, 0.3, -2.0, 0.05);
+  assert!(clock.omega(1.0).is_nan());
+}
+
+#[test]
+fn the_generator_allows_roundoff_in_balanced_rows() {
+  use stochastic_rs_quant::pricing::regime_switching::RegimeSwitchingModel;
+  let q = array![[-0.3, 0.1, 0.2], [0.0, 0.0, 0.0], [1.0, 2.0, -3.0]];
+  let regimes = RegimeSwitchingModel::new(q.clone(), array![0.1, 0.0, 0.3], 2);
+  assert_eq!(regimes.q_matrix, q);
+  assert_eq!(regimes.initial_state, 2);
+}
+
+#[test]
+#[should_panic(expected = "row sum must satisfy")]
+fn an_unbalanced_generator_is_rejected() {
+  use stochastic_rs_quant::pricing::regime_switching::RegimeSwitchingModel;
+  let _ = RegimeSwitchingModel::new(array![[-0.3, 0.1], [1.0, -1.0]], array![0.2, 0.3], 0);
+}
+
+#[test]
+#[should_panic(expected = "n_steps must satisfy")]
+fn the_clock_needs_room_for_the_initial_step() {
+  let params = CgmysvParams::new(0.8, 3.0, 4.0, 1.5, 0.04, 0.3, -2.0, 0.05);
+  let _ = CgmysvPricer::new(params, 101.0, 0.03, 0.02, 16, usize::MAX, 4);
+}
+
+#[test]
+#[should_panic(expected = "sigma must satisfy")]
+fn invalid_diffusion_parameters_are_checked_before_jump_inputs() {
+  let heston = HestonParams::from_array([0.03, 1.4, 0.05, 0.0, -0.75]);
+  let _ = HkdeParams::new(heston, -0.2, 0.35, 3.2, 4.1);
+}
+
+#[test]
+#[should_panic(expected = "sigma_j must satisfy")]
+fn bates_rechecks_the_jump_volatility_after_an_edit() {
+  let heston = HestonParams::new(0.03, 1.4, 0.05, 0.6, -0.75);
+  let mut params = SvjParams::new(heston, 0.4, -0.15, 0.25);
+  params.sigma_j = -0.2;
+  let _ = BatesFourier::new(params);
+}
+
+#[test]
+fn custom_derivatives_are_inputs_independent_of_finite_differences() {
+  use stochastic_rs_quant::pricing::breeden_litzenberger::BreedenLitzenberger;
+  use stochastic_rs_quant::pricing::dupire::Dupire;
+  let strikes = vec![100.0];
+  let density = BreedenLitzenberger::new(strikes.clone(), vec![8.0], 0.0, 1.0, Some(vec![0.02]));
+  assert_eq!(
+    density.try_density_from_custom_derivatives().unwrap(),
+    vec![0.02]
+  );
+  assert!(density.density()[0].is_nan());
+
+  let mut surface = Dupire::new(
+    strikes,
+    vec![1.0],
+    array![[8.0]],
+    0.0,
+    0.0,
+    1e-10,
+    Some(array![[-0.5]]),
+    Some(array![[0.02]]),
+    Some(array![[4.0]]),
+  );
+  let vol = surface
+    .try_local_vol_surface_from_custom_derivatives()
+    .unwrap();
+  assert_eq!(vol, array![[0.2]]);
+  surface.dc_dt = Some(array![[4.0, 5.0]]);
+  assert!(
+    surface
+      .try_local_vol_surface_from_custom_derivatives()
+      .is_err()
+  );
+}

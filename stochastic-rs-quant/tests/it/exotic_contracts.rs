@@ -322,16 +322,7 @@ fn the_variance_swap_functions_take_the_query() {
     0.04000000000000001
   );
   assert_pinned!(
-    VarianceSwapPricer::fair_strike_heston(
-      &HestonParams {
-        v0: 0.04,
-        kappa: 1.5,
-        theta: 0.06,
-        sigma: 0.3,
-        rho: -0.7,
-      },
-      0.5
-    ),
+    VarianceSwapPricer::fair_strike_heston(&HestonParams::new(0.04, 1.5, 0.06, 0.3, -0.7), 0.5),
     0.04592977473976039
   );
   let strikes = [60.0, 70.0, 80.0, 90.0, 100.0, 110.0, 120.0, 130.0, 140.0];

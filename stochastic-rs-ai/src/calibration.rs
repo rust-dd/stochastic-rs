@@ -332,13 +332,7 @@ impl<M: SurrogateModel> LeastSquaresProblem for Problem<'_, M> {
 /// The Heston surrogate's input order `[v0, ρ, σ, θ, κ]` as quant's
 /// [`HestonParams`].
 pub fn heston_params_from_surrogate(v: &[f64]) -> HestonParams {
-  HestonParams {
-    v0: v[0],
-    kappa: v[4],
-    theta: v[3],
-    sigma: v[2],
-    rho: v[1],
-  }
+  HestonParams::from_array([v[0], v[4], v[3], v[2], v[1]])
 }
 
 /// Quant's [`HestonParams`] in the Heston surrogate's input order.

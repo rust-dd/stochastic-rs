@@ -8,13 +8,25 @@ use super::Cumulants;
 use super::FourierModelExt;
 use super::exp_remainder_over_square;
 use super::expm1_complex;
+use crate::error::check_finite;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 
 mod cgmy;
 
 pub use cgmy::CgmyFourier;
 
+/// The first `(name, value, predicate, holds)` that fails, worded as a constructor panic.
+fn first_violation(checks: &[(&str, f64, &str, bool)]) -> Option<String> {
+  let (name, value, predicate, _) = checks.iter().find(|check| !check.3)?;
+  Some(format!(
+    "{name} must satisfy `{predicate}`, got {name} = {value:?}"
+  ))
+}
+
 /// Variance Gamma model for Fourier pricing.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VarianceGammaFourier {
   /// Volatility in units per square root of time.
   pub sigma: f64,
@@ -25,6 +37,20 @@ pub struct VarianceGammaFourier {
 }
 
 impl VarianceGammaFourier {
+  /// Panics unless the inputs are finite, σ ≥ 0, ν > 0 and the exponential moment exists,
+  /// i.e. 1 − θν − σ²ν/2 > 0.
+  pub fn new(sigma: f64, theta: f64, nu: f64) -> Self {
+    check_nonnegative("sigma", sigma);
+    check_finite("theta", theta);
+    check_positive("nu", nu);
+    let margin = 1.0 - theta * nu - 0.5 * sigma.powi(2) * nu;
+    assert!(
+      margin > 0.0,
+      "margin must satisfy `1.0 - theta * nu - 0.5 * sigma.powi(2) * nu > 0.0`, got margin = {margin:?}"
+    );
+    Self { sigma, theta, nu }
+  }
+
   /// Martingale drift `ω = ln(1 − θν − σ²ν/2)/ν`, which sets `E[e^{X_t}] = 1`.
   fn compensator(&self) -> f64 {
     (1.0 / self.nu) * (1.0 - self.nu * self.theta - 0.5 * self.nu * self.sigma.powi(2)).ln()
@@ -58,6 +84,7 @@ impl FourierModelExt for VarianceGammaFourier {
 
 /// Merton jump-diffusion model for Fourier pricing.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MertonJdFourier {
   /// Volatility in units per square root of time.
   pub sigma: f64,
@@ -70,6 +97,45 @@ pub struct MertonJdFourier {
 }
 
 impl MertonJdFourier {
+  /// Panics on non-finite inputs, negative diffusion or jump volatility, or negative intensity.
+  pub fn new(sigma: f64, lambda: f64, mu_j: f64, sigma_j: f64) -> Self {
+    check_nonnegative("sigma", sigma);
+    let model = Self {
+      sigma,
+      lambda,
+      mu_j,
+      sigma_j,
+    };
+    if let Some(reason) = model.jump_violation() {
+      panic!("{reason}");
+    }
+    model
+  }
+
+  pub(super) fn jump_violation(&self) -> Option<String> {
+    let Self {
+      lambda,
+      mu_j,
+      sigma_j,
+      ..
+    } = *self;
+    first_violation(&[
+      (
+        "lambda",
+        lambda,
+        "lambda.is_finite() && lambda >= 0.0",
+        lambda.is_finite() && lambda >= 0.0,
+      ),
+      ("mu_j", mu_j, "mu_j.is_finite()", mu_j.is_finite()),
+      (
+        "sigma_j",
+        sigma_j,
+        "sigma_j.is_finite() && sigma_j >= 0.0",
+        sigma_j.is_finite() && sigma_j >= 0.0,
+      ),
+    ])
+  }
+
   fn exp_remainder(z: Complex64) -> Complex64 {
     z * z * exp_remainder_over_square(z)
   }
@@ -128,6 +194,7 @@ impl FourierModelExt for MertonJdFourier {
 
 /// Kou double-exponential jump-diffusion model for Fourier pricing.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KouFourier {
   /// Volatility in units per square root of time.
   pub sigma: f64,
@@ -142,6 +209,59 @@ pub struct KouFourier {
 }
 
 impl KouFourier {
+  /// Panics unless all inputs are finite, σ and λ are nonnegative, the up probability is in
+  /// `[0, 1]` and the jump rates satisfy η₁ > 1 and η₂ > 0.
+  pub fn new(sigma: f64, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> Self {
+    check_nonnegative("sigma", sigma);
+    let model = Self {
+      sigma,
+      lambda,
+      p_up,
+      eta1,
+      eta2,
+    };
+    if let Some(reason) = model.jump_violation() {
+      panic!("{reason}");
+    }
+    model
+  }
+
+  pub(super) fn jump_violation(&self) -> Option<String> {
+    let Self {
+      lambda,
+      p_up,
+      eta1,
+      eta2,
+      ..
+    } = *self;
+    first_violation(&[
+      (
+        "lambda",
+        lambda,
+        "lambda.is_finite() && lambda >= 0.0",
+        lambda.is_finite() && lambda >= 0.0,
+      ),
+      (
+        "p_up",
+        p_up,
+        "(0.0..=1.0).contains(&p_up)",
+        (0.0..=1.0).contains(&p_up),
+      ),
+      (
+        "eta1",
+        eta1,
+        "eta1.is_finite() && eta1 > 1.0",
+        eta1.is_finite() && eta1 > 1.0,
+      ),
+      (
+        "eta2",
+        eta2,
+        "eta2.is_finite() && eta2 > 0.0",
+        eta2.is_finite() && eta2 > 0.0,
+      ),
+    ])
+  }
+
   /// Martingale drift `ω = −σ²/2 − λ(pη₁/(η₁ − 1) + (1 − p)η₂/(η₂ + 1) − 1)`.
   pub(super) fn compensator(&self) -> f64 {
     let p = self.p_up;
@@ -198,6 +318,7 @@ impl FourierModelExt for KouFourier {
 /// Reference: Barndorff-Nielsen (1997), Scand. J. Stat. 24, 1–13
 /// Reference: Schoutens (2003), Lévy Processes in Finance, §5.3
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NigFourier {
   /// Tail heaviness ($\alpha > 0$).
   pub alpha: f64,
@@ -208,6 +329,19 @@ pub struct NigFourier {
 }
 
 impl NigFourier {
+  /// Panics unless all inputs are finite, δ > 0, α > |β| and α ≥ |β + 1|. The last condition
+  /// admits the boundary where the exponential moment is still finite.
+  pub fn new(alpha: f64, beta: f64, delta: f64) -> Self {
+    check_positive("alpha", alpha);
+    check_finite("beta", beta);
+    assert!(
+      alpha > beta.abs() && alpha >= (beta + 1.0).abs(),
+      "alpha must satisfy `alpha > beta.abs() && alpha >= (beta + 1.0).abs()`, got alpha = {alpha:?}, beta = {beta:?}"
+    );
+    check_positive("delta", delta);
+    Self { alpha, beta, delta }
+  }
+
   /// Martingale drift `ω = −δ(√(α² − β²) − √(α² − (β + 1)²))`, which sets `E[e^{X_t}] = 1`.
   fn compensator(&self) -> f64 {
     let a2 = self.alpha * self.alpha;

@@ -28,6 +28,7 @@ use crate::traits::ModelPricer;
 
 /// Black–Scholes prices of Rubinstein's (1991) simple and complex choosers and forward start.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ChooserPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,

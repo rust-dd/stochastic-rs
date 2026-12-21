@@ -23,6 +23,7 @@ use crate::traits::VanillaEuropeanCall;
 /// assert!(atm > otm);
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct HestonStochCorrPricer {
   // Variance process  dv = κ_v(θ_v − v)dt + σ_v√v dW^v
   /// Initial variance.

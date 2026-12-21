@@ -2,6 +2,7 @@
 
 /// Hagan, Kumar, Lesniewski & Woodward (2002), "Managing Smile Risk", Wilmott Magazine, 84–108.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SabrParams {
   /// Initial volatility level.
   pub alpha: f64,

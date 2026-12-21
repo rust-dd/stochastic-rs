@@ -81,7 +81,7 @@ pub struct GbmMalliavinPricerIsSetThroughNew;
 /// use stochastic_rs_quant::pricing::heston::HestonParams;
 /// use stochastic_rs_quant::pricing::malliavin_greeks::HestonMalliavinGreeks;
 ///
-/// let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.7 };
+/// let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7);
 /// let mut greeks = HestonMalliavinGreeks::new(params, 100.0, 100.0, 0.05, 1.0, 2_000, 32);
 /// greeks.params.sigma = 0.0;
 /// greeks.n_paths = 0;
@@ -95,10 +95,10 @@ pub struct HestonMalliavinGreeksIsSetThroughNew;
 /// use stochastic_rs_quant::pricing::malliavin_thalmaier::MtGreeks;
 /// use stochastic_rs_quant::pricing::malliavin_thalmaier::MultiHestonParams;
 ///
-/// let asset = AssetParams { s: 100.0, v0: 0.04, kappa: 1.0, theta: 0.04, xi: 0.0, rho: 0.0 };
+/// let asset = AssetParams::new(100.0, 0.04, 1.0, 0.04, 0.0, 0.0);
 /// let cross_corr = Array2::<f64>::eye(1);
 /// let assets = vec![asset];
-/// let params = MultiHestonParams { assets, cross_corr, r: 0.0, tau: 1.0, n_steps: 9 };
+/// let params = MultiHestonParams::new(assets, cross_corr, 0.0, 1.0, 9);
 /// let mut engine = MtGreeks::new(params, 0.01, 16);
 /// engine.params.tau = -1.0;
 /// engine.h = 0.0;

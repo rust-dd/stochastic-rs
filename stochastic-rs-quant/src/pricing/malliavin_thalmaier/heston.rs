@@ -20,6 +20,7 @@ mod weights;
 
 /// Parameters for a single asset in a multi-asset Heston model.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AssetParams<T: FloatExt> {
   /// Initial spot price of the underlying.
   pub s: T,
@@ -35,6 +36,20 @@ pub struct AssetParams<T: FloatExt> {
   pub rho: T,
 }
 
+impl<T: FloatExt> AssetParams<T> {
+  /// The joint model checks this marginal together with its cross-asset correlations.
+  pub fn new(s: T, v0: T, kappa: T, theta: T, xi: T, rho: T) -> Self {
+    Self {
+      s,
+      v0,
+      kappa,
+      theta,
+      xi,
+      rho,
+    }
+  }
+}
+
 /// Multi-asset Heston model.
 ///
 /// ```text
@@ -44,6 +59,7 @@ pub struct AssetParams<T: FloatExt> {
 ///
 /// Cross-asset correlation: `Cor(Wᵢˢ, Wⱼˢ) = cross_corr[[i,j]]`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MultiHestonParams<T: FloatExt> {
   /// Marginal model inputs in the order used by the correlation matrix.
   pub assets: Vec<AssetParams<T>>,
@@ -72,6 +88,24 @@ pub struct MultiHestonPaths<T: FloatExt> {
 }
 
 impl<T: FloatExt> MultiHestonParams<T> {
+  /// Use the same asset order on both correlation axes. [`Self::validate`] or [`Self::try_sample`]
+  /// returns an error for inconsistent inputs.
+  pub fn new(
+    assets: Vec<AssetParams<T>>,
+    cross_corr: Array2<T>,
+    r: T,
+    tau: T,
+    n_steps: usize,
+  ) -> Self {
+    Self {
+      assets,
+      cross_corr,
+      r,
+      tau,
+      n_steps,
+    }
+  }
+
   /// Number of assets represented by each path.
   pub fn n_assets(&self) -> usize {
     self.assets.len()

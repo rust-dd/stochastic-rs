@@ -49,6 +49,7 @@ pub struct SnellEnvelopeResult {
 /// assert!(american > 0.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SnellEnvelopePricer {
   /// Volatility $\sigma$.
   pub sigma: f64,

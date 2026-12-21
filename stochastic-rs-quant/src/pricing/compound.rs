@@ -56,6 +56,7 @@ impl CompoundType {
 
 /// Geske (1979) compound option: an option on an option, both on the spot.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CompoundPricer {
   /// Annualised Black–Scholes volatility.
   pub sigma: f64,

@@ -11,17 +11,10 @@ use super::factor_cd;
 use super::heston_cumulants;
 use crate::pricing::heston::HestonParams;
 
-/// The first `(name, value, predicate, holds)` that fails, worded as a constructor panic.
-fn first_violation(checks: &[(&str, f64, &str, bool)]) -> Option<String> {
-  let (name, value, predicate, _) = checks.iter().find(|check| !check.3)?;
-  Some(format!(
-    "{name} must satisfy `{predicate}`, got {name} = {value:?}"
-  ))
-}
-
 /// Hkde model parameters — Heston stochastic volatility augmented by a
 /// Kou double-exponential jump component.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HkdeParams {
   /// Initial variance $v_0$.
   pub v0: f64,
@@ -44,9 +37,18 @@ pub struct HkdeParams {
 }
 
 impl HkdeParams {
-  /// The first of [`HkdeFourier::new`]'s checks these values fail, in its panic's words.
-  pub(crate) fn violation(&self) -> Option<String> {
-    let Self {
+  /// Panics on invalid Heston parameters or non-finite or out-of-domain
+  /// Kou jump inputs (`λ ≥ 0, p ∈ [0, 1], η₁ > 1, η₂ > 0`).
+  #[track_caller]
+  pub fn new(heston: HestonParams, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> Self {
+    let HestonParams {
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+    } = heston;
+    Self {
       v0,
       kappa,
       theta,
@@ -56,59 +58,39 @@ impl HkdeParams {
       p_up,
       eta1,
       eta2,
-    } = *self;
-    first_violation(&[
-      (
-        "v0",
-        v0,
-        "v0.is_finite() && v0 >= 0.0",
-        v0.is_finite() && v0 >= 0.0,
-      ),
-      ("kappa", kappa, "kappa.is_finite()", kappa.is_finite()),
-      (
-        "theta",
-        theta,
-        "theta.is_finite() && theta >= 0.0",
-        theta.is_finite() && theta >= 0.0,
-      ),
-      ("kappa", kappa, "kappa * theta >= 0.0", kappa * theta >= 0.0),
-      (
-        "sigma",
-        sigma,
-        "sigma.is_finite() && sigma > 0.0",
-        sigma.is_finite() && sigma > 0.0,
-      ),
-      (
-        "rho",
-        rho,
-        "(-1.0..=1.0).contains(&rho)",
-        (-1.0..=1.0).contains(&rho),
-      ),
-      (
-        "lambda",
-        lambda,
-        "lambda.is_finite() && lambda >= 0.0",
-        lambda.is_finite() && lambda >= 0.0,
-      ),
-      (
-        "p_up",
-        p_up,
-        "(0.0..=1.0).contains(&p_up)",
-        (0.0..=1.0).contains(&p_up),
-      ),
-      (
-        "eta1",
-        eta1,
-        "eta1.is_finite() && eta1 > 1.0",
-        eta1.is_finite() && eta1 > 1.0,
-      ),
-      (
-        "eta2",
-        eta2,
-        "eta2.is_finite() && eta2 > 0.0",
-        eta2.is_finite() && eta2 > 0.0,
-      ),
-    ])
+    }
+    .checked()
+  }
+
+  fn heston(&self) -> HestonParams {
+    HestonParams::from_array([self.v0, self.kappa, self.theta, self.sigma, self.rho])
+  }
+
+  /// The jumps as a Kou model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.
+  fn jumps(&self) -> KouFourier {
+    KouFourier {
+      sigma: 0.0,
+      lambda: self.lambda,
+      p_up: self.p_up,
+      eta1: self.eta1,
+      eta2: self.eta2,
+    }
+  }
+
+  #[track_caller]
+  fn checked(self) -> Self {
+    if let Some(reason) = self.violation() {
+      panic!("{reason}");
+    }
+    self
+  }
+
+  /// The first of [`HkdeFourier::new`]'s checks these values fail, in its panic's words.
+  pub(crate) fn violation(&self) -> Option<String> {
+    self
+      .heston()
+      .violation()
+      .or_else(|| self.jumps().jump_violation())
   }
 }
 
@@ -131,11 +113,11 @@ pub struct HkdeFourier {
 impl HkdeFourier {
   /// Panics unless every value is finite, `v0, θ, λ ≥ 0`, `σ > 0`, `ρ ∈ [−1, 1]`, `p ∈ [0, 1]`,
   /// `η1 > 1` and `η2 > 0`.
+  #[track_caller]
   pub fn new(params: HkdeParams) -> Self {
-    if let Some(reason) = params.violation() {
-      panic!("{reason}");
+    Self {
+      params: params.checked(),
     }
-    Self { params }
   }
 
   /// For the fit, whose trial point may sit outside the domain and must price NaN, not panic.
@@ -147,53 +129,25 @@ impl HkdeFourier {
   pub fn params(&self) -> HkdeParams {
     self.params
   }
-
-  fn heston(&self) -> HestonParams {
-    let HkdeParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-      ..
-    } = self.params;
-    HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    }
-  }
-
-  /// The jumps as a Kou model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.
-  fn jumps(&self) -> KouFourier {
-    KouFourier {
-      sigma: 0.0,
-      lambda: self.params.lambda,
-      p_up: self.params.p_up,
-      eta1: self.params.eta1,
-      eta2: self.params.eta2,
-    }
-  }
 }
 
 impl FourierModelExt for HkdeFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let (c_heston, d_heston) = factor_cd(&self.heston(), t, xi);
-    let jumps = self.jumps();
+    let (c_heston, d_heston) = factor_cd(&self.params.heston(), t, xi);
+    let jumps = self.params.jumps();
     let drift = Complex64::i() * xi * jumps.compensator() * t;
     (c_heston + d_heston * self.params.v0 + drift + jumps.jump_exponent(xi) * t).exp()
   }
 
   /// The Heston factor and the compensated jumps are independent, so their cumulants add.
   fn cumulants(&self, t: f64) -> Cumulants {
-    heston_cumulants(&self.heston(), t).plus(self.jumps().cumulants(t))
+    heston_cumulants(&self.params.heston(), t).plus(self.params.jumps().cumulants(t))
   }
 }
 
 /// SVJ / Bates model parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SvjParams {
   /// Initial variance $v_0$.
   pub v0: f64,
@@ -214,9 +168,18 @@ pub struct SvjParams {
 }
 
 impl SvjParams {
-  /// The first of [`BatesFourier::new`]'s checks these values fail, in its panic's words.
-  pub(crate) fn violation(&self) -> Option<String> {
-    let Self {
+  /// Panics on invalid Heston parameters, non-finite lognormal jump inputs or negative
+  /// jump intensity or volatility.
+  #[track_caller]
+  pub fn new(heston: HestonParams, lambda: f64, mu_j: f64, sigma_j: f64) -> Self {
+    let HestonParams {
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+    } = heston;
+    Self {
       v0,
       kappa,
       theta,
@@ -225,48 +188,24 @@ impl SvjParams {
       lambda,
       mu_j,
       sigma_j,
-    } = *self;
-    first_violation(&[
-      (
-        "v0",
-        v0,
-        "v0.is_finite() && v0 >= 0.0",
-        v0.is_finite() && v0 >= 0.0,
-      ),
-      ("kappa", kappa, "kappa.is_finite()", kappa.is_finite()),
-      (
-        "theta",
-        theta,
-        "theta.is_finite() && theta >= 0.0",
-        theta.is_finite() && theta >= 0.0,
-      ),
-      ("kappa", kappa, "kappa * theta >= 0.0", kappa * theta >= 0.0),
-      (
-        "sigma",
-        sigma,
-        "sigma.is_finite() && sigma > 0.0",
-        sigma.is_finite() && sigma > 0.0,
-      ),
-      (
-        "rho",
-        rho,
-        "(-1.0..=1.0).contains(&rho)",
-        (-1.0..=1.0).contains(&rho),
-      ),
-      (
-        "lambda",
-        lambda,
-        "lambda.is_finite() && lambda >= 0.0",
-        lambda.is_finite() && lambda >= 0.0,
-      ),
-      ("mu_j", mu_j, "mu_j.is_finite()", mu_j.is_finite()),
-      (
-        "sigma_j",
-        sigma_j,
-        "sigma_j.is_finite() && sigma_j >= 0.0",
-        sigma_j.is_finite() && sigma_j >= 0.0,
-      ),
-    ])
+    }
+    .checked()
+  }
+
+  #[track_caller]
+  fn checked(self) -> Self {
+    if let Some(reason) = self.violation() {
+      panic!("{reason}");
+    }
+    self
+  }
+
+  /// The first of [`BatesFourier::new`]'s checks these values fail, in its panic's words.
+  pub(crate) fn violation(&self) -> Option<String> {
+    self
+      .heston()
+      .violation()
+      .or_else(|| self.jumps().jump_violation())
   }
 }
 
@@ -287,11 +226,11 @@ pub struct BatesFourier {
 
 impl BatesFourier {
   /// Panics unless every value is finite, `v0, θ, λ, σ_J ≥ 0`, `σ > 0` and `ρ ∈ [−1, 1]`.
+  #[track_caller]
   pub fn new(params: SvjParams) -> Self {
-    if let Some(reason) = params.violation() {
-      panic!("{reason}");
+    Self {
+      params: params.checked(),
     }
-    Self { params }
   }
 
   /// Parameters held by this model or returned by the fit.
@@ -308,21 +247,7 @@ impl SvjParams {
   }
 
   fn heston(&self) -> HestonParams {
-    let SvjParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-      ..
-    } = *self;
-    HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    }
+    HestonParams::from_array([self.v0, self.kappa, self.theta, self.sigma, self.rho])
   }
 
   /// The jumps as a Merton model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.

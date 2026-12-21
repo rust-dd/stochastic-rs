@@ -91,6 +91,7 @@ fn assert_basket_query(
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GeometricBasketPricer {
   /// Basket weights `wᵢ`, a term of the contract; summing to one by convention, not enforced.
   pub weights: Array1<f64>,
@@ -222,6 +223,7 @@ impl GeometricBasketPricer {
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ArithmeticBasketLevyPricer {
   /// Weights (need not sum to one) — a term of the contract, not a market
   /// quote.

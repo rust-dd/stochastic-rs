@@ -39,13 +39,7 @@ fn barrier(barrier_type: BarrierType, option_type: OptionType, barrier: f64) -> 
 }
 
 fn heston(v0: f64, kappa: f64, theta: f64, sigma: f64) -> HestonParams {
-  HestonParams {
-    v0,
-    kappa,
-    theta,
-    sigma,
-    rho: -0.7,
-  }
+  HestonParams::from_array([v0, kappa, theta, sigma, -0.7])
 }
 
 fn lookback(

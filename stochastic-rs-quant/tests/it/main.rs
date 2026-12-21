@@ -23,6 +23,7 @@ mod heston_share_measure;
 mod market_models;
 mod maturity_and_views;
 mod mc_seeds;
+mod model_construction;
 mod parameter_sets;
 mod parametric_curve_fits;
 mod past_flows;

@@ -156,12 +156,7 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
   assert_send_sync::<SabrCalibrator>();
   assert_send_sync::<SabrCapletCalibrator>();
   assert_send_sync::<SabrSmileCalibrator>();
-  let truth = SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  };
+  let truth = SabrParams::new(0.2, 1.0, -0.3, 0.6);
   let strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
   let quotes: Vec<OptionQuote> = strikes
     .iter()
@@ -182,25 +177,12 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
       .unwrap_err(),
     QuantError::InvalidQuote { index: 2, .. }
   ));
-  let caplet_truth = SabrParams {
-    alpha: 0.03,
-    beta: 0.5,
-    rho: -0.2,
-    nu: 0.4,
-  };
+  let caplet_truth = SabrParams::new(0.03, 0.5, -0.2, 0.4);
   let vols: Vec<f64> = strikes
     .iter()
     .map(|&k| hagan_implied_vol(k / 1000.0, 0.1, 2.0, &caplet_truth))
     .collect();
-  let start = SabrCapletParams::new(
-    SabrParams {
-      alpha: 0.02,
-      beta: 0.5,
-      rho: 0.0,
-      nu: 0.3,
-    },
-    0.0,
-  );
+  let start = SabrCapletParams::new(SabrParams::new(0.02, 0.5, 0.0, 0.3), 0.0);
   let caplet = SabrCapletCalibrator::new(
     0.1,
     2.0,
@@ -280,13 +262,7 @@ fn heston_quotes(truth: HestonParams, s: f64, r: f64, q: f64) -> Vec<OptionQuote
 
 #[test]
 fn heston_recovers_its_parameters_on_the_unified_shape() {
-  let truth = HestonParams {
-    v0: 0.05,
-    kappa: 1.8,
-    theta: 0.06,
-    sigma: 0.5,
-    rho: -0.6,
-  };
+  let truth = HestonParams::new(0.05, 1.8, 0.06, 0.5, -0.6);
   let calibrator = HestonCalibrator::new(100.0, 0.02, 0.0, heston_quotes(truth, 100.0, 0.02, 0.0))
     .with_options(CalibrationOptions::default().with_record_history(true));
   let fit = calibrator.calibrate(None).unwrap();
@@ -308,13 +284,7 @@ fn calibrators_are_send_sync_and_a_shared_calibrator_replays() {
   fn assert_send_sync<T: Send + Sync>() {}
   assert_send_sync::<BsmCalibrator>();
   assert_send_sync::<HestonCalibrator>();
-  let truth = HestonParams {
-    v0: 0.05,
-    kappa: 1.8,
-    theta: 0.06,
-    sigma: 0.5,
-    rho: -0.6,
-  };
+  let truth = HestonParams::new(0.05, 1.8, 0.06, 0.5, -0.6);
   let calibrator = HestonCalibrator::new(100.0, 0.02, 0.0, heston_quotes(truth, 100.0, 0.02, 0.0));
   let (a, b) = std::thread::scope(|s| {
     let a = s.spawn(|| calibrator.calibrate(None).unwrap().params);
@@ -326,13 +296,7 @@ fn calibrators_are_send_sync_and_a_shared_calibrator_replays() {
 
 #[test]
 fn a_bad_quote_is_an_error_and_a_bad_spot_a_panic() {
-  let truth = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  };
+  let truth = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
   let mut quotes = heston_quotes(truth, 100.0, 0.02, 0.0);
   quotes[4].price = f64::NAN;
   let err = HestonCalibrator::new(100.0, 0.02, 0.0, quotes)
@@ -363,25 +327,10 @@ fn the_jump_and_two_factor_calibrators_share_the_shape() {
   assert_send_sync::<DoubleHestonCalibrator>();
   assert_send_sync::<HkdeCalibrator>();
   assert_send_sync::<stochastic_rs_quant::calibration::RoughHestonCalibrator>();
-  let truth = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  };
+  let truth = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
   let quotes = heston_quotes(truth, 100.0, 0.02, 0.0);
   let svj = SvjCalibrator::new(100.0, 0.02, 0.0, quotes.clone())
-    .with_start(SvjParams {
-      v0: 0.04,
-      kappa: 1.5,
-      theta: 0.04,
-      sigma: 0.3,
-      rho: -0.7,
-      lambda: 0.1,
-      mu_j: -0.05,
-      sigma_j: 0.1,
-    })
+    .with_start(SvjParams::new(truth, 0.1, -0.05, 0.1))
     .with_options(CalibrationOptions::default().with_max_iterations(60))
     .calibrate(None)
     .unwrap();
@@ -415,12 +364,7 @@ fn the_levy_and_cgmysv_calibrators_take_quotes_and_params() {
   fn assert_send_sync<T: Send + Sync>() {}
   assert_send_sync::<LevyCalibrator>();
   assert_send_sync::<CgmysvCalibrator>();
-  let truth = MertonJdFourier {
-    sigma: 0.15,
-    lambda: 0.4,
-    mu_j: -0.1,
-    sigma_j: 0.2,
-  };
+  let truth = MertonJdFourier::new(0.15, 0.4, -0.1, 0.2);
   let quotes: Vec<OptionQuote> = [0.5, 1.0]
     .into_iter()
     .flat_map(|tau| (0..7).map(move |i| (85.0 + 5.0 * i as f64, tau)))
@@ -470,13 +414,7 @@ fn hscm_rbergomi_and_slv_share_the_shape() {
   assert_send_sync::<HscmCalibrator>();
   assert_send_sync::<RBergomiCalibrator>();
   assert_send_sync::<HestonSlvCalibrator>();
-  let heston = HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
+  let heston = HestonParams::new(0.04, 2.0, 0.05, 0.4, -0.6);
   let (s, r, q) = (100.0, 0.02, 0.0);
   let strikes = ndarray::Array1::linspace(70.0, 140.0, 36).to_vec();
   let maturities = vec![0.25, 0.5, 0.75, 1.0];

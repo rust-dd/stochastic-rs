@@ -136,13 +136,7 @@ impl From<HestonParams> for Array1<f64> {
 
 impl From<Array1<f64>> for HestonParams {
   fn from(params: Array1<f64>) -> Self {
-    HestonParams {
-      v0: params[0],
-      kappa: params[1],
-      theta: params[2],
-      sigma: params[3],
-      rho: params[4],
-    }
+    Self::from_array([params[0], params[1], params[2], params[3], params[4]])
   }
 }
 

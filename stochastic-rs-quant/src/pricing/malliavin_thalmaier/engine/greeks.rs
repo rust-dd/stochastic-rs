@@ -19,14 +19,12 @@ use crate::traits::FloatExt;
 ///     AssetParams, MtGreeks, MtPayoff, MultiHestonParams,
 /// };
 ///
-/// let first = AssetParams { s: 100.0, v0: 0.0625, kappa: 1.0, theta: 0.0625, xi: 0.0, rho: 0.0 };
-/// let second = AssetParams { s: 100.0, v0: 0.04, kappa: 1.0, theta: 0.04, xi: 0.0, rho: 0.0 };
+/// let first = AssetParams::new(100.0, 0.0625, 1.0, 0.0625, 0.0, 0.0);
+/// let second = AssetParams::new(100.0, 0.04, 1.0, 0.04, 0.0, 0.0);
 /// let mut cross_corr = Array2::<f64>::eye(2);
 /// cross_corr[[0, 1]] = 0.2;
 /// cross_corr[[1, 0]] = 0.2;
-/// let params = MultiHestonParams {
-///     assets: vec![first, second], cross_corr, r: 0.0, tau: 1.0, n_steps: 9,
-/// };
+/// let params = MultiHestonParams::new(vec![first, second], cross_corr, 0.0, 1.0, 9);
 ///
 /// let engine = MtGreeks::new(params, 0.01, 16).with_seed(Deterministic::new(42));
 /// let payoff = MtPayoff::DigitalPut2D { strikes: [100.0, 100.0] };

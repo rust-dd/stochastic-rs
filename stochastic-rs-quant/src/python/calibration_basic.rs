@@ -151,13 +151,7 @@ impl PyHestonCalibrator {
     use crate::pricing::heston::HestonParams;
     use crate::traits::CalibrationResult;
     use crate::traits::Calibrator;
-    let initial_guess = initial_guess.map(|[v0, kappa, theta, sigma, rho]| HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    });
+    let initial_guess = initial_guess.map(HestonParams::from_array);
     let res = self
       .inner
       .calibrate(initial_guess)
@@ -327,12 +321,7 @@ fn caplet_start(
     )));
   }
   Ok(crate::calibration::sabr_caplet::SabrCapletParams::new(
-    crate::pricing::sabr::SabrParams {
-      alpha,
-      beta,
-      rho: -0.2,
-      nu: 0.4,
-    },
+    crate::pricing::sabr::SabrParams::new(alpha, beta, -0.2, 0.4),
     0.0,
   ))
 }

@@ -73,36 +73,10 @@ fn check(
 fn the_cumulant_table() {
   let mut failures = Vec::new();
   let f = &mut failures;
-  check(
-    f,
-    "bsm",
-    &BsmFourier { sigma: 0.2 },
-    1.0,
-    -0.02,
-    0.04,
-    Some(0.0),
-  );
-  let h1 = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  };
-  let h2 = HestonParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
-  let h3 = HestonParams {
-    v0: 0.02,
-    kappa: 0.5,
-    theta: 0.09,
-    sigma: 1.0,
-    rho: -0.9,
-  };
+  check(f, "bsm", &BsmFourier::new(0.2), 1.0, -0.02, 0.04, Some(0.0));
+  let h1 = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
+  let h2 = HestonParams::new(0.04, 2.0, 0.05, 0.4, -0.6);
+  let h3 = HestonParams::new(0.02, 0.5, 0.09, 1.0, -0.9);
   let (c2, c4) = (0.042812050407517586, Some(0.0036778377954532243));
   check(f, "heston 1", &HestonFourier::new(h1), 1.0, -0.02, c2, c4);
   let (c1, c2, c4) = (
@@ -117,11 +91,7 @@ fn the_cumulant_table() {
     Some(32.69287447445167),
   );
   check(f, "heston 3", &HestonFourier::new(h3), 5.0, c1, c2, c4);
-  let vg = VarianceGammaFourier {
-    sigma: 0.2,
-    theta: -0.14,
-    nu: 0.2,
-  };
+  let vg = VarianceGammaFourier::new(0.2, -0.14, 0.2);
   check(
     f,
     "vg",
@@ -131,24 +101,14 @@ fn the_cumulant_table() {
     0.04392,
     Some(0.00135475968),
   );
-  let cgmy = CgmyFourier {
-    c: 1.0,
-    g: 5.0,
-    m: 10.0,
-    y: 0.5,
-  };
+  let cgmy = CgmyFourier::new(1.0, 5.0, 10.0, 0.5);
   let (c1, c2, c4) = (
     -0.05086520575698068,
     0.10729150203410986,
     Some(0.012940917745892644),
   );
   check(f, "cgmy", &cgmy, 1.0, c1, c2, c4);
-  let merton = MertonJdFourier {
-    sigma: 0.2,
-    lambda: 0.5,
-    mu_j: -0.1,
-    sigma_j: 0.15,
-  };
+  let merton = MertonJdFourier::new(0.2, 0.5, -0.1, 0.15);
   check(
     f,
     "merton",
@@ -158,13 +118,7 @@ fn the_cumulant_table() {
     0.1125,
     Some(0.00296875),
   );
-  let kou = KouFourier {
-    sigma: 0.2,
-    lambda: 0.8,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  };
+  let kou = KouFourier::new(0.2, 0.8, 0.4, 10.0, 5.0);
   check(
     f,
     "kou",
@@ -174,57 +128,39 @@ fn the_cumulant_table() {
     0.1272,
     Some(0.0288),
   );
-  let nig = NigFourier {
-    alpha: 15.0,
-    beta: -5.0,
-    delta: 0.5,
-  };
+  let nig = NigFourier::new(15.0, -5.0, 0.5);
   let (c1, c2, c4) = (
     -0.019428359761631972,
     0.039774756441743296,
     Some(0.0009695096882674929),
   );
   check(f, "nig", &nig, 1.0, c1, c2, c4);
-  let bates = BatesFourier::new(SvjParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.5,
-    lambda: 0.5,
-    mu_j: -0.1,
-    sigma_j: 0.15,
-  });
+  let bates = BatesFourier::new(SvjParams::new(
+    HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.5),
+    0.5,
+    -0.1,
+    0.15,
+  ));
   let (c1, c2, c4) = (
     -0.027537156779576175,
     0.058290711570025924,
     Some(0.004110197131229457),
   );
   check(f, "bates", &bates, 1.0, c1, c2, c4);
-  let hkde = HkdeFourier::new(HkdeParams {
-    v0: 0.04,
-    kappa: 2.0,
-    theta: 0.04,
-    sigma: 0.5,
-    rho: -0.5,
-    lambda: 0.8,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  });
+  let hkde = HkdeFourier::new(HkdeParams::new(
+    HestonParams::new(0.04, 2.0, 0.04, 0.5, -0.5),
+    0.8,
+    0.4,
+    10.0,
+    5.0,
+  ));
   let (c1, c2, c4) = (
     -0.03955555555555556,
     0.08787631094153805,
     Some(0.025378548950244037),
   );
   check(f, "hkde", &hkde, 1.0, c1, c2, c4);
-  let second = HestonParams {
-    v0: 0.03,
-    kappa: 2.0,
-    theta: 0.05,
-    sigma: 0.4,
-    rho: -0.6,
-  };
+  let second = HestonParams::new(0.03, 2.0, 0.05, 0.4, -0.6);
   let (c1, c2, c4) = (
     -0.04067667641618306,
     0.0870049599731861,
@@ -239,10 +175,12 @@ fn the_cumulant_table() {
     c2,
     c4,
   );
-  let regime = |initial_state| RegimeSwitchingModel {
-    q_matrix: ndarray::array![[-0.5, 0.5], [0.3, -0.3]],
-    vols: ndarray::array![0.2, 0.4],
-    initial_state,
+  let regime = |initial_state| {
+    RegimeSwitchingModel::new(
+      ndarray::array![[-0.5, 0.5], [0.3, -0.3]],
+      ndarray::array![0.2, 0.4],
+      initial_state,
+    )
   };
   check(
     f,
@@ -314,13 +252,7 @@ fn check_relative(
 }
 
 fn heston(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> HestonParams {
-  HestonParams {
-    v0,
-    kappa,
-    theta,
-    sigma,
-    rho,
-  }
+  HestonParams::new(v0, kappa, theta, sigma, rho)
 }
 
 /// mpmath's 60-digit cumulants at `κt` from 1e-6 to 1.05: the closed forms in `1/κ` cancel below
@@ -377,33 +309,25 @@ fn heston_cumulants_keep_their_digits_at_a_small_kappa() {
     let model = HestonFourier::new(heston(0.02, 0.5, 0.09, 1.0, -0.9));
     check_relative(f, "across the switch", &model, t, (c1, c2, c4), 1e-11);
   }
-  let bates = BatesFourier::new(SvjParams {
-    v0: 0.04,
-    kappa: 1e-3,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.5,
-    lambda: 0.5,
-    mu_j: -0.1,
-    sigma_j: 0.15,
-  });
+  let bates = BatesFourier::new(SvjParams::new(
+    HestonParams::new(0.04, 1e-3, 0.04, 0.3, -0.5),
+    0.5,
+    -0.1,
+    0.15,
+  ));
   let want = (
     -0.0027537156779576175,
     0.005655298977526049,
     0.0001539533041376621,
   );
   check_relative(f, "bates", &bates, 0.1, want, 1e-13);
-  let hkde = HkdeFourier::new(HkdeParams {
-    v0: 0.04,
-    kappa: 1e-3,
-    theta: 0.04,
-    sigma: 0.5,
-    rho: -0.5,
-    lambda: 0.8,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  });
+  let hkde = HkdeFourier::new(HkdeParams::new(
+    HestonParams::new(0.04, 1e-3, 0.04, 0.5, -0.5),
+    0.8,
+    0.4,
+    10.0,
+    5.0,
+  ));
   let want = (
     -0.003955555555555556,
     0.00853083160421125,
@@ -436,11 +360,11 @@ fn the_default_cos_put_holds_at_a_small_kappa() {
 }
 
 fn three_states(initial_state: usize) -> RegimeSwitchingModel {
-  RegimeSwitchingModel {
-    q_matrix: ndarray::array![[-1.0, 0.5, 0.5], [0.3, -0.6, 0.3], [0.4, 0.4, -0.8]],
-    vols: ndarray::array![0.1, 0.25, 0.5],
+  RegimeSwitchingModel::new(
+    ndarray::array![[-1.0, 0.5, 0.5], [0.3, -0.6, 0.3], [0.4, 0.4, -0.8]],
+    ndarray::array![0.1, 0.25, 0.5],
     initial_state,
-  }
+  )
 }
 
 /// mpmath's 60-digit derivatives of the regime log-chf, from a chain that barely switches to one
@@ -483,10 +407,12 @@ fn regime_switching_cumulants_match_mpmath() {
     3.32757706889181e-5,
   );
   check_relative(f, "from the high state", &three_states(2), 0.1, want, 1e-10);
-  let two = |down: f64, up: f64, vols: [f64; 2]| RegimeSwitchingModel {
-    q_matrix: ndarray::array![[-down, down], [up, -up]],
-    vols: ndarray::arr1(&vols),
-    initial_state: 0,
+  let two = |down: f64, up: f64, vols: [f64; 2]| {
+    RegimeSwitchingModel::new(
+      ndarray::array![[-down, down], [up, -up]],
+      ndarray::arr1(&vols),
+      0,
+    )
   };
   for (t, c1, c2, c4) in [
     (
@@ -524,11 +450,7 @@ fn regime_switching_cumulants_match_mpmath() {
     check_relative(f, "slow", &slow, t, (c1, c2, c4), 1e-10);
   }
   assert!(failures.is_empty(), "\n{}", failures.join("\n"));
-  let one = RegimeSwitchingModel {
-    q_matrix: ndarray::array![[0.0]],
-    vols: ndarray::array![0.2],
-    initial_state: 0,
-  };
+  let one = RegimeSwitchingModel::new(ndarray::array![[0.0]], ndarray::array![0.2], 0);
   assert_eq!(one.cumulants(1.0).c4, Some(0.0));
 }
 

@@ -16,12 +16,7 @@ fn a_tikhonov_anchor_pulls_the_sabr_fit() {
   // Synthetic smile from SABR (α = 0.2, β = 1, ρ = −0.3, ν = 0.6), one year, seven strikes.
   let (s, r, tau) = (100.0, 0.01, 1.0);
   let strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
-  let pricer = SabrPricer::new(SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  });
+  let pricer = SabrPricer::new(SabrParams::new(0.2, 1.0, -0.3, 0.6));
   let quotes: Vec<OptionQuote> = strikes
     .iter()
     .map(|&k| {

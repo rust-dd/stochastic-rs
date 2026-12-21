@@ -46,6 +46,7 @@ pub enum FiniteDifferenceMethod {
 /// assert!(american >= european);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FiniteDifferencePricer {
   /// Volatility
   pub sigma: f64,

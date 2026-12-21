@@ -70,13 +70,7 @@ fn heston_pricer(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let model = HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  });
+  let model = HestonPricer::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7));
   group.bench_function("call_grid_9x1y", |b| {
     b.iter(|| {
       STRIKES
@@ -112,13 +106,7 @@ fn fourier(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let heston = HestonFourier::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  });
+  let heston = HestonFourier::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7));
   group.bench_function("gil_pelaez_9", |b| {
     b.iter(|| {
       STRIKES
@@ -170,13 +158,7 @@ fn fourier(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let kou = KouFourier {
-    sigma: 0.2,
-    lambda: 0.8,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  };
+  let kou = KouFourier::new(0.2, 0.8, 0.4, 10.0, 5.0);
   group.bench_function("kou_gil_pelaez_9", |b| {
     b.iter(|| {
       STRIKES
@@ -267,12 +249,7 @@ fn bsm_and_sabr(c: &mut Criterion) {
   group
     .sample_size(50)
     .measurement_time(Duration::from_secs(4));
-  let params = SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  };
+  let params = SabrParams::new(0.2, 1.0, -0.3, 0.6);
   let sabr = SabrPricer::new(params);
   group.bench_function("hagan_vol_9", |b| {
     b.iter(|| {
@@ -470,24 +447,11 @@ fn bench_mc_exotics(c: &mut Criterion) {
 
 /// The two-asset set of Kohatsu-Higa & Yasuda (2008), RIMS Kokyuroku 1580, §7.
 fn mt_paper_params() -> MultiHestonParams<f64> {
-  let asset = |vol: f64| AssetParams {
-    s: 100.0,
-    v0: vol * vol,
-    kappa: 1.0,
-    theta: vol * vol,
-    xi: 0.0,
-    rho: 0.0,
-  };
+  let asset = |vol: f64| AssetParams::new(100.0, vol * vol, 1.0, vol * vol, 0.0, 0.0);
   let mut cross_corr = Array2::<f64>::eye(2);
   cross_corr[[0, 1]] = 0.2;
   cross_corr[[1, 0]] = 0.2;
-  MultiHestonParams {
-    assets: vec![asset(0.25), asset(0.20)],
-    cross_corr,
-    r: 0.0,
-    tau: 1.0,
-    n_steps: 9,
-  }
+  MultiHestonParams::new(vec![asset(0.25), asset(0.20)], cross_corr, 0.0, 1.0, 9)
 }
 
 fn bench_malliavin_thalmaier(c: &mut Criterion) {

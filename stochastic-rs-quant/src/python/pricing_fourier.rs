@@ -19,7 +19,7 @@ impl PyBsmFourier {
   #[new]
   fn new(sigma: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::BsmFourier { sigma },
+      inner: crate::pricing::fourier::BsmFourier::new(sigma),
     })
   }
 
@@ -38,13 +38,9 @@ impl PyHestonFourier {
   #[new]
   fn new(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::HestonFourier::new(HestonParams {
-        v0,
-        kappa,
-        theta,
-        sigma,
-        rho,
-      }),
+      inner: crate::pricing::fourier::HestonFourier::new(HestonParams::new(
+        v0, kappa, theta, sigma, rho,
+      )),
     })
   }
 
@@ -63,7 +59,7 @@ impl PyVarianceGammaFourier {
   #[new]
   fn new(sigma: f64, theta: f64, nu: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::VarianceGammaFourier { sigma, theta, nu },
+      inner: crate::pricing::fourier::VarianceGammaFourier::new(sigma, theta, nu),
     })
   }
 
@@ -82,7 +78,7 @@ impl PyCgmyFourier {
   #[new]
   fn new(c: f64, g: f64, m: f64, y: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::CgmyFourier { c, g, m, y },
+      inner: crate::pricing::fourier::CgmyFourier::new(c, g, m, y),
     })
   }
 
@@ -101,12 +97,7 @@ impl PyMertonJdFourier {
   #[new]
   fn new(sigma: f64, lambda: f64, mu_j: f64, sigma_j: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::MertonJdFourier {
-        sigma,
-        lambda,
-        mu_j,
-        sigma_j,
-      },
+      inner: crate::pricing::fourier::MertonJdFourier::new(sigma, lambda, mu_j, sigma_j),
     })
   }
 
@@ -125,13 +116,7 @@ impl PyKouFourier {
   #[new]
   fn new(sigma: f64, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::KouFourier {
-        sigma,
-        lambda,
-        p_up,
-        eta1,
-        eta2,
-      },
+      inner: crate::pricing::fourier::KouFourier::new(sigma, lambda, p_up, eta1, eta2),
     })
   }
 
@@ -159,16 +144,12 @@ impl PyBatesFourier {
     sigma_j: f64,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::BatesFourier::new(SvjParams {
-        v0,
-        kappa,
-        theta,
-        sigma: sigma_v,
-        rho,
+      inner: crate::pricing::fourier::BatesFourier::new(SvjParams::new(
+        HestonParams::new(v0, kappa, theta, sigma_v, rho),
         lambda,
         mu_j,
         sigma_j,
-      }),
+      )),
     })
   }
 
@@ -262,7 +243,7 @@ impl PyNigFourier {
         return Err(PyValueError::new_err("delta must be > 0"));
       }
       Ok(Self {
-        inner: crate::pricing::fourier::NigFourier { alpha, beta, delta },
+        inner: crate::pricing::fourier::NigFourier::new(alpha, beta, delta),
       })
     })?
   }
@@ -290,20 +271,8 @@ impl PyDoubleHestonFourier {
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
       inner: crate::pricing::fourier::DoubleHestonFourier::new(
-        HestonParams {
-          v0: v1_0,
-          kappa: kappa1,
-          theta: theta1,
-          sigma: sigma1,
-          rho: rho1,
-        },
-        HestonParams {
-          v0: v2_0,
-          kappa: kappa2,
-          theta: theta2,
-          sigma: sigma2,
-          rho: rho2,
-        },
+        HestonParams::new(v1_0, kappa1, theta1, sigma1, rho1),
+        HestonParams::new(v2_0, kappa2, theta2, sigma2, rho2),
       ),
     })
   }
@@ -333,17 +302,13 @@ impl PyHkdeFourier {
     eta2: f64,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::pricing::fourier::HkdeFourier::new(HkdeParams {
-        v0,
-        kappa,
-        theta,
-        sigma: sigma_v,
-        rho,
-        lambda: lam,
+      inner: crate::pricing::fourier::HkdeFourier::new(HkdeParams::new(
+        HestonParams::new(v0, kappa, theta, sigma_v, rho),
+        lam,
         p_up,
         eta1,
         eta2,
-      }),
+      )),
     })
   }
 

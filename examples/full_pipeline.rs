@@ -54,13 +54,7 @@ fn main() {
 
   let bs_engine = AnalyticBsEngine::new(spot.clone(), vol.clone(), rate.clone(), div.clone());
 
-  let heston_params = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.30,
-    rho: -0.7,
-  };
+  let heston_params = HestonParams::new(0.04, 1.5, 0.04, 0.30, -0.7);
   let heston_engine =
     AnalyticHestonEngine::new(spot.clone(), rate.clone(), div.clone(), heston_params);
 

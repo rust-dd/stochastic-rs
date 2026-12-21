@@ -13,13 +13,7 @@ use stochastic_rs::traits::ModelPricer;
 #[test]
 fn heston_calibrator_recovers_generating_parameters() {
   let (s, r) = (100.0, 0.02);
-  let truth = HestonPricer::new(HestonParams {
-    v0: 0.05,
-    kappa: 1.8,
-    theta: 0.06,
-    sigma: 0.5,
-    rho: -0.6,
-  });
+  let truth = HestonPricer::new(HestonParams::new(0.05, 1.8, 0.06, 0.5, -0.6));
   let quotes = [0.25, 0.5, 1.0]
     .into_iter()
     .flat_map(|tau| (0..9).map(move |i| (80.0 + 5.0 * i as f64, tau)))
