@@ -143,6 +143,81 @@ fn an_undefined_early_coupon_cannot_be_replaced_by_continuation() {
 }
 
 #[test]
+fn bermudan_coupon_dates_snapped_to_maturity_pay_the_full_fixed_leg() {
+  let dates = BermudanDates::new(
+    d(2024, 1, 15),
+    DayCountConvention::Actual365Fixed,
+    vec![d(2029, 1, 8)],
+    vec![d(2029, 1, 8), d(2029, 1, 15)],
+    vec![0.25, 0.75],
+  );
+  let split = BermudanSwaption::from_dates(SwaptionDirection::Receiver, 0.045, 100.0, &dates, 0.25);
+  assert_eq!(split.exercise_schedule.levels, [20]);
+  assert_eq!(split.coupon_schedule.levels, [20, 20]);
+  assert_eq!(split.coupon_schedule.accrual_factors, [0.25, 0.75]);
+
+  // At maturity the floating leg vanishes. The certain fixed coupon is worth 4.5 bonds.
+  let hw = hw_tree();
+  let g2 = g2_tree();
+  assert_pinned(split.npv(&hw), 4.5 * hw.zero_coupon_bond_price());
+  assert_pinned(split.npv(&g2), 4.5 * g2.zero_coupon_bond_price());
+}
+
+#[test]
+fn bermudan_early_coupons_at_one_level_need_not_be_adjacent() {
+  let hw = hw_tree();
+  let g2 = g2_tree();
+  for (direction, strike) in [
+    (SwaptionDirection::Receiver, 0.045),
+    (SwaptionDirection::Payer, 0.01),
+  ] {
+    let mut whole = struck(direction, strike);
+    whole.exercise_schedule = ExerciseSchedule::new(vec![4]);
+    let mut split = whole.clone();
+    split.coupon_schedule = TreeCouponSchedule::new(
+      vec![4, 8, 12, 8, 16, 20, 8],
+      vec![1.0, 0.25, 1.0, 0.5, 1.0, 1.0, 0.25],
+    );
+    for (expected, actual) in [
+      (whole.npv(&hw), split.npv(&hw)),
+      (whole.npv(&g2), split.npv(&g2)),
+    ] {
+      assert!(expected > 0.0);
+      assert_eq!(actual, expected);
+    }
+  }
+}
+
+#[test]
+fn a_second_bermudan_coupon_can_make_the_exercise_value_undefined() {
+  for level in [4, 20] {
+    let mut option = swaption(SwaptionDirection::Receiver);
+    option.exercise_schedule = ExerciseSchedule::new(vec![level]);
+    option.coupon_schedule = TreeCouponSchedule::new(vec![level, level], vec![1.0, f64::NAN]);
+    assert!(option.npv(&hw_tree()).is_nan());
+    assert!(option.npv(&g2_tree()).is_nan());
+  }
+}
+
+#[test]
+fn missing_and_out_of_horizon_bermudan_coupons_have_no_cash_flow() {
+  let hw = hw_tree();
+  let g2 = g2_tree();
+  let prices = |v: &BermudanSwaption<f64>| [v.npv(&hw), v.npv(&g2)];
+  let mut option = swaption(SwaptionDirection::Payer);
+  let expected = prices(&option);
+  option.coupon_schedule.levels.push(21);
+  option.coupon_schedule.accrual_factors.push(f64::NAN);
+  assert_eq!(prices(&option), expected);
+
+  option.coupon_schedule = TreeCouponSchedule::new(vec![], vec![]);
+  let floating_only = prices(&option);
+  assert!(floating_only.iter().all(|&price| price > 0.0));
+  option.strike = f64::NAN;
+  assert_eq!(prices(&option), floating_only);
+}
+
+#[test]
 fn a_bermudan_with_no_profitable_exercise_is_worth_zero() {
   let payer = struck(SwaptionDirection::Payer, 1.0);
   assert_eq!(payer.npv(&hw_tree()), 0.0);
