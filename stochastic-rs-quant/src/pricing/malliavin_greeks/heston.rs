@@ -11,6 +11,9 @@ use stochastic_rs_stochastic::volatility::heston::Heston;
 
 use super::estimate;
 use super::undefined;
+use crate::OptionType;
+use crate::pricing::digital::expiry_indicator;
+use crate::pricing::digital::vanilla_payoff;
 use crate::pricing::heston::HestonParams;
 use crate::pricing::mc_stats::std_err_from_sums;
 use crate::traits::ProcessExt;
@@ -119,6 +122,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
   }
 
   /// The simulated `(S_T, payoff, V_paths, W1_paths)`, `W1` the Brownian that drives the price.
+  /// A NaN terminal spot or strike gives a NaN payoff.
   pub fn simulate(&self) -> (Array1<f64>, Array1<f64>, Array2<f64>, Array2<f64>) {
     if self.degenerate_query() {
       let nan = Array1::from_elem(self.n_paths, f64::NAN);
@@ -159,7 +163,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       }
 
       s_terminal[i] = s_path[self.n_steps - 1];
-      payoffs[i] = (s_terminal[i] - self.k).max(0.0);
+      payoffs[i] = vanilla_payoff(OptionType::Call, s_terminal[i], self.k);
     }
 
     (s_terminal, payoffs, v_paths, w1_paths)
@@ -180,8 +184,9 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
     for _ in 0..self.n_paths {
       let [s_path, _] = heston.sample();
       let s_t = s_path[self.n_steps - 1];
-      if s_t > self.k {
-        let contribution = discount * s_t / self.s;
+      let indicator = expiry_indicator(OptionType::Call, s_t, self.k);
+      if indicator != 0.0 {
+        let contribution = discount * s_t / self.s * indicator;
         sum += contribution;
         sum_sq += contribution * contribution;
       }
@@ -205,7 +210,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
 
     for _ in 0..self.n_paths {
       let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_path[self.n_steps - 1], self.k);
 
       let mut numerator = 0.0;
       let mut int_v = 0.0;
@@ -247,7 +252,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
 
     for _ in 0..self.n_paths {
       let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_path[self.n_steps - 1], self.k);
 
       let mut numerator = 0.0;
       let mut int_v = 0.0;
@@ -300,8 +305,8 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
 
       let [s_up, _] = heston_up.sample();
       let [s_dn, _] = heston_dn.sample();
-      let up = (s_up[self.n_steps - 1] - self.k).max(0.0);
-      let dn = (s_dn[self.n_steps - 1] - self.k).max(0.0);
+      let up = vanilla_payoff(OptionType::Call, s_up[self.n_steps - 1], self.k);
+      let dn = vanilla_payoff(OptionType::Call, s_dn[self.n_steps - 1], self.k);
       sum_up += up;
       sum_dn += dn;
       sum_diff += up - dn;
@@ -334,7 +339,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
 
     for _ in 0..self.n_paths {
       let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_path[self.n_steps - 1], self.k);
 
       let mut numerator = 0.0;
       let mut int_v = 0.0;

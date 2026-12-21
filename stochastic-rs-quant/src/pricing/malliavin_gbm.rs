@@ -12,6 +12,8 @@ use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_stochastic::diffusion::gbm::Gbm;
 
 use crate::CallPut;
+use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::ProcessExt;
 use crate::traits::RealExt;
@@ -320,7 +322,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     let w_final = w_paths.slice(s![.., n - 1]).to_owned();
 
     // Payoff φ(S_T) = (S_T - K)^+
-    let payoff: Array1<f64> = s_final.iter().map(|&x_t| (x_t - k).max(0.0)).collect();
+    let payoff = s_final.mapv_into(|spot| vanilla_payoff(OptionType::Call, spot, k));
 
     // The weight left by integrating the conditional's Dirac delta by parts:
     // `w^{(i)} = ((T W_t^{(i)} − t W_T^{(i)})/(T − t) + σt) / S_t^{(i)}`, `t = t_eval`.
@@ -398,7 +400,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     let w_final = w_paths.slice(s![.., n - 1]).to_owned();
 
     // Payoff φ(S_T) = (S_T - K)^+
-    let payoff: Array1<f64> = s_final.iter().map(|&x_t| (x_t - k).max(0.0)).collect();
+    let payoff = s_final.mapv_into(|spot| vanilla_payoff(OptionType::Call, spot, k));
 
     // Localized Malliavin quantities
     //

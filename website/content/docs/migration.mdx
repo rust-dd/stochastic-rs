@@ -57,6 +57,8 @@ The builder removal also affects `FiniteDifferencePricer`, `SnellEnvelopePricer`
 
 <RustExample path="tests/it/doctest_tutorials_heston_price.rs" />
 
+Malliavin vanilla payoffs now propagate a NaN spot or strike. The two-asset digital put also returns NaN if either spot or strike is NaN. A finite out-of-the-money option still pays zero.
+
 ### Calendar dates
 
 Replace `stochastic_rs::chrono::NaiveDate` with `stochastic_rs::jiff::civil::Date` in instruments, curves, cashflows and custom calendars. For a known date, use `stochastic_rs::jiff::civil::date(2024, 2, 29)`. For user input, replace `NaiveDate::from_ymd_opt(year, month, day)` with `Date::new(year, month, day)` and handle its `Result`. The year is an `i16` from −9999 through 9999. The month and day are `i8` values.

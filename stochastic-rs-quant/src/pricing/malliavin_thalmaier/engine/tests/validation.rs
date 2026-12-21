@@ -135,6 +135,16 @@ fn cross_gamma_keeps_the_down_bump_positive_for_small_spots() {
 }
 
 #[test]
+fn digital_put_price_propagates_a_nan_in_either_strike() {
+  let engine =
+    MtGreeks::new(constant_volatility_params(), 0.01, 8).with_seed(Deterministic::new(42));
+  for strikes in [[f64::NAN, 100.0], [100.0, f64::NAN]] {
+    let payoff = MtPayoff::DigitalPut2D { strikes };
+    assert!(engine.price(&payoff).is_nan(), "{strikes:?}");
+  }
+}
+
+#[test]
 fn fallible_delta_rejects_invalid_payoff_parameters() {
   let engine = MtGreeks::new(constant_volatility_params(), 0.01, 8);
   let invalid = [

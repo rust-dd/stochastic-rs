@@ -8,6 +8,8 @@ use stochastic_rs_stochastic::mc::McEstimate;
 use super::HestonMalliavinGreeks;
 use super::estimate;
 use super::undefined;
+use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 
 pub(super) struct HestonElKhatibPath {
   pub(super) s: Array1<f64>,
@@ -189,7 +191,7 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
 
     for _ in 0..self.n_paths {
       let path = self.sample_el_khatib_path(normal_s, normal_perp);
-      let payoff = (path.s[self.n_steps - 1] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, path.s[self.n_steps - 1], self.k);
       let w_t: f64 = path.dw_s.iter().sum();
       let a = Self::regularize_el_khatib_a(self.el_khatib_a(&path.v, &path.dw_s, &path.dw_v));
       let du_a = self.el_khatib_du_a(&path.dw_s, &path.dw_v);
