@@ -14,6 +14,20 @@ fn mean_over(sheets: &[Array2<f64>], f: impl Fn(&Array2<f64>) -> f64) -> f64 {
   sheets.iter().map(f).sum::<f64>() / sheets.len() as f64
 }
 
+#[test]
+fn the_fractional_field_keeps_its_physical_spacing_on_a_short_grid() {
+  const N: usize = 4096;
+  let field = Fbs::<f64, _>::new(0.7, 8, 8, 0.5, Deterministic::new(42));
+  let sheets = field.sample_par(N);
+  let target = 2.0 * (0.5_f64 / 8.0).powf(1.4);
+  let observed = mean_over(&sheets, |s| (s[[0, 1]] - s[[0, 0]]).powi(2));
+  // The relative standard error of a Gaussian mean square is sqrt(2 / N).
+  assert!(
+    (observed / target - 1.0).abs() < 6.0 * (2.0 / N as f64).sqrt(),
+    "first increment variance {observed}, expected {target}"
+  );
+}
+
 /// `E[(X(s) − X(t))²] = 2‖s − t‖^α` on the grid `(0, 1]²`, and the increments
 /// are Gaussian: their fourth moment is three times the squared second.
 #[test]

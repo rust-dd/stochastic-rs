@@ -3,7 +3,9 @@
 
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_stochastic::device::SheetBackend;
 use stochastic_rs_stochastic::sheet::fbs::Fbs;
+use stochastic_rs_stochastic::traits::FloatExt;
 use stochastic_rs_stochastic::traits::ProcessExt;
 
 use super::common::Device;
@@ -89,4 +91,69 @@ fn a_grid_off_the_powers_of_two_keeps_the_sheet_on_the_host() {
   let build = || Fbs::<f32, _>::new(0.7, 12, 9, 1.0, Deterministic::new(23));
   assert_eq!(build().on::<Device>().sample_par(4), build().sample_par(4));
   assert_eq!(build().on::<Device>().sample(), build().sample());
+}
+
+/// Padding extends the FFT, while the output increments still have variance 2‖Δ‖^(2H).
+fn check_padded_sheet<T: FloatExt>()
+where
+  Device: SheetBackend<T>,
+{
+  let real = T::from_f64_fast;
+  let build = |seed| Fbs::new(real(0.7), 9, 17, real(0.5), Deterministic::new(seed)).on::<Device>();
+  let process = build(307);
+  assert!(process.device_ready());
+  let whole = process.backend().try_sheets(&process, 7).unwrap();
+  let chunked = build(307)
+    .with_backend(Device::default().with_batch_budget(1))
+    .try_sample_par(7)
+    .unwrap();
+  assert_eq!(whole, chunked);
+  assert_ne!(whole[0], whole[1]);
+
+  let (dy, dx) = (0.5_f64 / 9.0, 0.5_f64 / 17.0);
+  let points = [
+    ((1, 0), dy),
+    ((0, 1), dx),
+    ((8, 16), (8.0 * dy).hypot(16.0 * dx)),
+  ];
+  let seeds = [311, 313, 317];
+  let mut sums = [0.0; 3];
+  for seed in seeds {
+    let sheets = build(seed)
+      .with_backend(Device::default().with_batch_budget(16 << 20))
+      .try_sample_par(M)
+      .unwrap();
+    assert_eq!(sheets.len(), M);
+    assert!(
+      sheets
+        .iter()
+        .all(|s| s.dim() == (9, 17) && s.iter().all(|v| v.is_finite()))
+    );
+    for (sum, (point, _)) in sums.iter_mut().zip(points) {
+      *sum += sheets
+        .iter()
+        .map(|s| (s[point] - s[(0, 0)]).to_f64().unwrap().powi(2))
+        .sum::<f64>();
+    }
+  }
+  let count = (M * seeds.len()) as f64;
+  for (sum, (point, distance)) in sums.into_iter().zip(points) {
+    let target = 2.0 * distance.powf(1.4);
+    let observed = sum / count;
+    assert!(
+      (observed / target - 1.0).abs() < 6.0 * (2.0 / count).sqrt(),
+      "increment to {point:?}: variance {observed}, expected {target}"
+    );
+  }
+}
+
+#[test]
+fn padded_f32_sheets_keep_their_grid_and_stream() {
+  check_padded_sheet::<f32>();
+}
+
+#[cfg(feature = "cuda")]
+#[test]
+fn padded_f64_sheets_keep_their_grid_and_stream() {
+  check_padded_sheet::<f64>();
 }

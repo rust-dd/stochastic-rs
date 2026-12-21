@@ -34,7 +34,7 @@ struct SizedSheet {
   m: usize,
   n: usize,
   sheets: usize,
-  key: (u64, u64),
+  key: super::super::SheetKey,
 }
 
 thread_local! {
@@ -95,8 +95,7 @@ impl Context {
   ) -> Result<&[f32]> {
     let [seed_lo, seed_hi] = key;
     let (m, n) = (sheet.m, sheet.n);
-    let big_m = 2 * (m - 1);
-    let big_n = 2 * (n - 1);
+    let (big_m, big_n) = sheet.key.fft;
     let cells = big_m * big_n;
     let total = launch_len::<u32>(sheets * cells, "total")?;
     let out_len = launch_len::<u32>(sheets * m * n, "out_len")?;

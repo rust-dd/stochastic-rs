@@ -6,7 +6,7 @@ use std::sync::{Arc, Barrier};
 
 use stochastic_rs_core::simd_rng::{Deterministic, SeedExt};
 use stochastic_rs_stochastic::{
-  device::{DeviceError, Metal},
+  device::{Backend, DeviceError, Metal},
   sheet::fbs::Fbs,
   traits::ProcessExt,
 };
@@ -34,10 +34,15 @@ fn process(m: usize, n: usize, h: f32, r: f32, seed: u64) -> Fbs<f32, Determinis
 
 #[test]
 fn seeded_sheets_match_the_recording() {
+  let virtual_gpu = Metal::default().probe().unwrap().name == "Apple Paravirtual device";
   let mut pins = include_str!("../fixtures/metal_sheet.txt").lines();
   for (m, n) in GRIDS {
     for (h, r) in [(0.3, 1.0), (0.7, 1.0), (0.9, 2.0)] {
       let sheets = process(m, n, h, r, 37).sample_par(3);
+      let chunked = process(m, n, h, r, 37)
+        .with_backend(Metal::default().with_batch_budget(1))
+        .sample_par(3);
+      assert_eq!(sheets, chunked, "{m}x{n}, h={h}, r={r}");
       for (sheet, values) in sheets.iter().enumerate() {
         for i in [0, m / 2, m - 1] {
           for j in [0, n / 2, n - 1] {
@@ -49,12 +54,26 @@ fn seeded_sheets_match_the_recording() {
             assert_eq!(fields[4].parse::<usize>().unwrap(), sheet);
             assert_eq!(fields[5].parse::<usize>().unwrap(), i);
             assert_eq!(fields[6].parse::<usize>().unwrap(), j);
-            let want = fields[7].parse::<u32>().unwrap();
-            let got = values[(i, j)].to_bits();
-            assert_eq!(
-              got, want,
-              "{m}x{n}, h={h}, r={r}, sheet={sheet}, ({i},{j}): {got:08x} != {want:08x}"
-            );
+            // The final columns hold native and paravirtual Metal bits. A dash marks
+            // a changed value for which only a paravirtual recording exists.
+            assert_eq!(fields.len(), 9);
+            let got = values[(i, j)];
+            let recorded = if virtual_gpu { fields[8] } else { fields[7] };
+            if !virtual_gpu && recorded == "-" {
+              let want = f32::from_bits(fields[8].parse().unwrap());
+              // The two GPUs differed by up to 24 f32 epsilons in the control run.
+              let tolerance = 64.0 * f32::EPSILON * want.abs().max(1.0);
+              assert!(
+                (got - want).abs() <= tolerance,
+                "{m}x{n}, h={h}, r={r}, sheet={sheet}, ({i},{j}): {got} vs {want}"
+              );
+            } else {
+              assert_eq!(
+                got.to_bits(),
+                recorded.parse::<u32>().unwrap(),
+                "{m}x{n}, h={h}, r={r}, sheet={sheet}, ({i},{j})"
+              );
+            }
           }
         }
       }
@@ -76,7 +95,14 @@ fn rectangular_sheets_keep_their_stream_across_chunk_boundaries() {
   ] {
     let make = || process(m, n, 0.7, 1.0, 41);
     let whole = make().try_sample_par(7).unwrap();
-    let bytes = (4 * 4 * (m - 1) * (n - 1) + m * n) * 4;
+    // These H = 0.7, r = 1 grids need one extra period step before
+    // rounding to a power of two, except the already valid 2 × 2 field.
+    let cells = if (m, n) == (2, 2) {
+      4
+    } else {
+      16 * (m - 1) * (n - 1)
+    };
+    let bytes = (4 * cells + m * n) * 4;
     for chunk in [1, 2, 3, 5] {
       let chunked = make()
         .with_backend(Metal::default().with_batch_budget(bytes * chunk))
