@@ -19,7 +19,6 @@ use stochastic_rs_quant::calibration::sabr::SabrCalibrator;
 use stochastic_rs_quant::calibration::svj::SvjCalibrator;
 use stochastic_rs_quant::pricing::bsm::BsmCoc;
 use stochastic_rs_quant::pricing::bsm::BsmPricer;
-use stochastic_rs_quant::pricing::cgmysv::CgmysvParams;
 use stochastic_rs_quant::pricing::fourier::HkdeParams;
 use stochastic_rs_quant::pricing::fourier::RoughHestonParams;
 use stochastic_rs_quant::pricing::fourier::SvjParams;
@@ -95,15 +94,14 @@ fn levy(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(),
   calibrator.calibrate(start).map(drop)
 }
 
-fn cgmysv(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
-  let start = nan_start.then_some({
-    let mut params = CgmysvParams::new(0.5, 20.0, 5.0, 1.0, 0.04, 0.3, -1.0, 0.01);
-    params.eta = NAN;
-    params
-  });
-  CgmysvCalibrator::new(s, R, q, quotes)
-    .calibrate(start)
-    .map(drop)
+fn quote_fits() -> impl Iterator<Item = (&'static str, Fit)> {
+  // The checked CGMY inputs expose no raw coordinates. Its bad-start case is a unit test.
+  let cgmysv: Fit = |s, q, quotes, _| {
+    CgmysvCalibrator::new(s, R, q, quotes)
+      .calibrate(None)
+      .map(drop)
+  };
+  RAW_STARTS.into_iter().chain([("cgmysv", cgmysv)])
 }
 
 fn hscm(s: f64, q: f64, quotes: Vec<OptionQuote>, nan_start: bool) -> Result<(), QuantError> {
@@ -124,7 +122,7 @@ fn rough_heston(s: f64, q: f64, quotes: Vec<OptionQuote>, nan: bool) -> Result<(
     .map(drop)
 }
 
-const TABLE: [(&str, Fit); 10] = [
+const RAW_STARTS: [(&str, Fit); 9] = [
   ("bsm", bsm),
   ("heston", heston),
   ("sabr", sabr),
@@ -132,10 +130,20 @@ const TABLE: [(&str, Fit); 10] = [
   ("double heston", double_heston),
   ("hkde", hkde),
   ("levy", levy),
-  ("cgmysv", cgmysv),
   ("hscm", hscm),
   ("rough heston", rough_heston),
 ];
+
+#[test]
+fn quote_calibrators_reject_nonfinite_raw_coordinates() {
+  for (name, fit) in RAW_STARTS {
+    let start = fit(S, 0.0, quotes(), true);
+    assert!(
+      matches!(start, Err(QuantError::InvalidInput { what: "start", .. })),
+      "{name}: {start:?}"
+    );
+  }
+}
 
 fn quotes() -> Vec<OptionQuote> {
   let pricer = BsmPricer::new(0.2, BsmCoc::Merton1973);
@@ -152,7 +160,7 @@ fn quotes() -> Vec<OptionQuote> {
 
 #[test]
 fn every_quote_calibrator_answers_bad_market_data_with_err_and_a_bad_spot_with_a_panic() {
-  for (name, fit) in TABLE {
+  for (name, fit) in quote_fits() {
     let empty = fit(S, 0.0, Vec::new(), false);
     assert!(
       matches!(empty, Err(QuantError::InsufficientData { got: 0, .. })),
@@ -164,11 +172,6 @@ fn every_quote_calibrator_answers_bad_market_data_with_err_and_a_bad_spot_with_a
     assert!(
       matches!(bad, Err(QuantError::InvalidQuote { index: 2, .. })),
       "{name}: {bad:?}"
-    );
-    let start = fit(S, 0.0, quotes(), true);
-    assert!(
-      matches!(start, Err(QuantError::InvalidInput { what: "start", .. })),
-      "{name}: {start:?}"
     );
     let spot = std::panic::catch_unwind(|| fit(-1.0, 0.0, quotes(), false));
     assert!(
@@ -182,7 +185,7 @@ fn every_quote_calibrator_answers_bad_market_data_with_err_and_a_bad_spot_with_a
 /// its weights, which need a Black volatility, before the fit starts, as rough Heston does.
 #[test]
 fn a_carry_no_model_can_price_leaves_the_optimiser_without_an_iterate() {
-  for (name, fit) in TABLE {
+  for (name, fit) in quote_fits() {
     let err = fit(S, -1e4, quotes(), false);
     let expected = match name {
       "hkde" | "rough heston" => matches!(err, Err(QuantError::InvalidQuote { index: 0, .. })),

@@ -99,7 +99,7 @@ pub fn fit_diffusion_bayesian<T: FloatExt>(
   proposal_scale: [f64; 3],
   n_samples: usize,
   burn_in: usize,
-  seed: u64,
+  seed: &impl SeedExt,
 ) -> Result<BayesianDiffusionFit, StatsError> {
   assert_dt(dt);
   // At unit scale, as the QMLE: the chain's steps and its prior then hold in any unit of the path.
@@ -257,7 +257,7 @@ mod tests {
         [0.08, 0.08, 0.04],
         20_000,
         4_000,
-        chain_seed,
+        &Deterministic::new(chain_seed),
       )
       .unwrap();
       assert!(
@@ -302,7 +302,7 @@ mod tests {
           [0.08, 0.08, 0.04],
           8_000,
           2_000,
-          chain_seed,
+          &Deterministic::new(chain_seed),
         )
         .unwrap();
         res.mu_ci.0 <= mt && mt <= res.mu_ci.1 && res.sigma_ci.0 <= st && st <= res.sigma_ci.1
@@ -329,7 +329,16 @@ mod tests {
     let path = truth.sample();
     let ou = DiffusionKind::OrnsteinUhlenbeck;
     let dt = 100.0 / 9_999.0;
-    let fit = fit_diffusion_bayesian(path.view(), dt, ou, [0.08, 0.08, 0.04], 400, 100, 7).unwrap();
+    let fit = fit_diffusion_bayesian(
+      path.view(),
+      dt,
+      ou,
+      [0.08, 0.08, 0.04],
+      400,
+      100,
+      &Deterministic::new(7),
+    )
+    .unwrap();
     assert_eq!(fit.kind, ou);
     assert!(
       (fit.theta_mean - 5.0).abs() < 1.5,
@@ -370,7 +379,7 @@ mod tests {
       [0.1, 0.1, 0.1],
       100,
       10,
-      1,
+      &Deterministic::new(1),
     );
     assert_eq!(
       fit.unwrap_err(),
@@ -388,7 +397,7 @@ mod tests {
       [0.1, 0.1, 0.1],
       100,
       10,
-      1,
+      &Deterministic::new(1),
     );
     assert_eq!(
       fit.unwrap_err(),

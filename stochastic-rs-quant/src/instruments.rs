@@ -49,6 +49,7 @@ pub use option::ExerciseSchedule;
 pub use option::Floor;
 pub use option::InterestRateOptionKind;
 pub use option::JamshidianHullWhiteSwaption;
+pub use option::JamshidianValuation;
 pub use option::SabrVolatility;
 pub use option::ShiftedSabrVolatility;
 pub use option::SwaptionDirection;

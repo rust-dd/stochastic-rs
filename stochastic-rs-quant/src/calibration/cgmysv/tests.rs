@@ -374,3 +374,15 @@ fn a_coordinate_rounded_onto_its_bound_is_still_reseated() {
     fit.params
   );
 }
+
+#[test]
+fn rejects_a_nonfinite_internal_start() {
+  let mut start = CgmysvParams::new(0.5, 20.0, 5.0, 1.0, 0.04, 0.3, -1.0, 0.01);
+  start.eta = f64::NAN;
+  let quotes = synthetic(100.0, 0.02, 0.0, 0.5);
+  let result = CgmysvCalibrator::new(100.0, 0.02, 0.0, quotes).calibrate(Some(start));
+  assert!(matches!(
+    result,
+    Err(QuantError::InvalidInput { what: "start", .. })
+  ));
+}

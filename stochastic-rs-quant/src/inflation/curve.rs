@@ -39,10 +39,8 @@ pub trait InflationCurve<T: RealExt>: Debug + Send + Sync {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ZeroCouponInflationCurve<T: RealExt> {
-  /// Sorted maturities (year fractions, strictly positive).
-  pub pillars: Array1<T>,
-  /// Annualised breakeven rates per pillar.
-  pub breakevens: Array1<T>,
+  pub(crate) pillars: Array1<T>,
+  pub(crate) breakevens: Array1<T>,
 }
 
 impl<T: RealExt> ZeroCouponInflationCurve<T> {
@@ -69,6 +67,13 @@ impl<T: RealExt> ZeroCouponInflationCurve<T> {
       pillars,
       breakevens,
     }
+  }
+
+  checked_inputs! {
+    /// Sorted maturities (year fractions, strictly positive).
+    pillars: Array1<T> => with_pillars as Array1<T>,
+    /// Annualised breakeven rates per pillar.
+    breakevens: Array1<T> => with_breakevens as Array1<T>,
   }
 
   fn interp_breakeven(&self, t: T) -> T {
@@ -106,11 +111,8 @@ impl<T: RealExt> InflationCurve<T> for ZeroCouponInflationCurve<T> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct YoyInflationCurve<T: RealExt> {
-  /// Tenor end points in years, positive and strictly increasing: the intervals are $\[0, t_1\]$,
-  /// $\[t_1, t_2\]$, and so on.
-  pub end_points: Array1<T>,
-  /// Annualised breakeven rates for each interval.
-  pub yoy_breakevens: Array1<T>,
+  pub(crate) end_points: Array1<T>,
+  pub(crate) yoy_breakevens: Array1<T>,
 }
 
 impl<T: RealExt> YoyInflationCurve<T> {
@@ -143,6 +145,14 @@ impl<T: RealExt> YoyInflationCurve<T> {
       end_points,
       yoy_breakevens,
     }
+  }
+
+  checked_inputs! {
+    /// Tenor end points in years, positive and strictly increasing: the intervals are $\[0, t_1\]$,
+    /// $\[t_1, t_2\]$, and so on.
+    end_points: Array1<T> => with_end_points as Array1<T>,
+    /// Annualised breakeven rates for each interval.
+    yoy_breakevens: Array1<T> => with_yoy_breakevens as Array1<T>,
   }
 }
 

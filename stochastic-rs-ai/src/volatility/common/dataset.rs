@@ -76,10 +76,9 @@ pub fn rmse_1d(actual: &[f32], predicted: &[f32]) -> Result<f32> {
 pub(super) fn train_test_split_indices(
   n: usize,
   test_ratio: f32,
-  seed: u64,
+  mut rng: SimdRng,
 ) -> (Vec<usize>, Vec<usize>) {
   let mut idx = (0..n).collect::<Vec<usize>>();
-  let mut rng = SimdRng::from_seed(seed);
   idx.shuffle(&mut rng);
 
   let mut n_test = ((n as f32) * test_ratio).round() as usize;

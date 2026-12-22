@@ -15,22 +15,24 @@ use crate::traits::FloatExt;
 
 impl<T: FloatExt> MultiHestonParams<T> {
   /// `Ok` when conditional integration by parts is exact: every variance shock independent of every
-  /// price shock, a non-zero leverage correlation harmless only at `xi == 0`.
+  /// price shock, a non-zero leverage correlation harmless only at `sigma == 0`.
   pub fn validate_conditional_malliavin_weights(&self) -> Result<(), QuantError> {
     for (asset, params) in self.assets.iter().enumerate() {
-      let (xi, rho) = (params.xi, params.rho);
-      if !num_traits::Float::is_finite(xi) || !num_traits::Float::is_finite(rho) {
-        return Err(QuantError::invalid(
-          "asset parameters",
-          format!("asset {asset} must have finite xi and rho, got xi = {xi:?}, rho = {rho:?}"),
-        ));
-      }
-      if xi != T::zero() && rho != T::zero() {
+      let (sigma, rho) = (params.sigma, params.rho);
+      if !num_traits::Float::is_finite(sigma) || !num_traits::Float::is_finite(rho) {
         return Err(QuantError::invalid(
           "asset parameters",
           format!(
-            "asset {asset} has xi = {xi:?} and rho = {rho:?}; exact conditional Malliavin \
-             weights require xi == 0 or rho == 0"
+            "asset {asset} must have finite sigma and rho, got sigma = {sigma:?}, rho = {rho:?}"
+          ),
+        ));
+      }
+      if sigma != T::zero() && rho != T::zero() {
+        return Err(QuantError::invalid(
+          "asset parameters",
+          format!(
+            "asset {asset} has sigma = {sigma:?} and rho = {rho:?}; exact conditional Malliavin \
+             weights require sigma == 0 or rho == 0"
           ),
         ));
       }

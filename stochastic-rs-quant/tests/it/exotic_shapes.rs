@@ -330,24 +330,24 @@ fn the_vocabulary_is_one_word_per_concept() {
   assert_eq!(greeks.volga, bsm.volga(S, K, R, Q, TAU));
   assert_eq!(greeks.veta, bsm.veta(S, K, R, Q, TAU));
   let merton = Merton1976Pricer::new(0.25, 1.0, 0.4, 50, BsmCoc::Merton1973);
-  assert_eq!(merton.sigma, 0.25);
+  assert_eq!(merton.sigma(), 0.25);
   assert_eq!(
     merton.greeks(S, K, R, Q, TAU, OptionType::Put).volga,
     merton.volga(S, K, R, Q, TAU)
   );
-  assert_eq!(BachelierPricer::new(20.0).sigma, 20.0);
-  assert_eq!(AsianPricer::new(0.25).sigma, 0.25);
-  assert_eq!(BjerksundStensland2002Pricer::new(0.25).sigma, 0.25);
-  assert_eq!(SnellEnvelopePricer::new(0.25, 50).sigma, 0.25);
+  assert_eq!(BachelierPricer::new(20.0).sigma(), 20.0);
+  assert_eq!(AsianPricer::new(0.25).sigma(), 0.25);
+  assert_eq!(BjerksundStensland2002Pricer::new(0.25).sigma(), 0.25);
+  assert_eq!(SnellEnvelopePricer::new(0.25, 50).sigma(), 0.25);
   assert_eq!(GbmMalliavinPricer::new(0.2, 8, 4, 0.5).sigma(), 0.2);
   let quanto = QuantoPricer::new(0.2, 0.12, 0.3, 0.05, 1.5);
   assert_eq!(
     (
-      quanto.sigma,
-      quanto.sigma_fx,
-      quanto.rho,
-      quanto.r_f,
-      quanto.fixed_rate
+      quanto.sigma(),
+      quanto.sigma_fx(),
+      quanto.rho(),
+      quanto.r_f(),
+      quanto.fixed_rate()
     ),
     (0.2, 0.12, 0.3, 0.05, 1.5)
   );

@@ -51,13 +51,13 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
   let model = RoughHeston::new(p, RoughHestonCf::Adams { steps: 100 });
   let seed = Deterministic::new(20_261_123);
   let process = RlHeston::new(
-    p.hurst,
+    p.hurst(),
     1.0,
-    p.v0,
-    p.kappa,
-    p.theta,
-    p.nu,
-    p.rho,
+    p.v0(),
+    p.kappa(),
+    p.theta(),
+    p.nu(),
+    p.rho(),
     0.0,
     POINTS,
     Some(TAU),
@@ -65,7 +65,7 @@ fn rl_heston_paths_price_as_the_adams_characteristic_function() {
     seed,
   );
   let terminal = process.sample_map(2 * PATHS, |[s, _]| s[POINTS - 1]);
-  let total_vol = (p.theta * TAU).sqrt();
+  let total_vol = (p.theta() * TAU).sqrt();
   let deltas = STRIKES.map(|k| norm_cdf(-k.ln() / total_vol + 0.5 * total_vol));
   assert_within_error_bars("RlHeston", &terminal, &model, deltas);
 }
@@ -78,13 +78,13 @@ fn the_lifted_scheme_s_paths_price_as_the_lifted_characteristic_function() {
   let model = RoughHeston::new(p, RoughHestonCf::LIFTED);
   const STEPS: usize = 200;
   let process = LiftedHeston::new(
-    p.hurst,
+    p.hurst(),
     1.0,
-    p.v0,
-    p.kappa,
-    p.theta,
-    p.nu,
-    p.rho,
+    p.v0(),
+    p.kappa(),
+    p.theta(),
+    p.nu(),
+    p.rho(),
     0.0,
     STEPS + 1,
     Some(TAU),

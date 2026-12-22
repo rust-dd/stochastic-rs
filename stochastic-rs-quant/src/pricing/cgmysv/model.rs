@@ -27,22 +27,14 @@ const ALPHA_ONE_BAND: f64 = 0.1;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CgmysvParams {
-  /// Activity parameter $\alpha \in (0,2)$ (Y in Cgmy notation).
-  pub alpha: f64,
-  /// Positive tempering $\lambda_+ > 0$ (M in CGMY notation).
-  pub lambda_plus: f64,
-  /// Negative tempering $\lambda_- > 0$ (G in CGMY notation).
-  pub lambda_minus: f64,
-  /// Cir mean reversion rate $\kappa > 0$.
-  pub kappa: f64,
-  /// CIR long-run mean $\eta \ge 0$.
-  pub eta: f64,
-  /// Cir volatility of volatility $\zeta > 0$.
-  pub zeta: f64,
-  /// Coupling parameter $\rho$.
-  pub rho: f64,
-  /// Initial variance $v_0 \ge 0$.
-  pub v0: f64,
+  pub(crate) alpha: f64,
+  pub(crate) lambda_plus: f64,
+  pub(crate) lambda_minus: f64,
+  pub(crate) kappa: f64,
+  pub(crate) eta: f64,
+  pub(crate) zeta: f64,
+  pub(crate) rho: f64,
+  pub(crate) v0: f64,
 }
 
 /// CGMYSV as a [`FourierModelExt`]; its `chf`, and so every price, is NaN at `λ₊ ≤ 1` and from
@@ -50,8 +42,7 @@ pub struct CgmysvParams {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CgmysvModel {
-  /// Model parameters associated with this evaluation.
-  pub params: CgmysvParams,
+  pub(crate) params: CgmysvParams,
 }
 
 impl CgmysvModel {
@@ -60,6 +51,11 @@ impl CgmysvModel {
   pub fn new(params: CgmysvParams) -> Self {
     params.check();
     Self { params }
+  }
+
+  checked_inputs! {
+    /// Model parameters associated with this evaluation.
+    params: CgmysvParams => with_params as CgmysvParams,
   }
 }
 
@@ -91,6 +87,26 @@ impl CgmysvParams {
     };
     params.check();
     params
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Activity parameter $\alpha \in (0,2)$ (Y in Cgmy notation).
+    alpha: f64 => with_alpha,
+    /// Positive tempering $\lambda_+ > 0$ (M in CGMY notation).
+    lambda_plus: f64 => with_lambda_plus,
+    /// Negative tempering $\lambda_- > 0$ (G in CGMY notation).
+    lambda_minus: f64 => with_lambda_minus,
+    /// Cir mean reversion rate $\kappa > 0$.
+    kappa: f64 => with_kappa,
+    /// CIR long-run mean $\eta \ge 0$.
+    eta: f64 => with_eta,
+    /// Cir volatility of volatility $\zeta > 0$.
+    zeta: f64 => with_zeta,
+    /// Coupling parameter $\rho$.
+    rho: f64 => with_rho,
+    /// Initial variance $v_0 \ge 0$.
+    v0: f64 => with_v0,
   }
 
   #[track_caller]

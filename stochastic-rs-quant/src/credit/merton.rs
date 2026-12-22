@@ -20,16 +20,11 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MertonStructural {
-  /// Initial asset value $V_0$.
-  pub asset_value: f64,
-  /// Face value of zero-coupon debt $D$ maturing at `tau`.
-  pub debt_face_value: f64,
-  /// Asset (firm) volatility $\sigma_V$, annualised.
-  pub asset_volatility: f64,
-  /// Risk-free short rate $r$.
-  pub risk_free_rate: f64,
-  /// Continuous cash-flow / dividend yield $q$ paid by the firm assets.
-  pub asset_payout: f64,
+  asset_value: f64,
+  debt_face_value: f64,
+  asset_volatility: f64,
+  risk_free_rate: f64,
+  asset_payout: f64,
 }
 
 /// Where a query stands against the debt's maturity.
@@ -84,6 +79,19 @@ impl MertonStructural {
       risk_free_rate,
       asset_payout,
     }
+  }
+
+  checked_inputs! {
+    /// Initial asset value $V_0$.
+    asset_value: f64 => with_asset_value,
+    /// Face value of zero-coupon debt $D$ maturing at `tau`.
+    debt_face_value: f64 => with_debt_face_value,
+    /// Asset (firm) volatility $\sigma_V$, annualised.
+    asset_volatility: f64 => with_asset_volatility,
+    /// Risk-free short rate $r$.
+    risk_free_rate: f64 => with_risk_free_rate,
+    /// Continuous cash-flow / dividend yield $q$ paid by the firm assets.
+    asset_payout: f64 => with_asset_payout,
   }
 
   fn horizon(&self, tau: f64) -> Horizon {
@@ -300,5 +308,19 @@ mod tests {
       "{}",
       m.credit_spread(1.0)
     );
+  }
+
+  #[test]
+  fn a_nan_asset_value_is_nan_in_the_merton_queries_at_expiry_too() {
+    let mut m = MertonStructural::new(100.0, 80.0, 0.3, 0.05, 0.0);
+    m.asset_value = f64::NAN;
+    let answers = [
+      m.risk_neutral_default_probability(0.0),
+      m.equity_value(0.0),
+      m.debt_value(0.0),
+      m.implied_recovery(0.0),
+      m.leverage(0.0),
+    ];
+    assert!(answers.iter().all(|x| x.is_nan()), "{answers:?}");
   }
 }

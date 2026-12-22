@@ -109,7 +109,7 @@ fn log_euler_reconstructs_the_price_noise_exactly() {
     v0: 0.04,
     kappa: 1.0,
     theta: 0.04,
-    xi: 0.0,
+    sigma: 0.0,
     rho: 0.0,
   };
   let params = MultiHestonParams {
@@ -138,7 +138,7 @@ fn paths_with_stochastic_leverage_reject_conditional_weights() {
     v0: 0.04,
     kappa: 1.0,
     theta: 0.04,
-    xi: 0.3,
+    sigma: 0.3,
     rho: -0.5,
   };
   let independent = super::super::AssetParams {

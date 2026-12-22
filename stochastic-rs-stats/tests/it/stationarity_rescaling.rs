@@ -153,7 +153,7 @@ fn leybourne_mccabe_keeps_its_statistic_and_p_value_under_rescaling() {
     let cfg = LeybourneMcCabeConfig::default()
       .with_trend(trend)
       .with_bootstrap_samples(99);
-    let lm = |y: &Array1<f64>| leybourne_mccabe_test(y.view(), cfg).unwrap();
+    let lm = |y: &Array1<f64>| leybourne_mccabe_test(y.view(), cfg.clone()).unwrap();
     assert_rescaled(&format!("LM {trend:?}"), |y| lm(y).statistic, &scales);
     for seed in SEEDS {
       let y = series(seed);
@@ -425,7 +425,7 @@ fn ers_and_leybourne_mccabe_keep_the_statistic_at_a_level_from_1e3_to_1e8() {
           .with_trend(trend)
           .with_ar_lags(ar_lags);
         let (at_level, less_level) = (
-          leybourne_mccabe_test(y.view(), cfg).map(|r| (r.statistic, r.p_value.unwrap())),
+          leybourne_mccabe_test(y.view(), cfg.clone()).map(|r| (r.statistic, r.p_value.unwrap())),
           leybourne_mccabe_test(w.view(), cfg).unwrap(),
         );
         assert!(

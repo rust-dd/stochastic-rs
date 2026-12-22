@@ -41,7 +41,7 @@ pub struct HestonMalliavinSpotEstimate {
   pub estimator_covariance:
     [[f64; HESTON_MALLIAVIN_SPOT_OBSERVABLES]; HESTON_MALLIAVIN_SPOT_OBSERVABLES],
   /// Number of raw simulated paths.
-  pub paths: usize,
+  pub n_paths: usize,
   /// Number of independent antithetic pairs used for standard errors.
   pub independent_samples: usize,
   /// Confirms that only unbumped antithetic paths were simulated.
@@ -53,12 +53,12 @@ pub(super) fn estimate_spot_greeks<P: TerminalPayoff + ?Sized, S: SeedExt>(
   config: &HestonMalliavinConfig<S>,
   payoff: &P,
 ) -> Result<HestonMalliavinSpotEstimate, QuantError> {
-  let pairs = config.paths / 2;
+  let pairs = config.n_paths / 2;
   let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(&config.seed.clone());
   let mut statistics = OnlineCovariance::<HESTON_MALLIAVIN_SPOT_OBSERVABLES>::default();
-  let mut variance_normals = vec![0.0; config.steps];
-  let mut orthogonal_normals = vec![0.0; config.steps];
-  let discount = (-model.risk_free_rate * model.tau).exp();
+  let mut variance_normals = vec![0.0; config.n_steps];
+  let mut orthogonal_normals = vec![0.0; config.n_steps];
+  let discount = (-model.r * model.tau).exp();
 
   for _ in 0..pairs {
     for draw in &mut variance_normals {
@@ -96,7 +96,7 @@ pub(super) fn estimate_spot_greeks<P: TerminalPayoff + ?Sized, S: SeedExt>(
     spot_gamma: summary.estimate(2),
     sample_covariance: summary.sample_covariance,
     estimator_covariance: summary.estimator_covariance,
-    paths: config.paths,
+    n_paths: config.n_paths,
     independent_samples: summary.independent_samples,
     provenance: HestonMalliavinSpotProvenance::BaseAntitheticPaths,
   })

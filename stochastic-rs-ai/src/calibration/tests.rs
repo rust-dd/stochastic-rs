@@ -1,5 +1,6 @@
 use candle_core::Device;
 use ndarray::Array2;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::*;
 use crate::volatility::common::TrainConfig;
@@ -16,10 +17,10 @@ fn trained_heston(seed: u64) -> HestonNn {
     heston::OUTPUT_DIM,
     seed,
   );
-  let mut model = HestonNn::new(&Device::Cpu, 7).unwrap();
+  let mut model = HestonNn::new(&Device::Cpu, &Deterministic::new(7)).unwrap();
   let cfg = TrainConfig {
     epochs: 30,
-    random_seed: seed,
+    random_seed: Deterministic::new(seed),
     ..TrainConfig::default()
   };
   model.train(&params, &surfaces, &cfg).unwrap();
@@ -36,7 +37,7 @@ fn box_point(lb: &[f32], ub: &[f32], fractions: &[f64]) -> Vec<f64> {
 
 #[test]
 fn cloned_calibrators_share_only_the_borrowed_model() {
-  let model = HestonNn::with_hidden(&Device::Cpu, 4, 7).unwrap();
+  let model = HestonNn::with_hidden(&Device::Cpu, 4, &Deterministic::new(7)).unwrap();
   let original = SurrogateCalibrator::new(&model, vec![0.2; heston::OUTPUT_DIM])
     .unwrap()
     .with_initial(vec![0.1; heston::INPUT_DIM])
@@ -209,7 +210,7 @@ fn heston_bridge_maps_the_parameter_order_and_builds_the_pricer() {
   let calibrator = HestonSurrogateCalibrator::new(&model, target).unwrap();
   let result = calibrator.calibrate(Some(truth)).unwrap();
   assert!(result.converged() && result.rmse() < 1e-6);
-  assert!((result.params().kappa - 3.0).abs() < 0.05);
+  assert!((result.params().kappa() - 3.0).abs() < 0.05);
   assert_eq!(result.to_model().params(), result.params);
 }
 
@@ -227,7 +228,7 @@ fn a_heston_fit_outside_the_domain_is_an_err_naming_the_parameter() {
     message: String::new(),
   };
   let ok = fitted_heston_params(&fit(vec![0.02, -0.6, 0.4, 0.05, 3.0])).unwrap();
-  assert_eq!(ok.kappa, 3.0);
+  assert_eq!(ok.kappa(), 3.0);
   for (v, name) in [
     (vec![-0.001, -0.6, 0.4, 0.05, 3.0], "v0"),
     (vec![0.02, -1.2, 0.4, 0.05, 3.0], "rho"),
@@ -262,7 +263,7 @@ fn rbergomi_bridge_round_trips_the_parameter_order() {
     rbergomi::OUTPUT_DIM,
     2,
   );
-  let mut model = RBergomiNn::new(&Device::Cpu, 7).unwrap();
+  let mut model = RBergomiNn::new(&Device::Cpu, &Deterministic::new(7)).unwrap();
   let cfg = TrainConfig {
     epochs: 5,
     ..TrainConfig::default()
@@ -338,7 +339,7 @@ fn an_ascending_surface_recovers_theta_and_its_flat_reading_does_not() {
 
 #[test]
 fn a_surface_off_the_grid_names_the_axis_the_index_and_both_values() {
-  let model = HestonNn::new(&Device::Cpu, 7).unwrap();
+  let model = HestonNn::new(&Device::Cpu, &Deterministic::new(7)).unwrap();
   let maturities = grid::MATURITIES.to_vec();
   let strikes: Vec<f64> = heston::STRIKES.iter().rev().map(|k| k * 100.0).collect();
   let surface = |strikes: Vec<f64>, maturities: Vec<f64>| {

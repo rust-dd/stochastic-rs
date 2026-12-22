@@ -62,12 +62,9 @@ pub(crate) fn assert_two_asset_model(sigma1: f64, sigma2: f64, rho: f64) {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct MargrabePricer {
-  /// Volatility of asset 1.
-  pub sigma1: f64,
-  /// Volatility of asset 2.
-  pub sigma2: f64,
-  /// Correlation between log-returns.
-  pub rho: f64,
+  sigma1: f64,
+  sigma2: f64,
+  rho: f64,
 }
 
 impl MargrabePricer {
@@ -80,6 +77,15 @@ impl MargrabePricer {
       sigma2,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Volatility of asset 1.
+    sigma1: f64 => with_sigma1,
+    /// Volatility of asset 2.
+    sigma2: f64 => with_sigma2,
+    /// Correlation between log-returns.
+    rho: f64 => with_rho,
   }
 
   /// Combined exchange variance

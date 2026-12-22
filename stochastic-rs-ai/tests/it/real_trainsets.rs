@@ -16,6 +16,7 @@ use stochastic_rs_ai::volatility::one_factor;
 use stochastic_rs_ai::volatility::one_factor::OneFactorNn;
 use stochastic_rs_ai::volatility::rbergomi;
 use stochastic_rs_ai::volatility::rbergomi::RBergomiNn;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 fn data(file: &str) -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -63,7 +64,7 @@ fn heston_set_trains() -> Result<()> {
     heston::INPUT_DIM,
     heston::OUTPUT_DIM,
     (&heston::PARAM_LB, &heston::PARAM_UB),
-    |p, s, c| HestonNn::new(&Device::Cpu, 7)?.train(p, s, c),
+    |p, s, c| HestonNn::new(&Device::Cpu, &Deterministic::new(7))?.train(p, s, c),
   )
 }
 
@@ -74,7 +75,7 @@ fn one_factor_set_trains() -> Result<()> {
     one_factor::INPUT_DIM,
     one_factor::OUTPUT_DIM,
     (&one_factor::PARAM_LB, &one_factor::PARAM_UB),
-    |p, s, c| OneFactorNn::new(&Device::Cpu, 7)?.train(p, s, c),
+    |p, s, c| OneFactorNn::new(&Device::Cpu, &Deterministic::new(7))?.train(p, s, c),
   )
 }
 
@@ -85,7 +86,7 @@ fn rbergomi_set_trains() -> Result<()> {
     rbergomi::INPUT_DIM,
     rbergomi::OUTPUT_DIM,
     (&rbergomi::PARAM_LB, &rbergomi::PARAM_UB),
-    |p, s, c| RBergomiNn::new(&Device::Cpu, 7)?.train(p, s, c),
+    |p, s, c| RBergomiNn::new(&Device::Cpu, &Deterministic::new(7))?.train(p, s, c),
   )
 }
 

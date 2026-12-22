@@ -19,7 +19,7 @@ fn cva_of_a_par_swap_under_hull_white() {
     Array1::from_vec(vec![0.03; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   );
-  let mut swap = HullWhiteSwapExposure::new(
+  let swap = HullWhiteSwapExposure::new(
     0.1,
     0.01,
     1_000_000.0,
@@ -27,7 +27,8 @@ fn cva_of_a_par_swap_under_hull_white() {
     vec![1.0, 2.0, 3.0, 4.0, 5.0],
     1.0,
   );
-  swap.fixed_rate = swap.par_rate(&curve);
+  let par_rate = swap.par_rate(&curve);
+  let swap = swap.with_fixed_rate(par_rate);
 
   // Exposure profile on the payment dates from 4 000 Hull–White short-rate paths.
   let profile = swap.profile(&curve, 4_000, 0.95, &Deterministic::new(7));
@@ -40,6 +41,6 @@ fn cva_of_a_par_swap_under_hull_white() {
     HazardInterpolation::PiecewiseConstantHazard,
   );
   let cva_value = cva(&profile, &counterparty, &curve, 0.6);
-  assert!(cva_value > 0.0 && cva_value < 0.01 * swap.notional);
+  assert!(cva_value > 0.0 && cva_value < 0.01 * swap.notional());
   let _funding = fva(&profile, &curve, 0.005);
 }

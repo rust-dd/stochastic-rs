@@ -77,7 +77,8 @@ fn a_maturity_of_seconds_prices_at_its_black_scholes_limit() {
   }
 }
 
-const LOW_V0: HestonParams = HestonParams::from_array([0.0025, P.kappa, P.theta, P.sigma, P.rho]);
+const LOW_V0: HestonParams =
+  HestonParams::from_array([0.0025, P.kappa(), P.theta(), P.sigma(), P.rho()]);
 
 const HEAVY: HestonParams = HestonParams::from_array([0.02, 0.5, 0.09, 1.0, -0.9]);
 
@@ -128,7 +129,11 @@ fn the_initial_variance_vega_holds_at_a_maturity_of_seconds() {
 #[test]
 fn a_variance_far_below_its_own_volatility_keeps_its_heavy_tails() {
   let pricer = HestonPricer::new(HestonParams::from_array([
-    1e-8, P.kappa, 0.0, P.sigma, P.rho,
+    1e-8,
+    P.kappa(),
+    0.0,
+    P.sigma(),
+    P.rho(),
   ]));
   let got = pricer.price_call(100.0, 100.0, 0.05, 0.0, 1e-2);
   assert!((got - 0.04998966413842719).abs() < 1e-12, "{got}");
@@ -138,7 +143,7 @@ fn a_variance_far_below_its_own_volatility_keeps_its_heavy_tails() {
 /// `ln φ` integrates the mean it no longer matches.
 #[test]
 fn an_exploding_share_measure_variance_keeps_the_quadrature() {
-  let pricer = HestonPricer::new(HestonParams::from_array([P.v0, 0.5, P.theta, 1.0, 0.9]));
+  let pricer = HestonPricer::new(HestonParams::from_array([P.v0(), 0.5, P.theta(), 1.0, 0.9]));
   // (τ, call at (100, 100, 0.05, 0)) by Lewis quadrature, mpmath at 30 digits (50 at τ = 40).
   for (tau, want) in [
     (10.0, 40.30940541896965),
@@ -178,7 +183,11 @@ fn short_maturities_match_the_converged_integral() {
 #[test]
 fn a_zero_variance_model_prices_the_forward_payoff() {
   let pricer = HestonPricer::new(HestonParams::from_array([
-    0.0, P.kappa, 0.0, P.sigma, P.rho,
+    0.0,
+    P.kappa(),
+    0.0,
+    P.sigma(),
+    P.rho(),
   ]));
   let forward = 100.0 * 0.05_f64.exp();
   for k in [90.0, forward, 110.0] {

@@ -84,7 +84,7 @@ fn heston_holds_kappa_at_its_anchor() {
     .with_options(pull(5, 1, 4.0))
     .calibrate(None)
     .unwrap();
-  near("kappa", fit.params.kappa, 4.0);
+  near("kappa", fit.params.kappa(), 4.0);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn sabr_holds_nu_at_its_anchor_in_hagan_order() {
     .with_options(pull(3, 2, 0.9))
     .calibrate(None)
     .unwrap();
-  near("nu", fit.params.nu, 0.9);
+  near("nu", fit.params.nu(), 0.9);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn svj_holds_lambda_at_its_anchor() {
     .with_options(pull(8, 5, 2.0))
     .calibrate(None)
     .unwrap();
-  near("lambda", fit.params.lambda, 2.0);
+  near("lambda", fit.params.lambda(), 2.0);
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn double_heston_holds_the_second_kappa_at_its_anchor() {
     .with_options(pull(10, 6, 4.0))
     .calibrate(None)
     .unwrap();
-  near("second.kappa", fit.params.second.kappa, 4.0);
+  near("second.kappa", fit.params.second.kappa(), 4.0);
 }
 
 #[test]
@@ -130,7 +130,7 @@ fn hkde_holds_lambda_at_its_anchor() {
     .with_options(pull(9, 5, 3.0))
     .calibrate(None)
     .unwrap();
-  near("lambda", fit.params.lambda, 3.0);
+  near("lambda", fit.params.lambda(), 3.0);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn cgmysv_holds_v0_at_its_anchor_through_its_logistic_coordinates() {
     .with_options(pull(8, 7, 0.05))
     .calibrate(None)
     .unwrap();
-  near("v0", fit.params.v0, 0.05);
+  near("v0", fit.params.v0(), 0.05);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn rough_heston_holds_its_hurst_exponent_at_its_anchor() {
     .with_options(pull(6, 5, 0.2))
     .calibrate(None)
     .unwrap();
-  near("hurst", fit.params.hurst, 0.2);
+  near("hurst", fit.params.hurst(), 0.2);
 }
 
 #[test]

@@ -26,9 +26,9 @@ fn heston_calibrator_recovers_plausible_params() {
   let result = calibrator.calibrate(None).unwrap();
   let p = result.params();
 
-  assert!(p.kappa > 0.0);
-  assert!(p.theta > 0.0);
-  assert!(p.sigma > 0.0);
-  assert!((-1.0..=1.0).contains(&p.rho));
+  assert!(p.kappa() > 0.0);
+  assert!(p.theta() > 0.0);
+  assert!(p.sigma() > 0.0);
+  assert!((-1.0..=1.0).contains(&p.rho()));
   assert!(result.rmse() >= 0.0);
 }

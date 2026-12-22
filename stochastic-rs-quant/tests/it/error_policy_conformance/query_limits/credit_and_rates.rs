@@ -64,20 +64,6 @@ fn a_negative_or_nan_tau_is_nan_in_every_merton_query() {
   }
 }
 
-#[test]
-fn a_nan_asset_value_is_nan_in_the_merton_queries_at_expiry_too() {
-  let mut m = MertonStructural::new(100.0, 80.0, 0.3, 0.05, 0.0);
-  m.asset_value = f64::NAN;
-  let answers = [
-    m.risk_neutral_default_probability(0.0),
-    m.equity_value(0.0),
-    m.debt_value(0.0),
-    m.implied_recovery(0.0),
-    m.leverage(0.0),
-  ];
-  assert!(answers.iter().all(|x| x.is_nan()), "{answers:?}");
-}
-
 fn curve() -> DiscountCurve<f64> {
   let times = array![0.0, 1.0, 5.0, 10.0];
   let rates = array![0.03, 0.03, 0.035, 0.04];

@@ -29,14 +29,10 @@ const POLE_BAND: f64 = 0.1;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CgmyFourier {
-  /// Overall intensity scale of the Lévy density.
-  pub c: f64,
-  /// Tempering rate of the negative-jump tail.
-  pub g: f64,
-  /// Tempering rate of the positive-jump tail.
-  pub m: f64,
-  /// Activity exponent controlling small jumps.
-  pub y: f64,
+  pub(crate) c: f64,
+  pub(crate) g: f64,
+  pub(crate) m: f64,
+  pub(crate) y: f64,
 }
 
 /// Theorem 1's bracket, or beside `Y = 0` and `Y = 1` the same sums of `(w^Y − 1)/Y` and
@@ -63,6 +59,17 @@ impl CgmyFourier {
       "m must satisfy `m.is_finite() && (m > 1.0 || (m == 1.0 && y > 0.0))`, got m = {m:?}, y = {y:?}"
     );
     Self { c, g, m, y }
+  }
+
+  checked_inputs! {
+    /// Overall intensity scale of the Lévy density.
+    c: f64 => with_c,
+    /// Tempering rate of the negative-jump tail.
+    g: f64 => with_g,
+    /// Tempering rate of the positive-jump tail.
+    m: f64 => with_m,
+    /// Activity exponent controlling small jumps.
+    y: f64 => with_y,
   }
 
   fn form(&self) -> Form {

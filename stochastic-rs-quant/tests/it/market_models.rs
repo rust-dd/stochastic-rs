@@ -29,9 +29,9 @@ fn curve(rate: f64) -> DiscountCurve<f64> {
 
 fn same_lattice(actual: &TrinomialTree<f64>, expected: &TrinomialTree<f64>) {
   assert_eq!(actual.dt, expected.dt);
-  assert_eq!(actual.states, expected.states);
-  assert_eq!(actual.branches.len(), expected.branches.len());
-  for (left, right) in actual.branches.iter().zip(&expected.branches) {
+  assert_eq!(actual.states(), expected.states());
+  assert_eq!(actual.branches().len(), expected.branches().len());
+  for (left, right) in actual.branches().iter().zip(expected.branches()) {
     assert_eq!(left.len(), right.len());
     for (a, b) in left.iter().zip(right) {
       assert_eq!(a.center_index, b.center_index);

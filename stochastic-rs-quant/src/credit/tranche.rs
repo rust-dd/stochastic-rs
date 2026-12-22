@@ -48,23 +48,16 @@ impl PoolName {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CdoTranche {
-  /// Pool loss fraction at which the tranche starts absorbing losses.
-  pub attachment: f64,
-  /// Pool loss fraction at which the tranche is exhausted.
-  pub detachment: f64,
+  pub(crate) attachment: f64,
+  pub(crate) detachment: f64,
   /// Running spread (decimal).
   pub spread: f64,
-  /// Premium payment times in years (increasing, last = maturity).
-  pub payment_times: Vec<f64>,
+  pub(crate) payment_times: Vec<f64>,
   /// Accrual fraction of each period.
   pub accrual: f64,
-  /// Asset correlation `ρ` of the one-factor Gaussian copula.
-  pub correlation: f64,
-  /// Gauss–Hermite nodes for the factor integral.
-  pub quadrature_nodes: usize,
-  /// Loss grid buckets per unit of pool notional (the ASB recursion rounds
-  /// each name's loss to the grid).
-  pub loss_buckets: usize,
+  pub(crate) correlation: f64,
+  pub(crate) quadrature_nodes: usize,
+  pub(crate) loss_buckets: usize,
 }
 
 /// Tranche valuation per unit of pool notional.
@@ -136,6 +129,33 @@ impl CdoTranche {
       quadrature_nodes: 40,
       loss_buckets: 400,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      quadrature_nodes: p.quadrature_nodes,
+      loss_buckets: p.loss_buckets,
+      ..Self::new(p.attachment, p.detachment, p.spread, p.payment_times, p.accrual, p.correlation)
+    };
+    /// Pool loss fraction at which the tranche starts absorbing losses.
+    attachment: f64 => with_attachment,
+    /// Pool loss fraction at which the tranche is exhausted.
+    detachment: f64 => with_detachment,
+    /// Asset correlation `ρ` of the one-factor Gaussian copula.
+    correlation: f64 => with_correlation,
+    /// Premium payment times in years (increasing, last = maturity).
+    payment_times: Vec<f64> => with_payment_times as [f64],
+  }
+
+  /// Gauss–Hermite nodes for the factor integral.
+  pub fn quadrature_nodes(&self) -> usize {
+    self.quadrature_nodes
+  }
+
+  /// Loss grid buckets per unit of pool notional (the ASB recursion rounds
+  /// each name's loss to the grid).
+  pub fn loss_buckets(&self) -> usize {
+    self.loss_buckets
   }
 
   /// Panics unless there are at least two quadrature nodes and at least two loss buckets.

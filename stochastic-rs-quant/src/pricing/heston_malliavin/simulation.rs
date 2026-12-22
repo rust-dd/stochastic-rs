@@ -37,7 +37,7 @@ pub(super) fn simulate_path(
     let sqrt_variance = positive_variance.sqrt();
     integrated_variance += positive_variance * dt;
     orthogonal_stochastic_integral += sqrt_variance * sqrt_dt * z_orthogonal;
-    log_spot += (model.risk_free_rate - model.dividend_yield - 0.5 * positive_variance) * dt
+    log_spot += (model.r - model.q - 0.5 * positive_variance) * dt
       + sqrt_variance * sqrt_dt * (model.params.rho * z_variance + orthogonal_scale * z_orthogonal);
     variance += model.params.kappa * (model.params.theta - positive_variance) * dt
       + model.params.sigma * sqrt_variance * sqrt_dt * z_variance;
@@ -88,8 +88,8 @@ pub(super) fn assert_model(model: HestonModel) {
   let HestonModel {
     s,
     params,
-    risk_free_rate,
-    dividend_yield,
+    r,
+    q,
     tau,
   } = model;
   assert!(
@@ -111,14 +111,14 @@ pub(super) fn assert_model(model: HestonModel) {
     "rho must satisfy `rho.abs() < 1.0`, got rho = {rho:?}"
   );
   assert!(
-    risk_free_rate.is_finite(),
-    "risk_free_rate must satisfy `risk_free_rate.is_finite()`, got risk_free_rate = \
-     {risk_free_rate:?}"
+    r.is_finite(),
+    "r must satisfy `r.is_finite()`, got r = \
+     {r:?}"
   );
   assert!(
-    dividend_yield.is_finite(),
-    "dividend_yield must satisfy `dividend_yield.is_finite()`, got dividend_yield = \
-     {dividend_yield:?}"
+    q.is_finite(),
+    "q must satisfy `q.is_finite()`, got q = \
+     {q:?}"
   );
   assert!(
     tau.is_finite() && tau > 0.0,

@@ -105,7 +105,9 @@ pub(crate) fn head_floor(gap: impl Fn(f64) -> f64) -> f64 {
 
 /// `∫₀^∞ Re[chf_part − control_part]`; `control_part` oscillates at `control_frequency`, and a
 /// `head_floor` below 1 says the kernel's `1/u` needs the head in `ln u`, walked at least that far.
-pub(crate) struct Inversion<A, B, R> {
+pub(crate) struct Inversion<K, A, B, R> {
+  /// The parts' common factor, evaluated once a node and passed to both.
+  pub(crate) kernel: K,
   pub(crate) chf_part: A,
   pub(crate) control_part: B,
   pub(crate) control_frequency: f64,
@@ -114,10 +116,11 @@ pub(crate) struct Inversion<A, B, R> {
   pub(crate) reach: R,
 }
 
-impl<A, B, R> Inversion<A, B, R>
+impl<K, A, B, R> Inversion<K, A, B, R>
 where
-  A: Fn(f64) -> Complex64,
-  B: Fn(f64) -> Complex64,
+  K: Fn(f64) -> Complex64,
+  A: Fn(f64, Complex64) -> Complex64,
+  B: Fn(f64, Complex64) -> Complex64,
   R: Fn() -> (f64, f64),
 {
   /// The integral, NaN if any sample is, walked or replayed as `walk` says.
@@ -126,7 +129,8 @@ where
   }
 
   fn real(&self, u: f64) -> f64 {
-    ((self.chf_part)(u) - (self.control_part)(u)).re
+    let kernel = (self.kernel)(u);
+    ((self.chf_part)(u, kernel) - (self.control_part)(u, kernel)).re
   }
 
   fn adaptive(&self, mut rule: Option<&mut Rule>) -> f64 {
@@ -231,10 +235,11 @@ where
   /// is read from the part's own phase at `start`.
   fn tail_rule<P>(&self, part: &P, start: f64, frequency: Option<f64>) -> Option<TailRule>
   where
-    P: Fn(f64) -> Complex64,
+    P: Fn(f64, Complex64) -> Complex64,
   {
+    let part = |u| part(u, (self.kernel)(u));
     let at = part(start);
-    let frequency = frequency.unwrap_or_else(|| phase_rate(part, start, at));
+    let frequency = frequency.unwrap_or_else(|| phase_rate(&part, start, at));
     let span = start.max(1.0 / frequency.abs());
     (at.norm() * span > 1e-3 * BODY_TOLERANCE || at.is_nan()).then(|| TailRule {
       start,
@@ -247,8 +252,9 @@ where
   /// the rest by Ooura and Mori's rule at `|ω|`, on the conjugate where `ω < 0`, which keeps `Re`.
   fn tail_value<P>(&self, part: &P, tail: &mut TailRule, record: bool) -> f64
   where
-    P: Fn(f64) -> Complex64,
+    P: Fn(f64, Complex64) -> Complex64,
   {
+    let part = |u| part(u, (self.kernel)(u));
     let omega = tail.frequency;
     if omega.is_nan() {
       return f64::NAN;
@@ -289,6 +295,25 @@ where
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn both_parts_share_one_kernel_evaluation_per_node() {
+    let calls = Cell::new(0);
+    let inversion = Inversion {
+      kernel: |u: f64| {
+        calls.set(calls.get() + 1);
+        Complex64::new(1.0, -u)
+      },
+      chf_part: |u, kernel: Complex64| kernel * Complex64::new(2.0, u),
+      control_part: |_, kernel| kernel,
+      control_frequency: 0.0,
+      head_floor: None,
+      reach: || (1.0, 1.0),
+    };
+    assert_eq!(inversion.real(2.0), 5.0);
+    assert_eq!(inversion.real(3.0), 10.0);
+    assert_eq!(calls.get(), 2);
+  }
 
   /// The reach of `e^{−u/50 + i·phase(u)}`, negligible from the power of two 2048.
   fn reach(phase: impl Fn(f64) -> f64, kappa: f64) -> f64 {

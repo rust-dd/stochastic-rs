@@ -1,5 +1,6 @@
 use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::stats_error;
 
@@ -44,7 +45,7 @@ pub fn random_walk_metropolis<'py>(
       scale_arr.view(),
       n_samples,
       burn_in,
-      seed,
+      &Deterministic::new(seed),
     )
   })?
   .map_err(stats_error)?;

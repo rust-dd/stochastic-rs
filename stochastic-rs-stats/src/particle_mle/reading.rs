@@ -10,7 +10,7 @@
 //! Reference: Dunn (1961), JASA 56(293), 52-64, DOI: 10.1080/01621459.1961.10482090
 
 /// Streams a reading pairs its two points on.
-const STREAMS: u64 = 32;
+pub(super) const STREAMS: u64 = 32;
 
 /// `t₃₁(1 − 1/600)`: one-sided 1 % over the six signed steps by Bonferroni.
 const CRITICAL: f64 = 3.180_018_102_033;

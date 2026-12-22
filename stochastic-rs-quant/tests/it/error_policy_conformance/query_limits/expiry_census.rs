@@ -243,27 +243,22 @@ fn the_monte_carlo_model_pricers_pay_out_at_expiry_without_a_path() {
     (at_expiry.mean, at_expiry.std_err, at_expiry.n_samples),
     (10.0, 0.0, 0)
   );
-  let cgmysv = |s: f64| {
-    CgmysvPricer::new(
-      CgmysvParams::new(
-        0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
-      ),
-      s,
-      R,
-      Q,
-      16,
-      8,
-      16,
-    )
-    .with_seed(Deterministic::new(7))
-  };
-  let european = |option_type, s, tau| cgmysv(s).price_european(K, tau, option_type).mean;
+  let cgmysv = CgmysvPricer::new(
+    CgmysvParams::new(
+      0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
+    ),
+    16,
+    8,
+    16,
+  )
+  .with_seed(Deterministic::new(7));
+  let european = |option_type, s, tau| cgmysv.price_european(s, K, R, Q, tau, option_type).mean;
   assert_expiry_rule("CGMYSV European", european, vanilla);
-  let american = |option_type, s, tau| cgmysv(s).price_american(K, tau, option_type).mean;
+  let american = |option_type, s, tau| cgmysv.price_american(s, K, R, Q, tau, option_type).mean;
   assert_expiry_rule("CGMYSV American", american, vanilla);
-  let asian = |option_type, s, tau| cgmysv(s).price_asian(K, tau, option_type).mean;
+  let asian = |option_type, s, tau| cgmysv.price_asian(s, K, R, Q, tau, option_type).mean;
   assert_expiry_rule("CGMYSV Asian", asian, vanilla);
-  let expired = cgmysv(110.0).price_european(K, 0.0, OptionType::Call);
+  let expired = cgmysv.price_european(110.0, K, R, Q, 0.0, OptionType::Call);
   assert_eq!((expired.std_err, expired.n_samples), (0.0, 0));
 }
 

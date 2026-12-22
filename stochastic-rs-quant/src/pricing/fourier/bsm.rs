@@ -10,8 +10,7 @@ use crate::pricing::exotic::assert_sigma;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct BsmFourier {
-  /// Volatility in units per square root of time.
-  pub sigma: f64,
+  pub(crate) sigma: f64,
 }
 
 impl BsmFourier {
@@ -19,6 +18,11 @@ impl BsmFourier {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Volatility in units per square root of time.
+    sigma: f64 => with_sigma,
   }
 }
 

@@ -14,30 +14,19 @@ use crate::error::check_positive;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct DeltaHedgeSpec {
-  /// Current option value used by strategy/PnL routines.
-  pub c: f64,
-  /// The option's premium
-  pub c_premium: f64,
-  /// The option's delta
-  pub c_delta: f64,
-  /// Strike price
-  pub k: f64,
-  /// Spot price.
-  pub s: f64,
-  /// Initial spot price.
-  pub s0: f64,
-  /// The size of the option contract
-  pub contract_size: f64,
+  pub(crate) c: f64,
+  pub(crate) c_premium: f64,
+  pub(crate) c_delta: f64,
+  pub(crate) k: f64,
+  pub(crate) s: f64,
+  pub(crate) s0: f64,
+  pub(crate) contract_size: f64,
   /// Call or put being hedged.
   pub option_type: OptionType,
-  /// Deep out-of-the-money threshold
-  pub dotm_threshold: f64,
-  /// Deep in-the-money threshold
-  pub ditm_threshold: f64,
-  /// At-the-money threshold
-  pub atm_threshold: f64,
-  /// Center of the ATM band, applied after the ITM checks.
-  pub itm_threshold: f64,
+  pub(crate) dotm_threshold: f64,
+  pub(crate) ditm_threshold: f64,
+  pub(crate) atm_threshold: f64,
+  pub(crate) itm_threshold: f64,
 }
 
 impl DeltaHedgeSpec {
@@ -71,6 +60,58 @@ impl DeltaHedgeSpec {
       atm_threshold: 0.99,
       itm_threshold: 1.0,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      c_premium: p.c_premium,
+      s0: p.s0,
+      dotm_threshold: p.dotm_threshold,
+      ditm_threshold: p.ditm_threshold,
+      atm_threshold: p.atm_threshold,
+      itm_threshold: p.itm_threshold,
+      ..Self::new(p.option_type, p.k, p.contract_size, p.s, p.c, p.c_delta)
+    };
+    /// Current option value used by strategy/PnL routines.
+    c: f64 => with_c,
+    /// The option's delta
+    c_delta: f64 => with_c_delta,
+    /// Strike price
+    k: f64 => with_k,
+    /// Spot price.
+    s: f64 => with_s,
+    /// The size of the option contract
+    contract_size: f64 => with_contract_size,
+  }
+
+  /// Initial spot price.
+  pub fn s0(&self) -> f64 {
+    self.s0
+  }
+
+  /// The option's premium
+  pub fn c_premium(&self) -> f64 {
+    self.c_premium
+  }
+
+  /// Deep out-of-the-money threshold
+  pub fn dotm_threshold(&self) -> f64 {
+    self.dotm_threshold
+  }
+
+  /// Deep in-the-money threshold
+  pub fn ditm_threshold(&self) -> f64 {
+    self.ditm_threshold
+  }
+
+  /// At-the-money threshold
+  pub fn atm_threshold(&self) -> f64 {
+    self.atm_threshold
+  }
+
+  /// Center of the ATM band, applied after the ITM checks.
+  pub fn itm_threshold(&self) -> f64 {
+    self.itm_threshold
   }
 
   /// Supply the original spot and premium for an existing position.

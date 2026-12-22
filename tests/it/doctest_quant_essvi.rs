@@ -28,7 +28,7 @@ fn essvi_slices_recover_a_global_ssvi_surface_and_interpolate_without_arbitrage(
   // Anchored (ρ, ψ) per slice, going forward in maturity within the butterfly and calendar bounds.
   let surface = calibrate_essvi(&slices, &maturities);
   assert!(surface.is_butterfly_free() && surface.is_calendar_spread_free());
-  for (slice, &t) in surface.slices.iter().zip(&maturities) {
+  for (slice, &t) in surface.slices().iter().zip(&maturities) {
     assert!((slice.rho + 0.4).abs() < 2e-3);
     assert!((slice.total_variance(0.2) - params.total_variance(0.2, 0.04 * t)).abs() < 2e-6);
   }

@@ -89,6 +89,7 @@ impl DensityApprox {
   }
 
   /// The mean and variance of the four methods whose transition law is a normal.
+  #[inline(always)]
   fn normal_moments(
     &self,
     model: &dyn DiffusionModel,

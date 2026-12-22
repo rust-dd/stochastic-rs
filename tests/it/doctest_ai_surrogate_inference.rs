@@ -8,6 +8,7 @@ use stochastic_rs::ai::volatility::common::TrainConfig;
 use stochastic_rs::ai::volatility::grid::MATURITIES;
 use stochastic_rs::ai::volatility::heston;
 use stochastic_rs::ai::volatility::heston::HestonNn;
+use stochastic_rs::simd_rng::Deterministic;
 
 #[test]
 fn predict_a_heston_surface_on_the_training_grid() {
@@ -22,7 +23,7 @@ fn predict_a_heston_surface_on_the_training_grid() {
     0.2 + 0.1 * params[[i, 0]] + 0.02 * (k as f32 / heston::OUTPUT_DIM as f32)
   });
   let device = Device::Cpu;
-  let mut model = HestonNn::new(&device, 7).unwrap();
+  let mut model = HestonNn::new(&device, &Deterministic::new(7)).unwrap();
   let cfg = TrainConfig::default().with_epochs(2);
   model.train(&params, &surfaces, &cfg).unwrap();
 

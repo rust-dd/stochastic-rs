@@ -21,11 +21,15 @@ fn nelson_siegel_fit_recovers_its_generating_parameters() {
   for (&tau, &rate) in taus.iter().zip(&rates) {
     assert!((fit.zero_rate(tau) - rate).abs() < 1e-12, "tau = {tau}");
   }
-  assert!((fit.lambda - truth.lambda).abs() < 1e-12, "{}", fit.lambda);
+  assert!(
+    (fit.lambda() - truth.lambda()).abs() < 1e-12,
+    "{}",
+    fit.lambda()
+  );
   for (got, want) in [
-    (fit.beta0, truth.beta0),
-    (fit.beta1, truth.beta1),
-    (fit.beta2, truth.beta2),
+    (fit.beta0(), truth.beta0()),
+    (fit.beta1(), truth.beta1()),
+    (fit.beta2(), truth.beta2()),
   ] {
     assert!((got - want).abs() < 1e-12, "{got} against {want}");
   }
@@ -41,20 +45,20 @@ fn svensson_fit_recovers_its_generating_parameters() {
     assert!((fit.zero_rate(tau) - rate).abs() < 1e-12, "tau = {tau}");
   }
   assert!(
-    (fit.lambda1 - truth.lambda1).abs() < 1e-12,
+    (fit.lambda1() - truth.lambda1()).abs() < 1e-12,
     "{}",
-    fit.lambda1
+    fit.lambda1()
   );
   assert!(
-    (fit.lambda2 - truth.lambda2).abs() < 1e-12,
+    (fit.lambda2() - truth.lambda2()).abs() < 1e-12,
     "{}",
-    fit.lambda2
+    fit.lambda2()
   );
   for (got, want) in [
-    (fit.beta0, truth.beta0),
-    (fit.beta1, truth.beta1),
-    (fit.beta2, truth.beta2),
-    (fit.beta3, truth.beta3),
+    (fit.beta0(), truth.beta0()),
+    (fit.beta1(), truth.beta1()),
+    (fit.beta2(), truth.beta2()),
+    (fit.beta3(), truth.beta3()),
   ] {
     assert!((got - want).abs() < 1e-12, "{got} against {want}");
   }

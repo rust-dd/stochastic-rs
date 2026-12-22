@@ -16,24 +16,15 @@ use crate::pricing::heston::HestonParams;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HkdeParams {
-  /// Initial variance $v_0$.
-  pub v0: f64,
-  /// Mean-reversion speed $\kappa$.
-  pub kappa: f64,
-  /// Long-run variance $\theta$.
-  pub theta: f64,
-  /// Volatility of variance $\sigma$.
-  pub sigma: f64,
-  /// Correlation $\rho$ between the price and variance Brownian motions.
-  pub rho: f64,
-  /// Poisson jump intensity $\lambda$.
-  pub lambda: f64,
-  /// Probability $p$ of an upward jump.
-  pub p_up: f64,
-  /// Upward jump rate $\eta_1>1$.
-  pub eta1: f64,
-  /// Downward jump rate $\eta_2>0$.
-  pub eta2: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) sigma: f64,
+  pub(crate) rho: f64,
+  pub(crate) lambda: f64,
+  pub(crate) p_up: f64,
+  pub(crate) eta1: f64,
+  pub(crate) eta2: f64,
 }
 
 impl HkdeParams {
@@ -60,6 +51,28 @@ impl HkdeParams {
       eta2,
     }
     .checked()
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance $v_0$.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed $\kappa$.
+    kappa: f64 => with_kappa,
+    /// Long-run variance $\theta$.
+    theta: f64 => with_theta,
+    /// Volatility of variance $\sigma$.
+    sigma: f64 => with_sigma,
+    /// Correlation $\rho$ between the price and variance Brownian motions.
+    rho: f64 => with_rho,
+    /// Poisson jump intensity $\lambda$.
+    lambda: f64 => with_lambda,
+    /// Probability $p$ of an upward jump.
+    p_up: f64 => with_p_up,
+    /// Upward jump rate $\eta_1>1$.
+    eta1: f64 => with_eta1,
+    /// Downward jump rate $\eta_2>0$.
+    eta2: f64 => with_eta2,
   }
 
   fn heston(&self) -> HestonParams {
@@ -150,22 +163,14 @@ impl FourierModelExt for HkdeFourier {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SvjParams {
-  /// Initial variance $v_0$.
-  pub v0: f64,
-  /// Mean-reversion speed $\kappa$.
-  pub kappa: f64,
-  /// Long-run variance $\theta$.
-  pub theta: f64,
-  /// Volatility of variance $\sigma$.
-  pub sigma: f64,
-  /// Correlation $\rho$ between price and variance Brownian motions.
-  pub rho: f64,
-  /// Jump intensity $\lambda$ (Poisson arrival rate).
-  pub lambda: f64,
-  /// Mean log-jump size $\mu_J$.
-  pub mu_j: f64,
-  /// Jump-size volatility $\sigma_J$.
-  pub sigma_j: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) sigma: f64,
+  pub(crate) rho: f64,
+  pub(crate) lambda: f64,
+  pub(crate) mu_j: f64,
+  pub(crate) sigma_j: f64,
 }
 
 impl SvjParams {
@@ -191,6 +196,26 @@ impl SvjParams {
       sigma_j,
     }
     .checked()
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance $v_0$.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed $\kappa$.
+    kappa: f64 => with_kappa,
+    /// Long-run variance $\theta$.
+    theta: f64 => with_theta,
+    /// Volatility of variance $\sigma$.
+    sigma: f64 => with_sigma,
+    /// Correlation $\rho$ between price and variance Brownian motions.
+    rho: f64 => with_rho,
+    /// Jump intensity $\lambda$ (Poisson arrival rate).
+    lambda: f64 => with_lambda,
+    /// Mean log-jump size $\mu_J$.
+    mu_j: f64 => with_mu_j,
+    /// Jump-size volatility $\sigma_J$.
+    sigma_j: f64 => with_sigma_j,
   }
 
   #[track_caller]

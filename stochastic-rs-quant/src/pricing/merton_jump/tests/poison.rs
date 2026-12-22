@@ -43,7 +43,7 @@ fn an_inadmissible_gamma_announces_itself_in_the_greeks_too() {
     let m = Merton1976Pricer {
       sigma: 0.2,
       lambda: 0.5,
-      gamma,
+      jump_fraction: gamma,
       m: 20,
       b: BsmCoc::Bsm1973,
     };

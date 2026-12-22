@@ -70,12 +70,10 @@ pub(super) fn settled_surface(
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CarrMadanPricer {
-  /// Number of FFT points (must be a power of 2).
-  pub n: usize,
+  n: usize,
   /// Dampening parameter (typically 0.75 for calls).
   pub alpha: f64,
-  /// Integration step size (default 0.25).
-  pub eta: f64,
+  eta: f64,
 }
 
 impl Default for CarrMadanPricer {
@@ -100,6 +98,20 @@ impl CarrMadanPricer {
       alpha,
       eta: 0.25,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      eta: p.eta,
+      ..Self::new(p.n, p.alpha)
+    };
+    /// Number of FFT points (must be a power of 2).
+    n: usize => with_n,
+  }
+
+  /// Integration step size (default 0.25).
+  pub fn eta(&self) -> f64 {
+    self.eta
   }
 
   /// Sets the frequency spacing. Panics unless it is finite and positive.

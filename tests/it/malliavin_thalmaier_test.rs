@@ -132,7 +132,7 @@ fn public_cross_gamma_is_seeded_and_matches_black_scholes() {
 #[test]
 fn stochastic_leverage_is_reported_as_unsupported() {
   let mut params = paper_params();
-  params.assets[0].xi = 0.3;
+  params.assets[0].sigma = 0.3;
   params.assets[0].rho = -0.7;
   let engine = MtGreeks::new(params, 0.01, 16);
   let payoff = MtPayoff::DigitalPut2D {
@@ -144,7 +144,7 @@ fn stochastic_leverage_is_reported_as_unsupported() {
     .unwrap_err();
 
   assert!(
-    error.to_string().contains("xi == 0 or rho == 0"),
+    error.to_string().contains("sigma == 0 or rho == 0"),
     "unexpected error: {error}"
   );
 }

@@ -18,6 +18,7 @@ use stochastic_rs_distributions::RealExt;
 use stochastic_rs_stats::optim::SolverStop;
 
 use super::types::SmileStrikes;
+use crate::OptionType;
 use crate::QuantError;
 use crate::calibration::least_squares::PRICER_ACCURACY;
 use crate::calibration::least_squares::boxed_stop;
@@ -182,8 +183,16 @@ impl CostFunction for SabrSmileProblem {
 
     let call_sigma_rr = hagan_implied_vol(k_rr_c, f, self.tau, &params);
     let put_sigma_rr = hagan_implied_vol(k_rr_p, f, self.tau, &params);
-    let d_call_rr = fx_delta_from_forward(k_rr_c, f, call_sigma_rr, self.tau, self.r_f, 1.0);
-    let d_put_rr = fx_delta_from_forward(k_rr_p, f, put_sigma_rr, self.tau, self.r_f, -1.0);
+    let d_call_rr = fx_delta_from_forward(
+      k_rr_c,
+      f,
+      call_sigma_rr,
+      self.tau,
+      self.r_f,
+      OptionType::Call,
+    );
+    let d_put_rr =
+      fx_delta_from_forward(k_rr_p, f, put_sigma_rr, self.tau, self.r_f, OptionType::Put);
     let term_rr_delta = (d_call_rr - 0.25).powi(2) + (d_put_rr + 0.25).powi(2);
 
     // Market strangle convention: σ_ref = σ_ATM + σ_BF when computing delta.
@@ -193,8 +202,9 @@ impl CostFunction for SabrSmileProblem {
     )
     .powi(2);
 
-    let d_call_bf = fx_delta_from_forward(k_bf_c, f, sigma_ref, self.tau, self.r_f, 1.0);
-    let d_put_bf = fx_delta_from_forward(k_bf_p, f, sigma_ref, self.tau, self.r_f, -1.0);
+    let d_call_bf =
+      fx_delta_from_forward(k_bf_c, f, sigma_ref, self.tau, self.r_f, OptionType::Call);
+    let d_put_bf = fx_delta_from_forward(k_bf_p, f, sigma_ref, self.tau, self.r_f, OptionType::Put);
     let term_bf_delta = (d_call_bf - 0.25).powi(2) + (d_put_bf + 0.25).powi(2);
 
     Ok(term_rr + term_rr_delta + term_bf + term_bf_delta)
@@ -259,9 +269,8 @@ pub(super) fn basin_hopping_opt(
   niter: usize,
   stepsize: f64,
   problem: &SabrSmileProblem,
+  mut rng: SimdRng,
 ) -> ([f64; NVARS], f64) {
-  let mut rng = SimdRng::from_seed(3);
-
   let mut current_x = problem.clamp_params(&x0);
   // A start Hagan's formula refuses costs NaN; ranked `+∞`, any hop that prices replaces it.
   let start = problem.cost(&current_x.to_vec()).ok();

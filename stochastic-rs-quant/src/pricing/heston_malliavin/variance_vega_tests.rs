@@ -29,16 +29,16 @@ fn under_sampled_model() -> HestonModel {
       sigma: 2.646_148,
       rho: 0.390_534,
     },
-    risk_free_rate: 0.05,
-    dividend_yield: 0.0,
+    r: 0.05,
+    q: 0.0,
     tau: 36.0 / 365.0,
   }
 }
 
-fn under_sampled_config(paths: usize, seed: u64) -> HestonMalliavinConfig<Deterministic> {
+fn under_sampled_config(n_paths: usize, seed: u64) -> HestonMalliavinConfig<Deterministic> {
   HestonMalliavinConfig {
-    paths,
-    steps: 32,
+    n_paths,
+    n_steps: 32,
     initial_variance_bump: 1e-4,
     ..HestonMalliavinConfig::default()
   }
@@ -141,35 +141,30 @@ fn deterministic_variance_limit_matches_analytic_bsm_v0_vega() {
       sigma: 1e-300,
       rho: 0.35,
     },
-    risk_free_rate: 0.03,
-    dividend_yield: 0.01,
+    r: 0.03,
+    q: 0.01,
     tau: 0.75,
   };
   let payoff = VanillaPortfolio::call(105.0);
   for seed in [11, 29, 47] {
     let config = HestonMalliavinConfig {
-      paths: 32_768,
-      steps: 8,
+      n_paths: 32_768,
+      n_steps: 8,
       ..HestonMalliavinConfig::default()
     }
     .with_seed(Deterministic::new(seed));
-    let steps = config.steps;
+    let n_steps = config.n_steps;
     let estimate = HestonMalliavinEstimator::new(model, config)
       .estimate(&payoff)
       .unwrap();
     let bump = estimate.initial_variance_vega_diagnostics.effective_bump;
     assert!((bump - 0.0012).abs() < 1e-15);
-    let dt = model.tau / steps as f64;
-    let discrete_loading =
-      (1.0 - (1.0 - model.params.kappa * dt).powi(steps as i32)) / (model.params.kappa * model.tau);
+    let dt = model.tau / n_steps as f64;
+    let discrete_loading = (1.0 - (1.0 - model.params.kappa * dt).powi(n_steps as i32))
+      / (model.params.kappa * model.tau);
     let price = |variance: f64| {
-      BsmPricer::new(variance.sqrt(), BsmCoc::Merton1973).price_call(
-        model.s,
-        105.0,
-        model.risk_free_rate,
-        model.dividend_yield,
-        model.tau,
-      )
+      BsmPricer::new(variance.sqrt(), BsmCoc::Merton1973)
+        .price_call(model.s, 105.0, model.r, model.q, model.tau)
     };
     let reference = (price(model.params.v0 + bump * discrete_loading)
       - price(model.params.v0 - bump * discrete_loading))

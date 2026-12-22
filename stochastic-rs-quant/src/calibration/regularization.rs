@@ -15,10 +15,8 @@ use ndarray::Array2;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Regularization {
-  /// Anchor `θ⁰` in the calibrator's natural parameter order.
-  pub anchor: Vec<f64>,
-  /// Non-negative weights `λ_j`; a zero switches that parameter's pull off.
-  pub weights: Vec<f64>,
+  pub(crate) anchor: Vec<f64>,
+  pub(crate) weights: Vec<f64>,
 }
 
 impl Regularization {
@@ -42,6 +40,13 @@ impl Regularization {
       panic!("weight {j} must satisfy `weight.is_finite() && weight >= 0.0`, got weight = {w:?}");
     }
     Self { anchor, weights }
+  }
+
+  checked_inputs! {
+    /// Anchor `θ⁰` in the calibrator's natural parameter order.
+    anchor: Vec<f64> => with_anchor as [f64],
+    /// Non-negative weights `λ_j`; a zero switches that parameter's pull off.
+    weights: Vec<f64> => with_weights as [f64],
   }
 
   /// The same weight `lambda` on every parameter; panics as [`new`](Self::new) does.

@@ -132,8 +132,7 @@ impl<T: RealExt> BermudanSwaptionValuation<T> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ExerciseSchedule {
-  /// Sorted, unique tree levels at which the holder may exercise.
-  pub levels: Vec<usize>,
+  levels: Vec<usize>,
 }
 
 impl ExerciseSchedule {
@@ -142,6 +141,17 @@ impl ExerciseSchedule {
     levels.sort_unstable();
     levels.dedup();
     Self { levels }
+  }
+
+  /// Sorted, unique tree levels at which the holder may exercise.
+  pub fn levels(&self) -> &[usize] {
+    &self.levels
+  }
+
+  /// Replace the exercise levels, sorting them and dropping duplicates.
+  #[must_use]
+  pub fn with_levels(self, levels: Vec<usize>) -> Self {
+    Self::new(levels)
   }
 
   /// True when the schedule contains the given level.
@@ -154,10 +164,8 @@ impl ExerciseSchedule {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct TreeCouponSchedule<T: RealExt> {
-  /// Tree levels at which fixed-leg coupons are paid.
-  pub levels: Vec<usize>,
-  /// Accrual factors $\delta_j$ in the same order as the levels.
-  pub accrual_factors: Vec<T>,
+  pub(crate) levels: Vec<usize>,
+  pub(crate) accrual_factors: Vec<T>,
 }
 
 impl<T: RealExt> TreeCouponSchedule<T> {
@@ -175,5 +183,12 @@ impl<T: RealExt> TreeCouponSchedule<T> {
       levels,
       accrual_factors,
     }
+  }
+
+  checked_inputs! {
+    /// Tree levels at which fixed-leg coupons are paid.
+    levels: Vec<usize> => with_levels as [usize],
+    /// Accrual factors $\delta_j$ in the same order as the levels.
+    accrual_factors: Vec<T> => with_accrual_factors as [T],
   }
 }

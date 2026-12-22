@@ -31,20 +31,20 @@ pub struct AssetParams<T: FloatExt> {
   /// Long-run level toward which the process reverts.
   pub theta: T,
   /// Volatility of the variance innovations.
-  pub xi: T,
+  pub sigma: T,
   /// Within-asset price–variance correlation ρ.
   pub rho: T,
 }
 
 impl<T: FloatExt> AssetParams<T> {
   /// The joint model checks this marginal together with its cross-asset correlations.
-  pub fn new(s: T, v0: T, kappa: T, theta: T, xi: T, rho: T) -> Self {
+  pub fn new(s: T, v0: T, kappa: T, theta: T, sigma: T, rho: T) -> Self {
     Self {
       s,
       v0,
       kappa,
       theta,
-      xi,
+      sigma,
       rho,
     }
   }
@@ -197,7 +197,7 @@ impl<T: FloatExt> MultiHestonParams<T> {
         ("v0", a.v0),
         ("kappa", a.kappa),
         ("theta", a.theta),
-        ("xi", a.xi),
+        ("sigma", a.sigma),
       ] {
         if !num_traits::Float::is_finite(value) || value < T::zero() {
           return Err(QuantError::invalid(
@@ -278,7 +278,7 @@ impl<T: FloatExt> MultiHestonParams<T> {
         let log_return = (self.r - T::from_f64_fast(0.5) * v_prev) * dt + sqrt_v * db[i];
         prices[[i, step]] = prices[[i, step - 1]] * <T as num_traits::Float>::exp(log_return);
         let dv = self.assets[i].kappa * (self.assets[i].theta - v_prev) * dt
-          + self.assets[i].xi * sqrt_v * db[d + i];
+          + self.assets[i].sigma * sqrt_v * db[d + i];
         vols[[i, step]] = (v_prev + dv).max(T::zero());
       }
     }
@@ -291,7 +291,7 @@ impl<T: FloatExt> MultiHestonParams<T> {
       conditional_weights_exact: self
         .assets
         .iter()
-        .all(|params| params.xi == T::zero() || params.rho == T::zero()),
+        .all(|params| params.sigma == T::zero() || params.rho == T::zero()),
     }
   }
 

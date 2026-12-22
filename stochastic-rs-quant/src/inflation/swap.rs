@@ -100,13 +100,9 @@ pub struct YearOnYearInflationSwap<T: RealExt> {
   pub notional: T,
   /// Fixed rate paid against each year's inflation rate.
   pub fixed_rate: T,
-  /// Year-fractions (in years, from the trade date to each payment).
-  pub payment_times: Array1<T>,
-  /// Year-fractions for accrual periods (typically all 1.0 for an annual
-  /// schedule).
-  pub accrual_factors: Array1<T>,
-  /// Discount factors $P_n(0, t_i)$ matching `payment_times`.
-  pub nominal_discount_factors: Array1<T>,
+  payment_times: Array1<T>,
+  accrual_factors: Array1<T>,
+  nominal_discount_factors: Array1<T>,
 }
 
 impl<T: RealExt> YearOnYearInflationSwap<T> {
@@ -140,6 +136,23 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
       accrual_factors,
       nominal_discount_factors,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(
+      p.notional,
+      p.fixed_rate,
+      p.payment_times,
+      p.accrual_factors,
+      p.nominal_discount_factors,
+    );
+    /// Year-fractions (in years, from the trade date to each payment).
+    payment_times: Array1<T> => with_payment_times as Array1<T>,
+    /// Year-fractions for accrual periods (typically all 1.0 for an annual
+    /// schedule).
+    accrual_factors: Array1<T> => with_accrual_factors as Array1<T>,
+    /// Discount factors $P_n(0, t_i)$ matching `payment_times`.
+    nominal_discount_factors: Array1<T> => with_nominal_discount_factors as Array1<T>,
   }
 
   /// Inflation-leg PV with $E^{T_i}\[I(t_i)/I(t_{i-1})\] = I^{ZC}(t_i)/I^{ZC}(t_{i-1})$: exact for

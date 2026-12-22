@@ -8,10 +8,8 @@ use crate::vol_surface::arbitrage::valid_maturities;
 pub struct SsviSurface<T: RealExt> {
   /// Global SSVI parameters
   pub params: SsviParams<T>,
-  /// ATM total variance $\theta_t$ for each maturity (ascending in time)
-  pub thetas: Vec<T>,
-  /// Maturities in years (ascending)
-  pub maturities: Vec<T>,
+  pub(crate) thetas: Vec<T>,
+  pub(crate) maturities: Vec<T>,
 }
 
 impl<T: RealExt> SsviSurface<T> {
@@ -29,6 +27,14 @@ impl<T: RealExt> SsviSurface<T> {
       thetas,
       maturities,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.params, p.thetas, p.maturities);
+    /// ATM total variance $\theta_t$ for each maturity (ascending in time)
+    thetas: Vec<T> => with_thetas as [T],
+    /// Maturities in years (ascending)
+    maturities: Vec<T> => with_maturities as [T],
   }
 
   /// Evaluate total variance at $(k, T)$ by linearly interpolating $\theta(T)$.

@@ -15,10 +15,8 @@ use crate::traits::VanillaEuropeanCall;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct CrrModel<T: RealExt> {
-  /// Lognormal volatility $\sigma$.
-  pub sigma: T,
-  /// Number of tree steps.
-  pub steps: usize,
+  pub(crate) sigma: T,
+  pub(crate) steps: usize,
 }
 
 impl<T: RealExt> CrrModel<T> {
@@ -33,6 +31,13 @@ impl<T: RealExt> CrrModel<T> {
       "steps must satisfy `steps >= 1`, got steps = {steps:?}"
     );
     Self { sigma, steps }
+  }
+
+  checked_inputs! {
+    /// Lognormal volatility $\sigma$.
+    sigma: T => with_sigma,
+    /// Number of tree steps.
+    steps: usize => with_steps,
   }
 
   /// The rollback of both styles: the payoff at `tau = 0`; NaN past expiry, for a NaN query, a

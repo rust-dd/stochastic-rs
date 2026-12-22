@@ -83,12 +83,9 @@ pub struct StulzRainbowPricer {
   /// Payoff type — a term of the contract, not a market quote, so it stays
   /// on the struct next to the model rather than travelling with the query.
   pub payoff: RainbowPayoff,
-  /// Volatility 1.
-  pub sigma1: f64,
-  /// Volatility 2.
-  pub sigma2: f64,
-  /// Correlation.
-  pub rho: f64,
+  sigma1: f64,
+  sigma2: f64,
+  rho: f64,
 }
 
 impl StulzRainbowPricer {
@@ -102,6 +99,16 @@ impl StulzRainbowPricer {
       sigma2,
       rho,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.payoff, p.sigma1, p.sigma2, p.rho);
+    /// Volatility 1.
+    sigma1: f64 => with_sigma1,
+    /// Volatility 2.
+    sigma2: f64 => with_sigma2,
+    /// Correlation.
+    rho: f64 => with_rho,
   }
 
   /// The contract at one query point: its payoff at `tau = 0`, NaN past expiry.

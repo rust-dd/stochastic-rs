@@ -24,8 +24,7 @@ use crate::traits::VanillaEuropeanCall;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct BachelierPricer {
-  /// Normal volatility σ_N.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl BachelierPricer {
@@ -34,6 +33,11 @@ impl BachelierPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Normal volatility σ_N.
+    sigma: f64 => with_sigma,
   }
 
   /// Forward `F = S e^{(r − q)τ}` the option is struck on.

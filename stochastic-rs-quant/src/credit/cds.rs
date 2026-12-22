@@ -81,21 +81,15 @@ pub struct CreditDefaultSwap<T: RealExt> {
   pub notional: T,
   /// Running contractual spread (annualised, decimal form; e.g. 0.01 = 100 bps).
   pub spread: T,
-  /// Deterministic recovery rate $R$ used on default.
-  pub recovery_rate: T,
-  /// Premium accrual schedule (coupon start / end / payment dates).
-  pub premium_schedule: Schedule,
+  pub(crate) recovery_rate: T,
+  pub(crate) premium_schedule: Schedule,
   /// Day count convention for the premium accrual.
   pub day_count: DayCountConvention,
-  /// Protection and premium accrual start here (inclusive).
-  pub effective_date: Date,
-  /// Contract maturity (protection end, inclusive).
-  pub maturity_date: Date,
+  pub(crate) effective_date: Date,
+  pub(crate) maturity_date: Date,
   /// Whether accrual on default is paid (ISDA standard is `true`).
   pub accrual_on_default: bool,
-  /// Integration step (in days) used on the fine grid for the protection and
-  /// accrual integrals. The ISDA standard uses 1.
-  pub integration_step_days: i64,
+  pub(crate) integration_step_days: i64,
 }
 
 impl<T: RealExt> CreditDefaultSwap<T> {
@@ -138,6 +132,28 @@ impl<T: RealExt> CreditDefaultSwap<T> {
       accrual_on_default: true,
       integration_step_days: 1,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      accrual_on_default: p.accrual_on_default,
+      integration_step_days: p.integration_step_days,
+      ..Self::new(p.direction, p.notional, p.spread, p.recovery_rate, p.premium_schedule, p.day_count, p.effective_date, p.maturity_date)
+    };
+    /// Deterministic recovery rate $R$ used on default.
+    recovery_rate: T => with_recovery_rate,
+    /// Premium accrual schedule (coupon start / end / payment dates).
+    premium_schedule: Schedule => with_premium_schedule as Schedule,
+    /// Protection and premium accrual start here (inclusive).
+    effective_date: Date => with_effective_date,
+    /// Contract maturity (protection end, inclusive).
+    maturity_date: Date => with_maturity_date,
+  }
+
+  /// Integration step (in days) used on the fine grid for the protection and
+  /// accrual integrals. The ISDA standard uses 1.
+  pub fn integration_step_days(&self) -> i64 {
+    self.integration_step_days
   }
 
   /// Running CDS on a plain `frequency` schedule from `effective_date` to `maturity_date`, unlike

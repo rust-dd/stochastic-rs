@@ -19,14 +19,10 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct BlackKarasinskiTreeModel<T: RealExt> {
-  /// Initial short rate.
-  pub initial_rate: T,
-  /// Mean reversion speed of the log-rate.
-  pub mean_reversion: T,
-  /// Long-run level of the log-rate.
-  pub theta_log: T,
-  /// Volatility of the log-rate.
-  pub sigma: T,
+  pub(crate) initial_rate: T,
+  pub(crate) mean_reversion: T,
+  pub(crate) theta_log: T,
+  pub(crate) sigma: T,
 }
 
 impl<T: RealExt> BlackKarasinskiTreeModel<T> {
@@ -42,6 +38,18 @@ impl<T: RealExt> BlackKarasinskiTreeModel<T> {
     };
     model.check();
     model
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Initial short rate.
+    initial_rate: T => with_initial_rate,
+    /// Mean reversion speed of the log-rate.
+    mean_reversion: T => with_mean_reversion,
+    /// Long-run level of the log-rate.
+    theta_log: T => with_theta_log,
+    /// Volatility of the log-rate.
+    sigma: T => with_sigma,
   }
 
   fn check(&self) {

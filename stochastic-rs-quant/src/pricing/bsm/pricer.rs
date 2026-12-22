@@ -44,8 +44,7 @@ pub enum BsmCoc {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BsmPricer {
-  /// Volatility
-  pub sigma: f64,
+  pub(crate) sigma: f64,
   /// Cost-of-carry convention
   pub b: BsmCoc,
 }
@@ -56,6 +55,12 @@ impl BsmPricer {
   pub fn new(sigma: f64, b: BsmCoc) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma, b }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.sigma, p.b);
+    /// Volatility
+    sigma: f64 => with_sigma,
   }
 
   /// The carry `b` at the query's rates, `(r, q)` domestic and foreign under Garman–Kohlhagen;

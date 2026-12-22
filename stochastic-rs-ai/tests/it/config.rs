@@ -1,6 +1,7 @@
 use anyhow::Result;
 use stochastic_rs_ai::volatility::common::StochVolModelSpec;
 use stochastic_rs_ai::volatility::common::TrainConfig;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 #[test]
 fn training_options_preserve_the_seeded_defaults() {
@@ -10,7 +11,7 @@ fn training_options_preserve_the_seeded_defaults() {
     (0.15, 32, 200)
   );
   assert_eq!(
-    (cfg.learning_rate, cfg.random_seed, cfg.shuffle),
+    (cfg.learning_rate, cfg.random_seed.current(), cfg.shuffle),
     (1e-3, 42, true)
   );
 
@@ -19,14 +20,18 @@ fn training_options_preserve_the_seeded_defaults() {
     .with_epochs(4)
     .with_learning_rate(2e-3)
     .with_test_ratio(0.25)
-    .with_random_seed(17)
+    .with_random_seed(Deterministic::new(17))
     .with_shuffle(false);
   assert_eq!(
     (tuned.test_ratio, tuned.batch_size, tuned.epochs),
     (0.25, 8, 4)
   );
   assert_eq!(
-    (tuned.learning_rate, tuned.random_seed, tuned.shuffle),
+    (
+      tuned.learning_rate,
+      tuned.random_seed.current(),
+      tuned.shuffle
+    ),
     (2e-3, 17, false)
   );
 }

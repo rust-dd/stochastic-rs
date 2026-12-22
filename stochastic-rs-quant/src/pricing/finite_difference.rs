@@ -48,12 +48,9 @@ pub enum FiniteDifferenceMethod {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct FiniteDifferencePricer {
-  /// Volatility
-  pub sigma: f64,
-  /// Time steps
-  pub t_n: usize,
-  /// Price steps
-  pub s_n: usize,
+  sigma: f64,
+  t_n: usize,
+  s_n: usize,
   /// European or American exercise.
   pub option_style: OptionStyle,
   /// Pricing method
@@ -83,6 +80,16 @@ impl FiniteDifferencePricer {
       option_style,
       method,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.sigma, p.t_n, p.s_n, p.option_style, p.method);
+    /// Volatility
+    sigma: f64 => with_sigma,
+    /// Time steps
+    t_n: usize => with_t_n,
+    /// Price steps
+    s_n: usize => with_s_n,
   }
 
   /// Solve the PDE for one option direction at one query point: the payoff at `s` itself at

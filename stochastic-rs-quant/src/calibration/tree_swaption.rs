@@ -143,12 +143,9 @@ pub struct BlackKarasinskiSwaptionCalibrator<'a> {
   pub quotes: &'a [SwaptionQuote],
   /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  /// Principal used to scale the cash flows.
-  pub notional: f64,
-  /// Tree levels per year.
-  pub steps_per_year: usize,
-  /// Model parameters used to start the tree calibration.
-  pub start: BlackKarasinskiParams,
+  pub(crate) notional: f64,
+  pub(crate) steps_per_year: usize,
+  pub(crate) start: BlackKarasinskiParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -173,6 +170,19 @@ impl<'a> BlackKarasinskiSwaptionCalibrator<'a> {
       start,
       options: CalibrationOptions::default(),
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.steps_per_year, p.start)
+    };
+    /// Principal used to scale the cash flows.
+    notional: f64 => with_notional,
+    /// Tree levels per year.
+    steps_per_year: usize => with_steps_per_year,
+    /// Model parameters used to start the tree calibration.
+    start: BlackKarasinskiParams => with_start,
   }
 
   /// Applies the supplied stopping criteria and calibration settings.
@@ -348,10 +358,8 @@ pub struct G2ppSwaptionCalibrator<'a> {
   pub quotes: &'a [SwaptionQuote],
   /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  /// Principal used to scale the cash flows.
-  pub notional: f64,
-  /// Model parameters used to start the tree calibration.
-  pub start: G2ppParams,
+  pub(crate) notional: f64,
+  pub(crate) start: G2ppParams,
   /// Nelder–Mead: `max_iterations` (default 1000), `tolerance` its relative spread; pull
   /// `(a, b, σ, η, ρ)`, and `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -374,6 +382,17 @@ impl<'a> G2ppSwaptionCalibrator<'a> {
       start,
       options: CalibrationOptions::default(),
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.start)
+    };
+    /// Principal used to scale the cash flows.
+    notional: f64 => with_notional,
+    /// Model parameters used to start the tree calibration.
+    start: G2ppParams => with_start,
   }
 
   /// Applies the supplied stopping criteria and calibration settings.

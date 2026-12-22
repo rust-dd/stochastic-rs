@@ -49,6 +49,10 @@ pub mod variance_swap;
 
 pub use autocallable::AutocallablePricer;
 pub use autocallable::KnockInStyle;
+pub use barrier::BarrierPricer;
+pub use barrier::BarrierType;
+pub use barrier::DoubleBarrierPricer;
+pub use barrier::McBarrierPricer;
 pub use basket::ArithmeticBasketLevyPricer;
 pub use basket::BasketAverageType;
 pub use basket::GeometricBasketPricer;
@@ -96,6 +100,7 @@ pub use heston::HestonParams;
 pub use heston::HestonPricer;
 pub use heston_stoch_corr::HestonStochCorrPricer;
 pub use kirk::KirkSpreadPricer;
+pub use lookback::LookbackPricer;
 pub use rainbow::McRainbowPricer;
 pub use rainbow::RainbowPayoff;
 pub use rainbow::StulzRainbowPricer;

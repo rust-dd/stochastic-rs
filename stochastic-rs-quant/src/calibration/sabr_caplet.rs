@@ -80,14 +80,10 @@ pub struct SabrCapletCalibrator {
   pub forward: f64,
   /// Expiry in years.
   pub tau: f64,
-  /// Exercise levels in the same order as the quoted instruments.
-  pub strikes: Vec<f64>,
-  /// Black-76 implied vols, one per strike.
-  pub market_vols: Vec<f64>,
-  /// Weights on the squared vol errors, one per strike; `None` weighs each strike 1.
-  pub weights: Option<Vec<f64>>,
-  /// Seeds `(α, ν, ρ)` and fixes `β` and the shift.
-  pub start: SabrCapletParams,
+  pub(crate) strikes: Vec<f64>,
+  pub(crate) market_vols: Vec<f64>,
+  pub(crate) weights: Option<Vec<f64>>,
+  pub(crate) start: SabrCapletParams,
   /// Nelder–Mead: `max_iterations` (default 600), `tolerance` its spread; pull `(α, ρ, ν)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -122,6 +118,27 @@ impl SabrCapletCalibrator {
       start,
       options: CalibrationOptions::default(),
     }
+  }
+
+  checked_inputs! {
+    |p| {
+      let mut next = Self::new(p.forward, p.tau, p.strikes, p.market_vols, p.start);
+      if let Some(weights) = p.weights {
+        next = next.with_weights(weights);
+      }
+      next.with_options(p.options)
+    };
+    /// Exercise levels in the same order as the quoted instruments.
+    strikes: Vec<f64> => with_strikes as [f64],
+    /// Black-76 implied vols, one per strike.
+    market_vols: Vec<f64> => with_market_vols as [f64],
+    /// Seeds `(α, ν, ρ)` and fixes `β` and the shift.
+    start: SabrCapletParams => with_start,
+  }
+
+  /// Weights on the squared vol errors, one per strike; `None` weighs each strike 1.
+  pub fn weights(&self) -> Option<&[f64]> {
+    self.weights.as_deref()
   }
 
   /// Panics unless there is one weight per strike, each finite and non-negative.

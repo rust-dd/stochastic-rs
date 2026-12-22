@@ -6,18 +6,12 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RoughHestonParams {
-  /// Initial variance (not a volatility).
-  pub v0: f64,
-  /// Mean-reversion speed, El Euch & Rosenbaum's `λ`.
-  pub kappa: f64,
-  /// Long-run variance.
-  pub theta: f64,
-  /// Volatility of variance; El Euch & Rosenbaum write it `λν`.
-  pub nu: f64,
-  /// Spot–variance correlation.
-  pub rho: f64,
-  /// Hurst exponent of the variance, `α − ½`.
-  pub hurst: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) nu: f64,
+  pub(crate) rho: f64,
+  pub(crate) hurst: f64,
 }
 
 impl RoughHestonParams {
@@ -32,6 +26,22 @@ impl RoughHestonParams {
       hurst,
     }
     .checked()
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance (not a volatility).
+    v0: f64 => with_v0,
+    /// Mean-reversion speed, El Euch & Rosenbaum's `λ`.
+    kappa: f64 => with_kappa,
+    /// Long-run variance.
+    theta: f64 => with_theta,
+    /// Volatility of variance; El Euch & Rosenbaum write it `λν`.
+    nu: f64 => with_nu,
+    /// Spot–variance correlation.
+    rho: f64 => with_rho,
+    /// Hurst exponent of the variance, `α − ½`.
+    hurst: f64 => with_hurst,
   }
 
   /// The first of `new`'s checks these values fail, in its panic's words; `None` if all pass.

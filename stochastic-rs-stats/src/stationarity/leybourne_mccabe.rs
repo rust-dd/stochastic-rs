@@ -4,6 +4,7 @@
 
 use ndarray::ArrayView1;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
@@ -25,7 +26,7 @@ use crate::input::assert_alpha;
 /// `ar_lags >= 1`, `bootstrap_samples >= 1` and `0 < alpha < 1`.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub struct LeybourneMcCabeConfig {
+pub struct LeybourneMcCabeConfig<S: SeedExt = Deterministic> {
   /// Null deterministic structure: `Constant` (level) or `ConstantTrend`.
   pub trend: Trend,
   /// AR prewhitening lag order.
@@ -33,7 +34,7 @@ pub struct LeybourneMcCabeConfig {
   /// Parametric bootstrap replications for p-value estimation.
   pub bootstrap_samples: usize,
   /// Seed used by bootstrap RNG.
-  pub bootstrap_seed: u64,
+  pub bootstrap_seed: S,
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
 }
@@ -44,13 +45,13 @@ impl Default for LeybourneMcCabeConfig {
       trend: Trend::Constant,
       ar_lags: 1,
       bootstrap_samples: 400,
-      bootstrap_seed: 1234,
+      bootstrap_seed: Deterministic::new(1234),
       alpha: 0.05,
     }
   }
 }
 
-impl LeybourneMcCabeConfig {
+impl<S: SeedExt> LeybourneMcCabeConfig<S> {
   /// Selects a level or a linear trend. Panics on [`Trend::None`].
   #[must_use]
   pub fn with_trend(mut self, trend: Trend) -> Self {
@@ -75,11 +76,16 @@ impl LeybourneMcCabeConfig {
     self
   }
 
-  /// Fixes the pseudo-random stream used for the bootstrap p-value.
+  /// Chooses the seed source for the bootstrap. Clone a deterministic configuration to replay it.
   #[must_use]
-  pub fn with_bootstrap_seed(mut self, bootstrap_seed: u64) -> Self {
-    self.bootstrap_seed = bootstrap_seed;
-    self
+  pub fn with_bootstrap_seed<U: SeedExt>(self, bootstrap_seed: U) -> LeybourneMcCabeConfig<U> {
+    LeybourneMcCabeConfig {
+      trend: self.trend,
+      ar_lags: self.ar_lags,
+      bootstrap_samples: self.bootstrap_samples,
+      bootstrap_seed,
+      alpha: self.alpha,
+    }
   }
 
   /// Sets the significance level. Panics unless `0 < alpha < 1`.
@@ -173,7 +179,7 @@ fn simulate_ar(phi: &[f64], noise: &mut Seeded<SimdNormal<f64>>, n: usize) -> Ve
 /// or constant series, a singular or exact AR fit, a failed bootstrap; panics as `cfg`'s type says.
 pub fn leybourne_mccabe_test(
   y: ArrayView1<f64>,
-  cfg: LeybourneMcCabeConfig,
+  cfg: LeybourneMcCabeConfig<impl SeedExt>,
 ) -> Result<LeybourneMcCabeTest, StatsError> {
   super::common::assert_trend(cfg.trend);
   assert_ar_lags(cfg.ar_lags);
@@ -191,8 +197,7 @@ pub fn leybourne_mccabe_test(
   let obs_stat = lm_statistic(&fit.residuals)?;
   reject_exact_fit(&y, &fit.residuals, fit.condition)?;
 
-  let mut noise =
-    SimdNormal::<f64>::new(0.0, fit.sigma2.sqrt()).seeded(&Deterministic::new(cfg.bootstrap_seed));
+  let mut noise = SimdNormal::<f64>::new(0.0, fit.sigma2.sqrt()).seeded(&cfg.bootstrap_seed);
   let mut exceed = 0usize;
   for _ in 0..cfg.bootstrap_samples {
     let sim = simulate_ar(&fit.beta, &mut noise, y.len());
@@ -271,7 +276,7 @@ mod tests {
     let cfg = LeybourneMcCabeConfig {
       ar_lags: 2,
       bootstrap_samples: 160,
-      bootstrap_seed: 17,
+      bootstrap_seed: Deterministic::new(17),
       ..LeybourneMcCabeConfig::default()
     };
     let res = leybourne_mccabe_test(ndarray::ArrayView1::from(&x), cfg).unwrap();
@@ -292,7 +297,7 @@ mod tests {
       let cfg = LeybourneMcCabeConfig {
         ar_lags: 2,
         bootstrap_samples: 320,
-        bootstrap_seed: 19,
+        bootstrap_seed: Deterministic::new(19),
         ..LeybourneMcCabeConfig::default()
       };
       (

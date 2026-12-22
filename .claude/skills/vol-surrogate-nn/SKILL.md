@@ -90,6 +90,8 @@ Copy `heston.rs`. A wrapper is public constants + a newtype over
 `StochVolNn` + four delegating methods:
 
 ```rust
+use stochastic_rs_core::simd_rng::SeedExt;
+
 pub const MODEL_ID: &str = "heston";
 pub const INPUT_DIM: usize = 5;
 pub const OUTPUT_DIM: usize = grid::LEN;
@@ -104,11 +106,11 @@ pub struct HestonNn {
 }
 
 impl HestonNn {
-  pub fn new(device: &Device, seed: u64) -> Result<Self> {
+  pub fn new(device: &Device, seed: &impl SeedExt) -> Result<Self> {
     Self::with_hidden(device, DEFAULT_HIDDEN_DIM, seed)
   }
 
-  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: u64) -> Result<Self> {
+  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: &impl SeedExt) -> Result<Self> {
     let spec = StochVolModelSpec::new(
       MODEL_ID, hidden_dim, PARAM_LB.to_vec(), PARAM_UB.to_vec(),
       STRIKES.to_vec(), grid::MATURITIES.to_vec(),
@@ -117,7 +119,7 @@ impl HestonNn {
   }
 
   pub fn train(&mut self, params: &Array2<f32>, surfaces: &Array2<f32>,
-               config: &TrainConfig) -> Result<TrainReport> {
+               config: &TrainConfig<impl SeedExt>) -> Result<TrainReport> {
     self.inner.train(params, surfaces, config)
   }
 
@@ -262,7 +264,7 @@ so a directory with a foreign grid is rejected.
 All three existing wrappers carry a test of exactly this name; yours
 must too. The shape (see `heston.rs`'s test module):
 
-1. Build the model on `Device::Cpu` (`HestonNn::new(&device, 7)?`); two trainings with one seed agree on the CPU.
+1. Build the model on `Device::Cpu` (`HestonNn::new(&device, &Deterministic::new(7))?`); two trainings with one seed agree on the CPU.
 2. Generate a small synthetic set with
    `synthetic_surface_dataset(&PARAM_LB, &PARAM_UB, samples, OUTPUT_DIM, seed)`
    — `pub(crate)`, re-exported only under `#[cfg(test)]`, which is
@@ -279,7 +281,7 @@ must too. The shape (see `heston.rs`'s test module):
 
 It catches missing scaler statistics in the metadata, `f32`/`f64` drift,
 and mismatched hyperparameters. Use
-`TrainConfig::default().with_epochs(10).with_random_seed(42)` for a short,
+`TrainConfig::default().with_epochs(10).with_random_seed(Deterministic::new(42))` for a short,
 reproducible test. The default training run uses 200 epochs.
 
 ## 9. Fit plot (optional, `viz`-gated)

@@ -109,8 +109,8 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
     .unwrap();
   assert!(fit.max_error.is_some() && fit.iterations.is_some() && fit.rmse().is_finite());
   let model = fit.to_short_rate_model();
-  assert_eq!(model.initial_rate, 0.03);
-  assert_eq!(model.sigma, fit.params.sigma);
+  assert_eq!(model.initial_rate(), 0.03);
+  assert_eq!(model.sigma(), fit.params.sigma);
   let mut guess = start;
   guess.initial_rate = 0.02;
   let other = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start)
@@ -130,7 +130,7 @@ fn the_tree_calibrators_carry_their_fixed_inputs_in_params() {
   .with_options(CalibrationOptions::default().with_max_iterations(200))
   .calibrate(None)
   .unwrap();
-  assert_eq!(bk.to_short_rate_model().theta_log, 0.03_f64.ln());
+  assert_eq!(bk.to_short_rate_model().theta_log(), 0.03_f64.ln());
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
   let fit = SabrCalibrator::new(100.0, 0.01, 0.0, quotes.clone())
     .calibrate(None)
     .unwrap();
-  assert!((fit.params.nu - 0.6).abs() < 0.05 && fit.max_error.is_some());
+  assert!((fit.params.nu() - 0.6).abs() < 0.05 && fit.max_error.is_some());
   let mut bad = quotes;
   bad[2].strike = -1.0;
   assert!(matches!(
@@ -189,7 +189,7 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
   .calibrate(None)
   .unwrap();
   assert!(
-    caplet.rmse() < 1e-6 && (caplet.params.sabr.nu - 0.4).abs() < 1e-2,
+    caplet.rmse() < 1e-6 && (caplet.params.sabr.nu() - 0.4).abs() < 1e-2,
     "rmse {}",
     caplet.rmse()
   );
@@ -201,8 +201,8 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
     SabrSmileQuotes::new(1.0, 0.1, -0.01, 0.003),
   );
   let out = smile.calibrate(None).unwrap();
-  assert!(out.converged && out.diagnostics.strikes.k_atm > 1.0 && out.params.beta == 1.0);
-  assert!(out.diagnostics.objective < smile.success_tol);
+  assert!(out.converged && out.diagnostics.strikes.k_atm > 1.0 && out.params.beta() == 1.0);
+  assert!(out.diagnostics.objective < smile.success_tol());
 }
 
 #[cfg(feature = "viz")]
@@ -249,7 +249,7 @@ fn heston_recovers_its_parameters_on_the_unified_shape() {
     .with_options(CalibrationOptions::default().with_record_history(true));
   let fit = calibrator.calibrate(None).unwrap();
   assert!(fit.converged && fit.rmse() < 1e-3, "rmse {}", fit.rmse());
-  assert!((fit.params.v0 - 0.05).abs() < 1e-3 && (fit.params.rho + 0.6).abs() < 1e-2);
+  assert!((fit.params.v0() - 0.05).abs() < 1e-3 && (fit.params.rho() + 0.6).abs() < 1e-2);
   assert!(fit.iterations.is_some() && fit.max_error.unwrap() < 1e-2 && !fit.history.is_empty());
   assert_eq!(fit.history[0].iteration, 0);
   assert!(

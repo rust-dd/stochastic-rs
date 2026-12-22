@@ -15,8 +15,11 @@ fn sabr_pricer_basic() {
     pr.price_put(s, k, r, q, tau),
   );
   assert!(c >= 0.0 && p >= 0.0);
-  let d = pr.sabr_fx_forward_delta(s, k, r, q, tau, 1.0);
-  assert!(d.is_finite());
+  let call = pr.sabr_fx_forward_delta(s, k, r, q, tau, OptionType::Call);
+  let put = pr.sabr_fx_forward_delta(s, k, r, q, tau, OptionType::Put);
+  let spread = (-q * tau).exp() * (k / forward_fx(s, tau, r, q));
+  assert!(call > 0.0 && put < 0.0);
+  assert!((call - put - spread).abs() < 1e-14);
 }
 
 /// A non-positive spot (hence forward) or strike is a query outside the domain: NaN, never a panic.
@@ -103,7 +106,7 @@ fn sabr_model_pricer_matches_pre_refactor_goldens() {
   assert!((fwd - 102.27550341644461).abs() < TOL, "forward {fwd}");
   let sigma = m.sigma(S, K, R, Q, TAU);
   assert!((sigma - 0.11646804397344582).abs() < TOL, "sigma {sigma}");
-  let delta = m.sabr_fx_forward_delta(S, K, R, Q, TAU, 1.0);
+  let delta = m.sabr_fx_forward_delta(S, K, R, Q, TAU, OptionType::Call);
   assert!((delta - 0.38215989178925835).abs() < TOL, "delta {delta}");
   let iv = m.implied_volatility(3.0, S, K, R, Q, TAU, OptionType::Call);
   assert!((iv - 0.12131352686290568).abs() < TOL, "iv {iv}");

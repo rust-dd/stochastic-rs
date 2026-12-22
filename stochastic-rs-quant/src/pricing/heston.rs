@@ -237,10 +237,10 @@ impl HestonPricer {
     let mean = self.u(j) * w;
     let kappa = (k / s).ln() - (r - q) * tau;
     // The phase is `φκ`, `κ = ln(K/F)`: `φ ln F` and `φ ln K` apart round to 1e-8 rad at `φ = 1e7`.
-    let kernel = |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi);
     let inversion = Inversion {
-      chf_part: |phi: f64| kernel(phi) * self.f_and_d(j, phi, tau).0,
-      control_part: |phi: f64| kernel(phi) * gaussian(phi, mean, w),
+      kernel: |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi),
+      chf_part: |phi: f64, kernel: Complex64| kernel * self.f_and_d(j, phi, tau).0,
+      control_part: |phi: f64, kernel: Complex64| kernel * gaussian(phi, mean, w),
       control_frequency: mean - kappa,
       head_floor: Some(self.head_floor(j, tau)),
       reach: || reach,
@@ -262,15 +262,15 @@ impl HestonPricer {
     let (w, slope) = self.control(j, tau);
     let u = self.u(j);
     let kappa = (k / s).ln() - (r - q) * tau;
-    let kernel = |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi);
     let inversion = Inversion {
-      chf_part: |phi: f64| {
+      kernel: |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi),
+      chf_part: |phi: f64, kernel: Complex64| {
         let (f, big_d) = self.f_and_d(j, phi, tau);
-        kernel(phi) * big_d * f
+        kernel * big_d * f
       },
-      control_part: |phi: f64| {
+      control_part: |phi: f64, kernel: Complex64| {
         let exponent_slope = Complex64::new(-0.5 * phi * phi, u * phi) * slope;
-        kernel(phi) * gaussian(phi, u * w, w) * exponent_slope
+        kernel * gaussian(phi, u * w, w) * exponent_slope
       },
       control_frequency: u * w - kappa,
       head_floor: Some(self.head_floor(j, tau)),

@@ -356,7 +356,7 @@ pub fn heston_params_from_surrogate(v: &[f64]) -> HestonParams {
 
 /// Quant's [`HestonParams`] in the Heston surrogate's input order.
 pub fn heston_params_to_surrogate(p: &HestonParams) -> Vec<f64> {
-  vec![p.v0, p.rho, p.sigma, p.theta, p.kappa]
+  vec![p.v0(), p.rho(), p.sigma(), p.theta(), p.kappa()]
 }
 
 /// Quant's [`RBergomiParams`] with a flat ξ₀ from the surrogate's input order `[ξ₀, η, ρ, H]`,

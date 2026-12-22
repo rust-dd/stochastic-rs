@@ -159,13 +159,13 @@ pub(super) fn g2pp_european_swaption(
   p: &G2ppParams,
   direction: SwaptionDirection,
   strike: f64,
-  expiry: f64,
+  tau: f64,
   coupon_times: &[f64],
   accrual: f64,
 ) -> f64 {
   match coupon_times {
-    [payment] => one_period(p, direction, strike, expiry, *payment, accrual),
-    _ => integral(p, direction, strike, expiry, coupon_times, accrual),
+    [payment] => one_period(p, direction, strike, tau, *payment, accrual),
+    _ => integral(p, direction, strike, tau, coupon_times, accrual),
   }
 }
 
@@ -174,22 +174,22 @@ fn one_period(
   p: &G2ppParams,
   direction: SwaptionDirection,
   strike: f64,
-  expiry: f64,
+  tau: f64,
   payment: f64,
   accrual: f64,
 ) -> f64 {
-  let m = ForwardMoments::new(p, expiry);
-  let tau = payment - expiry;
+  let m = ForwardMoments::new(p, tau);
+  let tenor = payment - tau;
   let (b_x, b_y) = (
-    loading(p.mean_reversion_x, tau),
-    loading(p.mean_reversion_y, tau),
+    loading(p.mean_reversion_x, tenor),
+    loading(p.mean_reversion_y, tenor),
   );
   let covariance = m.rho_xy * m.sigma_x * m.sigma_y;
   let variance = b_x * b_x * m.sigma_x * m.sigma_x
     + b_y * b_y * m.sigma_y * m.sigma_y
     + 2.0 * b_x * b_y * covariance;
   let sigma_p = variance.sqrt();
-  let (to_expiry, to_payment) = (bond(p, expiry), bond(p, payment));
+  let (to_expiry, to_payment) = (bond(p, tau), bond(p, payment));
   let gross = 1.0 + strike * accrual;
   let bond_strike = 1.0 / gross;
   let h = (to_payment / (bond_strike * to_expiry)).ln() / sigma_p + 0.5 * sigma_p;
@@ -216,7 +216,7 @@ fn integral(
   p: &G2ppParams,
   direction: SwaptionDirection,
   strike: f64,
-  expiry: f64,
+  tau: f64,
   coupon_times: &[f64],
   accrual: f64,
 ) -> f64 {
@@ -224,21 +224,21 @@ fn integral(
     SwaptionDirection::Payer => 1.0,
     SwaptionDirection::Receiver => -1.0,
   };
-  let m = ForwardMoments::new(p, expiry);
-  let to_expiry = bond(p, expiry);
-  let (v_expiry, last) = (integrated_variance(p, expiry), coupon_times.len() - 1);
+  let m = ForwardMoments::new(p, tau);
+  let to_expiry = bond(p, tau);
+  let (v_expiry, last) = (integrated_variance(p, tau), coupon_times.len() - 1);
   let legs = coupon_times
     .iter()
     .enumerate()
     .map(|(i, &t)| {
       let c = strike * accrual + if i == last { 1.0 } else { 0.0 };
-      let v = integrated_variance(p, t - expiry) - integrated_variance(p, t) + v_expiry;
+      let v = integrated_variance(p, t - tau) - integrated_variance(p, t) + v_expiry;
       let weight = c * bond(p, t) / to_expiry * (0.5 * v).exp();
       Leg {
         ln_weight: weight.ln(),
         weight,
-        b_x: loading(p.mean_reversion_x, t - expiry),
-        b_y: loading(p.mean_reversion_y, t - expiry),
+        b_x: loading(p.mean_reversion_x, t - tau),
+        b_y: loading(p.mean_reversion_y, t - tau),
       }
     })
     .collect::<Vec<_>>();

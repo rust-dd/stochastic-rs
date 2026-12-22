@@ -20,8 +20,9 @@ sub-millisecond forward pass.
   strike-maturity grid.
 - **Training** — gzip-npy training set loading, a candle-backed network with
   its input and output scaling built in, and a train / save / load round trip.
-  The initial weights are drawn from a seed (`HestonNn::new(&device, seed)`), so a CPU training is
-  reproducible; on Metal or CUDA the seed fixes the start, not the run.
+  `HestonNn::new(&device, &Deterministic::new(7))` reproduces the initial weights.
+  `TrainConfig::default().with_random_seed(Deterministic::new(42))` also fixes the split and
+  shuffle for each run. GPU reductions can still vary across runs.
 - **Calibration** — with the `quant` feature, Levenberg–Marquardt on the
   network's exact Jacobian, behind quant's `Calibrator` trait.
 

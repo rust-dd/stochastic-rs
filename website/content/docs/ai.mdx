@@ -31,7 +31,9 @@ All three surrogates predict an implied-volatility surface on one fixed grid: 11
 
 ## How they work
 
-Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The initial weights come from the crate's own seeded streams (`HestonNn::new(&device, seed)`), so a CPU training is reproducible for a given seed and data. At inference time:
+Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The constructor borrows a seed source for weights and biases. For reproducible CPU training on the same data, initialize each model with a fresh `&Deterministic::new(7)` and reuse the same `TrainConfig`. The default configuration uses `Deterministic::new(42)` for the split and shuffling. Use `.with_random_seed(Unseeded)` to draw a fresh split each run.
+
+### Inference
 
 1. Scale the parameters to `[-1, 1]` with the training box (`PARAM_LB` / `PARAM_UB`); values outside the box are not clamped.
 2. Forward-pass through the MLP.
@@ -92,7 +94,8 @@ candle runs on the CPU by default. The umbrella's `ai-metal` feature (macOS) com
 ```rust
 use stochastic_rs::ai::device::best_available;
 use stochastic_rs::ai::volatility::heston::HestonNn;
+use stochastic_rs::simd_rng::Deterministic;
 
-let device = best_available()?;               // Cuda / Metal / Cpu
-let mut model = HestonNn::new(&device, 42)?;  // trains and predicts on that device
+let device = best_available()?;
+let mut model = HestonNn::new(&device, &Deterministic::new(42))?;
 ```

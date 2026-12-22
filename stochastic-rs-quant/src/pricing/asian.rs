@@ -30,8 +30,7 @@ use crate::traits::ModelPricer;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct AsianPricer {
-  /// Volatility
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl AsianPricer {
@@ -43,6 +42,11 @@ impl AsianPricer {
       "sigma must satisfy `sigma.is_finite() && sigma >= 0.0`, got sigma = {sigma:?}"
     );
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Volatility
+    sigma: f64 => with_sigma,
   }
 
   /// The average's volatility `σ_A = σ/√3` and carry `b_A = ½(b − σ²/6)`, `b = r − q`.

@@ -1,3 +1,5 @@
+use stochastic_rs_core::simd_rng::Deterministic;
+
 use super::*;
 use crate::volatility::common::synthetic_surface_dataset;
 
@@ -15,7 +17,7 @@ fn trained() -> Result<StochVolNn> {
     vec![0.5, 1.0],
   )?;
   let (params, surfaces) = synthetic_surface_dataset(&lb, &ub, 64, N_T * N_K, 5);
-  let mut nn = StochVolNn::new(spec, &Device::Cpu, 5)?;
+  let mut nn = StochVolNn::new(spec, &Device::Cpu, &Deterministic::new(5))?;
   let cfg = TrainConfig {
     epochs: 3,
     ..TrainConfig::default()

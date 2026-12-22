@@ -7,6 +7,7 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
 use ndarray::array;
+use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_stats::econometrics::hmm::GaussianHmm;
 use stochastic_rs_stats::filtering::ParticleFilter;
 use stochastic_rs_stats::filtering::UkfState;
@@ -133,7 +134,7 @@ fn each_precondition_names_its_predicate_and_its_value() {
           |_| Array1::zeros(1),
           |_, _| Array1::zeros(2),
           |_, _| 0.0,
-          7,
+          &Deterministic::new(7),
         );
         pf.step(array![0.0].view());
       }),

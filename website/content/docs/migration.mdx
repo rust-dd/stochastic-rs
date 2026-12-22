@@ -148,6 +148,21 @@ Read cached models through methods such as `gbm.sigma()`. A setter returns the u
 | Change a volatility smile | Use `SmileSlice::new(log_moneyness, implied_vols, forward, tau)`. Change the quotes with `with_implied_vols` or the expiry with `with_tau`. Both recalculate `total_variance()`. |
 | Supply your own Heston paths | Use `MultiHestonPaths::from_paths(prices, vols)`. The grids must match. Conditional Malliavin weights require a supported simulation and become unavailable when either grid is replaced. |
 
+### Checked pricing inputs
+
+Read checked inputs with getters and keep the result of a `with_*` update. For example, `let model = model.with_sigma(0.25)` applies the constructor checks again. Vector getters borrow the underlying values. Use the constructor to change related dimensions together. `HestonParams::from_array` still accepts raw calibration coordinates, which pricing constructors validate before use.
+
+| Previous use | Replacement |
+| --- | --- |
+| `KirkSpreadPricer.corr`, `AssetParams.xi` | `rho()` on the Kirk model and `sigma` on the asset. Python keeps the Kirk keyword `corr`. |
+| Malliavin model rates and simulation counts | Use `r()` and `q()` on `HestonModel`. Use `n_paths` and `n_steps` on the config and `n_paths` on estimates. Rough Bergomi calibration uses `n_paths` too. |
+| `Merton1976Pricer.gamma` | `jump_fraction()` reads the fraction of variance due to jumps. `gamma(...)` still computes the Greek. |
+| Numeric call or put signs in SABR FX deltas and strike inversion | Pass `OptionType::Call` or `OptionType::Put`. |
+| `TotalReturnSwap::value` and `value_flat` | `valuation` and `valuation_flat` return the legs and cash flows. Use `npv` and `npv_flat` for the net amount. |
+| `JamshidianHullWhiteSwaption::price` | `npv` returns the value. `valuation` also returns the critical short rate if the exercise boundary was solved. |
+
+Build a CGMY stochastic-volatility pricer with `CgmysvPricer::new(params, n_paths, n_steps, n_jumps)`. Supply `(s, k, r, q, tau, option_type)` to the European, American and Asian methods. For a barrier, use `price_barrier(&option, s, r, q, tau)` with a `BarrierOption`. Monitoring includes the initial spot. Knock-outs pay the rebate at the first hit and missed knock-ins pay it at expiry.
+
 ## Configuration structs
 
 Configurations for statistics, pricing, portfolios, stochastic methods, copulas and AI now use `#[non_exhaustive]`. Fields stay public. Outside the defining crate, construct a value with `Default` or a factory and include `..` when unpacking it. Each `with_*` method returns the updated value.
@@ -155,9 +170,9 @@ Configurations for statistics, pricing, portfolios, stochastic methods, copulas 
 ```rust
 use stochastic_rs_quant::pricing::heston_malliavin::HestonMalliavinConfig;
 
-let config = HestonMalliavinConfig::default().with_paths(2048).with_steps(32);
-let HestonMalliavinConfig { paths, steps, .. } = config;
-assert_eq!((paths, steps), (2048, 32));
+let config = HestonMalliavinConfig::default().with_n_paths(2048).with_n_steps(32);
+let HestonMalliavinConfig { n_paths, n_steps, .. } = config;
+assert_eq!((n_paths, n_steps), (2048, 32));
 ```
 
 All existing defaults are unchanged. Where the configuration requires market data, a model or bounds, supply them explicitly.

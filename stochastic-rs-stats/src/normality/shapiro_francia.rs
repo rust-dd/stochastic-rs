@@ -6,6 +6,7 @@
 
 use ndarray::ArrayView1;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
@@ -23,13 +24,13 @@ use crate::traits::RealExt;
 /// Configuration for the Shapiro-Francia normality test.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
-pub struct ShapiroFranciaConfig {
+pub struct ShapiroFranciaConfig<S: SeedExt = Deterministic> {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
   /// Number of parametric bootstrap samples used for p-value approximation.
   pub bootstrap_samples: usize,
   /// Seed for bootstrap reproducibility.
-  pub bootstrap_seed: u64,
+  pub bootstrap_seed: S,
 }
 
 impl Default for ShapiroFranciaConfig {
@@ -37,12 +38,12 @@ impl Default for ShapiroFranciaConfig {
     Self {
       alpha: 0.05,
       bootstrap_samples: 512,
-      bootstrap_seed: 42,
+      bootstrap_seed: Deterministic::new(42),
     }
   }
 }
 
-impl ShapiroFranciaConfig {
+impl<S: SeedExt> ShapiroFranciaConfig<S> {
   /// Sets the significance level. Panics unless `0 < alpha < 1`.
   #[must_use]
   pub fn with_alpha(mut self, alpha: f64) -> Self {
@@ -59,11 +60,14 @@ impl ShapiroFranciaConfig {
     self
   }
 
-  /// Fixes the pseudo-random stream used for the bootstrap p-value.
+  /// Chooses the seed source for the bootstrap. Clone a deterministic configuration to replay it.
   #[must_use]
-  pub fn with_bootstrap_seed(mut self, bootstrap_seed: u64) -> Self {
-    self.bootstrap_seed = bootstrap_seed;
-    self
+  pub fn with_bootstrap_seed<U: SeedExt>(self, bootstrap_seed: U) -> ShapiroFranciaConfig<U> {
+    ShapiroFranciaConfig {
+      alpha: self.alpha,
+      bootstrap_samples: self.bootstrap_samples,
+      bootstrap_seed,
+    }
   }
 }
 
@@ -129,7 +133,7 @@ fn shapiro_francia_statistic_sorted(sorted: &[f64]) -> f64 {
 /// or constant sample, and panics unless `0 < alpha < 1` and `bootstrap_samples >= 1`.
 pub fn shapiro_francia_test(
   sample: ArrayView1<f64>,
-  cfg: ShapiroFranciaConfig,
+  cfg: ShapiroFranciaConfig<impl SeedExt>,
 ) -> Result<ShapiroFranciaTest, StatsError> {
   assert_alpha(cfg.alpha);
   crate::input::assert_bootstrap_samples(cfg.bootstrap_samples);
@@ -142,8 +146,7 @@ pub fn shapiro_francia_test(
   let obs_stat = shapiro_francia_statistic_sorted(&obs);
 
   let n = sample.len();
-  let mut normals =
-    SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(cfg.bootstrap_seed));
+  let mut normals = SimdNormal::<f64>::new(0.0, 1.0).seeded(&cfg.bootstrap_seed);
   let mut normal_draw = vec![0.0; n];
 
   let mut left_tail_hits = 0usize;
@@ -198,7 +201,7 @@ mod tests {
         let x = normal_sample(seed, 700);
         let cfg = ShapiroFranciaConfig {
           bootstrap_samples: 256,
-          bootstrap_seed: 7,
+          bootstrap_seed: Deterministic::new(7),
           ..ShapiroFranciaConfig::default()
         };
         shapiro_francia_test(ArrayView1::from(&x), cfg)
@@ -222,7 +225,7 @@ mod tests {
 
     let cfg = ShapiroFranciaConfig {
       bootstrap_samples: 256,
-      bootstrap_seed: 11,
+      bootstrap_seed: Deterministic::new(11),
       ..ShapiroFranciaConfig::default()
     };
     let res = shapiro_francia_test(ArrayView1::from(&x), cfg).unwrap();

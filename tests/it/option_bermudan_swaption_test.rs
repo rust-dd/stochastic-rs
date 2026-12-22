@@ -120,8 +120,25 @@ fn jamshidian_hw_payer_receiver_parity() {
     0.05,
     0.01,
   );
-  let payer_npv = payer.price(&curve);
-  let receiver_npv = receiver.price(&curve);
+  let payer_npv = payer.npv(&curve);
+  let receiver_npv = receiver.npv(&curve);
+  let details = payer.valuation(&curve);
+  assert_eq!(payer_npv, details.npv);
+  assert!(details.critical_rate.is_some_and(f64::is_finite));
+  assert_eq!(
+    details.critical_rate,
+    receiver.valuation(&curve).critical_rate
+  );
+
+  let mut expiring = payer.clone();
+  expiring.tau = 0.0;
+  let immediate = expiring.valuation(&curve);
+  assert_eq!(immediate.critical_rate, None);
+  assert_eq!(immediate.npv, expiring.npv(&curve));
+  expiring.tau = f64::NAN;
+  let invalid = expiring.valuation(&curve);
+  assert_eq!(invalid.critical_rate, None);
+  assert!(invalid.npv.is_nan());
 
   let p_exp = curve.discount_factor(expiry);
   let mut expected_diff = 0.0_f64;
@@ -262,4 +279,32 @@ fn bermudan_payer_zero_value_deep_out_of_the_money() {
     npv < 1e-4,
     "deep-OTM payer swaption should be near zero, got {npv:.6}"
   );
+}
+
+#[test]
+fn jamshidian_boundary_is_continuous_at_zero_mean_reversion() {
+  let curve = DiscountCurve::from_zero_rates(
+    array![0.0_f64, 1.0, 2.0, 3.0].view(),
+    array![0.0_f64, 0.0, 0.0, 0.0].view(),
+    InterpolationMethod::LinearOnZeroRates,
+  );
+  // A single coupon on a flat zero curve gives 1.05 exp(-r* - sigma²/2) = 1.
+  let expected = 1.05_f64.ln() - 0.005;
+  let mut at_zero = None;
+  for a in [0.0, 1e-16, 1e-14, -1e-14, 1e-12] {
+    let swaption = JamshidianHullWhiteSwaption::new(
+      SwaptionDirection::Payer,
+      0.05,
+      1.0,
+      1.0,
+      vec![2.0],
+      vec![1.0],
+      a,
+      0.1,
+    );
+    let result = swaption.valuation(&curve);
+    assert!((result.critical_rate.unwrap() - expected).abs() < 1e-12);
+    let reference = *at_zero.get_or_insert(result.npv);
+    assert!((result.npv - reference).abs() < 1e-12);
+  }
 }

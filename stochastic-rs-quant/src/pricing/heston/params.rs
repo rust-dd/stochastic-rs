@@ -5,16 +5,11 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct HestonParams {
-  /// Initial variance (not a volatility).
-  pub v0: f64,
-  /// Mean-reversion speed.
-  pub kappa: f64,
-  /// Long-run variance.
-  pub theta: f64,
-  /// Volatility of variance.
-  pub sigma: f64,
-  /// Spot–variance correlation.
-  pub rho: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) sigma: f64,
+  pub(crate) rho: f64,
 }
 
 impl HestonParams {
@@ -38,6 +33,20 @@ impl HestonParams {
       panic!("{reason}");
     }
     params
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance (not a volatility).
+    v0: f64 => with_v0,
+    /// Mean-reversion speed.
+    kappa: f64 => with_kappa,
+    /// Long-run variance.
+    theta: f64 => with_theta,
+    /// Volatility of variance.
+    sigma: f64 => with_sigma,
+    /// Spot–variance correlation.
+    rho: f64 => with_rho,
   }
 
   /// The first of `new`'s checks these values fail, in its panic's words; `None` if all pass.
@@ -79,7 +88,7 @@ impl HestonParams {
     }
   }
 
-  /// The same values after `new`'s checks, for callers that edited public fields.
+  /// Validate raw calibration coordinates before using them for pricing.
   pub(crate) fn checked(self) -> Self {
     Self::new(self.v0, self.kappa, self.theta, self.sigma, self.rho)
   }
