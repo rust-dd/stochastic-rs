@@ -91,6 +91,7 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 
 ### Model-specific changes
 
+- For a CGMYSV start, use `lambda_plus > 1` and check that the first exponential moment exists through the last quote. `with_start` panics on a violation. Use `calibrate(Some(start))` to receive `QuantError::InvalidInput` instead. The optimizer keeps `lambda_plus` at or above 1.01 and adjusts the ranges of κ and ζ to the longest expiry. Refit saved calibrations before comparing results. A Variance Gamma start with an undefined first moment is also rejected.
 - Replace `set_feller_projection(true)` with `with_feller_projection(true)`. When σ² exceeds 2κθ, the projection lowers σ alone until the Feller condition holds. The boundary check in `projected_with_feller_condition()` also accounts for rounding.
 - To build a short-rate model after fitting, call `to_short_rate_model()` without arguments. `HullWhiteParams` carries `initial_rate` and `theta`.
 - Build `SabrCapletParams::new(SabrParams::new(alpha, beta, rho, nu), shift)`. Pass it as `start` to `SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start)`. The fit holds β and the shift fixed.

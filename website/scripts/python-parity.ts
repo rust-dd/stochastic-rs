@@ -1,17 +1,9 @@
 #!/usr/bin/env bun
-// Writes public/python-parity.json from the registrations in `stochastic-rs-py/src/lib.rs`, the
-// one list of what the module exposes; its four `ai` rows reach only a source build with `ai`.
+// Count the registered wrappers, including the four entries gated by the ai feature.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const LIB_RS = join(
-  import.meta.dir,
-  '..',
-  '..',
-  'stochastic-rs-py',
-  'src',
-  'lib.rs',
-);
+const SRC = join(import.meta.dir, '..', '..', 'stochastic-rs-py', 'src');
 const OUT = join(import.meta.dir, '..', 'public', 'python-parity.json');
 
 type Kind = 'distribution' | 'process' | 'pricer' | 'copula' | 'estimator' | 'unknown';
@@ -31,7 +23,10 @@ function kindFromCratePath(cratePath: string): Kind {
   return 'unknown';
 }
 
-const lines = readFileSync(LIB_RS, 'utf8').split('\n');
+const read = (file: string) => readFileSync(join(SRC, file), 'utf8').split('\n');
+const lines = read('lib.rs').flatMap((line) =>
+  line.trim() === 'quant::register(m)?;' ? read('quant.rs') : [line],
+);
 
 // Map each imported `PyXxx` symbol to the crate it came from, so a later
 // `m.add_class::<PyXxx>()` can be classified without re-parsing `use`.
@@ -73,7 +68,7 @@ for (let i = 0; i < lines.length; i++) {
 
 const out = {
   generated_at: new Date().toISOString().slice(0, 10),
-  source: 'stochastic-rs-py/src/lib.rs (#[pymodule] registrations)',
+  source: 'stochastic-rs-py/src/{lib,quant}.rs (#[pymodule] registrations)',
   count: rows.length,
   classes: rows.filter((r) => r.entry_kind === 'class').length,
   functions: rows.filter((r) => r.entry_kind === 'function').length,

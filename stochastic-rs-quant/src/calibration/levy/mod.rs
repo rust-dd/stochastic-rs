@@ -18,6 +18,9 @@ pub use types::LevyModel;
 pub use types::LevyModelType;
 pub use types::LevyParams;
 
+/// How far inside its model's `E[e^X] < ∞` domain a fit's point stays.
+pub(super) const DOMAIN_MARGIN: f64 = 0.01;
+
 #[cfg(test)]
 mod in_box_tests;
 

@@ -2,6 +2,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use super::curves::PyDiscountCurve;
+use super::pricing_rates::parse_swaption_direction;
 use crate::QuantError;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::hw_swaption::HullWhiteParams;
@@ -12,7 +13,6 @@ use crate::calibration::tree_swaption::BlackKarasinskiSwaptionCalibrator;
 use crate::calibration::tree_swaption::G2ppParams;
 use crate::calibration::tree_swaption::G2ppSwaptionCalibrator;
 use crate::curves::DiscountCurve;
-use crate::instruments::option::types::SwaptionDirection;
 use crate::traits::CalibrationResult;
 use crate::traits::Calibrator;
 
@@ -22,15 +22,7 @@ fn parse_quotes(quotes: Vec<(f64, f64, f64, f64, String)>) -> PyResult<Vec<Swapt
   quotes
     .into_iter()
     .map(|(tau, tenor, black_vol, fixed_accrual, direction)| {
-      let direction = match direction.to_ascii_lowercase().as_str() {
-        "payer" | "p" => SwaptionDirection::Payer,
-        "receiver" | "r" => SwaptionDirection::Receiver,
-        other => {
-          return Err(PyValueError::new_err(format!(
-            "direction must be 'payer' or 'receiver', got '{other}'"
-          )));
-        }
-      };
+      let direction = parse_swaption_direction(&direction)?;
       Ok(SwaptionQuote {
         tau,
         tenor,

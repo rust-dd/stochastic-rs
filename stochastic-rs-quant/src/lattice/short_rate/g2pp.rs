@@ -9,12 +9,12 @@ use super::common::build_one_factor_trinomial_tree;
 use super::common::correlated_joint_probabilities;
 use super::common::require_finite;
 use super::common::require_non_negative;
-use crate::calibration::tree_swaption::G2ppParams;
 use crate::instruments::option::BermudanSwaption;
 use crate::instruments::option::BermudanSwaptionValuation;
 use crate::instruments::option::BermudanTree;
 use crate::instruments::option::bermudan::g2pp_valuation;
 use crate::lattice::tree::TrinomialTree;
+use crate::pricing::G2ppParams;
 use crate::traits::RealExt;
 
 /// Two-factor Gaussian G2++ tree model.

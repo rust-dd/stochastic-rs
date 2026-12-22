@@ -38,6 +38,7 @@ mod doctest_quant_callable_bond;
 mod doctest_quant_credit_portfolio;
 mod doctest_quant_dual_curve;
 mod doctest_quant_essvi;
+mod doctest_quant_g2pp;
 mod doctest_quant_heston_adi;
 mod doctest_quant_heston_calibration;
 mod doctest_quant_heston_pricer;

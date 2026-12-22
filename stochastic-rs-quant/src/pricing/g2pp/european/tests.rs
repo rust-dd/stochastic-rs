@@ -25,7 +25,14 @@ fn price(
   expiry: f64,
   tenor: f64,
 ) -> f64 {
-  g2pp_european_swaption(p, direction, strike, expiry, &coupons(expiry, tenor), 0.5)
+  g2pp_european_swaption(
+    p,
+    direction,
+    strike,
+    expiry,
+    &coupons(expiry, tenor),
+    |_| 0.5,
+  )
 }
 
 /// Payers by a first-principles quadrature: `y` past the exercise boundary in closed form under the
@@ -194,7 +201,7 @@ fn a_one_payment_swaption_is_its_bond_option() {
     for rho in [-0.99, -0.7, 0.0, 0.9] {
       let p = params(0.5, 0.05, 0.01, 0.006, rho);
       let closed = one_period(&p, direction, 0.03, 1.0, 1.5, 0.5);
-      let integrated = integral(&p, direction, 0.03, 1.0, &[1.5], 0.5);
+      let integrated = integral(&p, direction, 0.03, 1.0, &[1.5], |_| 0.5);
       assert!(
         (closed - integrated).abs() < 1e-14,
         "{closed} against {integrated}"
