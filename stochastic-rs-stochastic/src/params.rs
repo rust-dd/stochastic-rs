@@ -21,6 +21,15 @@ pub enum VarianceBoundary {
 }
 
 impl VarianceBoundary {
+  /// Code used by the shared Euler step on devices. Zero leaves padding at the default.
+  pub(crate) fn device_code<T: FloatExt>(self) -> T {
+    match self {
+      Self::FullTruncation => T::zero(),
+      Self::Absorption => T::one(),
+      Self::Reflect => T::from_usize_(2),
+    }
+  }
+
   /// `f₂ = f₃`: what drift, diffusion and the reported path read of the carried state.
   #[inline]
   pub(crate) fn observed<T: FloatExt>(self, carried: T) -> T {

@@ -140,23 +140,31 @@ const PROBE_SIZES: JumpSizes<f32> = JumpSizes::DoubleExponential {
 /// is held to another law, so every `js` branch of the kernels has a family that reaches it.
 fn probe_sizes(spec: &EulerSpec<f32>) -> JumpSizes<f32> {
   match spec {
-    EulerSpec::KouJumpHestonReflected { .. } => JumpSizes::Exponential { rate: 20.0 },
-    EulerSpec::BatesJumpReflected { .. } => JumpSizes::ExponentialProduct { rate: 20.0 },
-    EulerSpec::FractionalBatesMemory { .. } => JumpSizes::OneExponential { rate: 20.0 },
+    EulerSpec::Heston(HestonSpec::KouJumpHestonReflected { .. }) => {
+      JumpSizes::Exponential { rate: 20.0 }
+    }
+    EulerSpec::Heston(HestonSpec::BatesJumpReflected { .. }) => {
+      JumpSizes::ExponentialProduct { rate: 20.0 }
+    }
+    EulerSpec::Heston(HestonSpec::FractionalBatesMemory { .. }) => {
+      JumpSizes::OneExponential { rate: 20.0 }
+    }
     EulerSpec::TemperedStableSubordinator { .. } => JumpSizes::TemperedStable {
       eps: 0.05,
       neg_inv_alpha: -1.0 / 0.7,
       mu: 1.0,
     },
-    EulerSpec::Bates1996 { .. } => JumpSizes::NormalProduct {
+    EulerSpec::Heston(HestonSpec::Bates1996 { .. }) => JumpSizes::NormalProduct {
       mean: -0.02,
       sd: 0.05,
     },
-    EulerSpec::Bates1996Reflected { .. } => JumpSizes::DoubleExponentialProduct {
-      p_up: 0.4,
-      eta_up: 20.0,
-      eta_down: 25.0,
-    },
+    EulerSpec::Heston(HestonSpec::Bates1996Reflected { .. }) => {
+      JumpSizes::DoubleExponentialProduct {
+        p_up: 0.4,
+        eta_up: 20.0,
+        eta_down: 25.0,
+      }
+    }
     EulerSpec::CompoundPoissonEvents { .. } => JumpSizes::OneDoubleExponential {
       p_up: 0.4,
       eta_up: 20.0,
@@ -277,16 +285,18 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::Displaced { .. } => "Displaced",
     EulerSpec::TanhOrnsteinUhlenbeck { .. } => "TanhOrnsteinUhlenbeck",
     EulerSpec::BoundedCorrelation { .. } => "BoundedCorrelation",
-    EulerSpec::Heston { .. } => "Heston",
-    EulerSpec::HestonReflected { .. } => "HestonReflected",
-    EulerSpec::Sabr { .. } => "Sabr",
-    EulerSpec::Bergomi { .. } => "Bergomi",
+    EulerSpec::Heston(HestonSpec::Heston { .. }) => "Heston",
+    EulerSpec::Heston(HestonSpec::HestonReflected { .. }) => "HestonReflected",
+    EulerSpec::Volatility(VolatilitySpec::Sabr { .. }) => "Sabr",
+    EulerSpec::Volatility(VolatilitySpec::Bergomi { .. }) => "Bergomi",
     EulerSpec::TwoScaleOrnsteinUhlenbeck { .. } => "TwoScaleOrnsteinUhlenbeck",
-    EulerSpec::LogHeston { .. } => "LogHeston",
-    EulerSpec::LogHestonReflected { .. } => "LogHestonReflected",
-    EulerSpec::DoubleHeston { .. } => "DoubleHeston",
-    EulerSpec::DoubleHestonReflected { .. } => "DoubleHestonReflected",
-    EulerSpec::StochasticCorrelationHeston { .. } => "StochasticCorrelationHeston",
+    EulerSpec::Heston(HestonSpec::LogHeston { .. }) => "LogHeston",
+    EulerSpec::Heston(HestonSpec::LogHestonReflected { .. }) => "LogHestonReflected",
+    EulerSpec::Heston(HestonSpec::DoubleHeston { .. }) => "DoubleHeston",
+    EulerSpec::Heston(HestonSpec::DoubleHestonReflected { .. }) => "DoubleHestonReflected",
+    EulerSpec::Heston(HestonSpec::StochasticCorrelationHeston { .. }) => {
+      "StochasticCorrelationHeston"
+    }
     EulerSpec::HullWhite { .. } => "HullWhite",
     EulerSpec::CurveDrift { .. } => "CurveDrift",
     EulerSpec::LogMeanReverting { .. } => "LogMeanReverting",
@@ -298,23 +308,23 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::TwoFactorHullWhite { .. } => "TwoFactorHullWhite",
     EulerSpec::TwoFactorSquareRoot { .. } => "TwoFactorSquareRoot",
     EulerSpec::DuffieKan { .. } => "DuffieKan",
-    EulerSpec::TwoAssetHeston { .. } => "TwoAssetHeston",
-    EulerSpec::TwoAssetHestonReflected { .. } => "TwoAssetHestonReflected",
+    EulerSpec::Heston(HestonSpec::TwoAssetHeston { .. }) => "TwoAssetHeston",
+    EulerSpec::Heston(HestonSpec::TwoAssetHestonReflected { .. }) => "TwoAssetHestonReflected",
     EulerSpec::MertonJumpLog { .. } => "MertonJumpLog",
-    EulerSpec::BatesJump { .. } => "BatesJump",
-    EulerSpec::BatesJumpReflected { .. } => "BatesJumpReflected",
-    EulerSpec::AndersenQe { .. } => "AndersenQe",
+    EulerSpec::Heston(HestonSpec::BatesJump { .. }) => "BatesJump",
+    EulerSpec::Heston(HestonSpec::BatesJumpReflected { .. }) => "BatesJumpReflected",
+    EulerSpec::Heston(HestonSpec::AndersenQe { .. }) => "AndersenQe",
     EulerSpec::CountingProcess => "CountingProcess",
     EulerSpec::InverseGaussianSubordinator { .. } => "InverseGaussianSubordinator",
     EulerSpec::NormalInverseGaussian { .. } => "NormalInverseGaussian",
     EulerSpec::StableSubordinator { .. } => "StableSubordinator",
-    EulerSpec::KouJumpHeston { .. } => "KouJumpHeston",
-    EulerSpec::KouJumpHestonReflected { .. } => "KouJumpHestonReflected",
+    EulerSpec::Heston(HestonSpec::KouJumpHeston { .. }) => "KouJumpHeston",
+    EulerSpec::Heston(HestonSpec::KouJumpHestonReflected { .. }) => "KouJumpHestonReflected",
     EulerSpec::DuffieKanJump { .. } => "DuffieKanJump",
     EulerSpec::HawkesJumpDiffusion { .. } => "HawkesJumpDiffusion",
-    EulerSpec::Garch { .. } => "Garch",
-    EulerSpec::ThresholdGarch { .. } => "ThresholdGarch",
-    EulerSpec::ExponentialGarch { .. } => "ExponentialGarch",
+    EulerSpec::Volatility(VolatilitySpec::Garch { .. }) => "Garch",
+    EulerSpec::Volatility(VolatilitySpec::ThresholdGarch { .. }) => "ThresholdGarch",
+    EulerSpec::Volatility(VolatilitySpec::ExponentialGarch { .. }) => "ExponentialGarch",
     EulerSpec::Innovation { .. } => "Innovation",
     EulerSpec::CorrelatedInnovation { .. } => "CorrelatedInnovation",
     EulerSpec::Autoregressive { .. } => "Autoregressive",
@@ -329,28 +339,30 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::ComplexFractionalOu { .. } => "ComplexFractionalOu",
     EulerSpec::TransformedOrnsteinUhlenbeck { .. } => "TransformedOrnsteinUhlenbeck",
     EulerSpec::PoissonArrivals { .. } => "PoissonArrivals",
-    EulerSpec::DynamicSabr => "DynamicSabr",
+    EulerSpec::Volatility(VolatilitySpec::DynamicSabr) => "DynamicSabr",
     EulerSpec::HeathJarrowMorton => "HeathJarrowMorton",
     EulerSpec::AffineDiffusionGaussian { .. } => "AffineDiffusionGaussian",
-    EulerSpec::WuZhang { .. } => "WuZhang",
+    EulerSpec::Volatility(VolatilitySpec::WuZhang { .. }) => "WuZhang",
     EulerSpec::CorrelatedGeometric4 { .. } => "CorrelatedGeometric4",
     EulerSpec::CorrelatedNoises4 { .. } => "CorrelatedNoises4",
     EulerSpec::RegimeSwitching { .. } => "RegimeSwitching",
     EulerSpec::RiemannLiouville => "RiemannLiouville",
     EulerSpec::RiemannLiouvilleOu { .. } => "RiemannLiouvilleOu",
     EulerSpec::RiemannLiouvilleBlackScholes { .. } => "RiemannLiouvilleBlackScholes",
-    EulerSpec::LiftedHeston { .. } => "LiftedHeston",
-    EulerSpec::RiemannLiouvilleHeston { .. } => "RiemannLiouvilleHeston",
+    EulerSpec::Heston(HestonSpec::LiftedHeston { .. }) => "LiftedHeston",
+    EulerSpec::Heston(HestonSpec::RiemannLiouvilleHeston { .. }) => "RiemannLiouvilleHeston",
     EulerSpec::AdditiveJumpDiffusion { .. } => "AdditiveJumpDiffusion",
-    EulerSpec::Bates1996 { .. } => "Bates1996",
-    EulerSpec::Bates1996Reflected { .. } => "Bates1996Reflected",
+    EulerSpec::Heston(HestonSpec::Bates1996 { .. }) => "Bates1996",
+    EulerSpec::Heston(HestonSpec::Bates1996Reflected { .. }) => "Bates1996Reflected",
     EulerSpec::CompoundPoissonEvents { .. } => "CompoundPoissonEvents",
     EulerSpec::JumpFractionalOu { .. } => "JumpFractionalOu",
     EulerSpec::VolterraSquareRoot { .. } => "VolterraSquareRoot",
-    EulerSpec::GaussianPolynomialVolatility { .. } => "GaussianPolynomialVolatility",
-    EulerSpec::RoughHestonMemory { .. } => "RoughHestonMemory",
-    EulerSpec::FractionalBatesMemory { .. } => "FractionalBatesMemory",
-    EulerSpec::RoughBergomiMemory { .. } => "RoughBergomiMemory",
+    EulerSpec::Volatility(VolatilitySpec::GaussianPolynomialVolatility { .. }) => {
+      "GaussianPolynomialVolatility"
+    }
+    EulerSpec::Heston(HestonSpec::RoughHestonMemory { .. }) => "RoughHestonMemory",
+    EulerSpec::Heston(HestonSpec::FractionalBatesMemory { .. }) => "FractionalBatesMemory",
+    EulerSpec::Volatility(VolatilitySpec::RoughBergomiMemory { .. }) => "RoughBergomiMemory",
     EulerSpec::LinearFractionalStable { .. } => "LinearFractionalStable",
     EulerSpec::MovingAverageFilter { .. } => "MovingAverageFilter",
     EulerSpec::TemperedStableSeries { .. } => "TemperedStableSeries",
@@ -358,14 +370,16 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::HawkesEvents { .. } => "HawkesEvents",
     EulerSpec::HawkesEvents2 { .. } => "HawkesEvents2",
     EulerSpec::CheyetteLocalVol { .. } => "CheyetteLocalVol",
-    EulerSpec::HestonSlv { .. } => "HestonSlv",
-    EulerSpec::HestonFullTruncation(..) => "HestonFullTruncation",
-    EulerSpec::LogHestonFullTruncation(..) => "LogHestonFullTruncation",
-    EulerSpec::DoubleHestonFullTruncation(..) => "DoubleHestonFullTruncation",
-    EulerSpec::TwoAssetHestonFullTruncation(..) => "TwoAssetHestonFullTruncation",
-    EulerSpec::BatesJumpFullTruncation(..) => "BatesJumpFullTruncation",
-    EulerSpec::Bates1996FullTruncation(..) => "Bates1996FullTruncation",
-    EulerSpec::KouJumpHestonFullTruncation(..) => "KouJumpHestonFullTruncation",
+    EulerSpec::Heston(HestonSpec::HestonSlv { .. }) => "HestonSlv",
+    EulerSpec::Heston(HestonSpec::HestonFullTruncation(..)) => "HestonFullTruncation",
+    EulerSpec::Heston(HestonSpec::LogHestonFullTruncation(..)) => "LogHestonFullTruncation",
+    EulerSpec::Heston(HestonSpec::DoubleHestonFullTruncation(..)) => "DoubleHestonFullTruncation",
+    EulerSpec::Heston(HestonSpec::TwoAssetHestonFullTruncation(..)) => {
+      "TwoAssetHestonFullTruncation"
+    }
+    EulerSpec::Heston(HestonSpec::BatesJumpFullTruncation(..)) => "BatesJumpFullTruncation",
+    EulerSpec::Heston(HestonSpec::Bates1996FullTruncation(..)) => "Bates1996FullTruncation",
+    EulerSpec::Heston(HestonSpec::KouJumpHestonFullTruncation(..)) => "KouJumpHestonFullTruncation",
     EulerSpec::ShiftedSquareRootFullTruncation(..) => "ShiftedSquareRootFullTruncation",
     EulerSpec::TwoFactorSquareRootSchemes(..) => "TwoFactorSquareRootSchemes",
     EulerSpec::SquaredBesselFullTruncation(..) => "SquaredBesselFullTruncation",
@@ -373,10 +387,12 @@ fn family_name(spec: &EulerSpec<f32>) -> &'static str {
     EulerSpec::VolterraProgram => "VolterraProgram",
     EulerSpec::LiborMarket4 { .. } => "LiborMarket4",
     EulerSpec::InverseStableSubordinator { .. } => "InverseStableSubordinator",
-    EulerSpec::StochasticVolatilityCgmy { .. } => "StochasticVolatilityCgmy",
-    EulerSpec::WishartTwo { .. } => "WishartTwo",
-    EulerSpec::HestonHullWhite2F { .. } => "HestonHullWhite2F",
-    EulerSpec::HestonHullWhite2FQe { .. } => "HestonHullWhite2FQe",
+    EulerSpec::Volatility(VolatilitySpec::StochasticVolatilityCgmy { .. }) => {
+      "StochasticVolatilityCgmy"
+    }
+    EulerSpec::Volatility(VolatilitySpec::WishartTwo { .. }) => "WishartTwo",
+    EulerSpec::Heston(HestonSpec::HestonHullWhite2F { .. }) => "HestonHullWhite2F",
+    EulerSpec::Heston(HestonSpec::HestonHullWhite2FQe { .. }) => "HestonHullWhite2FQe",
   }
 }
 

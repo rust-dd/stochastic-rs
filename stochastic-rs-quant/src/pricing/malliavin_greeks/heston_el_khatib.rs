@@ -1,209 +1,172 @@
-use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
+use stochastic_rs_stochastic::params::VarianceBoundary;
 
 use super::HestonMalliavinGreeks;
 use super::estimate;
 use super::undefined;
 use crate::OptionType;
+use crate::pricing::digital::expiry_indicator;
 use crate::pricing::digital::vanilla_payoff;
 
-pub(super) struct HestonElKhatibPath {
-  pub(super) s: Array1<f64>,
-  pub(super) v: Array1<f64>,
-  pub(super) dw_s: Array1<f64>,
-  pub(super) dw_v: Array1<f64>,
+/// The shift adds ε dt to the spot driver and ρ ε dt to the variance driver.
+/// Store L times each tangent so a later weight never multiplies an overflowing derivative.
+struct DirectionalPath {
+  spot: f64,
+  carried: f64,
+  exposure: f64,
+  brownian: f64,
+  local: f64,
+  d_local: f64,
+  local_d_spot: f64,
+  local_d_carried: f64,
+  local_d_exposure: f64,
+}
+
+impl DirectionalPath {
+  fn new(spot: f64, variance: f64) -> Self {
+    Self {
+      spot,
+      carried: variance,
+      exposure: 0.0,
+      brownian: 0.0,
+      local: 1.0,
+      d_local: 0.0,
+      local_d_spot: 0.0,
+      local_d_carried: 0.0,
+      local_d_exposure: 0.0,
+    }
+  }
+
+  /// On x > 0 the factor is 1/(1 + Var[σ ΔW/(2√x)]). Its continuous extension in |x|
+  /// vanishes at the kink on both sides, so integration by parts has no boundary jump.
+  fn localize(&mut self, scale: f64) {
+    let x = self.carried;
+    if x == 0.0 {
+      self.local = 0.0;
+      self.d_local = 0.0;
+      self.local_d_spot = 0.0;
+      self.local_d_carried = 0.0;
+      self.local_d_exposure = 0.0;
+      return;
+    }
+    let denom = x.abs() + scale;
+    let factor = x.abs() / denom;
+    self.d_local =
+      factor * self.d_local + x.signum() * (scale / denom) * (self.local_d_carried / denom);
+    self.local *= factor;
+    self.local_d_spot *= factor;
+    self.local_d_carried *= factor;
+    self.local_d_exposure *= factor;
+  }
+
+  fn advance<S: SeedExt>(
+    &mut self,
+    model: &HestonMalliavinGreeks<S>,
+    dt: f64,
+    dw_s: f64,
+    dw_v: f64,
+  ) {
+    let p = model.params;
+    self.localize(0.25 * p.sigma * p.sigma * dt);
+
+    let variance = self.carried.max(0.0);
+    let vol = variance.sqrt();
+    let (d_var, d_vol) = if self.carried > 0.0 {
+      (self.local_d_carried, 0.5 * self.local_d_carried / vol)
+    } else {
+      (0.0, 0.0)
+    };
+    self.brownian += dw_s;
+    self.exposure += vol * dt;
+    self.local_d_exposure += d_vol * dt;
+
+    let s = self.spot;
+    let ds = self.local_d_spot;
+    self.spot = s + model.r * s * dt + s * vol * dw_s;
+    self.local_d_spot =
+      ds + model.r * ds * dt + (ds * vol + s * d_vol) * dw_s + self.local * s * vol * dt;
+
+    // Cozma & Reisinger, arXiv:1704.07321, (1.4)–(1.6). With full truncation a negative
+    // state still carries its tangent even though drift and diffusion see zero slope.
+    let dv = p.kappa * (p.theta - variance) * dt + p.sigma * vol * dw_v;
+    self.carried += dv;
+    self.local_d_carried +=
+      -p.kappa * d_var * dt + p.sigma * (d_vol * dw_v + self.local * vol * p.rho * dt);
+    match model.boundary {
+      VarianceBoundary::FullTruncation => {}
+      VarianceBoundary::Absorption => {
+        if self.carried <= 0.0 {
+          self.carried = 0.0;
+          self.local_d_carried = 0.0;
+        }
+      }
+      VarianceBoundary::Reflect => {
+        if self.carried < 0.0 {
+          self.carried = -self.carried;
+          self.local_d_carried = -self.local_d_carried;
+        }
+      }
+      _ => unreachable!("unsupported variance boundary"),
+    }
+  }
+
+  fn delta_numerator(&self, strike: f64) -> f64 {
+    let indicator = expiry_indicator(OptionType::Call, self.spot, strike);
+    if self.exposure == 0.0 {
+      return indicator * self.spot;
+    }
+    let payoff = vanilla_payoff(OptionType::Call, self.spot, strike);
+    let weight = (self.local * self.brownian - self.d_local
+      + self.local_d_exposure / self.exposure)
+      / self.exposure;
+    payoff * weight + indicator * (self.spot - self.local_d_spot / self.exposure)
+  }
 }
 
 impl<S: SeedExt> HestonMalliavinGreeks<S> {
-  fn sample_el_khatib_path(
-    &self,
-    normal_s: &mut Seeded<SimdNormal<f64>>,
-    normal_perp: &mut Seeded<SimdNormal<f64>>,
-  ) -> HestonElKhatibPath {
-    let n_increments = self.n_steps - 1;
-    let corr_scale = (1.0 - self.params.rho * self.params.rho).max(0.0).sqrt();
-    let mut dw_s = Array1::<f64>::zeros(n_increments);
-    let mut dw_v = Array1::<f64>::zeros(n_increments);
-
-    for k in 0..n_increments {
-      let dws = normal_s.sample();
-      let dwp = normal_perp.sample();
-      dw_s[k] = dws;
-      dw_v[k] = self.params.rho * dws + corr_scale * dwp;
-    }
-
-    let (s, v) = self.simulate_heston_from_increments(&dw_s, &dw_v);
-    HestonElKhatibPath { s, v, dw_s, dw_v }
-  }
-
-  fn simulate_heston_from_increments(
-    &self,
-    dw_s: &Array1<f64>,
-    dw_v: &Array1<f64>,
-  ) -> (Array1<f64>, Array1<f64>) {
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let mut s = Array1::<f64>::zeros(self.n_steps);
-    let v = self.variance_path_from_shifted_increments(dw_v, 0.0);
-
-    s[0] = self.s;
-    for k in 0..(self.n_steps - 1) {
-      let s_prev = s[k];
-      let sqrt_v = v[k].max(0.0).sqrt();
-      s[k + 1] = s_prev + self.r * s_prev * dt + s_prev * sqrt_v * dw_s[k];
-    }
-
-    (s, v)
-  }
-
-  fn variance_path_from_shifted_increments(&self, dw_v: &Array1<f64>, shift: f64) -> Array1<f64> {
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let mut v = Array1::<f64>::zeros(self.n_steps);
-    v[0] = self.params.v0.max(0.0);
-
-    for k in 0..(self.n_steps - 1) {
-      let v_prev = v[k].max(0.0);
-      let dv = self.params.kappa * (self.params.theta - v_prev) * dt
-        + self.params.sigma * v_prev.sqrt() * (dw_v[k] + shift);
-      v[k + 1] = (v[k] + dv).max(0.0);
-    }
-
-    v
-  }
-
-  fn el_khatib_a(&self, v: &Array1<f64>, dw_s: &Array1<f64>, dw_v: &Array1<f64>) -> f64 {
-    self.el_khatib_a_with_shifts(v, dw_s, dw_v, 0.0, 0.0)
-  }
-
-  fn el_khatib_a_with_shifts(
-    &self,
-    v: &Array1<f64>,
-    dw_s: &Array1<f64>,
-    dw_v: &Array1<f64>,
-    dw_s_shift: f64,
-    dw_v_shift: f64,
-  ) -> f64 {
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let n_increments = self.n_steps - 1;
-
-    if self.params.sigma.abs() <= f64::EPSILON || self.params.rho.abs() <= f64::EPSILON {
-      let mut a = 0.0;
-      for i in 0..n_increments {
-        a += v[i].max(0.0).sqrt() * dt;
-      }
-      return a;
-    }
-
-    let mut a = 0.0;
-    for i in 0..n_increments {
-      let sqrt_v_i = v[i].max(0.0).sqrt();
-      let mut g = sqrt_v_i;
-      let mut d_v = self.params.rho * self.params.sigma * sqrt_v_i;
-
-      for j in i..n_increments {
-        let sqrt_v_j = v[j].max(Self::EL_KHATIB_VAR_FLOOR).sqrt();
-        let d_sigma = 0.5 / sqrt_v_j;
-        g += d_sigma * d_v * (dw_s[j] + dw_s_shift - sqrt_v_j * dt);
-
-        let raw_next = v[j]
-          + self.params.kappa * (self.params.theta - v[j].max(0.0)) * dt
-          + self.params.sigma * v[j].max(0.0).sqrt() * (dw_v[j] + dw_v_shift);
-        let tangent = 1.0 - self.params.kappa * dt
-          + self.params.sigma * 0.5 / sqrt_v_j * (dw_v[j] + dw_v_shift);
-        d_v = if raw_next > 0.0 { d_v * tangent } else { 0.0 };
-      }
-
-      a += g * dt;
-    }
-
-    a
-  }
-
-  fn shifted_el_khatib_a(
-    &self,
-    dw_s: &Array1<f64>,
-    dw_v: &Array1<f64>,
-    dw_s_shift: f64,
-    dw_v_shift: f64,
-  ) -> f64 {
-    let v = self.variance_path_from_shifted_increments(dw_v, dw_v_shift);
-    self.el_khatib_a_with_shifts(&v, dw_s, dw_v, dw_s_shift, dw_v_shift)
-  }
-
-  fn el_khatib_du_a(&self, dw_s: &Array1<f64>, dw_v: &Array1<f64>) -> f64 {
-    if self.params.sigma.abs() <= f64::EPSILON || self.params.rho.abs() <= f64::EPSILON {
-      return 0.0;
-    }
-
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let eps = Self::EL_KHATIB_DU_EPS;
-    let dw_s_shift = eps * dt;
-    let dw_v_shift = self.params.rho * dw_s_shift;
-    let a_up = self.shifted_el_khatib_a(dw_s, dw_v, dw_s_shift, dw_v_shift);
-    let a_dn = self.shifted_el_khatib_a(dw_s, dw_v, -dw_s_shift, -dw_v_shift);
-
-    (a_up - a_dn) / (2.0 * eps)
-  }
-
-  fn regularize_el_khatib_a(a: f64) -> f64 {
-    if !a.is_finite() {
-      return Self::EL_KHATIB_A_FLOOR;
-    }
-
-    if a.abs() >= Self::EL_KHATIB_A_FLOOR {
-      a
-    } else if a.is_sign_negative() {
-      -Self::EL_KHATIB_A_FLOOR
-    } else {
-      Self::EL_KHATIB_A_FLOOR
-    }
-  }
-
-  /// El-Khatib's (2009, arXiv:0904.3247, Prop. 5) delta with the Skorohod correction `D_u A`, a
-  /// central Cameron–Martin shift of the increments, in O(n_steps²).
+  /// Localized El-Khatib call delta (arXiv:0904.3247, Props. 4–5). The pathwise remainder avoids
+  /// division by a vanishing directional derivative. For zero exposure the weight is zero.
   ///
   /// $$
-  /// \pi_\Delta=\frac{1}{S_0}\Big(\frac{W_T}{A}+\frac{D_uA}{A^2}\Big),\ A=\int_0^T G(t,T)\\,dt
+  /// H=\frac{1}{\sum_j\sqrt{V_j}\,\Delta t} \prod_j\frac{|x_j|}{|x_j|+\sigma^2\Delta t/4}.
+  /// $$
+  ///
+  /// $$
+  /// \Delta = \frac{e^{-rT}}{S_0}\mathbb{E}\left[
+  /// f(S_T)(H W_T - D_u H) + f'(S_T)(S_T - H D_u S_T)\right].
   /// $$
   pub fn delta_el_khatib(&self) -> McEstimate<f64> {
     if self.degenerate_query() {
       return undefined();
     }
     let dt = self.tau / (self.n_steps - 1) as f64;
-    let sqrt_dt = dt.sqrt();
+    let normal = SimdNormal::new(0.0, dt.sqrt());
     let seed = self.seed.clone();
-    let mut normal_s = SimdNormal::new(0.0, sqrt_dt).seeded(&seed.derive());
-    let mut normal_perp = SimdNormal::new(0.0, sqrt_dt).seeded(&seed.derive());
-
-    self.delta_el_khatib_from_normals(&mut normal_s, &mut normal_perp)
-  }
-
-  fn delta_el_khatib_from_normals(
-    &self,
-    normal_s: &mut Seeded<SimdNormal<f64>>,
-    normal_perp: &mut Seeded<SimdNormal<f64>>,
-  ) -> McEstimate<f64> {
+    let mut normal_s = normal.seeded(&seed.derive());
+    let mut normal_perp = normal.seeded(&seed.derive());
+    let rho = self.params.rho;
+    let corr_scale = (1.0 - rho * rho).max(0.0).sqrt();
     let discount = (-self.r * self.tau).exp();
     let (mut sum, mut sum_sq) = (0.0, 0.0);
 
     for _ in 0..self.n_paths {
-      let path = self.sample_el_khatib_path(normal_s, normal_perp);
-      let payoff = vanilla_payoff(OptionType::Call, path.s[self.n_steps - 1], self.k);
-      let w_t: f64 = path.dw_s.iter().sum();
-      let a = Self::regularize_el_khatib_a(self.el_khatib_a(&path.v, &path.dw_s, &path.dw_v));
-      let du_a = self.el_khatib_du_a(&path.dw_s, &path.dw_v);
-      let weight = (w_t / a + du_a / (a * a)) / self.s;
-
-      if weight.is_finite() {
-        let contribution = discount * payoff * weight;
-        sum += contribution;
-        sum_sq += contribution * contribution;
+      let mut path = DirectionalPath::new(self.s, self.params.v0);
+      for _ in 1..self.n_steps {
+        let dw_s = normal_s.sample();
+        let dw_v = rho * dw_s + corr_scale * normal_perp.sample();
+        path.advance(self, dt, dw_s, dw_v);
       }
+      let contribution = discount * (path.delta_numerator(self.k) / self.s);
+      sum += contribution;
+      sum_sq += contribution * contribution;
     }
 
     estimate(sum, sum_sq, self.n_paths)
   }
 }
+
+#[cfg(test)]
+mod tests;

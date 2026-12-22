@@ -272,3 +272,80 @@ fn libor_market_drift_sums_from_the_first_live_rate() {
     );
   }
 }
+
+/// At unit dt, v0 = 1 overshoots to −3/4, followed by −1/2, 1/4 or 1/2 on the carried state.
+#[test]
+fn the_device_variance_boundary_controls_the_overshoot_and_following_step() {
+  use crate::euler::EulerSpec;
+  use crate::euler::HestonSpec;
+  use crate::euler::VolatilitySpec;
+  use crate::params::VarianceBoundary::*;
+
+  let (kappa, theta) = (2.0, 0.125);
+  for (boundary, expected) in [
+    (FullTruncation, [-0.75, -0.5]),
+    (Absorption, [0.0, 0.25]),
+    (Reflect, [0.75, 0.5]),
+  ] {
+    let specs: [EulerSpec<f64>; 5] = [
+      HestonSpec::HestonSlv {
+        boundary,
+        mu: 0.0,
+        kappa,
+        theta,
+        sigma: 0.0,
+        rho: 0.0,
+      }
+      .into(),
+      HestonSpec::StochasticCorrelationHeston {
+        boundary,
+        kappa_r: 0.0,
+        mu_r: 0.0,
+        sigma_r: 0.0,
+        kappa_v: kappa,
+        mu_v: theta,
+        sigma_v: 0.0,
+        r: 0.0,
+        rho2: 0.0,
+      }
+      .into(),
+      VolatilitySpec::WuZhang {
+        boundary,
+        alpha: theta,
+        beta: kappa,
+        nu: 0.0,
+        lambda: 0.0,
+      }
+      .into(),
+      HestonSpec::HestonHullWhite2F {
+        boundary,
+        kappa,
+        theta,
+        sigma: 0.0,
+        a: 0.0,
+        b: 0.0,
+        sigma1: 0.0,
+        sigma2: 0.0,
+        l: [0.0; 10],
+        s0: 1.0,
+      }
+      .into(),
+      HestonSpec::double_heston(
+        boundary,
+        [0.0, kappa, theta, 0.0, 0.0, kappa, theta, 0.0, 0.0],
+      )
+      .into(),
+    ];
+    for spec in specs {
+      let (code, params) = spec.encode();
+      let family = Family::from_code(code).unwrap();
+      let mut state = [1.0, 1.0, 0.0, 0.0];
+      for v in expected {
+        state = step_full(
+          family, state, &params, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, [0.0; 4],
+        );
+        assert_eq!(state[1], v, "{family:?}, {boundary:?}");
+      }
+    }
+  }
+}

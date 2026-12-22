@@ -37,6 +37,16 @@ pub(crate) fn positive(value: f32) -> f32 {
   if value > 0.0 { value } else { 0.0 }
 }
 
+pub(crate) fn variance_carry(value: f32, boundary: f32) -> f32 {
+  if boundary <= 0.0 {
+    value
+  } else if boundary >= 2.0 {
+    value.abs()
+  } else {
+    positive(value)
+  }
+}
+
 pub(crate) fn max(left: f32, right: f32) -> f32 {
   if left > right { left } else { right }
 }

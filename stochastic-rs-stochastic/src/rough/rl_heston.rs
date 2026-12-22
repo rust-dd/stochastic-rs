@@ -245,7 +245,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for RlHeston<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::RiemannLiouvilleHeston {
+    crate::euler::HestonSpec::RiemannLiouvilleHeston {
       mu: self.mu,
       kappa: self.kappa,
       theta: self.theta,
@@ -255,6 +255,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       correlation: self.hybrid.correlation,
       bridge: self.hybrid.bridge,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

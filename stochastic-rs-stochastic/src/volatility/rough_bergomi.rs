@@ -237,13 +237,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let (_, _, residual_sd) =
       RoughBergomiSampler::<T, S>::hybrid_weights(self.hurst, self.cgns.dt(), self.n);
-    crate::euler::EulerSpec::RoughBergomiMemory {
+    crate::euler::VolatilitySpec::RoughBergomiMemory {
       r: self.r,
       a: self.nu * (T::from_usize_(2) * self.hurst).sqrt(),
       v0sq: self.v0.powi(2),
       residual_sd,
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

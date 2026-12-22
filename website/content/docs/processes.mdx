@@ -89,6 +89,20 @@ s, v = p.sample()                   # both numpy arrays
 
 The scheme is a zero-sized type parameter (`Heston<T, Sch, S, B>`), so the choice costs no per-step branch. QE is defined for the square-root (CIR) variance only, so keep `HestonPow::Sqrt`. Reference: Andersen, L. (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3). In Python, `PyHeston(..., scheme="qe")` selects it.
 
+#### Euler variance boundaries
+
+`HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and Euler `HestonHullWhite2F` use full truncation by default. Choose a rule with `.with_boundary(VarianceBoundary::Absorption)` or `.with_boundary(VarianceBoundary::Reflect)`. All variance factors in a model share the rule.
+
+For example, start at variance 1 with unit time steps, mean reversion 2, long-run variance 1/8 and no diffusion. The first Euler proposal is −3/4.
+
+| Rule | State carried to the next step | First three reported variances |
+| --- | --- | --- |
+| `FullTruncation` | Keep the signed proposal and evaluate the coefficients at zero | 1, 0, 0 |
+| `Absorption` | Replace the proposal with zero | 1, 0, 1/4 |
+| `Reflect` | Take its absolute value | 1, 3/4, 1/2 |
+
+In Python, `PyHestonSlv`, `PyWuZhangD` and Euler `PyHestonHullWhite2F` accept `boundary="full_truncation"`, `"absorption"` or `"reflect"`. Omit `boundary` for `scheme="qe"`.
+
 ### Lifted Heston
 
 `rough::LiftedHeston` approximates the rough Heston kernel with a sum of exponentials. Its factors share a Brownian motion and revert at different speeds. The defaults use 20 factors and a geometric spacing ratio of 2.5. Choose a positive factor count and a ratio above one that keeps the grid representable in your chosen precision. At `hurst=0.5` a single constant kernel gives the classical Heston model.

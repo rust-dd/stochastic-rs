@@ -319,8 +319,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for DoubleHeston<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::DoubleHestonFullTruncation([
+    crate::euler::HestonSpec::double_heston(
+      self.boundary,
+      [
         self.mu,
         self.kappa1,
         self.theta1,
@@ -330,30 +331,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         self.theta2,
         self.sigma2,
         self.rho2,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::DoubleHeston {
-        mu: self.mu,
-        kappa1: self.kappa1,
-        theta1: self.theta1,
-        sigma1: self.sigma1,
-        rho1: self.rho1,
-        kappa2: self.kappa2,
-        theta2: self.theta2,
-        sigma2: self.sigma2,
-        rho2: self.rho2,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::DoubleHestonReflected {
-        mu: self.mu,
-        kappa1: self.kappa1,
-        theta1: self.theta1,
-        sigma1: self.sigma1,
-        rho1: self.rho1,
-        kappa2: self.kappa2,
-        theta2: self.theta2,
-        sigma2: self.sigma2,
-        rho2: self.rho2,
-      },
-    }
+      ],
+    )
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

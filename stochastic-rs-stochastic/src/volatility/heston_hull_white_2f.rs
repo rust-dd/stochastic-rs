@@ -22,6 +22,7 @@ use stochastic_rs_core::simd_rng::Unseeded;
 
 use crate::device::Cpu;
 use crate::linalg::validate_correlation;
+use crate::params::VarianceBoundary;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
 use crate::traits::FloatExt;
@@ -97,6 +98,7 @@ pub struct HestonHullWhite2F<T: FloatExt, Sch: HybridScheme = Euler, S: SeedExt 
   r0: Option<T>,
   n: usize,
   t: Option<T>,
+  boundary: VarianceBoundary,
   seed: S,
   /// Cholesky factor of `rho` in the driver order the scheme steps, see [`HybridScheme::factor`].
   chol: Array2<T>,
@@ -152,6 +154,7 @@ impl<T: FloatExt, S: SeedExt> HestonHullWhite2F<T, Euler, S> {
       r0,
       n,
       t,
+      boundary: VarianceBoundary::default(),
       seed,
       chol,
       _scheme: PhantomData,
@@ -449,6 +452,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonHullWhite2F<T, Euler, S, B> {
       n: self.n,
       t: self.t,
       seed: self.seed,
+      boundary: self.boundary,
       _scheme: PhantomData,
       backend: self.backend,
     };
@@ -457,7 +461,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonHullWhite2F<T, Euler, S, B> {
   }
 }
 
-backend_switch!([T: FloatExt, Sch: HybridScheme, S: SeedExt] HestonHullWhite2F<T, Sch, S> { s0, v0, kappa, theta, sigma, theta_r, a, sigma1, sigma2, b, rho, r0, n, t, seed, chol, _scheme } via euler);
+backend_switch!([T: FloatExt, Sch: HybridScheme, S: SeedExt] HestonHullWhite2F<T, Sch, S> { s0, v0, kappa, theta, sigma, theta_r, a, sigma1, sigma2, b, rho, r0, n, t, boundary, seed, chol, _scheme } via euler);
 
 impl<T: FloatExt, S: SeedExt, Sch: HybridScheme, B: crate::euler::EulerBackend<T>>
   crate::traits::Sealed for HestonHullWhite2F<T, Sch, S, B>

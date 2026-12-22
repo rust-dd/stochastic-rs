@@ -288,27 +288,30 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let drift_c = self.mu - self.lambda * self.k_bar();
     match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::KouJumpHestonFullTruncation([
+      VarianceBoundary::FullTruncation => crate::euler::HestonSpec::KouJumpHestonFullTruncation([
         drift_c,
         self.kappa,
         self.theta,
         self.sigma_v,
         self.rho,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::KouJumpHeston {
+      ])
+      .into(),
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::KouJumpHeston {
         drift_c,
         kappa: self.kappa,
         theta: self.theta,
         sigma_v: self.sigma_v,
         rho: self.rho,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::KouJumpHestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::KouJumpHestonReflected {
         drift_c,
         kappa: self.kappa,
         theta: self.theta,
         sigma_v: self.sigma_v,
         rho: self.rho,
-      },
+      }
+      .into(),
     }
   }
 

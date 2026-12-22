@@ -202,13 +202,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for Bergomi<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::Bergomi {
+    crate::euler::VolatilitySpec::Bergomi {
       r: self.r,
       nu: self.nu,
       half_nu_sq: T::from_f64_fast(0.5) * self.nu * self.nu,
       v0_sq: self.v0 * self.v0,
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

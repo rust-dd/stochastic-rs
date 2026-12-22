@@ -154,11 +154,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let ft = VarianceBoundary::FullTruncation;
     if self.x.boundary == ft || self.y.boundary == ft {
-      let scheme = |boundary| match boundary {
-        VarianceBoundary::FullTruncation => T::zero(),
-        VarianceBoundary::Absorption => T::one(),
-        VarianceBoundary::Reflect => T::from_usize_(2),
-      };
       return crate::euler::EulerSpec::TwoFactorSquareRootSchemes([
         self.x.theta,
         self.x.mu,
@@ -166,8 +161,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         self.y.theta,
         self.y.mu,
         self.y.sigma,
-        scheme(self.x.boundary),
-        scheme(self.y.boundary),
+        self.x.boundary.device_code(),
+        self.y.boundary.device_code(),
       ]);
     }
     let flag = |boundary| T::from_usize_(usize::from(boundary == VarianceBoundary::Reflect));

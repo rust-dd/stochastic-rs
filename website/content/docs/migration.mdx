@@ -13,6 +13,7 @@ Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cp
 - For `Fbs`, use `0 < hurst < 1` and a finite positive `r`. Above `0.75`, the cutoff must exceed one and `3r(r² − 1)` must be finite. Raise `r` first with `with_r(2.0).with_hurst(0.9)`. To return to a smaller grid, use `with_hurst(0.7).with_r(0.5)`.
 - In `Gbm::new`, replace `Some(x0)` with the positive initial value `x0`. Replace `None` with `1.0` to keep the previous default. Supply `s0` and `v0` explicitly in `Heston::new`.
 - For CIR and Euler Heston, replace `use_sym` with `VarianceBoundary`. Map `true` to `Reflect` and `false` or an omitted value to `Absorption` to keep the previous boundary rule. The new default, `FullTruncation`, can carry a negative state internally while reporting zero. Paths can change after a step crosses zero.
+- The five [Euler variance boundary models](/docs/processes#euler-variance-boundaries) keep full truncation by default. `HestonMalliavinGreeks` now uses that rule too. Its constructor checks the Euler requirement `kappa >= 0` even when θ is zero. Use `.with_boundary(VarianceBoundary::Absorption)` to retain its previous variance paths. Regenerate saved Greeks even with that setting. Delta and gamma now condition on Euler shocks, and the El-Khatib estimate follows the selected variance rule.
 
 | Task | Migration |
 | --- | --- |

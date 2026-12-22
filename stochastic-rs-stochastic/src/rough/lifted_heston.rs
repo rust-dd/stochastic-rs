@@ -23,6 +23,7 @@ use crate::device::Cpu;
 use crate::euler::EulerBackend;
 use crate::euler::EulerSpec;
 use crate::euler::EulerSystem;
+use crate::euler::HestonSpec;
 use crate::euler::LiftSpec;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
@@ -317,12 +318,13 @@ backend_switch!([T: FloatExt, S: SeedExt] LiftedHeston<T, S> {
 
 impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerSystem<T, 2> for LiftedHeston<T, S, B> {
   fn euler_spec(&self) -> EulerSpec<T> {
-    EulerSpec::LiftedHeston {
+    HestonSpec::LiftedHeston {
       mu: self.mu,
       kappa: self.kappa,
       nu: self.nu,
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

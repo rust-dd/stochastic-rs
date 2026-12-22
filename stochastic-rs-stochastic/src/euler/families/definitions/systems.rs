@@ -130,10 +130,10 @@ macro_rules! euler_systems {
     }
     report { s, v1, v2 },
 
-  /// A Heston spot, its variance under full truncation, whose correlation with the variance is a
+  /// A Heston spot whose correlation with the variance is a
   /// mean-reverting process reported through `tanh`, read after its step and so bound once.
   44 => StochasticCorrelationHeston {
-    kappa_r, mu_r, sigma_r, kappa_v, mu_v, sigma_v, r, rho2
+    kappa_r, mu_r, sigma_r, kappa_v, mu_v, sigma_v, r, rho2, boundary
   }
     state (s, v, x)
     noise (dv_w, drho, dx_w)
@@ -149,7 +149,7 @@ macro_rules! euler_systems {
           + rho2 * sv * drho
           + indep * sv * dx_w
       ),
-      v + kappa_v * (mu_v - vp) * $dt + sigma_v * sv * dv_w,
+      variance_carry(v + kappa_v * (mu_v - vp) * $dt + sigma_v * sv * dv_w, boundary),
       xc
     }
     report { s, positive(v), tanh(x) },

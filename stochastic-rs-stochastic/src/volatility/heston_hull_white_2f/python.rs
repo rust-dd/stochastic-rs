@@ -55,6 +55,7 @@ fn build<T: FloatExt, S: SeedExt>(
     args.t.map(f),
     seed,
   )
+  .with_boundary(args.boundary)
 }
 
 /// The scalar arguments of the constructor, carried once for both widths.
@@ -72,12 +73,14 @@ struct Args {
   v0: f64,
   r0: Option<f64>,
   t: Option<f64>,
+  boundary: VarianceBoundary,
 }
 
 #[pyo3::prelude::pymethods]
 impl PyHestonHullWhite2F {
+  /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
   #[new]
-  #[pyo3(signature = (kappa, theta, sigma, theta_r, a, sigma1, sigma2, b, rho, n, s0, v0, r0=None, t=None, seed=None, dtype=None, device=None, scheme="euler"))]
+  #[pyo3(signature = (kappa, theta, sigma, theta_r, a, sigma1, sigma2, b, rho, n, s0, v0, r0=None, t=None, seed=None, dtype=None, device=None, scheme="euler", *, boundary=None))]
   fn new(
     kappa: f64,
     theta: f64,
@@ -97,6 +100,7 @@ impl PyHestonHullWhite2F {
     dtype: Option<&str>,
     device: Option<&str>,
     scheme: &str,
+    boundary: Option<crate::python_params::PyVarianceBoundary>,
   ) -> pyo3::PyResult<Self> {
     let args = Args {
       kappa,
@@ -112,6 +116,7 @@ impl PyHestonHullWhite2F {
       v0,
       r0,
       t,
+      boundary: crate::python_params::boundary(boundary),
     };
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
       let qe = match scheme.to_ascii_lowercase().as_str() {
@@ -123,6 +128,11 @@ impl PyHestonHullWhite2F {
           )));
         }
       };
+      if qe && boundary.is_some() {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+          "boundary applies only to the Euler scheme",
+        ));
+      }
       let dtype = dtype.unwrap_or("f64");
       if !matches!(dtype, "f32" | "f64") {
         return Err(pyo3::exceptions::PyValueError::new_err(format!(

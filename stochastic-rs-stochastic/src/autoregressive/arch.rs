@@ -79,11 +79,12 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1,
       "Arch: a launch carries order one; sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::Garch {
+    crate::euler::VolatilitySpec::Garch {
       omega: self.omega,
       alpha: self.alpha[0],
       beta: T::zero(),
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {

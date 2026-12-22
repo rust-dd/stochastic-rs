@@ -7,6 +7,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::correlation::heston_stoch_corr::HestonStochCorr;
 use stochastic_rs_stochastic::diffusion::cir::Cir;
+use stochastic_rs_stochastic::euler::EulerBackend;
 use stochastic_rs_stochastic::interest::cir_pp::CirPlusPlus;
 use stochastic_rs_stochastic::interest::wu_zhang::WuZhang;
 use stochastic_rs_stochastic::jump::bates::Bates;
@@ -16,6 +17,7 @@ use stochastic_rs_stochastic::traits::ProcessExt;
 use stochastic_rs_stochastic::volatility::HestonPow;
 use stochastic_rs_stochastic::volatility::double_heston::DoubleHeston;
 use stochastic_rs_stochastic::volatility::heston::Heston;
+use stochastic_rs_stochastic::volatility::heston_hull_white_2f::HestonHullWhite2F;
 use stochastic_rs_stochastic::volatility::heston_log::HestonLog;
 use stochastic_rs_stochastic::volatility::heston_slv::HestonSlv;
 use stochastic_rs_stochastic::volatility::heston2d::Heston2D;
@@ -266,7 +268,7 @@ fn every_process_with_a_boundary_has_the_three_biases_on_a_monthly_grid() {
 }
 
 #[test]
-fn the_processes_without_a_boundary_step_under_full_truncation() {
+fn the_default_scheme_keeps_variance_bias_small_across_the_heston_family() {
   let n = MONTHLY;
   let slv = bias(|seed| {
     let leverage = (|_, _| 1.0) as fn(f64, f64) -> f64;
@@ -344,4 +346,127 @@ fn the_processes_without_a_boundary_step_under_full_truncation() {
   ] {
     assert!(smallest(bias) < 0.02, "{name}: {bias:?}");
   }
+}
+
+/// A device packs one or two factors into the double-Heston kernel. Larger systems run on the host.
+fn check_factors<const K: usize, B: EulerBackend<f32> + Default>(
+  boundary: VarianceBoundary,
+  want: &Array1<f32>,
+) {
+  let path = MultifactorHeston::new(
+    1.0,
+    [1.0; K],
+    [2.0; K],
+    [0.125; K],
+    [0.0; K],
+    [0.0; K],
+    0.0,
+    3,
+    Some(2.0),
+    Deterministic::new(42),
+  )
+  .with_boundary(boundary)
+  .on::<B>()
+  .sample();
+  for v in &path.v {
+    assert_eq!(v, want, "{boundary:?} with {K} factors");
+  }
+}
+
+/// A unit step from 1 overshoots to −3/4. The next step distinguishes a signed carry from zero.
+pub(super) fn check_variance_boundaries<B: EulerBackend<f32> + Default>() {
+  let seed = || Deterministic::new(42);
+  let t = Some(2.0_f32);
+  let leverage = stochastic_rs_distributions::traits::Expr::lit(1.0)
+    .compile()
+    .unwrap();
+  let slv = HestonSlv::new(
+    1.0,
+    1.0,
+    2.0,
+    0.125,
+    0.0,
+    0.0,
+    0.0,
+    1.0,
+    leverage,
+    3,
+    t,
+    seed(),
+  );
+  let corr = HestonStochCorr::new(
+    0.0,
+    1.0,
+    1.0,
+    2.0,
+    0.125,
+    0.0,
+    0.0,
+    0.1,
+    0.0,
+    0.0,
+    0.0,
+    3,
+    t,
+    seed(),
+  );
+  let wu = WuZhang::new(
+    array![0.125],
+    array![2.0],
+    array![0.0],
+    array![0.1],
+    array![0.03],
+    array![1.0],
+    1,
+    t,
+    3,
+    seed(),
+  );
+  let hybrid = HestonHullWhite2F::new(
+    1.0,
+    1.0,
+    2.0,
+    0.125,
+    0.0,
+    (|_| 0.0) as fn(f32) -> f32,
+    1.0,
+    0.01,
+    0.01,
+    1.0,
+    ndarray::Array2::eye(4),
+    None,
+    3,
+    t,
+    seed(),
+  );
+  for (boundary, want) in [
+    (FULL_TRUNCATION, array![1.0, 0.0, 0.0]),
+    (ABSORPTION, array![1.0, 0.0, 0.25]),
+    (REFLECT, array![1.0, 0.75, 0.5]),
+  ] {
+    assert_eq!(
+      slv.clone().with_boundary(boundary).on::<B>().sample()[1],
+      want
+    );
+    check_factors::<1, B>(boundary, &want);
+    check_factors::<2, B>(boundary, &want);
+    check_factors::<3, B>(boundary, &want);
+    assert_eq!(
+      corr.clone().with_boundary(boundary).on::<B>().sample().v,
+      want
+    );
+    assert_eq!(
+      wu.clone().with_boundary(boundary).on::<B>().sample().row(1),
+      want
+    );
+    assert_eq!(
+      hybrid.clone().with_boundary(boundary).on::<B>().sample().v,
+      want
+    );
+  }
+}
+
+#[test]
+fn the_variance_boundary_controls_the_next_step_in_every_euler_sampler() {
+  check_variance_boundaries::<stochastic_rs_stochastic::device::Cpu>();
 }

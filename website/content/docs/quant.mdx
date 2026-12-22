@@ -46,6 +46,12 @@ The `stochastic-rs-quant` crate covers pricing, calibration, vol surface constru
 | Rough volatility | `RBergomiPricer` (mSOE Monte Carlo) | no closed form exists |
 | A curve-driven instrument (swap, cap, swaption, bond, CDS) | the instrument's `.valuation(..)` and `.npv(..)` / the trees under `lattice::short_rate`, on which a `BermudanSwaption` prices through `BermudanTree` | prices off a term structure, not a spot–strike query; a live Black caplet, floorlet or swaption on a negative forward and strike is NaN, so shift the rates or quote a normal vol there |
 
+### Heston call sensitivities on an Euler grid
+
+`HestonMalliavinGreeks` uses [full truncation](/docs/processes#euler-variance-boundaries) by default. Set `with_boundary` to match the simulation. The same choice applies to both paths in the initial-variance bump. At zero initial variance `vega_v0()` returns NaN because a symmetric bump would start below zero.
+
+`delta()` and `gamma()` condition on Euler shocks. The two estimates share one simulation in `greeks()`. Gamma is undefined at a deterministic terminal price equal to the strike. At perfect correlation, gamma and its standard error are also NaN where the first variance shock produces a jump in the terminal density at the strike. Use `delta_pathwise()` to cross-check delta on the same seed. The separate `delta_el_khatib()` differentiates the variance update, including recovery after a negative step.
+
 ## Choosing a calibrator
 
 | Market data | Calibrator | Fit |

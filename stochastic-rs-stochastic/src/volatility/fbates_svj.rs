@@ -287,7 +287,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let half = T::from_f64_fast(0.5);
     let kappa_j = (self.nu + half * self.omega * self.omega).exp() - T::one();
-    crate::euler::EulerSpec::FractionalBatesMemory {
+    crate::euler::HestonSpec::FractionalBatesMemory {
       mu_c: self.mu - self.lambda * kappa_j,
       theta: self.theta,
       ek: (-self.kappa * self.dt()).exp(),
@@ -295,6 +295,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       inv_g: T::from_f64_fast(1.0 / gamma(self.hurst.to_f64().unwrap() - 0.5)),
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

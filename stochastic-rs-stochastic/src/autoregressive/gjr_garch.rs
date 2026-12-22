@@ -100,12 +100,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.gamma.len() == 1 && self.beta.len() == 1,
       "GjrGarch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::ThresholdGarch {
+    crate::euler::VolatilitySpec::ThresholdGarch {
       omega: self.omega,
       alpha: self.alpha[0],
       gamma: self.gamma[0],
       beta: self.beta[0],
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {

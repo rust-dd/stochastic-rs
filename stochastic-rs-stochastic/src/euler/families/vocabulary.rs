@@ -20,6 +20,7 @@ pub(crate) const C_PRELUDE: &str = r#"#define sqrt(v) STOCH_SQRT(v)
 #define leq(a, b) ((a) <= (b) ? (REAL)1 : (REAL)0)
 #define geq(a, b) ((a) >= (b) ? (REAL)1 : (REAL)0)
 #define pick(c, a, b) ((c) != (REAL)0 ? (a) : (b))
+#define variance_carry(v, b) ((b) <= (REAL)0 ? (v) : ((b) >= (REAL)2 ? abs(v) : positive(v)))
 #define lit(v) ((REAL)(v))
 "#;
 
@@ -93,6 +94,18 @@ pub(crate) mod ops {
   #[inline(always)]
   pub(crate) fn positive<T: FloatExt>(v: T) -> T {
     if v > T::zero() { v } else { T::zero() }
+  }
+
+  /// Full truncation keeps the sign. Absorption and reflection fold the state after the step.
+  #[inline(always)]
+  pub(crate) fn variance_carry<T: FloatExt>(v: T, boundary: T) -> T {
+    if boundary <= T::zero() {
+      v
+    } else if boundary >= T::from_usize_(2) {
+      v.abs()
+    } else {
+      positive(v)
+    }
   }
 
   /// `max(a, b)`

@@ -168,7 +168,7 @@ fn a_two_factor_start_below_zero_reads_the_same_on_host_and_device() {
 }
 
 #[test]
-fn a_radius_and_a_boundary_less_variance_below_zero_read_the_same_on_host_and_device() {
+fn a_radius_and_a_negative_heston_variance_start_the_same_on_host_and_device() {
   let seed = || Deterministic::new(101);
   let bessel = || Bessel::<f32, _>::new(0.5, N, Some(-0.3), Some(T), FT, seed());
   let [host, device] = first_points(bessel(), bessel().on::<Device>());
@@ -198,4 +198,15 @@ fn a_radius_and_a_boundary_less_variance_below_zero_read_the_same_on_host_and_de
   let next = BELOW + KAPPA * THETA * DT;
   close(host[1], next, "HestonStochCorr, host");
   close(device[1], next, "HestonStochCorr, device");
+  for (boundary, start) in [(ABSORPTION, 0.0), (REFLECT, -BELOW)] {
+    let path = |v| {
+      build()
+        .with_v0(v)
+        .with_boundary(boundary)
+        .on::<Device>()
+        .sample()
+        .v
+    };
+    assert_eq!(path(BELOW), path(start));
+  }
 }

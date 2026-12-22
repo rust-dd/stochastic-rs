@@ -376,6 +376,14 @@ fn heston_propagates_nan_terminal_spots_to_payoffs_and_pathwise_delta() {
 }
 
 #[test]
+#[should_panic(expected = "kappa must satisfy `kappa >= 0.0`, got kappa = -1.0")]
+fn heston_greeks_reject_negative_mean_reversion_before_sampling() {
+  // At θ = 0 the analytic model accepts negative κ, but the Euler sampler cannot use it.
+  let params = HestonParams::new(0.04, -1.0, 0.0, 0.3, -0.7);
+  let _ = HestonMalliavinGreeks::new(params, 100.0, 100.0, 0.05, 1.0, 64, 16);
+}
+
+#[test]
 #[should_panic(expected = "sigma must satisfy `sigma.is_finite() && sigma > 0.0`, got sigma = 0.0")]
 fn the_heston_greeks_refuse_a_model_outside_heston_params() {
   let params = HestonParams {

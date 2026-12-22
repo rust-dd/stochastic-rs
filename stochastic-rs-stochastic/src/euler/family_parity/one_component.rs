@@ -303,9 +303,10 @@ pub(super) fn every_family() -> Vec<Probe> {
       0.04,
     ),
     p_lift(
-      EulerSpec::GaussianPolynomialVolatility {
+      VolatilitySpec::GaussianPolynomialVolatility {
         coefficients: [0.2, 0.5, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0],
-      },
+      }
+      .into(),
       0.0,
     ),
     p(

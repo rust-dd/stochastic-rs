@@ -66,7 +66,7 @@ fn live_series_storage_preserves_one_based_random_counters() {
 
 fn base() -> SystemProbe<2> {
   SystemProbe {
-    spec: EulerSpec::StochasticVolatilityCgmy {
+    spec: VolatilitySpec::StochasticVolatilityCgmy {
       rate0: 100.0,
       inv_alpha: 1.0,
       lambda_plus: 0.001,
@@ -79,7 +79,8 @@ fn base() -> SystemProbe<2> {
       cnorm: 0.0,
       gamma2: 1.0,
       kappa1: 0.0,
-    },
+    }
+    .into(),
     x0: [0.0, 100.0],
     lift: None,
     program: None,

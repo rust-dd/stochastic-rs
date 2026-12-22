@@ -12,6 +12,7 @@ use super::remainder::centring;
 use super::*;
 use crate::euler::EulerSpec;
 use crate::euler::EulerSystem;
+use crate::euler::VolatilitySpec;
 use crate::euler::families::Family;
 use crate::euler::families::host_series;
 use crate::euler::families::host_step;
@@ -119,7 +120,9 @@ fn a_device_draws_the_terms_its_level_needs_to_reach_j() {
   for j in [0, 1, 2, 8, 64, 256, 402] {
     let process = remainder_case::<f64>(2.0, 6.0, 1.5, j);
     let drawn = process.series_terms().expect("a series family") as usize;
-    let EulerSpec::StochasticVolatilityCgmy { gcut, .. } = process.euler_spec() else {
+    let EulerSpec::Volatility(VolatilitySpec::StochasticVolatilityCgmy { gcut, .. }) =
+      process.euler_spec()
+    else {
       unreachable!("family 115's spec")
     };
     assert!(

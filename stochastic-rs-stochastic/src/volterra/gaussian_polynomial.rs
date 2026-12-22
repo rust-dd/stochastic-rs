@@ -199,7 +199,7 @@ where
     for (slot, &coefficient) in coefficients.iter_mut().zip(&self.coefficients) {
       *slot = coefficient;
     }
-    crate::euler::EulerSpec::GaussianPolynomialVolatility { coefficients }
+    crate::euler::VolatilitySpec::GaussianPolynomialVolatility { coefficients }.into()
   }
 
   /// The reported path starts at the polynomial of a zero Gaussian, its

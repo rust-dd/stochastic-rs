@@ -345,41 +345,49 @@ where
   /// The lognormal law launches the log-price families, any other law the price ones; the variance
   /// keeps whichever treatment of the boundary the process was built with.
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    use crate::euler::EulerSpec;
+    use crate::euler::HestonSpec;
     let (drift_c, alpha, beta, sigma, rho) =
       (self.drift_c(), self.alpha, self.beta, self.sigma, self.rho);
     let params = [drift_c, alpha, beta, sigma, rho];
     match (self.log_jumps().is_some(), self.boundary) {
-      (true, VarianceBoundary::FullTruncation) => EulerSpec::BatesJumpFullTruncation(params),
-      (false, VarianceBoundary::FullTruncation) => EulerSpec::Bates1996FullTruncation(params),
-      (true, VarianceBoundary::Absorption) => EulerSpec::BatesJump {
+      (true, VarianceBoundary::FullTruncation) => {
+        HestonSpec::BatesJumpFullTruncation(params).into()
+      }
+      (false, VarianceBoundary::FullTruncation) => {
+        HestonSpec::Bates1996FullTruncation(params).into()
+      }
+      (true, VarianceBoundary::Absorption) => HestonSpec::BatesJump {
         drift_c,
         alpha,
         beta,
         sigma,
         rho,
-      },
-      (true, VarianceBoundary::Reflect) => EulerSpec::BatesJumpReflected {
+      }
+      .into(),
+      (true, VarianceBoundary::Reflect) => HestonSpec::BatesJumpReflected {
         drift_c,
         alpha,
         beta,
         sigma,
         rho,
-      },
-      (false, VarianceBoundary::Absorption) => EulerSpec::Bates1996 {
+      }
+      .into(),
+      (false, VarianceBoundary::Absorption) => HestonSpec::Bates1996 {
         drift_c,
         alpha,
         beta,
         sigma,
         rho,
-      },
-      (false, VarianceBoundary::Reflect) => EulerSpec::Bates1996Reflected {
+      }
+      .into(),
+      (false, VarianceBoundary::Reflect) => HestonSpec::Bates1996Reflected {
         drift_c,
         alpha,
         beta,
         sigma,
         rho,
-      },
+      }
+      .into(),
     }
   }
 
