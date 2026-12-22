@@ -149,12 +149,18 @@ fn a_surrogate_fit_stopped_short_of_a_stationary_point_is_not_converged() {
   let calibrator = SurrogateCalibrator::new(&model, target)
     .unwrap()
     .with_tolerance(1e3);
-  let result = calibrator.calibrate(None).unwrap();
-  assert!(result.rmse > 1e-4, "rmse {}", result.rmse);
-  assert_eq!(
-    (result.converged, result.message.as_str()),
-    (false, "not stationary")
-  );
+  // A uniform power-of-two weight leaves the step unchanged, even when
+  // it puts the weighted errors below the network's accuracy.
+  for weight in [1.0, 2.0_f64.powi(-30)] {
+    let weights = vec![weight; calibrator.market.len()];
+    let weighted = calibrator.clone().with_weights(weights).unwrap();
+    let result = weighted.calibrate(None).unwrap();
+    assert!(result.rmse > 1e-4, "rmse {}", result.rmse);
+    assert_eq!(
+      (result.converged, result.message.as_str()),
+      (false, "not stationary")
+    );
+  }
 }
 
 /// An exact fit rests on the f32 network's rounding, about `7e-8` of the surface, and that

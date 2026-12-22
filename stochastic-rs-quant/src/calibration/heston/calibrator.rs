@@ -12,7 +12,7 @@ use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
-use crate::calibration::reseat::minimize_reseated;
+use crate::calibration::reseat::solve_reseated;
 use crate::pricing::heston::HestonParams;
 
 /// Spot and variance series whose NMLE, PMLE or NMLE-CEKF fit starts the calibration.
@@ -274,7 +274,7 @@ impl crate::traits::Calibrator for HestonCalibrator {
     if self.feller_projection {
       problem.feller_row_weight = Some(self.feller_row_weight_at(problem.effective_params()));
     }
-    let (fitted, report, iterations, stop) = minimize_reseated(
+    let (mut solution, iterations, stop) = solve_reseated(
       problem,
       &lm,
       |fitted| fitted.reseated(lm.regularization.as_ref()),
@@ -285,8 +285,10 @@ impl crate::traits::Calibrator for HestonCalibrator {
         problem
       },
     );
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let model = self.compute_model_prices_for(&params).to_vec();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     let fit = report.calibrated(
       params,
       &fitted.market,

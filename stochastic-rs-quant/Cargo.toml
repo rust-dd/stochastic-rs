@@ -45,7 +45,6 @@ owens-t = { workspace = true }
 plotly = { workspace = true, optional = true }
 pyo3 = { workspace = true, optional = true }
 rayon = { workspace = true }
-slsqp = { workspace = true }
 stochastic-rs-core = { workspace = true }
 stochastic-rs-distributions = { workspace = true }
 stochastic-rs-stats = { workspace = true }

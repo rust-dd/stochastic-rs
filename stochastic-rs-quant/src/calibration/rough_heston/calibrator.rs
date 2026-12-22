@@ -9,7 +9,7 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
-use crate::calibration::least_squares::minimize_in_box;
+use crate::calibration::least_squares::solve_in_box;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::pricing::fourier::RoughHestonCf;
@@ -118,8 +118,10 @@ impl crate::traits::Calibrator for RoughHestonCalibrator {
     let bounds = bounds(&self.cf);
     let start = folded(Array1::from(start).view(), &bounds);
     let problem = RoughHestonProblem::new(self, start, bounds)?;
-    let (fitted, report) = minimize_in_box(problem, lm, room_in(bounds));
+    let mut solution = solve_in_box(problem, lm, room_in(bounds));
+    let fitted = solution.problem();
     let model = fitted.model_prices(&fitted.params);
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     let fit = report.calibrated(
       fitted.params,
       &fitted.market,

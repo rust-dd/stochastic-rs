@@ -12,7 +12,7 @@
 use super::bootstrap::Place;
 use super::bootstrap::trial_node;
 use super::discount_curve::DiscountCurve;
-use super::interpolation::interpolate_discount_factor;
+use super::interpolation::Trial;
 use super::types::CurvePoint;
 use super::types::InterpolationMethod;
 use crate::QuantError;
@@ -35,9 +35,8 @@ pub(super) fn swap_node<T: RealExt>(
     .iter()
     .map(|t| discount.discount_factor(*t))
     .collect();
-  let miss = |curve: &[CurvePoint<T>]| {
-    floating_leg_pv((start, float_times), &discounts, curve, method) - fixed_pv
-  };
+  let miss =
+    |curve: &Trial<'_, T>| floating_leg_pv((start, float_times), &discounts, curve) - fixed_pv;
   let (mut trial, slot, guess) = match place {
     Place::Next(points) => {
       let (time, previous) = points
@@ -62,7 +61,7 @@ pub(super) fn swap_node<T: RealExt>(
   };
   let residual = |p: T| {
     trial[slot].discount_factor = p;
-    (miss(&trial), None)
+    (miss(&Trial::new(&trial, method)), None)
   };
   trial_node(guess, residual).ok_or_else(|| QuantError::Optimizer {
     what: "bootstrap",
@@ -89,17 +88,16 @@ fn fixed_leg_pv<T: RealExt>(
 }
 
 /// `Σ_i D(t_i) (P_x(t_{i−1}) / P_x(t_i) − 1)` from `t_0 = start` on the given `D(t_i)`, the
-/// pseudo-discount factors read off `points`.
+/// pseudo-discount factors read off the trial curve.
 fn floating_leg_pv<T: RealExt>(
   (start, float_times): (T, &[T]),
   discounts: &[T],
-  points: &[CurvePoint<T>],
-  method: InterpolationMethod,
+  curve: &Trial<'_, T>,
 ) -> T {
   let mut pv = T::zero();
-  let mut prev_p = interpolate_discount_factor(points, start, method);
+  let mut prev_p = curve.discount_factor(start);
   for (t, d) in float_times.iter().zip(discounts) {
-    let p = interpolate_discount_factor(points, *t, method);
+    let p = curve.discount_factor(*t);
     pv += *d * (prev_p / p - T::one());
     prev_p = p;
   }

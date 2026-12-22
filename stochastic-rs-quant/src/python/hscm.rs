@@ -81,7 +81,7 @@ impl PyHscmMarketOption {
   }
 }
 
-/// Heston-stochastic-correlation calibrator (SLSQP, 9 parameters); `initial_guess` overrides the
+/// Heston-stochastic-correlation calibrator (bounded Levenberg–Marquardt, 9 parameters); `initial_guess` overrides the
 /// default mild-skew SPX-style start.
 #[pyclass(name = "HscmCalibrator", unsendable)]
 pub struct PyHscmCalibrator {
@@ -90,7 +90,8 @@ pub struct PyHscmCalibrator {
 
 #[pymethods]
 impl PyHscmCalibrator {
-  /// `max_iter` caps SLSQP's evaluations; every option must carry the same `rate`.
+  /// `max_iter` caps solver iterations within a budget of 1,000 residual evaluations.
+  /// Every option must carry the same `rate`.
   #[new]
   #[pyo3(signature = (s0, options, max_iter=500))]
   fn new(s0: f64, options: Vec<PyHscmMarketOption>, max_iter: usize) -> pyo3::PyResult<Self> {

@@ -3,7 +3,11 @@
 //! Reference: Hagan & West (2006), Applied Mathematical Finance 13(2), 89–129
 //! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 
+use std::sync::OnceLock;
+
 use ndarray::Array1;
+
+use super::types::InterpolationMethod;
 
 use super::types::CurvePoint;
 use crate::traits::RealExt;
@@ -85,34 +89,81 @@ pub fn log_linear_on_discount_factors<T: RealExt>(points: &[CurvePoint<T>], t: T
 /// The natural cubic spline through the pillars' zero rates: a flat zero rate below the first
 /// pillar, and linear in the rate when the curve has only two pillars; NaN for `t < 0`.
 pub fn cubic_spline_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
-  let points = after_origin(points);
-  if let Some(known) = off_grid(points, t).or_else(|| flat_short_end(points, t)) {
-    return known;
+  Interpolator::new(points, InterpolationMethod::CubicSplineOnZeroRates).discount_factor(t)
+}
+
+#[cfg(test)]
+thread_local! {
+  pub(super) static SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Owns the final pillars or borrows one immutable trial. Only an interior read
+/// needs the spline. Changing a trial ends the borrow and drops its coefficients.
+#[derive(Clone, Debug)]
+pub(super) struct Interpolator<T, P> {
+  points: P,
+  method: InterpolationMethod,
+  spline: OnceLock<Box<[Knot<T>]>>,
+}
+
+pub(super) type Trial<'a, T> = Interpolator<T, &'a [CurvePoint<T>]>;
+
+impl<T: RealExt, P: AsRef<[CurvePoint<T>]>> Interpolator<T, P> {
+  pub(super) fn new(points: P, method: InterpolationMethod) -> Self {
+    Self {
+      points,
+      method,
+      spline: OnceLock::new(),
+    }
   }
-  if points.len() < 3 {
-    return linear_on_zero_rates(points, t);
+
+  pub(super) fn points(&self) -> &[CurvePoint<T>] {
+    self.points.as_ref()
   }
 
-  let times: Vec<T> = points.iter().map(|p| p.time).collect();
-  let rates: Vec<T> = points
-    .iter()
-    .map(|p| -p.discount_factor.ln() / p.time)
-    .collect();
+  pub(super) fn method(&self) -> InterpolationMethod {
+    self.method
+  }
 
-  let m2 = natural_spline_second_derivatives(&times, &rates);
+  pub(super) fn discount_factor(&self, t: T) -> T {
+    let points = self.points();
+    match self.method {
+      InterpolationMethod::LinearOnZeroRates => linear_on_zero_rates(points, t),
+      InterpolationMethod::LogLinearOnDiscountFactors => log_linear_on_discount_factors(points, t),
+      InterpolationMethod::CubicSplineOnZeroRates => self.cubic(points, t),
+      InterpolationMethod::MonotoneConvex => monotone_convex(points, t),
+    }
+  }
 
-  let idx = points.partition_point(|p| p.time < t).saturating_sub(1);
-  let h = times[idx + 1] - times[idx];
-  let a = (times[idx + 1] - t) / h;
-  let b = (t - times[idx]) / h;
-  let six = T::from_f64_fast(6.0);
+  fn cubic(&self, points: &[CurvePoint<T>], t: T) -> T {
+    let points = after_origin(points);
+    if let Some(known) = off_grid(points, t).or_else(|| flat_short_end(points, t)) {
+      return known;
+    }
+    if points.len() < 3 {
+      return linear_on_zero_rates(points, t);
+    }
 
-  let r = a * rates[idx]
-    + b * rates[idx + 1]
-    + (a * a * a - a) * h * h / six * m2[idx]
-    + (b * b * b - b) * h * h / six * m2[idx + 1];
+    let knots = self.spline.get_or_init(|| natural_spline(points));
+    let idx = points.partition_point(|p| p.time < t).saturating_sub(1);
+    let h = points[idx + 1].time - points[idx].time;
+    let a = (points[idx + 1].time - t) / h;
+    let b = (t - points[idx].time) / h;
+    let six = T::from_f64_fast(6.0);
 
-  (-r * t).exp()
+    let r = a * knots[idx].rate
+      + b * knots[idx + 1].rate
+      + (a * a * a - a) * h * h / six * knots[idx].second
+      + (b * b * b - b) * h * h / six * knots[idx + 1].second;
+
+    (-r * t).exp()
+  }
+}
+
+#[derive(Clone, Debug)]
+struct Knot<T> {
+  rate: T,
+  second: T,
 }
 
 /// $S\'\'(x_i)$ of the natural cubic spline through $(x_i, y_i)$, zero at both ends: the solution of
@@ -121,35 +172,35 @@ pub fn cubic_spline_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) ->
 /// h_{i-1} M_{i-1} + 2(h_{i-1} + h_i) M_i + h_i M_{i+1}
 ///   = 6 \left(\frac{y_{i+1} - y_i}{h_i} - \frac{y_i - y_{i-1}}{h_{i-1}}\right)
 /// $$
-fn natural_spline_second_derivatives<T: RealExt>(x: &[T], y: &[T]) -> Vec<T> {
-  let n = x.len();
-  let mut h = vec![T::zero(); n - 1];
-  let mut alpha = vec![T::zero(); n];
-  let mut l = vec![T::one(); n];
-  let mut mu = vec![T::zero(); n];
-  let mut z = vec![T::zero(); n];
-
-  for i in 0..n - 1 {
-    h[i] = x[i + 1] - x[i];
-  }
-
+fn natural_spline<T: RealExt>(points: &[CurvePoint<T>]) -> Box<[Knot<T>]> {
+  #[cfg(test)]
+  SOLVES.set(SOLVES.get() + 1);
+  let mut knots: Box<[_]> = points
+    .iter()
+    .map(|p| Knot {
+      rate: -p.discount_factor.ln() / p.time,
+      second: T::zero(),
+    })
+    .collect();
+  let n = points.len();
+  let mut upper = vec![T::zero(); n - 1];
   let six = T::from_f64_fast(6.0);
+  // Thomas elimination stores the reduced right-hand side in the output column.
   for i in 1..n - 1 {
-    alpha[i] = six / h[i] * (y[i + 1] - y[i]) - six / h[i - 1] * (y[i] - y[i - 1]);
+    let left = points[i].time - points[i - 1].time;
+    let right = points[i + 1].time - points[i].time;
+    let alpha = six / right * (knots[i + 1].rate - knots[i].rate)
+      - six / left * (knots[i].rate - knots[i - 1].rate);
+    let pivot =
+      T::from_f64_fast(2.0) * (points[i + 1].time - points[i - 1].time) - left * upper[i - 1];
+    upper[i] = right / pivot;
+    knots[i].second = (alpha - left * knots[i - 1].second) / pivot;
   }
-
-  for i in 1..n - 1 {
-    let two = T::from_f64_fast(2.0);
-    l[i] = two * (x[i + 1] - x[i - 1]) - h[i - 1] * mu[i - 1];
-    mu[i] = h[i] / l[i];
-    z[i] = (alpha[i] - h[i - 1] * z[i - 1]) / l[i];
-  }
-
-  let mut m = vec![T::zero(); n];
   for i in (0..n - 1).rev() {
-    m[i] = z[i] - mu[i] * m[i + 1];
+    let correction = upper[i] * knots[i + 1].second;
+    knots[i].second -= correction;
   }
-  m
+  knots
 }
 
 /// Hagan & West's monotone convex forward curve (2006, §4 and appendix) from the origin
@@ -316,15 +367,9 @@ fn integrate_g_hagan_west<T: RealExt>(g0: T, g1: T, x: T) -> T {
 pub fn interpolate_discount_factor<T: RealExt>(
   points: &[CurvePoint<T>],
   t: T,
-  method: super::types::InterpolationMethod,
+  method: InterpolationMethod,
 ) -> T {
-  use super::types::InterpolationMethod;
-  match method {
-    InterpolationMethod::LinearOnZeroRates => linear_on_zero_rates(points, t),
-    InterpolationMethod::LogLinearOnDiscountFactors => log_linear_on_discount_factors(points, t),
-    InterpolationMethod::CubicSplineOnZeroRates => cubic_spline_on_zero_rates(points, t),
-    InterpolationMethod::MonotoneConvex => monotone_convex(points, t),
-  }
+  Interpolator::new(points, method).discount_factor(t)
 }
 
 /// The pillars' zero rates `−ln Dᵢ / tᵢ`; NaN at a pillar with `t ≤ 0`, which has none.

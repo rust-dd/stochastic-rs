@@ -97,7 +97,7 @@ pub struct LmReport {
   /// Residual evaluations, the budget's unit: the solve's, which the budget bounds, and `checked`.
   pub evaluations: usize,
   /// Those of `evaluations` the first-order check at the returned point made, outside the budget:
-  /// at most `1 + 8p + 35` for `p` coordinates, one where the residual is normal to every column.
+  /// at most `1 + 8p + 35` for `p` coordinates, zero or one when repricing settles an exact fit.
   pub checked: usize,
   /// Stepper iterations, one that rejects its trial included: the cap's unit.
   pub iterations: usize,
@@ -207,15 +207,9 @@ impl LmReport {
     metrics: &[LossMetric],
     history: Vec<CalibrationHistory<P>>,
   ) -> Calibrated<P> {
-    let fit = Calibrated::repriced(params, market, model, metrics, self.converged);
-    let settled = self.settled(fit.loss.get(LossMetric::Rmse), market, PRICER_ACCURACY);
-    let fit = Calibrated {
-      converged: settled.converged,
-      ..fit
-    };
-    fit
+    Calibrated::repriced(params, market, model, metrics, self.converged)
       .with_iterations(self.iterations)
-      .with_message(settled.message())
+      .with_message(self.message())
       .with_history(history)
   }
 }
@@ -229,6 +223,8 @@ struct Objective<P> {
   /// The largest `|xⱼ|` a Jacobian was asked at, the size the flat rule gives each column.
   sizes: RefCell<Array1<f64>>,
   flat: Cell<bool>,
+  /// The flatness test has run on the current coordinates.
+  checked_here: Cell<bool>,
   /// An active pull only, so a zero-weight one leaves the fit as it is without one.
   regularization: Option<Regularization>,
   bounds: Option<Bounds>,
@@ -243,6 +239,7 @@ impl<P: LeastSquaresProblem> Objective<P> {
     if coordinates.as_ref() != Some(x) {
       model.set_params(x.view());
       *coordinates = Some(x.clone());
+      self.checked_here.set(false);
       *self.rows.borrow_mut() = None;
       *self.slopes.borrow_mut() = None;
     }
@@ -306,6 +303,7 @@ impl<P: LeastSquaresProblem> Jacobian for &Objective<P> {
       self.flat.set(true);
       return Err(());
     }
+    self.checked_here.set(true);
     let held = match &self.bounds {
       Some(bounds) => {
         *self.slopes.borrow_mut() = Some(jacobian.clone());
@@ -320,27 +318,42 @@ impl<P: LeastSquaresProblem> Jacobian for &Objective<P> {
 
 /// Runs basin with the calibrators' existing relative tolerances and residual budget.
 pub fn minimize<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> (P, LmReport) {
+  solve(problem, options).finish(false)
+}
+
+/// Solve now and check the returned point after the caller reprices its market.
+pub fn solve<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> Solution<P> {
   drive(problem, options, None, None)
 }
 
-/// [`minimize`] for a problem whose map folds or clamps at a box: a coordinate whose step reaches
-/// a bound the cost falls across, as `rooms` and `in_box::cut` tell, is set on it and held there.
-pub(crate) fn minimize_in_box<P: LeastSquaresProblem>(
+/// The eager boxed solve used by the direct stationarity tests.
+#[cfg(test)]
+fn minimize_in_box<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
 ) -> (P, LmReport) {
-  minimize_in_box_with_restart_bound(problem, options, rooms, None)
+  solve_in_box(problem, options, rooms).finish(false)
 }
 
-/// As [`minimize_in_box`], with an optional initial trust radius factor for repeated
+/// [`solve`] for a problem whose map folds or clamps at a box: a coordinate whose step reaches
+/// a bound the cost falls across, as `rooms` and `in_box::cut` tell, is set on it and held there.
+pub(crate) fn solve_in_box<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+) -> Solution<P> {
+  solve_in_box_with_restart_bound(problem, options, rooms, None)
+}
+
+/// As [`solve_in_box`], with an optional initial trust radius factor for repeated
 /// changes of the active set. Each new solve still uses the remaining budget.
-pub(super) fn minimize_in_box_with_restart_bound<P: LeastSquaresProblem>(
+pub(super) fn solve_in_box_with_restart_bound<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
   restart_bound: Option<f64>,
-) -> (P, LmReport) {
+) -> Solution<P> {
   drive(problem, options, Some(Box::new(rooms)), restart_bound)
 }
 
@@ -349,7 +362,7 @@ fn drive<P: LeastSquaresProblem>(
   options: LmOptions,
   rooms: Option<Rooms>,
   restart_bound: Option<f64>,
-) -> (P, LmReport) {
+) -> Solution<P> {
   let initial = problem.params();
   let max_iter = options.iteration_cap(initial.len());
   let objective = Objective {
@@ -359,6 +372,7 @@ fn drive<P: LeastSquaresProblem>(
     rows: RefCell::new(None),
     sizes: RefCell::new(Array1::zeros(initial.len())),
     flat: Cell::new(false),
+    checked_here: Cell::new(false),
     regularization: options.regularization.filter(Regularization::is_active),
     bounds: rooms.map(|rooms| Bounds::new(rooms, initial.len())),
     slopes: RefCell::new(None),
@@ -373,19 +387,15 @@ fn drive<P: LeastSquaresProblem>(
     .patience
     .saturating_mul(initial.len().saturating_add(1));
   if options.patience == 0 || !tolerance.is_finite() || tolerance < 0.0 || initial.is_empty() {
-    return (
-      objective.model.into_inner(),
-      LmReport {
-        converged: false,
-        evaluations: 0,
-        checked: 0,
-        iterations: 0,
+    return Solution {
+      objective,
+      run: Run {
+        best: initial,
         reason: SolverStop::Failed,
+        iterations: 0,
         started: false,
-        flat: false,
-        stationarity: 0.0,
       },
-    );
+    };
   }
   let dimension = initial.len();
   let mut restarts = 0;
@@ -415,46 +425,17 @@ fn drive<P: LeastSquaresProblem>(
       run(&objective, lm, from, budget, max_iter, opens)
     }
   };
-  let Run {
-    best,
-    reason,
-    iterations,
-    started,
-  } = restarted(&objective, initial, (budget, max_iter), solve);
-  let best = match &objective.bounds {
-    Some(bounds) => {
-      bounds.watch.set(false);
-      bounds.settled(&objective, best)
-    }
-    None => best,
-  };
-  let solved = objective.evaluations.get();
-  let stationarity = match started {
-    true => objective.stationarity(&best),
-    false => 0.0,
-  };
-  let flat = objective.flat.get();
-  let converged = started && !flat && stationarity <= STATIONARY;
-  let evaluations = objective.evaluations.get();
-  let mut model = objective.model.into_inner();
-  if flat && !started {
-    model.accept();
+  let mut run = restarted(&objective, initial, (budget, max_iter), solve);
+  if let Some(bounds) = &objective.bounds {
+    bounds.watch.set(false);
+    run.best = bounds.settled(&objective, run.best);
   }
-  // A rejected or failed trial may be the last callback. Return the accepted fit.
-  model.set_params(best.view());
-  (
-    model,
-    LmReport {
-      converged,
-      evaluations,
-      checked: evaluations - solved,
-      iterations,
-      reason,
-      started: started || flat,
-      flat,
-      stationarity,
-    },
-  )
+  if objective.flat.get() && !run.started {
+    objective.model.borrow_mut().accept();
+  }
+  // The caller must reprice the accepted point, even after a rejected trial.
+  drop(objective.at(&run.best));
+  Solution { objective, run }
 }
 
 /// One solve: the last point it accepted, why it stopped, and its stepper iterations.
@@ -526,6 +507,7 @@ where
 }
 
 mod in_box;
+mod solution;
 mod trail;
 mod verdict;
 
@@ -535,6 +517,7 @@ pub(crate) use in_box::HELD;
 pub(crate) use in_box::Room;
 use in_box::Rooms;
 use in_box::restarted;
+pub use solution::Solution;
 use stochastic_rs_stats::optim::SolverStop;
 pub(crate) use trail::Trail;
 pub(crate) use verdict::PRICER_ACCURACY;

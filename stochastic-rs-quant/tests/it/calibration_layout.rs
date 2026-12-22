@@ -424,5 +424,6 @@ fn hscm_rbergomi_and_slv_share_the_shape() {
     .calibrate(None)
     .unwrap();
   assert!(!hscm.converged, "{:?}", hscm.message);
-  assert_eq!(hscm.message.as_deref(), Some("evaluation budget exhausted"));
+  assert_eq!(hscm.iterations, Some(1));
+  assert_eq!(hscm.message.as_deref(), Some("iteration cap reached"));
 }

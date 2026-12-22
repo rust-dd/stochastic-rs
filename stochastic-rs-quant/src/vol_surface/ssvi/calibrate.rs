@@ -9,7 +9,8 @@ use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::PRICER_ACCURACY;
+use crate::calibration::least_squares::solve;
 use crate::calibration::quote::check_finite_start;
 use crate::traits::RealExt;
 
@@ -77,7 +78,7 @@ pub(in crate::vol_surface) fn fit_paired_slices<T: RealExt>(
     params: init_f64.into_dvector(),
   };
 
-  let (result, report) = minimize(
+  let mut solution = solve(
     problem,
     LmOptions {
       tolerance: Some(1e-12),
@@ -87,6 +88,7 @@ pub(in crate::vol_surface) fn fit_paired_slices<T: RealExt>(
     },
   );
 
+  let result = solution.problem();
   let mut p64 = SsviParams::<f64>::from_dvector(result.params.view());
   let unprojected = p64.into_dvector();
   // Gatheral–Jacquier (2014) power-law calendar admissibility (eq. 4.4) over the observed θ range;
@@ -113,6 +115,8 @@ pub(in crate::vol_surface) fn fit_paired_slices<T: RealExt>(
     gamma: T::from_f64_fast(p64.gamma),
   };
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
+  let rmse = crate::loss::rmse(&market, &model);
+  let (_, report) = solution.settled(rmse, &market, PRICER_ACCURACY);
   report
     .fit(params, &market, &model, LossMetric::ALL, Vec::new())
     .projected(&["rho", "eta", "gamma"], (&before, &after), &market)

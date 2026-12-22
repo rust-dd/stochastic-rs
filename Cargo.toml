@@ -48,7 +48,6 @@ pyo3 = "0.29.3"
 rand = "0.10.3"
 rand_distr = "0.6.0"
 rayon = "1.11.0"
-slsqp = "1.0.0"
 # `statrs` is dev-deps only — used for cross-validating our closed-form
 # `DistributionExt` impls. Production code never delegates to it.
 statrs = "0.19.1"

@@ -474,3 +474,79 @@ fn a_variance_past_the_double_range_is_a_numerical_error() {
     );
   }
 }
+
+/// A pinned difference can revisit the centre after walking a free coordinate.
+/// One bit in that free coordinate must still select a distinct evaluation.
+#[test]
+fn pinned_points_reuse_only_identical_likelihoods() {
+  let mut recent = RecentCosts::default();
+  let calls = std::cell::Cell::new(0);
+  let mut cost = |at: f64| {
+    recent.evaluate(vec![1.0, at], |p| {
+      calls.set(calls.get() + 1);
+      p[1]
+    })
+  };
+  let centre = 0.125_f64;
+  assert_eq!(cost(centre), centre);
+  assert_eq!(cost(centre.next_up()), centre.next_up());
+  assert_eq!(cost(centre.next_down()), centre.next_down());
+  assert_eq!(cost(centre), centre);
+  assert_eq!(calls.get(), 3);
+  assert_eq!(cost(-0.0).to_bits(), (-0.0_f64).to_bits());
+  assert_eq!(cost(0.0).to_bits(), 0.0_f64.to_bits());
+  assert_eq!(calls.get(), 5);
+}
+
+/// A negative shock, a positive shock and the pre-sample half-weight for GJR.
+#[test]
+fn one_news_lag_uses_the_previous_shock_and_the_full_backcast() {
+  for (spec, natural, expected) in [
+    (
+      GarchSpec::garch(1, 1),
+      &[0.5, 0.25, 0.5, 0.25][..],
+      [1.75, 2.6875, 1.421875],
+    ),
+    (
+      GarchSpec::gjr(1, 2),
+      &[0.5, 0.25, 0.5, -0.25, 0.25, 0.125][..],
+      [1.75, 1.9375, 1.453125],
+    ),
+  ] {
+    let mut variances = [0.0; 3];
+    recursion::variance_path(
+      &spec,
+      natural,
+      &[-1.5, 1.5, 0.5],
+      2.0,
+      &mut [0.0; 3],
+      &mut variances,
+    );
+    assert_eq!(variances, expected);
+  }
+}
+
+/// EGARCH's second lag sees the same standardized innovation a step later,
+/// with a separate slope for its sign and no innovation before the sample.
+#[test]
+fn two_news_lags_apply_both_slopes_to_each_innovation() {
+  let spec = GarchSpec::egarch(2, 1).with_mean(MeanSpec::Zero);
+  let omega = 0.125;
+  let natural = [omega, 0.125, 0.25, -0.0625, 0.125, 0.5];
+  let centre = std::f64::consts::FRAC_2_SQRT_PI / std::f64::consts::SQRT_2;
+  let backcast = 2.0_f64;
+  let first = omega + 0.5 * backcast.ln();
+  let second = omega + (0.125 * (1.0 - centre) + 0.0625) + 0.5 * first;
+  let third =
+    omega + (0.125 * (2.0 - centre) - 0.125) + (0.25 * (1.0 - centre) - 0.125) + 0.5 * second;
+  let mut variances = [0.0; 3];
+  recursion::variance_path(
+    &spec,
+    &natural,
+    &[-first.exp().sqrt(), 2.0 * second.exp().sqrt(), 0.0],
+    backcast,
+    &mut [0.0; 3],
+    &mut variances,
+  );
+  assert_eq!(variances, [first.exp(), second.exp(), third.exp()]);
+}

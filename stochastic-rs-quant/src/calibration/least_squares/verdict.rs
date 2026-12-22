@@ -35,8 +35,8 @@ pub(crate) const PRICER_ACCURACY: f64 = 1e-8;
 
 /// Whether `rmse` is within `accuracy` of `market`'s root mean square.
 pub(crate) fn exact(rmse: f64, market: &[f64], accuracy: f64) -> bool {
-  let size = (market.iter().map(|q| q * q).sum::<f64>() / market.len() as f64).sqrt();
-  rmse <= accuracy * size
+  let size = crate::loss::rms(market.iter().copied(), market.len());
+  rmse.is_finite() && size.is_finite() && rmse <= accuracy * size
 }
 
 /// The first-order check of a sum of squares over its box for a fit with no Jacobian: a gain counts
@@ -237,6 +237,7 @@ impl LmReport {
   }
 
   /// Whether the solver itself stopped on its tolerances, before the first-order check.
+  #[cfg(test)]
   pub(crate) fn solver_converged(&self) -> bool {
     self.reason == SolverStop::Converged
   }

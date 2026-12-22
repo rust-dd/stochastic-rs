@@ -118,7 +118,7 @@ impl<T: RealExt> RateHelper<T> for OisRateHelper<T> {
     let rate = read_quote(&self.rate_quote)?;
     let (start, payments) = self.leg();
     let day_count = self.index.index.day_count;
-    fixed_leg(rate, (start, &payments), valuation_date, axis, day_count)
+    Some(fixed_leg((start, &payments), valuation_date, axis, day_count)?.into_instrument(rate))
   }
 }
 

@@ -22,7 +22,7 @@ use crate::LossMetric;
 use crate::calibration::Calibrated;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::solve;
 use crate::traits::RealExt;
 
 /// Raw SVI parameters: $\\{a, b, \rho, m, \sigma\\}$.
@@ -294,7 +294,7 @@ pub fn calibrate_svi<T: RealExt>(
     params: init_f64.into_dvector(),
   };
 
-  let (result, report) = minimize(
+  let mut solution = solve(
     problem,
     LmOptions {
       tolerance: Some(1e-12),
@@ -304,6 +304,7 @@ pub fn calibrate_svi<T: RealExt>(
     },
   );
 
+  let result = solution.problem();
   let mut p64 = SviRawParams::<f64>::from_dvector(&result.params);
   // The objective depends on sigma squared, so either sign represents the fit.
   // Reflect before projecting to preserve its curvature at a negative solution.
@@ -325,6 +326,7 @@ pub fn calibrate_svi<T: RealExt>(
   };
   let names = ["a", "b", "rho", "m", "sigma"];
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
+  let (result, report) = solution.repriced(&model, |p| &p.ws);
   report
     .fit(params, &result.ws, &model, LossMetric::ALL, Vec::new())
     .projected(&names, (&before, &after), &result.ws)

@@ -3025,12 +3025,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
-name = "slsqp"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "166f5ccd2fa6a7395d043ba2c995c47c536970fedbfd935bd96093c98e6dd710"
-
-[[package]]
 name = "smallvec"
 version = "1.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3217,7 +3211,6 @@ dependencies = [
  "plotly",
  "pyo3",
  "rayon",
- "slsqp",
  "stochastic-rs-core",
  "stochastic-rs-distributions",
  "stochastic-rs-stats",

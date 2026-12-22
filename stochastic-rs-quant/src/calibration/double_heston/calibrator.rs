@@ -6,7 +6,7 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
-use crate::calibration::least_squares::minimize_in_box_with_restart_bound;
+use crate::calibration::least_squares::solve_in_box_with_restart_bound;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::pricing::heston::HestonParams;
@@ -143,14 +143,16 @@ impl crate::traits::Calibrator for DoubleHestonCalibrator {
       return Err(QuantError::invalid("start", reason));
     }
     let lm = self.options.lm(true, FOLD.len())?;
-    let (fitted, report) = minimize_in_box_with_restart_bound(
+    let mut solution = solve_in_box_with_restart_bound(
       DoubleHestonProblem::new(self, start),
       lm,
       room_in_box,
       bound,
     );
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let model = fitted.compute_model_prices_for(&params);
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       params,
       &fitted.market,

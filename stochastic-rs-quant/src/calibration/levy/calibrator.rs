@@ -20,7 +20,7 @@ use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize_in_box;
+use crate::calibration::least_squares::solve_in_box;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::scale_columns;
@@ -154,8 +154,10 @@ impl crate::traits::Calibrator for LevyCalibrator {
     let model_type = self.model_type;
     let lm = self.options.lm(false, param_count(model_type))?;
     let rooms = move |x: ArrayView1<f64>| room_in_box(model_type, x);
-    let (fitted, report) = minimize_in_box(LevyProblem::new(self, values), lm, rooms);
+    let mut solution = solve_in_box(LevyProblem::new(self, values), lm, rooms);
+    let fitted = solution.problem();
     let model = fitted.compute_model_prices();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       fitted.params,
       &fitted.market,

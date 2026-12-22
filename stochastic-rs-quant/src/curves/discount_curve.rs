@@ -7,7 +7,7 @@ use crate::calendar::Frequency;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 
-use super::interpolation;
+use super::interpolation::Interpolator;
 use super::types::Compounding;
 use super::types::CurvePoint;
 use super::types::InterpolationMethod;
@@ -18,8 +18,7 @@ use crate::traits::RealExt;
 /// Supports arbitrary interpolation methods and compounding conventions.
 #[derive(Debug, Clone)]
 pub struct DiscountCurve<T: RealExt> {
-  points: Vec<CurvePoint<T>>,
-  method: InterpolationMethod,
+  inner: Interpolator<T, Vec<CurvePoint<T>>>,
 }
 
 impl<T: RealExt> DiscountCurve<T> {
@@ -57,8 +56,7 @@ impl<T: RealExt> DiscountCurve<T> {
       );
     }
     Self {
-      points: pts,
-      method,
+      inner: Interpolator::new(pts, method),
     }
   }
 
@@ -99,28 +97,28 @@ impl<T: RealExt> DiscountCurve<T> {
 
   /// Number of calibrated points on the curve.
   pub fn len(&self) -> usize {
-    self.points.len()
+    self.points().len()
   }
 
   /// Whether the curve has no points.
   pub fn is_empty(&self) -> bool {
-    self.points.is_empty()
+    self.points().is_empty()
   }
 
   /// Reference to the underlying calibrated points.
   pub fn points(&self) -> &[CurvePoint<T>] {
-    &self.points
+    self.inner.points()
   }
 
   /// How the curve interpolates between its pillars.
   pub fn method(&self) -> InterpolationMethod {
-    self.method
+    self.inner.method()
   }
 
   /// Discount factor at `t`: 1 at `t = 0`, NaN before it or at a NaN `t`, and before the first
   /// pillar as the method's function says.
   pub fn discount_factor(&self, t: T) -> T {
-    interpolation::interpolate_discount_factor(&self.points, t, self.method)
+    self.inner.discount_factor(t)
   }
 
   /// Continuously compounded zero rate at `t`; NaN at a non-positive `t`.
