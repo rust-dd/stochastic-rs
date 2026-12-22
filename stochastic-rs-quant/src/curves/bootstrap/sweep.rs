@@ -6,14 +6,15 @@
 
 use super::Place;
 use super::quote_node;
+use super::residuals;
 use crate::curves::discount_curve::DiscountCurve;
 use crate::curves::types::BootstrapInstrument;
 use crate::curves::types::CurvePoint;
 use crate::curves::types::InterpolationMethod;
 use crate::traits::RealExt;
 
-/// Sweeps while each at least halves the largest move of a node, relative to itself: `true` once
-/// that move is within `tolerance`, `false` at a sweep that does not or a node with no root.
+/// Each sweep must at least halve the largest relative move until both the move
+/// and every quote's residual per unit notional are within `tolerance`.
 pub(super) fn settles<T: RealExt>(
   points: &mut [CurvePoint<T>],
   quotes: &[(&BootstrapInstrument<T>, usize)],
@@ -32,14 +33,18 @@ pub(super) fn settles<T: RealExt>(
       largest = largest.max_or_nan((node - points[slot].discount_factor).abs() / node);
       points[slot].discount_factor = node;
     }
-    if largest <= tolerance {
+    // A later update can move an earlier quote even when all node steps are small.
+    if largest <= tolerance
+      && residuals(points, quotes, discount, method)
+        .all(|result| result.is_ok_and(|miss| miss.abs() <= tolerance))
+    {
       return true;
     }
-    if largest <= T::from_f64_fast(0.5) * previous {
-      previous = largest;
-    } else {
+    // A stationary sweep above the PV limit cannot halve its move again.
+    if !largest.is_finite() || largest == T::zero() || largest > T::from_f64_fast(0.5) * previous {
       return false;
     }
+    previous = largest;
   }
 }
 

@@ -43,108 +43,118 @@ pub(crate) fn bootstrap_numbered<T: RealExt>(
   spec: BootstrapSpec<'_, T>,
   numbers: Option<&[usize]>,
 ) -> Result<DiscountCurve<T>, QuantError> {
-  let (mut points, order) = first_pass(spec, numbers)?;
-  if !segment::is_local(spec.method) {
-    let quotes = order
-      .iter()
-      .map(|&index| (&spec.instruments[index], number(numbers, index)))
-      .collect::<Vec<_>>();
-    // `2^10·ε` of a node: inside QuantLib's `1e-12` in `f64`, ten times a re-solve's jitter.
-    let tolerance = T::from_f64_fast(1024.0) * T::machine_epsilon();
-    let mut first = points.clone();
-    if !sweep::settles(&mut points, &quotes, spec.discount, spec.method, tolerance) {
-      points.copy_from_slice(&first);
-      let solve = |nodes: &mut [CurvePoint<T>]| {
-        newton::reprice_together(nodes, &quotes, spec.discount, spec.method, tolerance)
-      };
-      if let Err(error) = solve(&mut points) {
-        // A kink can trap both Jacobians on one side. Restart from piecewise constant forwards,
-        // keeping the requested interpolation for every Newton step and the final repricing.
-        if spec.method != InterpolationMethod::MonotoneConvex {
-          return Err(error);
-        }
-        let seed = BootstrapSpec {
-          method: InterpolationMethod::LogLinearOnDiscountFactors,
-          ..spec
-        };
-        (points, _) = first_pass(seed, numbers).map_err(|_| error)?;
-        // The starts can lie on opposite sides of a region where Newton converges.
-        // Save their midpoint in positive discount factors before Newton moves the nodes.
-        for (a, b) in first.iter_mut().zip(&points) {
-          a.discount_factor += (b.discount_factor - a.discount_factor) * T::from_f64_fast(0.5);
-        }
-        if let Err(error) = solve(&mut points) {
-          solve(&mut first).map_err(|_| error)?;
-          points = first;
-        }
-      }
-    }
-  }
+  let quotes = ordered_quotes(spec, numbers)?;
+  let points = if segment::is_local(spec.method) {
+    first_pass(&quotes, spec.discount, spec.method)?
+  } else {
+    global_nodes(&quotes, spec.discount, spec.method)?
+  };
   Ok(DiscountCurve::new(points, spec.method))
 }
 
-fn number(numbers: Option<&[usize]>, index: usize) -> usize {
-  numbers.map_or(index, |numbers| numbers[index])
-}
-
-/// Each node solved past the pillars before it, in maturity order: the whole bootstrap of a local
-/// method and the first pass of a global one. Returns the pillars and the quotes' order.
-fn first_pass<T: RealExt>(
-  spec: BootstrapSpec<'_, T>,
+/// Validate in input order and carry each caller's quote number through every solve.
+fn ordered_quotes<'a, T: RealExt>(
+  spec: BootstrapSpec<'a, T>,
   numbers: Option<&[usize]>,
-) -> Result<(Vec<CurvePoint<T>>, Vec<usize>), QuantError> {
-  let BootstrapSpec {
-    instruments,
-    method,
-    discount,
-  } = spec;
-  let number = |index: usize| number(numbers, index);
-  if instruments.is_empty() {
+) -> Result<Vec<(&'a BootstrapInstrument<T>, usize)>, QuantError> {
+  if spec.instruments.is_empty() {
     return Err(QuantError::InsufficientData {
       what: "instruments",
       needed: 1,
       got: 0,
     });
   }
-  for (index, instrument) in instruments.iter().enumerate() {
-    validate::check(number(index), instrument, discount.is_some())?;
+  let mut quotes = Vec::with_capacity(spec.instruments.len());
+  for (index, instrument) in spec.instruments.iter().enumerate() {
+    let quote = numbers.map_or(index, |numbers| numbers[index]);
+    validate::check(quote, instrument, spec.discount.is_some())?;
+    quotes.push((instrument, quote));
   }
-  let mut order = (0..instruments.len()).collect::<Vec<_>>();
-  order.sort_by(|&a, &b| {
-    instruments[a]
-      .maturity()
-      .nan_last(&instruments[b].maturity())
-  });
-  if let Some(pair) = order
-    .windows(2)
-    .find(|w| instruments[w[0]].maturity() == instruments[w[1]].maturity())
-  {
-    return Err(QuantError::InvalidQuote {
-      index: number(pair[1]),
-      reason: format!(
-        "maturity must differ from quote {}'s, got maturity = {:?} for both",
-        number(pair[0]),
-        instruments[pair[1]].maturity()
-      ),
-    });
+  quotes.sort_by(|(a, _), (b, _)| a.maturity().nan_last(&b.maturity()));
+  for pair in quotes.windows(2) {
+    let (a, first) = pair[0];
+    let (b, second) = pair[1];
+    if a.maturity() == b.maturity() {
+      return Err(QuantError::InvalidQuote {
+        index: second,
+        reason: format!(
+          "maturity must differ from quote {first}'s, got maturity = {:?} for both",
+          b.maturity()
+        ),
+      });
+    }
   }
+  Ok(quotes)
+}
 
-  let mut points = Vec::<CurvePoint<T>>::with_capacity(order.len());
-  for &index in &order {
-    let instrument = &instruments[index];
-    let discount_factor = quote_node(
-      Place::Next(&points),
-      instrument,
-      discount,
-      method,
-      number(index),
-    )?;
+/// Solve each pillar using only earlier maturities. This completes a local bootstrap.
+fn first_pass<T: RealExt>(
+  quotes: &[(&BootstrapInstrument<T>, usize)],
+  discount: Option<&DiscountCurve<T>>,
+  method: InterpolationMethod,
+) -> Result<Vec<CurvePoint<T>>, QuantError> {
+  let mut points = Vec::with_capacity(quotes.len());
+  for &(instrument, quote) in quotes {
+    let discount_factor = quote_node(Place::Next(&points), instrument, discount, method, quote)?;
     points.push(CurvePoint {
       time: instrument.maturity(),
       discount_factor,
     });
   }
-  Ok((points, order))
+  Ok(points)
+}
+
+/// Later pillars can reshape earlier intervals, even when a partial curve has no next node.
+fn global_nodes<T: RealExt>(
+  quotes: &[(&BootstrapInstrument<T>, usize)],
+  discount: Option<&DiscountCurve<T>>,
+  method: InterpolationMethod,
+) -> Result<Vec<CurvePoint<T>>, QuantError> {
+  let tolerance = T::from_f64_fast(1024.0) * T::machine_epsilon();
+  let solve = |points: &mut [CurvePoint<T>]| {
+    newton::reprice_together(points, quotes, discount, method, tolerance)
+  };
+  let (mut first, original) = match first_pass(quotes, discount, method) {
+    Ok(start) => {
+      let mut points = start.clone();
+      if sweep::settles(&mut points, quotes, discount, method, tolerance) {
+        return Ok(points);
+      }
+      points.copy_from_slice(&start);
+      let Err(error) = solve(&mut points) else {
+        return Ok(points);
+      };
+      (Some(start), error)
+    }
+    Err(error) => (None, error),
+  };
+  if method != InterpolationMethod::MonotoneConvex {
+    return Err(original);
+  }
+
+  // Only the starting discounts are log-linear. Every Newton step uses the requested method.
+  let Ok(mut points) = first_pass(
+    quotes,
+    discount,
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  ) else {
+    return Err(original);
+  };
+  // The two starts can straddle a region where Newton converges. Save their midpoint
+  // before the second solve moves the nodes, if the original first pass completed.
+  if let Some(start) = &mut first {
+    for (a, b) in start.iter_mut().zip(&points) {
+      a.discount_factor += (b.discount_factor - a.discount_factor) * T::from_f64_fast(0.5);
+    }
+  }
+  if let Err(error) = solve(&mut points) {
+    let Some(mut middle) = first else {
+      return Err(original);
+    };
+    solve(&mut middle).map_err(|_| error)?;
+    return Ok(middle);
+  }
+  Ok(points)
 }
 
 /// What a quote answers on a curve: its node past the pillars built so far, its node in its slot
@@ -154,6 +164,28 @@ pub(in crate::curves) enum Place<'a, T: RealExt> {
   Next(&'a [CurvePoint<T>]),
   At(&'a [CurvePoint<T>], usize),
   Miss(&'a [CurvePoint<T>], usize),
+}
+
+/// Reprice the finished curve in maturity order. Sweeps can stop at the first
+/// miss, while Newton needs the full vector in precisely the same units.
+fn residuals<'a, T: RealExt>(
+  points: &'a [CurvePoint<T>],
+  quotes: &'a [(&'a BootstrapInstrument<T>, usize)],
+  discount: Option<&'a DiscountCurve<T>>,
+  method: InterpolationMethod,
+) -> impl Iterator<Item = Result<T, QuantError>> + 'a {
+  quotes
+    .iter()
+    .enumerate()
+    .map(move |(slot, &(instrument, quote))| {
+      answer(
+        Place::Miss(points, slot),
+        instrument,
+        discount,
+        method,
+        quote,
+      )
+    })
 }
 
 /// The node that reprices `instrument` at `place`; `InvalidQuote` unless it is finite and positive.
@@ -226,6 +258,22 @@ impl<T: RealExt, C: Iterator<Item = (T, T)> + Clone> Equation<T, C> {
 
   fn slope(&self) -> T {
     T::one() + self.rate * self.accrual
+  }
+
+  /// Read the start and the pre-maturity annuity without cloning the curve.
+  fn read(&self, points: &[CurvePoint<T>], method: InterpolationMethod) -> (T, T) {
+    let read = |t: T| interpolate_discount_factor(points, t, method);
+    let start = read(self.start);
+    let annuity = self
+      .coupons
+      .clone()
+      .fold(T::zero(), |sum, (t, accrual)| sum + accrual * read(t));
+    (start, annuity)
+  }
+
+  fn residual(&self, points: &[CurvePoint<T>], slot: usize, method: InterpolationMethod) -> T {
+    let (start, annuity) = self.read(points, method);
+    self.value(start, annuity) - self.slope() * points[slot].discount_factor
   }
 }
 
@@ -308,13 +356,14 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
   let points = match place {
     Place::Next(points) => points,
     Place::At(curve, slot) => {
-      let residual = on_whole_curve(curve, slot, method, equation);
+      let mut trial = curve.to_vec();
+      let residual = |x| {
+        trial[slot].discount_factor = x;
+        (equation.residual(&trial, slot, method), None)
+      };
       return trial_node(curve[slot].discount_factor, residual).ok_or_else(|| no_root(quote));
     }
-    Place::Miss(curve, slot) => {
-      let mut residual = on_whole_curve(curve, slot, method, equation);
-      return Ok(residual(curve[slot].discount_factor).0);
-    }
+    Place::Miss(curve, slot) => return Ok(equation.residual(curve, slot, method)),
   };
   let origin = CurvePoint {
     time: T::zero(),
@@ -364,24 +413,6 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
     (equation.value(start, annuity) - equation.slope() * x, slope)
   };
   trial_node(guess, residual).ok_or_else(|| no_root(quote))
-}
-
-/// `equation`'s value against the node in `slot` of the whole `curve`, every other pillar held.
-fn on_whole_curve<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
-  curve: &[CurvePoint<T>],
-  slot: usize,
-  method: InterpolationMethod,
-  equation: Equation<T, C>,
-) -> impl FnMut(T) -> (T, Option<T>) {
-  let mut reads = Reads::Whole {
-    trial: curve.to_vec(),
-    slot,
-    method,
-  };
-  move |x: T| {
-    let (start, annuity, _) = reads.at(&equation, x);
-    (equation.value(start, annuity) - equation.slope() * x, None)
-  }
 }
 
 fn no_root(quote: usize) -> QuantError {
@@ -445,13 +476,7 @@ impl<T: RealExt> Reads<T> {
         method,
       } => {
         trial[*slot].discount_factor = x;
-        let (trial, method) = (&trial[..], *method);
-        let read = |t: T| interpolate_discount_factor(trial, t, method);
-        let start = read(equation.start);
-        let annuity = equation
-          .coupons
-          .clone()
-          .fold(T::zero(), |sum, (t, accrual)| sum + accrual * read(t));
+        let (start, annuity) = equation.read(trial, *method);
         (start, annuity, None)
       }
     }

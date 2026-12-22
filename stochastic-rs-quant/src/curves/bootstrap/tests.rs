@@ -1,5 +1,10 @@
 //! The single-curve bootstrap on its smallest inputs.
 
+use super::ladders::PAIRED;
+use super::ladders::UNEVEN;
+use super::ladders::assert_semiannual_pv;
+use super::ladders::deposit_then_swaps;
+use super::ladders::worst_miss;
 use super::*;
 use crate::calendar::Frequency;
 
@@ -343,4 +348,122 @@ fn a_swap_paying_at_or_before_the_origin_names_its_fixed_times() {
       other => panic!("{first}: {other:?}"),
     }
   }
+}
+
+fn check_uneven_swaps(times: &[f64], rates: &[f64]) {
+  let mut quotes = deposit_then_swaps::<f64>(times, rates);
+  quotes.reverse();
+  let method = InterpolationMethod::MonotoneConvex;
+  let curve = bootstrap(BootstrapSpec::new(&quotes, method)).unwrap();
+  assert_eq!(curve.method(), method);
+  assert!(worst_miss(&curve, &quotes) < 1e-13);
+  assert_semiannual_pv(&curve, times, rates);
+}
+
+const HIGH_LONG_RATES: [f64; 8] = [
+  0.02978860912207537,
+  0.08933329628603683,
+  0.15293390091754996,
+  0.15894734365669974,
+  0.19668387015311425,
+  0.19720812401152538,
+  0.19916424573599914,
+  0.19916653408727789,
+];
+
+/// All three ladders were priced on positive curves. A pillar using only earlier
+/// maturities can still be negative or have no root before the last swap is added.
+#[test]
+fn uneven_swaps_reprice_after_an_unsuccessful_first_pass() {
+  check_uneven_swaps(
+    &PAIRED,
+    &[
+      0.018387835475495606,
+      0.055155807456085594,
+      0.1007372609853867,
+      0.10501193302777569,
+      0.14395460678566557,
+      0.1446940824305321,
+      0.1509112862992505,
+      0.1509153970291189,
+    ],
+  );
+  check_uneven_swaps(
+    &UNEVEN,
+    &[
+      0.009455140660238115,
+      0.009925076245221733,
+      0.007776202532984191,
+      0.00644841694503149,
+      0.11226103030824175,
+      0.11229503123330369,
+    ],
+  );
+  check_uneven_swaps(&PAIRED, &HIGH_LONG_RATES);
+}
+
+#[test]
+fn failed_recovery_preserves_the_original_quote_number() {
+  let mut rates = HIGH_LONG_RATES;
+  // The first coupon alone exceeds the notional. The original solve fails one swap earlier.
+  rates[7] = 3.0;
+  let mut quotes = deposit_then_swaps::<f64>(&PAIRED, &rates);
+  quotes.reverse();
+  let numbers = [17, 41, 12, 9, 8, 77, 62, 53];
+  let spec = BootstrapSpec::new(&quotes, InterpolationMethod::MonotoneConvex);
+  let error = bootstrap_numbered(spec, Some(&numbers)).unwrap_err();
+  assert_eq!(error.to_string(), no_root(41).to_string());
+
+  // Input validation still runs before any attempt at solving the partial curve.
+  quotes[0] = annual_swap(30.0, f64::NAN);
+  let invalid = BootstrapSpec::new(&quotes, InterpolationMethod::MonotoneConvex);
+  assert!(matches!(
+    bootstrap_numbered(invalid, Some(&numbers)),
+    Err(QuantError::InvalidQuote { index: 17, .. })
+  ));
+}
+
+#[test]
+fn nearly_flat_swaps_reprice_even_when_the_sweep_barely_moves() {
+  check_uneven_swaps(
+    &UNEVEN,
+    &[
+      0.010221136486734395,
+      0.010221136486891,
+      0.01022113648673837,
+      0.010221136486579149,
+      0.010221136486628618,
+      0.010221136486640968,
+    ],
+  );
+  check_uneven_swaps(
+    &UNEVEN,
+    &[
+      0.025231261015137285,
+      0.025231261014809225,
+      0.02523126101499064,
+      0.025231261014601075,
+      0.02523126101435401,
+      0.025231261014374062,
+    ],
+  );
+}
+
+#[test]
+fn duplicate_maturities_keep_both_original_quote_numbers() {
+  let quotes = [
+    annual_swap(2.0, 0.02),
+    six_month_deposit(0.01),
+    annual_swap(2.0, 0.03),
+  ];
+  let spec = BootstrapSpec::new(&quotes, InterpolationMethod::MonotoneConvex);
+  let error = bootstrap_numbered(spec, Some(&[41, 12, 17])).unwrap_err();
+  let QuantError::InvalidQuote { index, reason } = error else {
+    panic!("{error}");
+  };
+  assert_eq!(index, 17);
+  assert_eq!(
+    reason,
+    "maturity must differ from quote 41's, got maturity = 2.0 for both"
+  );
 }

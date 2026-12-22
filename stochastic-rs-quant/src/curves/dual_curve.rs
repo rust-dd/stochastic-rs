@@ -35,6 +35,9 @@ pub(super) fn swap_node<T: RealExt>(
     .iter()
     .map(|t| discount.discount_factor(*t))
     .collect();
+  let miss = |curve: &[CurvePoint<T>]| {
+    floating_leg_pv((start, float_times), &discounts, curve, method) - fixed_pv
+  };
   let (mut trial, slot, guess) = match place {
     Place::Next(points) => {
       let (time, previous) = points
@@ -54,18 +57,13 @@ pub(super) fn swap_node<T: RealExt>(
       let trial = points.iter().copied().chain([node]).collect::<Vec<_>>();
       (trial, points.len(), guess)
     }
-    Place::At(curve, slot) | Place::Miss(curve, slot) => {
-      (curve.to_vec(), slot, curve[slot].discount_factor)
-    }
+    Place::At(curve, slot) => (curve.to_vec(), slot, curve[slot].discount_factor),
+    Place::Miss(curve, _) => return Ok(miss(curve)),
   };
-  let mut residual = |p: T| {
+  let residual = |p: T| {
     trial[slot].discount_factor = p;
-    let floating = floating_leg_pv((start, float_times), &discounts, &trial, method);
-    (floating - fixed_pv, None)
+    (miss(&trial), None)
   };
-  if matches!(place, Place::Miss(..)) {
-    return Ok(residual(guess).0);
-  }
   trial_node(guess, residual).ok_or_else(|| QuantError::Optimizer {
     what: "bootstrap",
     reason: format!(
