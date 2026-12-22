@@ -8,12 +8,17 @@ use super::super::first_pass;
 use super::super::ladders::GLOBAL;
 use super::super::ladders::Ladder;
 use super::super::ladders::Lcg;
+use super::super::ladders::PAIRED;
+use super::super::ladders::UNEVEN;
+use super::super::ladders::assert_semiannual_pv;
+use super::super::ladders::deposit_then_swaps;
+use super::super::ladders::first_pass_builds;
 use super::super::ladders::ladder;
 use super::super::ladders::worst_miss;
+use super::super::ordered_quotes;
 use super::super::sweep::settles;
 use super::reprice_together;
 use crate::QuantError;
-use crate::calendar::Frequency;
 use crate::curves::bootstrap::BootstrapSpec;
 use crate::curves::discount_curve::DiscountCurve;
 use crate::curves::types::BootstrapInstrument;
@@ -23,34 +28,14 @@ use crate::traits::RealExt;
 /// `2^10·ε` bounds a relative node step and the final Newton error per unit notional.
 const TOLERANCE: f64 = 1024.0 * f64::EPSILON;
 
-const UNEVEN: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 29.5, 30.0];
-
-const PAIRED: [f64; 8] = [0.5, 1.0, 4.5, 5.0, 14.5, 15.0, 29.5, 30.0];
-
-fn deposit_then_swaps<T: RealExt>(times: &[f64], rates: &[f64]) -> Vec<BootstrapInstrument<T>> {
-  let deposit = BootstrapInstrument::Deposit {
-    maturity: T::from_f64_fast(times[0]),
-    rate: T::from_f64_fast(rates[0]),
-  };
-  let swaps = times
-    .iter()
-    .zip(rates)
-    .skip(1)
-    .map(|(&maturity, &rate)| BootstrapInstrument::Swap {
-      maturity: T::from_f64_fast(maturity),
-      rate: T::from_f64_fast(rate),
-      frequency: Frequency::SemiAnnual,
-    });
-  std::iter::once(deposit).chain(swaps).collect()
-}
-
 /// The uneven ladders the first pass builds under `method`, with their case numbers.
 fn uneven(method: InterpolationMethod) -> Vec<(usize, Ladder)> {
   let mut rng = Lcg(7);
   (0..1800)
     .map(|case| (case, ladder(&mut rng, case)))
     .filter(|(_, ladder)| {
-      ladder.uneven && first_pass(BootstrapSpec::new(&ladder.quotes, method), None).is_ok()
+      let spec = BootstrapSpec::new(&ladder.quotes, method);
+      ladder.uneven && first_pass_builds(spec)
     })
     .collect()
 }
@@ -117,7 +102,7 @@ fn a_ladder_with_no_curve_names_the_solve_and_not_a_quote() {
   let rates = [0.0735, 0.0724, 0.0722, 0.0714, 0.0717, 0.0727];
   let quotes = deposit_then_swaps::<f64>(&UNEVEN, &rates);
   let cubic = BootstrapSpec::new(&quotes, InterpolationMethod::CubicSplineOnZeroRates);
-  assert!(first_pass(cubic, None).is_ok());
+  assert!(first_pass_builds(cubic));
   match bootstrap(cubic) {
     Err(QuantError::Optimizer { what, reason }) => {
       assert!(
@@ -315,11 +300,8 @@ fn apart(
 ) -> Option<f64> {
   let mut spec = BootstrapSpec::new(quotes, method);
   spec.discount = discount;
-  let (first, order) = first_pass(spec, None).ok()?;
-  let numbered = order
-    .iter()
-    .map(|&index| (&quotes[index], index))
-    .collect::<Vec<_>>();
+  let numbered = ordered_quotes(spec, None).ok()?;
+  let first = first_pass(&numbered, spec.discount, spec.method).ok()?;
   let mut swept = first.clone();
   if !settles(&mut swept, &numbered, discount, method, TOLERANCE) {
     return None;
@@ -391,11 +373,8 @@ fn newton_reprices_uneven_ladders_in_f32() {
   ] {
     let quotes = deposit_then_swaps::<f32>(&UNEVEN, rates);
     let spec = BootstrapSpec::new(&quotes, method);
-    let (mut points, order) = first_pass(spec, None).unwrap();
-    let numbered = order
-      .iter()
-      .map(|&index| (&quotes[index], index))
-      .collect::<Vec<_>>();
+    let numbered = ordered_quotes(spec, None).unwrap();
+    let mut points = first_pass(&numbered, spec.discount, spec.method).unwrap();
     let tolerance = 1024.0 * f32::EPSILON;
     assert!(
       !settles(&mut points, &numbered, None, method, tolerance),
@@ -467,11 +446,8 @@ fn a_forecast_ladder_whose_sweeps_stop_halving_builds_through_newton() {
   let quotes = forecast_ladder(&[0.05, 0.0501, 0.0501, 0.0499, 0.0498, 0.0496]);
   let method = InterpolationMethod::CubicSplineOnZeroRates;
   let spec = BootstrapSpec::new(&quotes, method).discounting_with(&ois);
-  let (mut points, order) = first_pass(spec, None).unwrap();
-  let numbered = order
-    .iter()
-    .map(|&index| (&quotes[index], index))
-    .collect::<Vec<_>>();
+  let numbered = ordered_quotes(spec, None).unwrap();
+  let mut points = first_pass(&numbered, spec.discount, spec.method).unwrap();
   assert!(!settles(
     &mut points,
     &numbered,
@@ -512,7 +488,7 @@ fn a_forecast_ladder_with_no_curve_names_the_solve() {
   assert!(ratio < -0.05, "{ratio}");
   let spec =
     BootstrapSpec::new(&quotes, InterpolationMethod::CubicSplineOnZeroRates).discounting_with(&ois);
-  assert!(first_pass(spec, None).is_ok());
+  assert!(first_pass_builds(spec));
   match bootstrap(spec) {
     Err(QuantError::Optimizer { what, reason }) => assert!(
       what == "bootstrap" && reason.starts_with(NO_CURVE),
@@ -542,6 +518,24 @@ fn a_small_step_across_a_kink_must_still_reprice_the_quote() {
 #[test]
 fn a_monotone_convex_forecast_reprices_both_long_swaps() {
   let cases = [
+    // The last swap has no root on the partial curve.
+    (
+      [
+        0.06422881534380136,
+        0.0641182776892171,
+        0.06352874353143435,
+        0.06279182583420592,
+        0.0598441550452922,
+      ],
+      [
+        0.05413480794848388,
+        0.05387162819207127,
+        0.049054758140975104,
+        0.04110714726751302,
+        0.04596425929149936,
+        0.03627610560885125,
+      ],
+    ),
     (
       [0.074935, 0.074820, 0.074206, 0.073439, 0.070371],
       [0.074630, 0.047973, 0.073490, 0.102488, 0.116330, 0.107383],
@@ -589,15 +583,7 @@ fn two_nearby_swaps_across_a_long_gap_reprice_in_notional() {
   let check = |curve: &DiscountCurve<f64>| {
     assert_eq!(curve.method(), method);
     assert!(worst_miss(curve, &quotes) < 1e-13);
-    for (maturity, rate) in UNEVEN.into_iter().zip(rates) {
-      let annuity = (1..=(2.0 * maturity) as usize)
-        .map(|i| 0.5 * curve.discount_factor(i as f64 * 0.5))
-        .sum::<f64>();
-      let discount = curve.discount_factor(maturity);
-      assert!(discount > 0.0);
-      let miss = 1.0 - discount - rate * annuity;
-      assert!(miss.abs() <= TOLERANCE, "maturity {maturity}: {miss:e}");
-    }
+    assert_semiannual_pv(curve, &UNEVEN, &rates);
   };
   check(&DiscountCurve::from_arrays(
     ndarray::aview1(&UNEVEN),

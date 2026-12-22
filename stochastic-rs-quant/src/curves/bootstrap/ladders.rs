@@ -1,6 +1,9 @@
 //! Fuzz ladders for the global solve: a 6-month deposit and swaps on one of six pillar sets, 2 to
 //! 100 bp of noise on levels from 0 to 8 %.
 
+use super::BootstrapSpec;
+use super::first_pass;
+use super::ordered_quotes;
 use crate::calendar::Frequency;
 use crate::curves::discount_curve::DiscountCurve;
 use crate::curves::types::BootstrapInstrument;
@@ -11,6 +14,53 @@ pub(super) const GLOBAL: [InterpolationMethod; 2] = [
   InterpolationMethod::CubicSplineOnZeroRates,
   InterpolationMethod::MonotoneConvex,
 ];
+
+pub(super) const UNEVEN: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 29.5, 30.0];
+
+pub(super) const PAIRED: [f64; 8] = [0.5, 1.0, 4.5, 5.0, 14.5, 15.0, 29.5, 30.0];
+
+pub(super) fn deposit_then_swaps<T: RealExt>(
+  times: &[f64],
+  rates: &[f64],
+) -> Vec<BootstrapInstrument<T>> {
+  let deposit = BootstrapInstrument::Deposit {
+    maturity: T::from_f64_fast(times[0]),
+    rate: T::from_f64_fast(rates[0]),
+  };
+  let swaps = times
+    .iter()
+    .zip(rates)
+    .skip(1)
+    .map(|(&maturity, &rate)| BootstrapInstrument::Swap {
+      maturity: T::from_f64_fast(maturity),
+      rate: T::from_f64_fast(rate),
+      frequency: Frequency::SemiAnnual,
+    });
+  std::iter::once(deposit).chain(swaps).collect()
+}
+
+/// A six-month deposit has the same cash flow as the first one-payment swap.
+pub(super) fn assert_semiannual_pv(curve: &DiscountCurve<f64>, times: &[f64], rates: &[f64]) {
+  for (maturity, rate) in times.iter().copied().zip(rates.iter().copied()) {
+    let annuity = (1..=(2.0 * maturity) as usize)
+      .map(|i| 0.5 * curve.discount_factor(i as f64 * 0.5))
+      .sum::<f64>();
+    let discount = curve.discount_factor(maturity);
+    assert!(discount > 0.0);
+    let miss = 1.0 - discount - rate * annuity;
+    assert!(
+      miss.abs() <= 1024.0 * f64::EPSILON,
+      "maturity {maturity}: {miss:e}"
+    );
+  }
+}
+
+/// Restrict the comparison with the sequential solve to well-formed ladders it builds.
+pub(super) fn first_pass_builds<T: RealExt>(spec: BootstrapSpec<'_, T>) -> bool {
+  ordered_quotes(spec, None)
+    .and_then(|quotes| first_pass(&quotes, spec.discount, spec.method))
+    .is_ok()
+}
 
 /// Seeded with 7, case `i` of [`ladder`] is fixed: the counts the tests assert are of these.
 pub(super) struct Lcg(pub(super) u64);

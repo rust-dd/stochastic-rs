@@ -2,14 +2,18 @@
 //! 1y–30y and out to 50y pillars: whatever the first pass builds, it builds and reprices.
 
 use super::super::bootstrap;
-use super::super::first_pass;
 use super::super::ladders::GLOBAL;
 use super::super::ladders::Lcg;
+use super::super::ladders::first_pass_builds;
 use super::super::ladders::implied;
 use super::super::ladders::ladder;
+use super::settles;
 use crate::calendar::Frequency;
 use crate::curves::bootstrap::BootstrapSpec;
+use crate::curves::discount_curve::DiscountCurve;
 use crate::curves::types::BootstrapInstrument;
+use crate::curves::types::CurvePoint;
+use crate::curves::types::InterpolationMethod;
 use crate::traits::RealExt;
 
 #[test]
@@ -24,7 +28,7 @@ fn the_global_solve_builds_and_reprices_every_ladder_the_first_pass_builds() {
       }
       let quotes = ladder.quotes;
       let spec = BootstrapSpec::new(&quotes, method);
-      if first_pass(spec, None).is_err() {
+      if !first_pass_builds(spec) {
         continue;
       }
       match bootstrap(spec) {
@@ -127,7 +131,7 @@ fn an_f32_ladder_settles_wherever_its_first_pass_builds() {
         })
         .collect::<Vec<_>>();
       let spec = BootstrapSpec::new(&quotes, method);
-      if first_pass(spec, None).is_err() {
+      if !first_pass_builds(spec) {
         continue;
       }
       let curve = bootstrap(spec).unwrap_or_else(|e| panic!("{method:?} case {case}: {e}"));
@@ -151,4 +155,22 @@ fn an_f32_ladder_settles_wherever_its_first_pass_builds() {
   }
   println!("f32: {built} curves, worst miss {worst:e}");
   assert!(worst < 1e-6, "{worst:e}");
+}
+
+/// A large discount scales the last bit of the floating leg above the PV limit.
+/// The nearest forecast pillar cannot move any closer.
+#[test]
+fn a_stationary_sweep_with_a_large_residual_hands_over_to_newton() {
+  let method = InterpolationMethod::MonotoneConvex;
+  let discount = DiscountCurve::new(vec![CurvePoint::new(1.0, 4096.0)], method);
+  let swap = BootstrapInstrument::swap_on_times(0.1, vec![1.0], vec![1.0]);
+  let mut points = [CurvePoint::new(1.0, 1.0 / 1.1)];
+  let tolerance = 1024.0 * f64::EPSILON;
+  assert!(!settles(
+    &mut points,
+    &[(&swap, 0)],
+    Some(&discount),
+    method,
+    tolerance
+  ));
 }

@@ -9,8 +9,7 @@ use ndarray::Array1;
 use ndarray::Array2;
 use stochastic_rs_distributions::linalg;
 
-use super::Place;
-use super::answer;
+use super::residuals;
 use crate::QuantError;
 use crate::curves::discount_curve::DiscountCurve;
 use crate::curves::types::BootstrapInstrument;
@@ -32,19 +31,8 @@ pub(super) fn reprice_together<T: RealExt>(
 ) -> Result<(), QuantError> {
   let tolerance = tolerance.to_f64().unwrap_or(f64::NAN);
   let misses = |curve: &[CurvePoint<T>]| {
-    quotes
-      .iter()
-      .enumerate()
-      .map(|(slot, &(instrument, quote))| {
-        let miss = answer(
-          Place::Miss(curve, slot),
-          instrument,
-          discount,
-          method,
-          quote,
-        )?;
-        Ok(miss.to_f64().unwrap_or(f64::NAN))
-      })
+    residuals(curve, quotes, discount, method)
+      .map(|result| result.map(|miss| miss.to_f64().unwrap_or(f64::NAN)))
       .collect::<Result<Array1<f64>, QuantError>>()
   };
   let mut miss = misses(points)?;
