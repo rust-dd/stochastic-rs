@@ -384,3 +384,20 @@ fn currency_units_cannot_make_a_miss_exact_by_squaring() {
   assert!(!exact(f64::INFINITY, &[f64::MAX], PRICER_ACCURACY));
   assert!(!exact(0.0, &[f64::INFINITY], PRICER_ACCURACY));
 }
+
+/// At (0, 0.2) the residuals are (2, 1). The second column has the larger
+/// absolute cosine and taking its full step lowers the squared error to one.
+#[test]
+fn a_winning_column_skips_weaker_directions_without_changing_the_maximum() {
+  let mut start = tests::Rosenbrock::new();
+  start.set_params(ndarray::array![0.0, 0.2].view());
+  let options = LmOptions {
+    tolerance: Some(1e9),
+    ..LmOptions::default()
+  };
+  let (model, report) = minimize(start, options);
+  assert_eq!(model.params(), ndarray::array![0.0, 0.2]);
+  assert!(!report.converged);
+  assert!((report.stationarity - 2.0 / 5.0_f64.sqrt()).abs() < 1e-15);
+  assert_eq!(report.checked, 2);
+}
