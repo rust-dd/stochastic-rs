@@ -60,6 +60,8 @@ The `stochastic-rs-quant` crate covers pricing, calibration, vol surface constru
 
 All of them except the `calibrate_essvi` function implement `Calibrator` (`calibrate(initial) -> Result<…>`) and hand their result to a pricer through `ToModel` / `ToShortRateModel`; `CalibrationOptions::with_regularization` adds a Tikhonov pull toward an anchor: residual rows on every Levenberg–Marquardt calibrator, a cost penalty on the Nelder–Mead ones (the swaption calibrators and the SABR caplet), and an `Unsupported` error from HSCM, rBergomi and Heston SLV.
 
+For `SabrCalibrator`, β stays fixed while α, ρ and ν move inside their bounds. Kou can settle the free parameters first when a parameter repeatedly returns to a bound. Variance Gamma takes steps in squared volatility. Supply volatility σ as before and read σ from the result. Inspect `converged` and `message` even when the solver returns a fit. At an iteration cap a held parameter may still have a direction that reduces the error.
+
 ## Examples
 
 ### Black-Scholes-Merton — closed-form European call
