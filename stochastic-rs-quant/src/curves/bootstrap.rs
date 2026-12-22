@@ -51,9 +51,9 @@ pub(crate) fn bootstrap_numbered<T: RealExt>(
       .collect::<Vec<_>>();
     // `2^10·ε` of a node: inside QuantLib's `1e-12` in `f64`, ten times a re-solve's jitter.
     let tolerance = T::from_f64_fast(1024.0) * T::machine_epsilon();
-    let first = points.clone();
+    let mut first = points.clone();
     if !sweep::settles(&mut points, &quotes, spec.discount, spec.method, tolerance) {
-      points = first;
+      points.copy_from_slice(&first);
       let solve = |nodes: &mut [CurvePoint<T>]| {
         newton::reprice_together(nodes, &quotes, spec.discount, spec.method, tolerance)
       };
@@ -68,7 +68,15 @@ pub(crate) fn bootstrap_numbered<T: RealExt>(
           ..spec
         };
         (points, _) = first_pass(seed, numbers).map_err(|_| error)?;
-        solve(&mut points)?;
+        // The starts can lie on opposite sides of a region where Newton converges.
+        // Save their midpoint in positive discount factors before Newton moves the nodes.
+        for (a, b) in first.iter_mut().zip(&points) {
+          a.discount_factor += (b.discount_factor - a.discount_factor) * T::from_f64_fast(0.5);
+        }
+        if let Err(error) = solve(&mut points) {
+          solve(&mut first).map_err(|_| error)?;
+          points = first;
+        }
       }
     }
   }
