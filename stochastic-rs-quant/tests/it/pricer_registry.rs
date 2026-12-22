@@ -221,6 +221,10 @@ const NO_TRAIT_BY_DESIGN: &[(&str, &str)] = &[
   ("CosPricer", FOURIER_ENGINE),
   ("DoubleBarrierPricer", EXOTIC),
   ("FrftCarrMadanPricer", FOURIER_ENGINE),
+  (
+    "G2ppPricer",
+    "two-factor rate options on a schedule, with the initial rate fixed by the model shift",
+  ),
   ("GeometricBasketPricer", MULTI_ASSET),
   ("GilPelaezPricer", FOURIER_ENGINE),
   ("KirkSpreadPricer", MULTI_ASSET),
