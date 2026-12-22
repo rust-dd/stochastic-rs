@@ -7,6 +7,8 @@
 //!
 //! Reference: Kim (2021), arXiv:2101.11001
 
+mod coordinates;
+
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -20,12 +22,14 @@ use crate::calibration::Regularization;
 use crate::calibration::clip_negative;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::natural_cosines;
+use crate::calibration::least_squares::unscaled_cosines;
+use crate::calibration::levy::DOMAIN_MARGIN;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::check_finite_start;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::reseat::reseat;
 use crate::calibration::reseat::solve_reseated;
+use crate::calibration::scale_columns;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 use crate::pricing::cf_quadrature::Rule;
@@ -45,7 +49,7 @@ impl ToModel for Calibrated<CgmysvParams> {
   }
 }
 
-/// CGMYSV fit to vanilla quotes by Levenberg–Marquardt in logistic coordinates on the bounds.
+/// CGMYSV fit with λ₊ ≥ 1.01. The feasible ranges of κ and ζ depend on the longest expiry.
 #[derive(Clone, Debug)]
 pub struct CgmysvCalibrator {
   s: f64,
@@ -88,9 +92,9 @@ impl CgmysvCalibrator {
     self.q
   }
 
-  /// Panics unless every value of `start` is finite.
+  /// Panics unless the start is finite, λ₊ > 1 and the first moment exists at all valid expiries.
   pub fn with_start(mut self, start: CgmysvParams) -> Self {
-    check_start(&start).unwrap_or_else(|e| panic!("{e}"));
+    check_start(&start, last_expiry(&self.quotes)).unwrap_or_else(|e| panic!("{e}"));
     self.start = Some(start);
     self
   }
@@ -142,9 +146,34 @@ const NAMES: [&str; N_PARAMS] = [
   "v0",
 ];
 
-fn check_start(p: &CgmysvParams) -> Result<(), QuantError> {
+fn last_expiry(quotes: &[OptionQuote]) -> f64 {
+  quotes
+    .iter()
+    .map(|q| q.tau)
+    .filter(|t| t.is_finite())
+    .fold(0.0, f64::max)
+}
+
+fn check_start(p: &CgmysvParams, tau: f64) -> Result<(), QuantError> {
   let fields = NAMES.into_iter().zip(to_vec(p)).collect::<Vec<_>>();
-  check_finite_start(&fields)
+  check_finite_start(&fields)?;
+  if p.lambda_plus <= 1.0 {
+    let got = p.lambda_plus;
+    return Err(QuantError::invalid(
+      "start",
+      format!("lambda_plus must satisfy `lambda_plus > 1.0`, got lambda_plus = {got:?}"),
+    ));
+  }
+  let limit = p.explosion_time(coordinates::moment_rate(p));
+  if limit.is_nan() || tau >= limit {
+    return Err(QuantError::invalid(
+      "start",
+      format!(
+        "last expiry must precede the first moment explosion at {limit:?}, got tau = {tau:?}"
+      ),
+    ));
+  }
+  Ok(())
 }
 
 fn default_params() -> Vec<f64> {
@@ -153,14 +182,14 @@ fn default_params() -> Vec<f64> {
 
 fn param_bounds() -> [(f64, f64); N_PARAMS] {
   [
-    (0.01, 1.999), // alpha
-    (0.1, 100.0),  // lambda_plus
-    (0.1, 100.0),  // lambda_minus
-    (0.01, 10.0),  // kappa
-    (0.001, 1.0),  // eta
-    (0.01, 5.0),   // zeta
-    (-5.0, 5.0),   // rho
-    (0.0001, 0.5), // v0
+    (0.01, 1.999),                // alpha
+    (1.0 + DOMAIN_MARGIN, 100.0), // lambda_plus
+    (0.1, 100.0),                 // lambda_minus
+    (0.01, 10.0),                 // kappa
+    (0.001, 1.0),                 // eta
+    (0.01, 5.0),                  // zeta
+    (-5.0, 5.0),                  // rho
+    (0.0001, 0.5),                // v0
   ]
 }
 
@@ -211,8 +240,8 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
   type Output = Calibrated<CgmysvParams>;
   type Error = QuantError;
 
-  /// A start replaces `self.start`; `InvalidInput` unless every value of the one used is finite,
-  /// `Optimizer` when the fit cannot evaluate it, and the `CalibrationOptions` errors.
+  /// A start overrides `self.start`. Returns `InvalidInput` for a nonfinite start, λ₊ ≤ 1 or a first
+  /// moment explosion by the last quote, `Optimizer` for an unevaluable fit, or an options error.
   fn calibrate(
     &self,
     initial: Option<CgmysvParams>,
@@ -220,7 +249,7 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
     validate_quotes(&self.quotes)?;
     let start = initial.or_else(|| self.start.clone());
     if let Some(start) = &start {
-      check_start(start)?;
+      check_start(start, last_expiry(&self.quotes))?;
     }
     let mut params = start.map_or_else(default_params, |start| to_vec(&start));
     project(&mut params);
@@ -238,7 +267,7 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
     let model = fitted.compute_model_prices();
     let (fitted, report) = solution.repriced(&model, |p| &p.market);
     let fit = report.calibrated(
-      to_cgmysv_params(&fitted.params),
+      fitted.values(),
       &fitted.market,
       &model,
       self.options.loss_metrics,
@@ -254,19 +283,27 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
 
 struct CgmysvProblem<'a> {
   calibrator: &'a CgmysvCalibrator,
+  /// Box coordinates before the maturity-dependent rescaling of κ and ζ.
   params: Vec<f64>,
+  tau: f64,
   market: Vec<f64>,
   trail: Trail<CgmysvParams>,
 }
 
 impl<'a> CgmysvProblem<'a> {
   fn new(calibrator: &'a CgmysvCalibrator, params: Vec<f64>) -> Self {
+    let tau = last_expiry(&calibrator.quotes);
     Self {
       calibrator,
-      params,
+      params: coordinates::coordinates(&params, tau),
+      tau,
       market: calibrator.quotes.iter().map(|quote| quote.price).collect(),
       trail: Trail::negated(),
     }
+  }
+
+  fn values(&self) -> CgmysvParams {
+    coordinates::values(&self.params, self.tau)
   }
 
   fn price(&self, params: &CgmysvParams, quote: &OptionQuote, walk: &mut Walk<'_, Rule>) -> f64 {
@@ -276,18 +313,18 @@ impl<'a> CgmysvProblem<'a> {
   }
 
   fn compute_model_prices(&self) -> Vec<f64> {
-    let p = to_cgmysv_params(&self.params);
+    let p = self.values();
     let quotes = self.calibrator.quotes.iter();
     quotes
       .map(|quote| self.price(&p, quote, &mut Walk::Adaptive))
       .collect()
   }
 
-  /// `∂C/∂θ` in the natural parameters, each price on the rule the point's own price walked, so a
-  /// difference never straddles a stop of Lewis's walk; `scale` times the shared step.
+  /// Before logistic scaling. Replaying the same quadrature rules on the feasible clock
+  /// coordinates keeps the stencil away from both a change of rule and an infinite moment.
   fn difference_jacobian(&self, scale: f64) -> Array2<f64> {
     let quotes = &self.calibrator.quotes;
-    let at = to_cgmysv_params(&self.params);
+    let at = self.values();
     let rules = quotes.iter().map(|quote| {
       let mut rules = Vec::new();
       self.price(&at, quote, &mut Walk::Record(&mut rules));
@@ -301,7 +338,7 @@ impl<'a> CgmysvProblem<'a> {
       column.assign(&derivative(x, scale * step(x), bounds, |value| {
         let mut moved = self.params.clone();
         moved[j] = value;
-        let moved = to_cgmysv_params(&moved);
+        let moved = coordinates::values(&moved, self.tau);
         let replay = quotes.iter().zip(&rules);
         Array1::from_iter(
           replay.map(|(quote, rules)| self.price(&moved, quote, &mut Walk::Replay(rules.iter()))),
@@ -311,11 +348,15 @@ impl<'a> CgmysvProblem<'a> {
     jacobian
   }
 
-  /// The stop with each saturated coordinate the cost pulls inward, read in the natural parameters,
-  /// re-seated inside its bounds, and the first such parameter; `None` when none is.
+  /// Each saturated coordinate the cost pulls inward restarts inside the feasible box.
   fn reseated(&mut self, pull: Option<&Regularization>) -> Option<(Vec<f64>, usize)> {
     let jacobian = self.difference_jacobian(1.0);
-    let cosines = natural_cosines(self, jacobian, pull)?;
+    let cosines = unscaled_cosines(
+      self,
+      jacobian,
+      |p| coordinates::jacobian(&p.params, p.tau),
+      pull,
+    )?;
     let bounds = param_bounds();
     let place = self.params.iter().zip(bounds);
     let mut units = place
@@ -329,7 +370,7 @@ impl<'a> CgmysvProblem<'a> {
     Some((values.collect(), first))
   }
 
-  /// `∂θⱼ/∂xⱼ` of the logistic map from the optimiser's coordinates onto each parameter's bounds.
+  /// Slopes of the logistic map onto the rectangular box before coupling κ and ζ.
   fn logistic_factors(&self) -> impl Iterator<Item = f64> + '_ {
     let bounds = self.params.iter().zip(param_bounds());
     bounds.map(|(&value, (lower, upper))| (value - lower) * (upper - value) / (upper - lower))
@@ -354,7 +395,7 @@ impl LeastSquaresProblem for CgmysvProblem<'_> {
         .iter()
         .zip(param_bounds())
         .map(|(&value, (lower, upper))| {
-          let margin = (upper - lower) * 1e-6;
+          let margin = (upper - lower) * coordinates::INTERIOR;
           let value = value.clamp(lower + margin, upper - margin);
           ((value - lower) / (upper - value)).ln()
         }),
@@ -366,7 +407,7 @@ impl LeastSquaresProblem for CgmysvProblem<'_> {
     let rows = self.market.iter().zip(&model_prices);
     let residuals = Array1::from_iter(rows.map(|(market, model)| model - market));
     let options = &self.calibrator.options;
-    let params = to_cgmysv_params(&self.params);
+    let params = self.values();
     self.trail.stage(
       options,
       &self.market,
@@ -390,11 +431,12 @@ impl LeastSquaresProblem for CgmysvProblem<'_> {
   }
 
   fn natural_params(&self) -> Vec<f64> {
-    self.params.clone()
+    to_vec(&self.values())
   }
 
   fn natural_jacobian(&self) -> Array2<f64> {
-    Array2::from_diag(&Array1::from_iter(self.logistic_factors()))
+    let slopes = Array1::from_iter(self.logistic_factors());
+    scale_columns(coordinates::jacobian(&self.params, self.tau), slopes.view())
   }
 }
 

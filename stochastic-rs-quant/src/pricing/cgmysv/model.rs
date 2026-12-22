@@ -6,8 +6,6 @@
 //!
 //! Reference: Kim, Y. S. (2021), arXiv:2101.11001, Sections 2–3.
 
-use std::f64::consts::PI;
-
 use num_complex::Complex64;
 use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
@@ -167,6 +165,14 @@ impl CgmysvParams {
   /// `e^{−γt}`, which neither overflows at a small `ζ` nor leaves the principal log branch.
   /// Reference: Albrecher et al. (2007), Wilmott Mag., 83–92
   pub fn cir_joint_chf(&self, t: f64, a: Complex64, b: Complex64, x: f64) -> Complex64 {
+    self.log_cir_joint_chf(t, a, b, x).exp()
+  }
+
+  fn log_cir_joint_chf(&self, t: f64, a: Complex64, b: Complex64, x: f64) -> Complex64 {
+    // At the absorbing state both the terminal variance and its integral vanish identically.
+    if self.eta == 0.0 && x == 0.0 && t.is_finite() && a.is_finite() && b.is_finite() {
+      return Complex64::ZERO;
+    }
     let kappa = self.kappa;
     let zeta2 = self.zeta * self.zeta;
     let i = Complex64::i();
@@ -175,6 +181,19 @@ impl CgmysvParams {
     // κ − γ rationalised: the difference itself cancels to rounding as ζ → 0.
     let kappa_less_gamma = 2.0 * zeta2 * i * a / (kappa + gamma);
     let kappa_b = kappa - i * b * zeta2;
+    if kappa_b + gamma == Complex64::ZERO {
+      // B(0) is a root of the Riccati equation. B stays there.
+      return i * b * (x + kappa * self.eta * t);
+    }
+    if gamma.norm_sqr() <= f64::EPSILON.sqrt() * kappa * kappa {
+      // Near a repeated root 1 − g loses a quarter of the significand. Factor out 2γ
+      // analytically, with h = (1 − exp(−γt))/(2γ) tending to t/2.
+      let h = 0.5 * t * expm1_over_complex(-gamma * t);
+      let denominator = 1.0 + (kappa_less_gamma - i * b * zeta2) * h;
+      let ln_a = kappa * self.eta / zeta2 * (kappa_less_gamma * t - 2.0 * denominator.ln());
+      let b_val = (i * b * (1.0 - (kappa + gamma) * h) + 2.0 * i * a * h) / denominator;
+      return ln_a + b_val * x;
+    }
     let g = (kappa_less_gamma - i * b * zeta2) / (kappa_b + gamma);
     let e = (-gamma * t).exp();
 
@@ -183,21 +202,20 @@ impl CgmysvParams {
     let b_num = i * b * (gamma * (1.0 + e) - kappa * (1.0 - e)) + 2.0 * i * a * (1.0 - e);
     let b_val = b_num / ((kappa_b + gamma) * (1.0 - g * e));
 
-    (ln_a + b_val * x).exp()
+    ln_a + b_val * x
   }
 
   /// Characteristic function of $L_t$ (Eq. 5).
   ///
   /// $\phi_{L_t}(u) = \Phi_t(-i\psi(u),\\,\rho u,\\,v_0)$
   pub fn chf_l(&self, t: f64, u: Complex64) -> Complex64 {
-    self.transform(t, u, self.psi_std_cgmy(u))
+    self.log_transform(t, u, self.psi_std_cgmy(u)).exp()
   }
 
-  /// `chf_l` at `u`, given `psi = ψ(u)`.
-  fn transform(&self, t: f64, u: Complex64, psi: Complex64) -> Complex64 {
+  fn log_transform(&self, t: f64, u: Complex64, psi: Complex64) -> Complex64 {
     let a = -Complex64::i() * psi;
     let b = Complex64::from(self.rho) * u;
-    self.cir_joint_chf(t, a, b, self.v0)
+    self.log_cir_joint_chf(t, a, b, self.v0)
   }
 
   /// Convexity correction $\omega(t) = \ln E\[e^{L_t}\]$; NaN at `λ₊ ≤ 1`, and from the CIR factor's
@@ -209,28 +227,39 @@ impl CgmysvParams {
     if t >= limit || limit.is_nan() {
       return f64::NAN;
     }
-    self.transform(t, u, psi).ln().re
+    let log = self.log_transform(t, u, psi);
+    // Keep the transform's rounding in range. Close to an explosion only its log may fit.
+    if log.re.abs() >= -f64::MIN_POSITIVE.ln() {
+      log.re
+    } else {
+      log.exp().ln().re
+    }
   }
 
   /// The `t` from which `omega` is NaN, `psi` being `ψ(−i)`: 0 at `λ₊ ≤ 1`, else where the Riccati
   /// `B' = ½ζ²B² − κB + psi`, `B(0) = ρ` blows up and `E[e^{L_t}]` with it, `∞` if it never does.
   /// Reference: Andersen & Piterbarg (2007), Finance Stoch. 11(1), 29–50
-  fn explosion_time(&self, psi: f64) -> f64 {
+  pub(crate) fn explosion_time(&self, psi: f64) -> f64 {
     if self.lambda_plus <= 1.0 {
       return 0.0;
+    }
+    if self.eta == 0.0 && self.v0 == 0.0 {
+      return f64::INFINITY;
     }
     let zeta2 = self.zeta * self.zeta;
     let disc = self.kappa * self.kappa - 2.0 * zeta2 * psi;
     let kappa_b = self.kappa - self.rho * zeta2;
     if disc < 0.0 {
       let w = (-disc).sqrt();
-      return (PI + 2.0 * (kappa_b / w).atan()) / w;
+      return 2.0 * w.atan2(-kappa_b) / w;
     }
     let gamma = disc.sqrt();
     if kappa_b + gamma >= 0.0 {
       f64::INFINITY
+    } else if gamma == 0.0 {
+      -2.0 / kappa_b
     } else {
-      ((kappa_b - gamma) / (kappa_b + gamma)).ln() / gamma
+      (-2.0 * gamma / (kappa_b + gamma)).ln_1p() / gamma
     }
   }
 }
@@ -239,7 +268,19 @@ impl FourierModelExt for CgmysvModel {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
     let omega = self.params.omega(t);
     let i = Complex64::i();
-    (-i * xi * omega).exp() * self.params.chf_l(t, xi)
+    let shift = -i * xi * omega;
+    if shift.re.abs() >= -f64::MIN_POSITIVE.ln() {
+      // The normalized transform can be finite even when its factors are zero and infinity.
+      let log = self
+        .params
+        .log_transform(t, xi, self.params.psi_std_cgmy(xi));
+      // Inside the moment strip a purely imaginary frequency has a positive real transform.
+      if xi.re == 0.0 && (-1.0..=0.0).contains(&xi.im) {
+        return Complex64::from((shift.re + log.re).exp());
+      }
+      return (shift + log).exp();
+    }
+    shift.exp() * self.params.chf_l(t, xi)
   }
 
   /// `c1`, `c2` by fourth-order five-point stencils of `ln chf` at `h = 1e-2` (truncation `O(h⁴)`,
@@ -342,6 +383,43 @@ mod tests {
         "alpha = {alpha}, u = {re} + {im}i: {got} vs {want}, {error:e}"
       );
     }
+  }
+
+  #[test]
+  fn repeated_and_stationary_roots_have_their_riccati_limits() {
+    let p = CgmysvParams::new(0.5, 2.0, 3.0, 1.0, 0.05, 1.0, 2.0, 0.1);
+    let i = Complex64::i();
+    // With ψ = 1/2 the repeated root is 1. From 2, B(t) = 1 + 1/(1 − t/2).
+    assert_eq!(p.explosion_time(0.5), 2.0);
+    let from_zero = p.cir_joint_chf(1.0, -0.5 * i, Complex64::ZERO, p.v0);
+    assert!((from_zero - 1.0437153745225431).norm() < 1e-14);
+    // With ψ = 0 the upper root is 2. From there B stays at 2.
+    let stationary = p.cir_joint_chf(1.0, Complex64::ZERO, -2.0 * i, p.v0);
+    assert!((stationary - 0.3_f64.exp()).norm() < 1e-14);
+  }
+
+  /// Either side of the repeated root, from Kim's unscaled transform at 70 digits.
+  #[test]
+  fn neighboring_clock_roots_keep_their_first_moment() {
+    for (kappa, rho, t, expected) in [
+      (0.026932644506870832, 0.0, 0.01, 0.018136625401309298),
+      (0.02693264450687083, -5.0, 20.0, 41.52180340561556),
+    ] {
+      let p = CgmysvParams::new(0.01, 1.01, 100.0, kappa, 1.0, 0.01, rho, 0.5);
+      assert!((p.omega(t) - expected).abs() < 1e-10);
+      let moment = CgmysvModel::new(p).chf(t, -Complex64::i());
+      assert!((moment - 1.0).norm() < 1e-12, "{moment}");
+    }
+  }
+
+  /// A log moment around 103316, from Kim's unscaled hyperbolic transform at 60 digits.
+  #[test]
+  fn the_log_moment_and_normalized_chf_outlive_the_unscaled_exponential() {
+    let p = CgmysvParams::new(0.01, 1.01, 100.0, 0.01, 0.001, 4.488479977217643, -5.0, 0.5);
+    let omega = p.omega(0.5);
+    assert!((omega / 103316.04468820979 - 1.0).abs() < 1e-6, "{omega}");
+    let moment = CgmysvModel::new(p).chf(0.5, -Complex64::i());
+    assert_eq!(moment, Complex64::ONE);
   }
 
   /// mpmath at 40 digits; the transform's Riccati ODE, integrated by RK4, agrees to 1e-18.

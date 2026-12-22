@@ -43,6 +43,9 @@ fn gauss_legendre_10() -> &'static GaussLegendre {
 
 /// `B(z, t, t + τ) = (1 − e^{−zτ})/z`.
 fn loading(z: f64, tau: f64) -> f64 {
+  if z * tau == 0.0 {
+    return tau;
+  }
   -(-z * tau).exp_m1() / z
 }
 
@@ -72,6 +75,9 @@ fn variance_kernel(u: f64, v: f64) -> f64 {
   let f = |x: f64| -(-x).exp_m1() / x;
   if v >= 0.5 {
     return (1.0 - f(u) - f(v) + f(u + v)) / (u * v);
+  }
+  if v == 0.0 {
+    return (0.5 - mean_kernel(u, 0.0)) / u;
   }
   // `1 − f(v) = v·ω(v)`, `ω(v) = Σ_{k≥0} (−v)^k/(k + 2)!`.
   let (mut omega, mut term) = (0.0_f64, 0.5);
@@ -107,6 +113,12 @@ fn mean_kernel(u: f64, v: f64) -> f64 {
     }
     return sum;
   }
+  if v == 0.0 {
+    return (1.0 - (1.0 + u) * (-u).exp()) / (u * u);
+  }
+  if u == 0.0 {
+    return (1.0 - loading(v, 1.0)) / v;
+  }
   (u * (-u).exp() * (-v).exp_m1() - v * (-u).exp_m1()) / (u * v * s)
 }
 
@@ -119,8 +131,35 @@ fn integrated_variance(p: &G2ppParams, tau: f64) -> f64 {
 }
 
 /// The model's own bond, `P(0, t) = exp(−φt + V(0, t)/2)`.
-fn bond(p: &G2ppParams, t: f64) -> f64 {
+pub(super) fn bond(p: &G2ppParams, t: f64) -> f64 {
   (-p.phi * t + 0.5 * integrated_variance(p, t)).exp()
+}
+
+/// For nearly parallel OU loadings, compute 1 − corr² before rounding the correlation.
+/// The common Brownian component contributes the squared sine between the two exponentials.
+fn conditional_fraction(a: f64, b: f64, t: f64, rho: f64, corr: f64) -> f64 {
+  let residual = 1.0 - corr * corr;
+  if residual >= f64::EPSILON.cbrt() {
+    return residual;
+  }
+  let (s, d) = ((a + b) * t, (a - b).abs() * t);
+  let lo = a.min_or_nan(b) * t;
+  let spread = if s < 1.0 {
+    // Weighted variance of exp(−d t) under exp(−2 lo t). Subtract one before integrating.
+    let moment = |n| {
+      gauss_legendre(
+        &|t| (-2.0 * lo * t).exp() * (-d * t).exp_m1().powi(n),
+        0.0,
+        1.0,
+      )
+    };
+    (moment(2) - moment(1).powi(2) / loading(2.0 * lo, 1.0)) / loading(2.0 * (lo + d), 1.0)
+  } else {
+    // Rewrite 1 − B(a+b)² / (B(2a) B(2b)) in terms of the difference of the two decays.
+    let q = (-lo).exp() * (-d).exp_m1() / (-s).exp_m1();
+    ((d / s).powi(2) - q * q) / (1.0 - q * q)
+  };
+  (1.0 - rho) * (1.0 + rho) + rho * rho * spread
 }
 
 /// `μ_x, μ_y, σ_x, σ_y, ρ_xy`: the law of `(x(T), y(T))` under the `T`-forward measure.
@@ -130,6 +169,7 @@ struct ForwardMoments {
   sigma_x: f64,
   sigma_y: f64,
   rho_xy: f64,
+  residual: f64,
 }
 
 impl ForwardMoments {
@@ -137,40 +177,68 @@ impl ForwardMoments {
     let (a, b) = (p.mean_reversion_x, p.mean_reversion_y);
     let (sigma, eta, rho) = (p.sigma_x, p.sigma_y, p.rho);
     let decay = |k: f64| -(-k * t).exp_m1();
-    let sigma_x = sigma * (decay(2.0 * a) / (2.0 * a)).sqrt();
-    let sigma_y = eta * (decay(2.0 * b) / (2.0 * b)).sqrt();
+    let sigma_x = sigma * loading(2.0 * a, t).sqrt();
+    let sigma_y = eta * loading(2.0 * b, t).sqrt();
     let cross = rho * sigma * eta;
     let (b_x, b_y) = (loading(a, t), loading(b, t));
     let (u, v) = (a * t, b * t);
+    let mut rho_xy = if cross == 0.0 {
+      0.0
+    } else {
+      cross * decay(a + b) / ((a + b) * sigma_x * sigma_y)
+    };
+    let residual = conditional_fraction(a, b, t, rho, rho_xy);
+    if residual < f64::EPSILON.cbrt() {
+      rho_xy = (1.0 - residual).sqrt().copysign(rho);
+    }
     // B&M's `−M^T(0, T)` with `(1 − e^{−aT}) − (1 − e^{−2aT})/2 = (1 − e^{−aT})²/2`.
     Self {
       mu_x: -(0.5 * sigma * sigma * b_x * b_x + cross * t * t * mean_kernel(u, v)),
       mu_y: -(0.5 * eta * eta * b_y * b_y + cross * t * t * mean_kernel(v, u)),
       sigma_x,
       sigma_y,
-      rho_xy: cross * decay(a + b) / ((a + b) * sigma_x * sigma_y),
+      rho_xy,
+      residual,
     }
   }
 }
 
-/// A swaption per unit notional on a swap paying `strike·accrual` at each of `coupon_times`;
-/// `strike ≥ 0`, both reversions and vols positive and `|ρ| < 1`, as the calibrator's trials are.
-pub(super) fn g2pp_european_swaption(
+/// The public schedule and the calibrator's constant accrual share the same integral.
+pub(crate) fn g2pp_european_swaption(
   p: &G2ppParams,
   direction: SwaptionDirection,
   strike: f64,
   tau: f64,
   coupon_times: &[f64],
-  accrual: f64,
+  accrual: impl Fn(usize) -> f64,
 ) -> f64 {
-  match coupon_times {
-    [payment] => one_period(p, direction, strike, tau, *payment, accrual),
-    _ => integral(p, direction, strike, tau, coupon_times, accrual),
+  let p = &p.reduced();
+  let Some(&last) = coupon_times.last() else {
+    return f64::NAN;
+  };
+  if coupon_times.len() == 1 || strike == 0.0 {
+    return one_period(p, direction, strike, tau, last, accrual(0));
+  }
+  if tau == 0.0 || p.sigma_y == 0.0 || 1.0 + strike * accrual(coupon_times.len() - 1) <= 0.0 {
+    let annuity = coupon_times
+      .iter()
+      .enumerate()
+      .map(|(i, &t)| accrual(i) * bond(p, t))
+      .sum::<f64>();
+    return intrinsic(direction, bond(p, tau) - bond(p, last) - strike * annuity);
+  }
+  integral(p, direction, strike, tau, coupon_times, accrual)
+}
+
+fn intrinsic(direction: SwaptionDirection, swap: f64) -> f64 {
+  match direction {
+    SwaptionDirection::Payer => swap.max_or_nan(0.0),
+    SwaptionDirection::Receiver => (-swap).max_or_nan(0.0),
   }
 }
 
 /// One payment: `(1 + Kτ)` bond puts (payer) or calls struck at `1/(1 + Kτ)`, in closed form.
-fn one_period(
+pub(super) fn one_period(
   p: &G2ppParams,
   direction: SwaptionDirection,
   strike: f64,
@@ -178,6 +246,11 @@ fn one_period(
   payment: f64,
   accrual: f64,
 ) -> f64 {
+  let (to_expiry, to_payment) = (bond(p, tau), bond(p, payment));
+  let gross = 1.0 + strike * accrual;
+  if tau == 0.0 || p.sigma_y == 0.0 || gross <= 0.0 {
+    return intrinsic(direction, to_expiry - gross * to_payment);
+  }
   let m = ForwardMoments::new(p, tau);
   let tenor = payment - tau;
   let (b_x, b_y) = (
@@ -188,9 +261,15 @@ fn one_period(
   let variance = b_x * b_x * m.sigma_x * m.sigma_x
     + b_y * b_y * m.sigma_y * m.sigma_y
     + 2.0 * b_x * b_y * covariance;
-  let sigma_p = variance.sqrt();
-  let (to_expiry, to_payment) = (bond(p, tau), bond(p, payment));
-  let gross = 1.0 + strike * accrual;
+  let sigma_p = if m.residual < f64::EPSILON.cbrt() {
+    let y = b_y * m.sigma_y;
+    (b_x * m.sigma_x + m.rho_xy * y).hypot(m.residual.sqrt() * y)
+  } else {
+    variance.sqrt()
+  };
+  if sigma_p == 0.0 {
+    return intrinsic(direction, to_expiry - gross * to_payment);
+  }
   let bond_strike = 1.0 / gross;
   let h = (to_payment / (bond_strike * to_expiry)).ln() / sigma_p + 0.5 * sigma_p;
   let option = match direction {
@@ -218,7 +297,7 @@ fn integral(
   strike: f64,
   tau: f64,
   coupon_times: &[f64],
-  accrual: f64,
+  accrual: impl Fn(usize) -> f64,
 ) -> f64 {
   let omega = match direction {
     SwaptionDirection::Payer => 1.0,
@@ -231,20 +310,23 @@ fn integral(
     .iter()
     .enumerate()
     .map(|(i, &t)| {
-      let c = strike * accrual + if i == last { 1.0 } else { 0.0 };
+      let c = strike * accrual(i) + if i == last { 1.0 } else { 0.0 };
       let v = integrated_variance(p, t - tau) - integrated_variance(p, t) + v_expiry;
       let weight = c * bond(p, t) / to_expiry * (0.5 * v).exp();
       Leg {
-        ln_weight: weight.ln(),
+        ln_weight: weight.abs().ln(),
         weight,
         b_x: loading(p.mean_reversion_x, t - tau),
         b_y: loading(p.mean_reversion_y, t - tau),
       }
     })
     .collect::<Vec<_>>();
-  let txy = (1.0 - m.rho_xy * m.rho_xy).sqrt();
+  let txy = m.residual.sqrt();
   let boundary = Cell::new(0.0);
   let h1 = |z: f64| {
+    if strike < 0.0 {
+      return negative_boundary(&legs, &m, z, txy);
+    }
     let (y_bar, slope) = exercise_boundary(&legs, m.mu_x + m.sigma_x * z, boundary.get());
     boundary.set(y_bar);
     let h = (y_bar - m.mu_y) / (m.sigma_y * txy) - m.rho_xy * z / txy;
@@ -253,20 +335,28 @@ fn integral(
       (slope * m.sigma_x - m.rho_xy * m.sigma_y) / (m.sigma_y * txy),
     )
   };
-  let integrand = |z: f64| {
+  let conditional = |z: f64| {
     let x = m.mu_x + m.sigma_x * z;
     let h_1 = h1(z).0;
+    let offset = if m.sigma_x == 0.0 {
+      0.0
+    } else {
+      m.rho_xy * m.sigma_y * (x - m.mu_x) / m.sigma_x
+    };
     let mut bracket = norm_cdf(-omega * h_1);
     for leg in &legs {
       let lambda = leg.weight * (-leg.b_x * x).exp();
       let h_2 = h_1 + leg.b_y * m.sigma_y * txy;
-      let kappa = -leg.b_y
-        * (m.mu_y - 0.5 * (1.0 - m.rho_xy * m.rho_xy) * m.sigma_y * m.sigma_y * leg.b_y
-          + m.rho_xy * m.sigma_y * (x - m.mu_x) / m.sigma_x);
+      let kappa = -leg.b_y * (m.mu_y - 0.5 * m.residual * m.sigma_y * m.sigma_y * leg.b_y + offset);
       bracket -= lambda * kappa.exp() * norm_cdf(-omega * h_2);
     }
-    (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt() * bracket
+    bracket
   };
+  if m.sigma_x == 0.0 {
+    return omega * to_expiry * conditional(0.0);
+  }
+  let integrand =
+    |z: f64| (-0.5 * z * z).exp() / (2.0 * std::f64::consts::PI).sqrt() * conditional(z);
   let growth = legs.iter().map(|l| l.b_x).fold(0.0, f64::max_or_nan) * m.sigma_x
     + legs.iter().map(|l| l.b_y).fold(0.0, f64::max_or_nan) * m.sigma_y;
   let range = NORMAL_RANGE + growth;
@@ -286,7 +376,36 @@ fn integral(
   omega * to_expiry * total
 }
 
-/// `ȳ(x)` and `ȳ'(x)`: Newton on `ln Σ c_i A_i e^{−B_x x − B_y y} = 0`, convex, decreasing in `y`.
+/// With a negative strike, dividing by the positive final payment leaves an increasing
+/// sum of exponentials. Bracket its crossing in conditional normal units, including every tilt.
+fn negative_boundary(legs: &[Leg], m: &ForwardMoments, z: f64, txy: f64) -> (f64, f64) {
+  let x = m.mu_x + m.sigma_x * z;
+  let mean = m.mu_y + m.rho_xy * m.sigma_y * z;
+  let width = m.sigma_y * txy;
+  let pv = |leg: &Leg, h: f64| leg.weight * (-leg.b_x * x - leg.b_y * (mean + width * h)).exp();
+  let swap = |h| 1.0 - legs.iter().map(|l| pv(l, h)).sum::<f64>();
+  // Beyond forty standard deviations all the omitted Gaussian tails underflow in binary64.
+  let lo = -40.0 - legs[legs.len() - 1].b_y * width;
+  let hi = 40.0;
+  if swap(lo) >= 0.0 {
+    return (lo, 0.0);
+  }
+  if swap(hi) <= 0.0 {
+    return (hi, 0.0);
+  }
+  let Some(h) = brent::zero(lo, hi, 1e-13, swap) else {
+    return (f64::NAN, f64::NAN);
+  };
+  let (mut dx, mut dy) = (0.0, 0.0);
+  for l in legs {
+    let v = pv(l, h);
+    dx += l.b_x * v;
+    dy += l.b_y * v;
+  }
+  (h, (-dx / dy * m.sigma_x - m.rho_xy * m.sigma_y) / width)
+}
+
+/// Newton solves for the log sum of the positive exercise terms and returns the boundary slope.
 fn exercise_boundary(legs: &[Leg], x: f64, start: f64) -> (f64, f64) {
   let mut y = start;
   let (mut slope_x, mut slope_y) = (0.0, 1.0);

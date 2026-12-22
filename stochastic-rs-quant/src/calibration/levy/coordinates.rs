@@ -6,7 +6,7 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use stochastic_rs_distributions::RealExt;
 
-use super::loss::DOMAIN_MARGIN;
+use super::DOMAIN_MARGIN;
 use super::loss::NIG_SPAN;
 use super::loss::param_bounds;
 use super::types::LevyModelType;

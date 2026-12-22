@@ -33,9 +33,8 @@ use crate::lattice::short_rate::BlackKarasinskiTreeModel;
 use crate::lattice::short_rate::G2ppTreeModel;
 use crate::traits::ToShortRateModel;
 
-mod g2pp_european;
-
-use g2pp_european::g2pp_european_swaption;
+pub use crate::pricing::g2pp::G2ppParams;
+use crate::pricing::g2pp::g2pp_european_swaption;
 
 /// Tree horizon, step count and the one-exercise swaption snapped to it.
 fn tree_swaption(
@@ -292,44 +291,7 @@ impl CostFunction for BlackKarasinskiCost {
   }
 }
 
-/// G2++ `(a, b, σ, η, ρ)` and the shift `phi` the fit prices on and keeps fixed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[non_exhaustive]
-pub struct G2ppParams {
-  /// Reversion speed of the first Gaussian factor.
-  pub mean_reversion_x: f64,
-  /// Reversion speed of the second Gaussian factor.
-  pub mean_reversion_y: f64,
-  /// Volatility of the first Gaussian factor.
-  pub sigma_x: f64,
-  /// Volatility of the second Gaussian factor.
-  pub sigma_y: f64,
-  /// Correlation between the driving innovations.
-  pub rho: f64,
-  /// Constant shift φ with both factors started at zero; fixed during the fit.
-  pub phi: f64,
-}
-
 impl G2ppParams {
-  /// The fit varies both reversions, both volatilities and their correlation at fixed `phi`.
-  pub const fn new(
-    mean_reversion_x: f64,
-    mean_reversion_y: f64,
-    sigma_x: f64,
-    sigma_y: f64,
-    rho: f64,
-    phi: f64,
-  ) -> Self {
-    Self {
-      mean_reversion_x,
-      mean_reversion_y,
-      sigma_x,
-      sigma_y,
-      rho,
-      phi,
-    }
-  }
-
   fn fields(&self) -> [(&'static str, f64); 6] {
     [
       ("mean_reversion_x", self.mean_reversion_x),
@@ -484,7 +446,7 @@ impl G2ppCost {
         market.fair_rate,
         quote.tau,
         &market.coupon_times,
-        market.accrual,
+        |_| market.accrual,
       );
       model_prices.push(self.notional * model);
       market_prices.push(market.market_price);

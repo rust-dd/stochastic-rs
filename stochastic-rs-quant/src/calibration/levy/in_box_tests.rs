@@ -319,3 +319,44 @@ fn a_parameter_held_on_its_bound_is_reported_on_it() {
     );
   }
 }
+
+/// Even finite entries can yield ∞ − ∞ in the Variance Gamma compensator.
+#[test]
+fn an_indeterminate_variance_gamma_moment_is_not_a_valid_start() {
+  let model = LevyModelType::VarianceGamma;
+  let start = LevyParams::new(model, vec![f64::MAX, -f64::MAX, 2.0]);
+  let c = LevyCalibrator::new(model, 100.0, 0.02, 0.0, quotes());
+  assert!(matches!(
+    c.calibrate(Some(start)),
+    Err(crate::QuantError::InvalidInput { what: "start", .. })
+  ));
+}
+
+/// At a compensator's frequency the normalized characteristic function must equal one.
+#[test]
+fn the_martingale_condition_holds_over_each_models_coordinate_box() {
+  use super::coordinates::to_values;
+  use super::types::LevyModel;
+  use crate::pricing::fourier::FourierModelExt;
+  use num_complex::Complex64;
+  for model in MODELS {
+    let bounds = coordinate_bounds(model);
+    for mut index in 0..3_usize.pow(bounds.len() as u32) {
+      let mut point = default_params(model);
+      for (x, &(lo, hi)) in point.iter_mut().zip(&bounds) {
+        *x = [lo, 0.5 * (lo + hi), hi][index % 3];
+        index /= 3;
+      }
+      let p = to_values(model, &point);
+      let at = |m: &dyn FourierModelExt| m.chf(1.0, -Complex64::i());
+      let moment = match LevyModel::of(model, &p) {
+        LevyModel::VarianceGamma(m) => at(&m),
+        LevyModel::Nig(m) => at(&m),
+        LevyModel::Cgmy(m) => at(&m),
+        LevyModel::MertonJd(m) => at(&m),
+        LevyModel::Kou(m) => at(&m),
+      };
+      assert!((moment - 1.0).norm() < 1e-9, "{model:?} {p:?}: {moment}");
+    }
+  }
+}

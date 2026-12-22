@@ -212,6 +212,33 @@ print(g2.calibrate())                                  # (a, b, sigma, eta, rho,
 
 For these three swaption calibrators and `SabrCapletCalibrator`, `converged` means the sample standard deviation of the simplex objective values fell below the tolerance times the start's cost (`CalibrationOptions::tolerance`, 1e-10 by default) on a simplex that has contracted, with no lower point beside its best vertex; reaching the iteration cap, a `no numerical progress` stop (a stagnated or collapsed simplex), a `flat objective` or nonfinite simplex costs return `false` with the best parameters found. Check both `converged` and `rmse` before using a fit. The SABR caplet Python tuple is `(alpha, beta, nu, rho, rmse, converged)`.
 
+### European rate options under G2++
+
+`G2ppPricer` prices bonds, caps, floors and physically settled European swaptions per unit notional. The two factors start at zero. The same constant shift φ as in `G2ppSwaptionCalibrator` determines the model's discount curve. In Rust, pass `fit.params` to `G2ppPricer::new`. In Python, pass the five fitted coefficients followed by the calibrator's `initial_rate`.
+
+Give the exercise or first reset time and every payment time in years from today. Each payment needs its own positive accrual fraction. A cap or floor resets at the start of each period, including today when the first reset is zero. A swaption exercises once on the entire swap. With matching schedules, a cap minus a floor and a payer minus a receiver both reproduce the forward swap.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_quant_g2pp.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+model = srs.G2ppPricer(a=0.1, b=0.3, sigma=0.01, eta=0.015, rho=-0.65, phi=0.025)
+times = [1.5, 2.0, 2.9, 3.8, 5.0]
+accruals = [0.25, 0.5, 0.875, 0.91, 1.15]
+terms = (0.027, 1.25, times, accruals)
+cap = model.price_cap_floor("cap", *terms)
+floor = model.price_cap_floor("floor", *terms)
+payer = model.price_swaption("payer", *terms)
+receiver = model.price_swaption("receiver", *terms)
+assert abs((cap - floor) - (payer - receiver)) < 1e-12
+```
+</Tab>
+</Tabs>
+
 ### eSSVI slices with arbitrage-free interpolation
 
 `calibrate_essvi` fits one SSVI slice per maturity with its own `(θ, ρ, ψ)` — the extended SSVI surface of Hendriks and Martini — using the anchored scheme of Corbetta, Cohort, Laachir and Martini (2019): each slice is pinned to its quote closest to the money, the Gatheral–Jacquier butterfly bounds become an explicit cap on `ψ`, and the calendar-spread conditions against the previous slice become a floor, so the surface is arbitrage-free by construction rather than by a post-hoc projection. `EssviSurface` interpolates `(θ, ψ, ρψ)` linearly between slices, which keeps the surface calendar-spread-free, and reports both admissibility checks.
