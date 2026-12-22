@@ -324,7 +324,7 @@ pub fn minimize<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> (P, L
 
 /// Solve now and check the returned point after the caller reprices its market.
 pub fn solve<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> Solution<P> {
-  drive(problem, options, None, None)
+  drive(problem, options, None, RestartPolicy::Immediate)
 }
 
 /// The eager boxed solve used by the direct stationarity tests.
@@ -344,7 +344,15 @@ pub(crate) fn solve_in_box<P: LeastSquaresProblem>(
   options: LmOptions,
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
 ) -> Solution<P> {
-  solve_in_box_with_restart_bound(problem, options, rooms, None)
+  solve_in_box_with_policy(problem, options, rooms, RestartPolicy::Immediate)
+}
+
+/// How a boxed solve handles repeated active-set changes within the original budget.
+#[derive(Clone, Copy)]
+pub(super) enum RestartPolicy {
+  Immediate,
+  LimitRadius(f64),
+  SettleReentries,
 }
 
 /// As [`solve_in_box`], with an optional initial trust radius factor for repeated
@@ -355,14 +363,24 @@ pub(super) fn solve_in_box_with_restart_bound<P: LeastSquaresProblem>(
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
   restart_bound: Option<f64>,
 ) -> Solution<P> {
-  drive(problem, options, Some(Box::new(rooms)), restart_bound)
+  let policy = restart_bound.map_or(RestartPolicy::Immediate, RestartPolicy::LimitRadius);
+  solve_in_box_with_policy(problem, options, rooms, policy)
+}
+
+pub(super) fn solve_in_box_with_policy<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+  policy: RestartPolicy,
+) -> Solution<P> {
+  drive(problem, options, Some(Box::new(rooms)), policy)
 }
 
 fn drive<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: Option<Rooms>,
-  restart_bound: Option<f64>,
+  policy: RestartPolicy,
 ) -> Solution<P> {
   let initial = problem.params();
   let max_iter = options.iteration_cap(initial.len());
@@ -375,7 +393,7 @@ fn drive<P: LeastSquaresProblem>(
     flat: Cell::new(false),
     checked_here: Cell::new(false),
     regularization: options.regularization.filter(Regularization::is_active),
-    bounds: rooms.map(|rooms| Bounds::new(rooms, initial.len())),
+    bounds: rooms.map(|rooms| Bounds::new(rooms, initial.len(), policy)),
     slopes: RefCell::new(None),
   };
   let tolerance = options.tolerance.unwrap_or(30.0 * f64::EPSILON);
@@ -409,8 +427,10 @@ fn drive<P: LeastSquaresProblem>(
       .with_relative_trust_radius_tolerance(tolerance);
     // Allow one restart per coordinate. Even a refused projection resets the trust radius.
     restarts += usize::from(!opens);
-    let lm = match restart_bound {
-      Some(factor) if restarts > dimension => lm.with_initial_step_bound(factor),
+    let lm = match policy {
+      RestartPolicy::LimitRadius(factor) if restarts > dimension => {
+        lm.with_initial_step_bound(factor)
+      }
       _ => lm,
     };
     if options.pivoted_qr {
@@ -428,7 +448,6 @@ fn drive<P: LeastSquaresProblem>(
   };
   let mut run = restarted(&objective, initial, (budget, max_iter), solve);
   if let Some(bounds) = &objective.bounds {
-    bounds.watch.set(false);
     run.best = bounds.settled(&objective, run.best);
   }
   if objective.flat.get() && !run.started {
