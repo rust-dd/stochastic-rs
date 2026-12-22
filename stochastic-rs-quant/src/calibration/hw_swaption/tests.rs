@@ -99,6 +99,52 @@ fn a_start_on_the_volatility_floor_still_reaches_the_fit() {
 }
 
 #[test]
+fn the_fit_and_trail_reprice_the_parameters_used_in_the_objective() {
+  let curve = curve();
+  for (vertex, [a, sigma], anchor) in [
+    (vec![0.1, 0.0], [0.1, 1e-6], vec![0.1, 1e-6]),
+    (vec![-1e-8, -0.01], [1e-6, 0.01], vec![0.0, 0.01]),
+    (vec![-0.1, -1e-8], [0.1, 1e-6], vec![0.1, 0.0]),
+  ] {
+    let pull = Regularization::uniform(anchor, 1e8);
+    let cost = HullWhiteCost {
+      quotes: quotes(),
+      curve_points: serialize_curve(&curve),
+      notional: 1.0,
+      regularization: Some(pull.clone()),
+    };
+    let (market, model) = cost.price_series(a, sigma);
+    let sse = weighted_sse(&cost.quotes, &market, &model);
+    assert_eq!(cost.cost(&vertex), Ok(sse + pull.penalty(&[a, sigma])));
+
+    let start = HullWhiteParams::new(vertex[0], vertex[1], START.initial_rate, START.theta);
+    let options = CalibrationOptions::default()
+      .with_record_history(true)
+      .with_regularization(pull);
+    let fit = HullWhiteSwaptionCalibrator::new(&cost.quotes, &curve, 1.0, start)
+      .with_options(options)
+      .calibrate(None)
+      .unwrap();
+    let first = fit.history[0].params;
+    assert_eq!([first.mean_reversion, first.sigma], [a, sigma]);
+    for entry in &fit.history {
+      let p = entry.params;
+      assert!(p.mean_reversion >= 1e-6 && p.sigma >= 1e-6, "{p:?}");
+      let (market, model) = cost.price_series(p.mean_reversion, p.sigma);
+      let residuals = Array1::from_iter(market.iter().zip(&model).map(|(q, m)| q - m));
+      assert_eq!(entry.residuals, residuals);
+      assert_eq!(
+        entry.loss.get(crate::LossMetric::Rmse),
+        crate::loss::rmse(&market, &model)
+      );
+    }
+    let last = fit.history.last().unwrap();
+    assert_eq!(fit.params, last.params);
+    assert_eq!(fit.rmse(), last.loss.get(crate::LossMetric::Rmse));
+  }
+}
+
+#[test]
 fn rmse_and_max_error_are_unweighted_price_errors() {
   let (curve, mut quotes) = (curve(), quotes());
   quotes[0].weight = Some(4.0);

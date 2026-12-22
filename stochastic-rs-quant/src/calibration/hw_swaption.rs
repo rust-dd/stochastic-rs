@@ -218,6 +218,7 @@ impl ToShortRateModel for Calibrated<HullWhiteParams> {
 }
 
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's decomposition on `curve`.
+/// The objective, history and fit all use `max(|x|, 1e-6)` for each fitted parameter.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct HullWhiteSwaptionCalibrator<'a> {
@@ -285,7 +286,7 @@ impl crate::traits::Calibrator for HullWhiteSwaptionCalibrator<'_> {
     let step = |x: f64| start_vertex(x, 1.5);
     let simplex = vec![vec![a0, s0], vec![step(a0), s0], vec![a0, step(s0)]];
     nelder_mead_fit(problem.clone(), simplex, &self.options, 400, |x| {
-      let (mean_reversion, sigma) = (x[0].abs(), x[1].abs());
+      let [mean_reversion, sigma] = HullWhiteCost::params(x);
       let (market, model) = problem.price_series(mean_reversion, sigma);
       let params = HullWhiteParams {
         mean_reversion,
@@ -306,6 +307,10 @@ struct HullWhiteCost {
 }
 
 impl HullWhiteCost {
+  fn params(x: &[f64]) -> [f64; 2] {
+    [x[0], x[1]].map(|v| v.abs().max_or_nan(1e-6))
+  }
+
   fn curve(&self) -> DiscountCurve<f64> {
     self.curve_points.rebuild()
   }
@@ -343,8 +348,7 @@ impl CostFunction for HullWhiteCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let a = x[0].abs().max_or_nan(1e-6);
-    let sigma = x[1].abs().max_or_nan(1e-6);
+    let [a, sigma] = Self::params(x);
     let (market_prices, model_prices) = self.price_series(a, sigma);
     let loss = weighted_sse(&self.quotes, &market_prices, &model_prices);
     let penalty = self
