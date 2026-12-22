@@ -18,6 +18,13 @@ def test_a_non_positive_spot_is_refused_at_construction():
         sr.PyGbmLog(mu=0.05, sigma=0.2, n=16, s0=-1.0)
 
 
+@pytest.mark.parametrize("seed", [None, 42])
+@pytest.mark.parametrize("r0", [0.0, -0.01, np.inf, np.nan])
+def test_black_karasinski_rejects_invalid_initial_rates(r0, seed):
+    with pytest.raises(ValueError, match="r0 must satisfy"):
+        sr.PyBlackKarasinski(lambda t: 0.05, 0.8, 0.1, 2, r0=r0, seed=seed)
+
+
 def test_distribution_constructor_raises_value_error():
     with pytest.raises(ValueError, match="sigma must satisfy"):
         sr.PyNormal(0.0, -1.0)

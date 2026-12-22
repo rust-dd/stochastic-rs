@@ -1,5 +1,6 @@
 use super::*;
 
+/// The initial rate `r0` must be finite and strictly positive. It defaults to one.
 #[doc(hidden)]
 #[pyo3::prelude::pyclass]
 pub struct PyBlackKarasinski {

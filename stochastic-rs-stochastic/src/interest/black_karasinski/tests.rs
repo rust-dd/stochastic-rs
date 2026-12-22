@@ -10,6 +10,22 @@ fn theta_hundred(_t: f32) -> f32 {
   100.0
 }
 
+#[test]
+#[should_panic(expected = "r0 must satisfy")]
+fn the_host_sampler_rejects_a_negative_rate_assigned_directly() {
+  let mut bk = BlackKarasinski::<f64>::default().with_r0(None);
+  bk.r0 = Some(-0.01);
+  let _ = bk.sampler();
+}
+
+#[test]
+#[should_panic(expected = "r0 must satisfy")]
+fn the_device_initial_state_rejects_zero_assigned_directly() {
+  let mut bk = BlackKarasinski::<f32>::default().with_r0(None);
+  bk.r0 = Some(0.0);
+  let _ = crate::euler::EulerCoefficients::initial_state(&bk);
+}
+
 /// ln r is OU: E[ln r_t] = e^{-a t} ln r_0 + (theta/a)(1 - e^{-a t}) when
 /// theta is constant (Black & Karasinski 1991).
 #[test]

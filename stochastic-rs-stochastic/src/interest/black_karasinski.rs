@@ -41,8 +41,8 @@ pub struct BlackKarasinski<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub sigma: T,
   /// Number of points sampled along the path.
   pub n: usize,
-  /// Initial short rate r₀, `> 0` so that `ln(r0)` is defined; `None` starts at one, not zero.
-  /// Every later point is an `exp`, positive whatever `r0`.
+  /// The model takes `ln(r0)`, so the initial rate must be finite and positive. `None` means one.
+  /// Sampling panics if a direct assignment violates this condition.
   pub r0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
@@ -63,8 +63,8 @@ fn default_theta<T: FloatExt>(_t: T) -> T {
 /// Every field has a `with_*` setter (`BlackKarasinski::default().with_a(0.6)`); nothing is
 /// cached, since `sampler()` computes the exact-OU decay and deviation from `self` on every call.
 impl<T: FloatExt, S: SeedExt> BlackKarasinski<T, S> {
-  /// A negative `a` is accepted with a `log::warn!`. Panics unless `n >= 2`, a given `t` is
-  /// positive and finite, and every parameter is finite.
+  /// A negative `a` triggers a warning. Panics unless `n >= 2`, all parameters are finite,
+  /// and `r0` and `t` are strictly positive when supplied.
   pub fn new(
     theta: impl Into<Fn1D<T>>,
     a: T,
@@ -106,7 +106,12 @@ impl<T: FloatExt, S: SeedExt, B> BlackKarasinski<T, S, B> {
   }
 
   fn check_r0(r0: Option<T>) {
-    require!(r0.is_none_or(|v| v.is_finite()), r0);
+    require!(r0.is_none_or(|v| v > T::zero() && v.is_finite()), r0);
+  }
+
+  fn initial_rate(&self) -> T {
+    Self::check_r0(self.r0);
+    self.r0.unwrap_or(T::one())
   }
 
   /// The log-rate drift is `theta(t) - a * ln(r)`, with `theta` frozen over each step.
@@ -129,7 +134,7 @@ impl<T: FloatExt, S: SeedExt, B> BlackKarasinski<T, S, B> {
     self
   }
 
-  /// Replace `r0`; panics unless `r0` is finite.
+  /// `None` starts the path at one. Panics unless a supplied rate is finite and strictly positive.
   pub fn with_r0(mut self, r0: Option<T>) -> Self {
     Self::check_r0(r0);
     self.r0 = r0;
@@ -188,7 +193,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn initial_value(&self) -> T {
-    self.r0.unwrap_or(T::one()).ln()
+    self.initial_rate().ln()
   }
 
   fn grid_points(&self) -> usize {
@@ -247,7 +252,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     let dt = self.t.unwrap_or(T::one()) / T::from_usize_(n_increments);
     BlackKarasinskiSampler {
       n: self.n,
-      r0: self.r0.unwrap_or(T::one()),
+      r0: self.initial_rate(),
       dt,
       decay: (-self.a * dt).exp(),
       pull: dt * expm1_over(-self.a * dt),
