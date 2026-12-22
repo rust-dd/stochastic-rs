@@ -563,3 +563,46 @@ fn a_monotone_convex_forecast_reprices_both_long_swaps() {
     assert_forecast_reprices(spec, &ois);
   }
 }
+
+/// The two swaps after the long gap share 59 coupons. More than one pair of final
+/// discounts can fit the quotes, so check the cash flows rather than a particular root.
+#[test]
+fn two_nearby_swaps_across_a_long_gap_reprice_in_notional() {
+  let rates = [
+    0.02182642965717463,
+    0.06546643577256012,
+    0.09184708957065102,
+    0.1152093422504977,
+    0.1907129584669526,
+    0.19071983098637707,
+  ];
+  let factors = array![
+    0.9892045977157023,
+    0.9369507377222874,
+    0.8715207949321124,
+    0.7931515522738554,
+    0.0013219607038578362,
+    0.0011740181383252046,
+  ];
+  let method = InterpolationMethod::MonotoneConvex;
+  let quotes = deposit_then_swaps::<f64>(&UNEVEN, &rates);
+  let check = |curve: &DiscountCurve<f64>| {
+    assert_eq!(curve.method(), method);
+    assert!(worst_miss(curve, &quotes) < 1e-13);
+    for (maturity, rate) in UNEVEN.into_iter().zip(rates) {
+      let annuity = (1..=(2.0 * maturity) as usize)
+        .map(|i| 0.5 * curve.discount_factor(i as f64 * 0.5))
+        .sum::<f64>();
+      let discount = curve.discount_factor(maturity);
+      assert!(discount > 0.0);
+      let miss = 1.0 - discount - rate * annuity;
+      assert!(miss.abs() <= TOLERANCE, "maturity {maturity}: {miss:e}");
+    }
+  };
+  check(&DiscountCurve::from_arrays(
+    ndarray::aview1(&UNEVEN),
+    factors.view(),
+    method,
+  ));
+  check(&bootstrap(BootstrapSpec::new(&quotes, method)).unwrap());
+}
