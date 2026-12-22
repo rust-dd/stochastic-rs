@@ -5,8 +5,6 @@
 //! Reference: Bianchetti (2010), arXiv:0905.2770, eqs. (5), (43)–(44)
 //! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 
-use std::sync::Arc;
-
 use jiff::civil::Date;
 
 use super::handle::Handle;
@@ -15,7 +13,6 @@ use crate::QuantError;
 use crate::calendar::BusinessDayConvention;
 use crate::calendar::DayCountConvention;
 use crate::calendar::Frequency;
-use crate::calendar::ScheduleBuilder;
 use crate::calendar::SharedCalendar;
 use crate::curves::BootstrapInstrument;
 use crate::curves::BootstrapSpec;
@@ -26,6 +23,7 @@ use crate::curves::bootstrap::futures_convexity;
 use crate::traits::RealExt;
 
 mod ois;
+mod swap_schedule;
 
 pub use ois::OisRateHelper;
 
@@ -201,6 +199,7 @@ pub struct SwapRateHelper<T: RealExt> {
   /// Business day convention of each generated payment date, read only when
   /// [`calendar`](Self::calendar) is `Some`.
   pub convention: Option<BusinessDayConvention>,
+  cache: swap_schedule::SwapCache<T>,
 }
 
 impl<T: RealExt> SwapRateHelper<T> {
@@ -225,6 +224,7 @@ impl<T: RealExt> SwapRateHelper<T> {
       day_count,
       calendar: None,
       convention: None,
+      cache: Default::default(),
     }
   }
 
@@ -243,27 +243,15 @@ impl<T: RealExt> SwapRateHelper<T> {
   /// The settlement and the fixed-leg payment dates, generated backward from `maturity_date` with a
   /// short first stub, business-day-adjusted when a calendar is set.
   pub fn built_schedule(&self) -> Vec<Date> {
-    let mut builder = ScheduleBuilder::new(self.settlement_date, self.maturity_date)
-      .frequency(self.fixed_frequency);
-    if let Some(cal) = &self.calendar {
-      builder = builder.calendar(Arc::clone(cal));
-    }
-    if let Some(conv) = self.convention {
-      builder = builder.convention(conv);
-    }
-    let s = builder.build();
-    if self.calendar.is_some() {
-      s.adjusted_dates
-    } else {
-      s.dates
-    }
+    self.schedule(None).dates().to_vec()
   }
 
   /// Year fraction on `day_count` of each fixed-leg payment from the adjusted settlement date,
   /// where both legs start.
   pub fn payment_times(&self) -> Vec<T> {
-    let dates = self.built_schedule();
-    dates
+    self
+      .schedule(None)
+      .dates()
       .split_first()
       .map_or_else(Vec::new, |(&start, payments)| {
         payments
@@ -276,7 +264,7 @@ impl<T: RealExt> SwapRateHelper<T> {
 
 impl<T: RealExt> RateHelper<T> for SwapRateHelper<T> {
   fn maturity(&self, valuation_date: Date, axis: DayCountConvention) -> T {
-    let last = self.built_schedule().last().copied();
+    let last = self.schedule(None).dates().last().copied();
     last.map_or_else(T::nan, |date| axis.year_fraction(valuation_date, date))
   }
 
@@ -286,30 +274,42 @@ impl<T: RealExt> RateHelper<T> for SwapRateHelper<T> {
     axis: DayCountConvention,
   ) -> Option<BootstrapInstrument<T>> {
     let rate = read_quote(&self.rate_quote)?;
-    let dates = self.built_schedule();
-    let (&start, payments) = dates.split_first()?;
-    fixed_leg(
-      rate,
-      (start, payments),
-      valuation_date,
-      axis,
-      self.day_count,
-    )
+    let schedule = self.schedule(Some((valuation_date, axis)));
+    Some(schedule.leg.clone()?.into_instrument(rate))
   }
 }
 
-/// The par swap whose legs start at `start` and whose fixed leg pays on `payments`, each at its
-/// time on `axis` and accruing on `day_count`; `None` once its last payment is past.
+#[derive(Clone, Debug)]
+struct FixedLeg<T> {
+  start: T,
+  fixed_times: Vec<T>,
+  fixed_accruals: Vec<T>,
+}
+
+impl<T: RealExt> FixedLeg<T> {
+  fn into_instrument(self, rate: T) -> BootstrapInstrument<T> {
+    BootstrapInstrument::SwapWithSchedule {
+      rate,
+      start: self.start,
+      fixed_times: self.fixed_times,
+      fixed_accruals: self.fixed_accruals,
+      float_times: Vec::new(),
+    }
+  }
+}
+
+/// Payment times on `axis` and accruals on `day_count`; `None` once the last payment is past.
 fn fixed_leg<T: RealExt>(
-  rate: T,
   (start, payments): (Date, &[Date]),
   valuation_date: Date,
   axis: DayCountConvention,
   day_count: DayCountConvention,
-) -> Option<BootstrapInstrument<T>> {
+) -> Option<FixedLeg<T>> {
   if payments.last().is_none_or(|&last| last <= valuation_date) {
     return None;
   }
+  #[cfg(test)]
+  swap_tests::LEG_BUILDS.set(swap_tests::LEG_BUILDS.get() + 1);
   let mut previous = start;
   let (fixed_times, fixed_accruals) = payments
     .iter()
@@ -319,12 +319,10 @@ fn fixed_leg<T: RealExt>(
       (axis.year_fraction::<T>(valuation_date, date), accrual)
     })
     .unzip();
-  Some(BootstrapInstrument::SwapWithSchedule {
-    rate,
+  Some(FixedLeg {
     start: axis.year_fraction(valuation_date, start),
     fixed_times,
     fixed_accruals,
-    float_times: Vec::new(),
   })
 }
 
@@ -416,6 +414,9 @@ pub fn build_curve<T: RealExt>(
     .unzip();
   bootstrap_numbered(BootstrapSpec::new(&instruments, method), Some(&origin))
 }
+
+#[cfg(test)]
+mod swap_tests;
 
 #[cfg(test)]
 mod tests {

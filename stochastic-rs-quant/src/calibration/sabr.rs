@@ -19,7 +19,7 @@ use crate::calibration::CalibrationOptions;
 use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::solve;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::scale_columns;
@@ -186,8 +186,10 @@ impl crate::traits::Calibrator for SabrCalibrator {
       reflections: Array1::ones(3),
       trail: Trail::new(),
     };
-    let (problem, report) = minimize(problem, lm);
+    let mut solution = solve(problem, lm);
+    let problem = solution.problem();
     let model = problem.model_prices(&problem.params);
+    let (problem, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       problem.params,
       &problem.market,

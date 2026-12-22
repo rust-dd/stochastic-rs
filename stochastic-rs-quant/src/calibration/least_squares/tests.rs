@@ -266,6 +266,7 @@ fn a_pull_appends_its_rows_and_their_scaled_jacobian() {
     slopes: RefCell::new(None),
     sizes: RefCell::new(Array1::zeros(2)),
     flat: Cell::new(false),
+    checked_here: Cell::new(false),
     regularization: Some(Regularization::new(vec![0.5, 2.0], vec![4.0, 9.0])),
   };
   let x = Array1::from_vec(vec![-1.2, 1.0]);
@@ -487,7 +488,7 @@ fn a_fit_resting_on_a_bound_with_its_minimum_outside_the_box_is_converged() {
   }
 }
 
-/// `minimize_reseated` restarts a converged pass on the iterations left under its cap.
+/// `solve_reseated` restarts a converged pass on the iterations left under its cap.
 #[test]
 fn a_pass_converging_on_its_first_trial_has_spent_no_iteration() {
   let (_, report) = stopped(Map::Clamp, 0.0, -0.5);
@@ -555,4 +556,36 @@ fn two_pivoted_qr_fits_keep_their_iteration_and_evaluation_counts() {
   };
   assert_eq!(counts([0.0, 0.0], 0.5), (1, 5, true));
   assert_eq!(counts([1.0, 0.0], -0.5), (20, 25, true));
+}
+
+/// Repricing changes neither the solve's budget nor the accepted trail, including
+/// the last successful point before a failed or rejected trial.
+#[test]
+fn repricing_keeps_the_solver_stop_and_the_accepted_trail() {
+  for (cap, patience, failure) in [(Some(2), 100, None), (None, 1, None), (None, 100, Some(5))] {
+    let start = || {
+      let mut problem = Rosenbrock::new();
+      problem.fail_at = failure;
+      problem
+    };
+    let options = LmOptions {
+      patience,
+      max_iterations: cap,
+      ..LmOptions::default()
+    };
+    let (raw, eager) = minimize(start(), options.clone());
+    let mut solution = solve(start(), options);
+    assert_eq!(solution.problem().x, raw.x);
+    let (fitted, report) = solution.repriced(&[1.0], |_| &[1.0]);
+    assert!(report.converged && report.stationarity.is_nan());
+    assert_eq!(report.reason, eager.reason);
+    assert_eq!(report.iterations, eager.iterations);
+    assert_eq!(report.evaluations, fitted.calls.get());
+    assert_eq!(
+      report.evaluations - report.checked,
+      eager.evaluations - eager.checked
+    );
+    assert_eq!(fitted.accepted, raw.accepted);
+    assert_eq!(fitted.x, raw.x);
+  }
 }

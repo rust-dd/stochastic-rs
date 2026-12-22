@@ -7,6 +7,7 @@ use super::ladders::deposit_then_swaps;
 use super::ladders::worst_miss;
 use super::*;
 use crate::calendar::Frequency;
+use crate::curves::interpolation::interpolate_discount_factor;
 
 #[test]
 fn a_single_deposit_is_one_pillar() {
@@ -466,4 +467,36 @@ fn duplicate_maturities_keep_both_original_quote_numbers() {
     reason,
     "maturity must differ from quote 41's, got maturity = 2.0 for both"
   );
+}
+
+/// Each new trial changes every spline coefficient. All coupons at that trial share one solve.
+#[test]
+fn one_spline_solve_per_curve_and_per_trial() {
+  use crate::curves::interpolation::SOLVES;
+
+  let method = InterpolationMethod::CubicSplineOnZeroRates;
+  let instruments = deposit_then_swaps::<f64>(&PAIRED, &[0.04; 8]);
+  let spec = BootstrapSpec::new(&instruments, method);
+  let quotes = ordered_quotes(spec, None).unwrap();
+  let mut points = first_pass(&quotes, None, method).unwrap();
+  SOLVES.set(0);
+  let curve = DiscountCurve::new(points.clone(), method);
+  for step in 1..120 {
+    let t = step as f64 * 0.25;
+    assert!(curve.discount_factor(t).is_finite());
+  }
+  assert_eq!(SOLVES.get(), 1);
+  for discount in [None, Some(&curve)] {
+    let mut previous = None;
+    for value in [0.85, 0.90] {
+      points[2].discount_factor = value;
+      SOLVES.set(0);
+      let misses = residuals(&points, &quotes, discount, method)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+      assert_eq!(SOLVES.get(), 1);
+      assert_ne!(previous.as_ref(), Some(&misses));
+      previous = Some(misses);
+    }
+  }
 }

@@ -35,8 +35,8 @@ pub(crate) const PRICER_ACCURACY: f64 = 1e-8;
 
 /// Whether `rmse` is within `accuracy` of `market`'s root mean square.
 pub(crate) fn exact(rmse: f64, market: &[f64], accuracy: f64) -> bool {
-  let size = (market.iter().map(|q| q * q).sum::<f64>() / market.len() as f64).sqrt();
-  rmse <= accuracy * size
+  let size = crate::loss::rms(market.iter().copied(), market.len());
+  rmse.is_finite() && size.is_finite() && rmse <= accuracy * size
 }
 
 /// The first-order check of a sum of squares over its box for a fit with no Jacobian: a gain counts
@@ -136,22 +136,29 @@ impl<P: LeastSquaresProblem> Objective<P> {
       beside[column] += step;
       Residual::residual(&self, &beside).is_ok_and(|q| q.dot(&q) < cost - 0.5 * predicted)
     };
-    let cosines = column_cosines(r, j).into_iter().enumerate();
-    f64::max_or_nan_fold(cosines.map(|(column, cosine)| {
-      // A bound or a kink leaves an angle no step can use; a wrong Jacobian leaves one that the
-      // step against its own sign can.
-      let step = cosine * cost.sqrt() / j.column(column).dot(&j.column(column)).sqrt();
-      let open = cosine.abs() > STATIONARY
-        && STEP_LADDER.iter().any(|share| {
-          let predicted = share * (2.0 - share) * cosine * cosine * cost;
-          lowers(column, -share * step, predicted) || lowers(column, share * step, predicted)
-        });
-      if open || cosine.is_nan() {
-        cosine.abs()
-      } else {
-        0.0
+    // A successful step fixes the maximum once all larger cosines have
+    // failed. Probing smaller directions can require another full pricing grid.
+    let mut candidates = column_cosines(r, j)
+      .into_iter()
+      .enumerate()
+      .filter(|(_, c)| c.is_nan() || c.abs() > STATIONARY)
+      .collect::<Vec<_>>();
+    candidates.sort_unstable_by(|(_, a), (_, b)| b.abs().total_cmp(&a.abs()));
+    for (column, cosine) in candidates {
+      // Absolute NaNs sort ahead of positive infinity under total_cmp.
+      if cosine.is_nan() {
+        return f64::NAN;
       }
-    }))
+      let step = cosine * cost.sqrt() / j.column(column).dot(&j.column(column)).sqrt();
+      // A bound or a kink can leave the improving step against the Jacobian's sign.
+      if STEP_LADDER.iter().any(|share| {
+        let predicted = share * (2.0 - share) * cosine * cosine * cost;
+        lowers(column, -share * step, predicted) || lowers(column, share * step, predicted)
+      }) {
+        return cosine.abs();
+      }
+    }
+    0.0
   }
 
   /// The largest share of `‖r‖²` a Levenberg–Marquardt step from `x` realises, for the valley no
@@ -237,6 +244,7 @@ impl LmReport {
   }
 
   /// Whether the solver itself stopped on its tolerances, before the first-order check.
+  #[cfg(test)]
   pub(crate) fn solver_converged(&self) -> bool {
     self.reason == SolverStop::Converged
   }

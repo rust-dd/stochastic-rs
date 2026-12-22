@@ -24,8 +24,8 @@ use crate::calibration::least_squares::natural_cosines;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::check_finite_start;
 use crate::calibration::quote::validate_quotes;
-use crate::calibration::reseat::minimize_reseated;
 use crate::calibration::reseat::reseat;
+use crate::calibration::reseat::solve_reseated;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 use crate::pricing::cf_quadrature::Rule;
@@ -225,7 +225,7 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
     let mut params = start.map_or_else(default_params, |start| to_vec(&start));
     project(&mut params);
     let lm = self.options.lm(true, N_PARAMS)?;
-    let (fitted, report, iterations, stop) = minimize_reseated(
+    let (mut solution, iterations, stop) = solve_reseated(
       CgmysvProblem::new(self, params),
       &lm,
       |fitted| fitted.reseated(lm.regularization.as_ref()),
@@ -234,7 +234,9 @@ impl crate::traits::Calibrator for CgmysvCalibrator {
         ..fitted
       },
     );
+    let fitted = solution.problem();
     let model = fitted.compute_model_prices();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     let fit = report.calibrated(
       to_cgmysv_params(&fitted.params),
       &fitted.market,

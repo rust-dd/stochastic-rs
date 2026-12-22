@@ -18,7 +18,7 @@ use crate::calibration::CalibrationOptions;
 use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::solve;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::check_finite_start;
 use crate::calibration::quote::validate_quotes;
@@ -158,7 +158,8 @@ impl crate::traits::Calibrator for BsmCalibrator {
     let start = initial.unwrap_or(self.start);
     check_finite_start(&[("sigma", start.sigma)])?;
     let lm = self.options.lm(false, 1)?;
-    let (fitted, report) = minimize(BsmProblem::new(self, start.projected()), lm);
+    let mut solution = solve(BsmProblem::new(self, start.projected()), lm);
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let pricer = BsmPricer::new(params.sigma, BsmCoc::Merton1973);
     let model = self
@@ -175,6 +176,7 @@ impl crate::traits::Calibrator for BsmCalibrator {
         )
       })
       .collect::<Vec<_>>();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       params,
       &fitted.market,

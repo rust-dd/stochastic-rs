@@ -40,6 +40,9 @@ mod tests;
 mod transform;
 mod units;
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
+
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -256,8 +259,9 @@ pub fn fit_garch<T: FloatExt>(
 
   let problem = Problem {
     spec,
-    returns: r.clone(),
+    returns: &r,
     backcast,
+    recent: RefCell::default(),
   };
   let starts = starts::starts(&spec, mean, backcast);
   let groups = starts.iter().map(Vec::as_slice).collect::<Vec<_>>();
@@ -354,17 +358,47 @@ pub fn fit_garch<T: FloatExt>(
   })
 }
 
-/// The negative quasi-log-likelihood in unconstrained coordinates.
-struct Problem {
-  spec: GarchSpec,
-  returns: Vec<f64>,
-  backcast: f64,
+/// A fit's central differences can return to the same point when one or more
+/// coordinates are pinned. Keep enough recent values for a seven-parameter stencil.
+#[derive(Default)]
+struct RecentCosts(VecDeque<(Vec<f64>, f64)>);
+
+impl RecentCosts {
+  fn evaluate(&mut self, at: Vec<f64>, cost: impl FnOnce(&[f64]) -> f64) -> f64 {
+    const CAPACITY: usize = 16;
+    for (point, value) in self.0.iter().rev() {
+      if point.len() == at.len()
+        && point
+          .iter()
+          .zip(&at)
+          .all(|(a, b)| a.to_bits() == b.to_bits())
+      {
+        return *value;
+      }
+    }
+    let value = cost(&at);
+    if self.0.len() == CAPACITY {
+      self.0.pop_front();
+    }
+    self.0.push_back((at, value));
+    value
+  }
 }
 
-impl Problem {
+/// The negative quasi-log-likelihood in unconstrained coordinates.
+struct Problem<'a> {
+  spec: GarchSpec,
+  returns: &'a [f64],
+  backcast: f64,
+  recent: RefCell<RecentCosts>,
+}
+
+impl Problem<'_> {
   fn objective(&self, theta: &[f64]) -> f64 {
     let natural = transform::to_natural(&self.spec, theta);
-    let ll = recursion::total_log_likelihood(&self.spec, &natural, &self.returns, self.backcast);
-    if ll.is_finite() { -ll } else { NO_VALUE }
+    self.recent.borrow_mut().evaluate(natural, |at| {
+      let ll = recursion::total_log_likelihood(&self.spec, at, self.returns, self.backcast);
+      if ll.is_finite() { -ll } else { NO_VALUE }
+    })
   }
 }

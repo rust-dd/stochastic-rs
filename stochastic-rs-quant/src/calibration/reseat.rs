@@ -1,7 +1,7 @@
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
-use crate::calibration::least_squares::LmReport;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::Solution;
+use crate::calibration::least_squares::solve;
 
 /// Restarts of a fit that stopped on a saturated coordinate the cost pulls inward, each from
 /// inside the box; the Nelder–Mead driver's count.
@@ -30,25 +30,25 @@ pub(crate) fn reseat(units: &mut [f64], cosines: &[f64]) -> Option<usize> {
   first
 }
 
-/// `minimize`, restarted from `reseated`'s start up to `MAX_RESEATS` times on one iteration budget;
-/// the last pass, its report, every pass's iterations and the coordinate `reseated` names there.
-pub(crate) fn minimize_reseated<P: LeastSquaresProblem, S>(
+/// `solve`, restarted from `reseated`'s start up to `MAX_RESEATS` times on one iteration budget;
+/// the last pass, every pass's iterations and the coordinate `reseated` names there.
+pub(crate) fn solve_reseated<P: LeastSquaresProblem, S>(
   problem: P,
   lm: &LmOptions,
   mut reseated: impl FnMut(&mut P) -> Option<(S, usize)>,
   mut restart: impl FnMut(P, S) -> P,
-) -> (P, LmReport, usize, Option<usize>) {
+) -> (Solution<P>, usize, Option<usize>) {
   let cap = lm.iteration_cap(problem.params().len());
-  let (mut fitted, mut report) = minimize(problem, lm.clone());
-  let (mut iterations, mut restarts) = (report.iterations, 0);
+  let mut solution = solve(problem, lm.clone());
+  let (mut iterations, mut restarts) = (solution.iterations(), 0);
   loop {
-    let bound = report.started.then(|| reseated(&mut fitted)).flatten();
+    let bound = solution.stopped().and_then(&mut reseated);
     let Some((start, coordinate)) = bound else {
-      return (fitted, report, iterations, None);
+      return (solution, iterations, None);
     };
     // Only the solver's own stop restarts: a pass a limit cut short has spent what a restart needs.
-    if !report.solver_converged() || restarts == MAX_RESEATS {
-      return (fitted, report, iterations, Some(coordinate));
+    if !solution.solver_converged() || restarts == MAX_RESEATS {
+      return (solution, iterations, Some(coordinate));
     }
     let left = cap.saturating_sub(iterations);
     // basin stops a pass on its cap before its own convergence, so a converged pass leaves one.
@@ -60,8 +60,8 @@ pub(crate) fn minimize_reseated<P: LeastSquaresProblem, S>(
       max_iterations: Some(left),
       ..lm.clone()
     };
-    (fitted, report) = minimize(restart(fitted, start), rest);
-    iterations += report.iterations;
+    solution = solve(restart(solution.into_problem(), start), rest);
+    iterations += solution.iterations();
     restarts += 1;
   }
 }
@@ -111,7 +111,7 @@ mod tests {
         x: ndarray::array![-1.2, 1.0],
       };
       let (mut asked, mut restarted) = (0, 0);
-      let (_, report, _, stop) = minimize_reseated(
+      let (solution, _, stop) = solve_reseated(
         start,
         &lm,
         |_| {
@@ -123,11 +123,7 @@ mod tests {
           problem
         },
       );
-      assert_eq!(
-        report.solver_converged(),
-        cap.is_none(),
-        "{cap:?}: {report:?}"
-      );
+      assert_eq!(solution.solver_converged(), cap.is_none(), "{cap:?}");
       assert_eq!(
         (asked, restarted, stop),
         (asks, restarts, Some(0)),

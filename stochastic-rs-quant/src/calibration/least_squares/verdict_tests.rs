@@ -254,3 +254,150 @@ fn the_check_spends_at_most_its_bound_and_one_evaluation_at_a_minimum() {
     );
   }
 }
+
+/// The final prices can match even when a weighted or augmented objective has
+/// a nonzero residual. Only the raw solve needs the full valley test then.
+#[test]
+fn exact_repricing_skips_the_stationarity_walk() {
+  let options = LmOptions {
+    tolerance: Some(1e3),
+    ..LmOptions::default()
+  };
+  let start = || Valley {
+    x: ndarray::array![1.0, 1.0],
+  };
+  let (raw, eager) = minimize(start(), options.clone());
+  assert!(eager.checked > 1 && !eager.converged);
+  let (fitted, report) = solve(start(), options).settled(0.0, &[3.0], PRICER_ACCURACY);
+  assert_eq!(fitted.x, raw.x);
+  assert_eq!(report.iterations, eager.iterations);
+  assert_eq!(
+    report.evaluations - report.checked,
+    eager.evaluations - eager.checked
+  );
+  assert!(report.converged && report.checked <= 1, "{report:?}");
+  assert!(report.stationarity.is_nan());
+}
+
+/// A single accepted step from 0 crosses the kink at 1/2. Only the Jacobian
+/// at the returned point can detect that the residual has become constant.
+struct Plateau {
+  x: f64,
+  slopes: Cell<usize>,
+  forward: Cell<Option<f64>>,
+}
+
+impl LeastSquaresProblem for Plateau {
+  fn set_params(&mut self, x: ArrayView1<f64>) {
+    self.x = x[0];
+  }
+
+  fn params(&self) -> Array1<f64> {
+    ndarray::array![self.x]
+  }
+
+  fn residuals(&mut self) -> Option<Array1<f64>> {
+    self.forward.set(Some(self.x));
+    Some(ndarray::array![self.x.min(0.5) - 1.0])
+  }
+
+  fn jacobian(&self) -> Option<Array2<f64>> {
+    self.slopes.set(self.slopes.get() + 1);
+    Some(ndarray::array![[if self.forward.get()? < 0.5 {
+      1.0
+    } else {
+      0.0
+    }]])
+  }
+}
+
+#[test]
+fn exact_repricing_still_tests_flatness_on_the_last_step() {
+  let options = LmOptions {
+    max_iterations: Some(1),
+    ..LmOptions::default()
+  };
+  let mut solution = solve(
+    Plateau {
+      x: 0.0,
+      slopes: Cell::new(0),
+      forward: Cell::new(None),
+    },
+    options,
+  );
+  assert!(solution.problem().x > 0.5);
+  assert_eq!(solution.problem().slopes.get(), 1);
+  let _ = solution.problem().forward.take();
+  let (fitted, report) = solution.repriced(&[1.0], |_| &[1.0]);
+  assert_eq!(fitted.slopes.get(), 2);
+  assert!(report.flat && !report.converged, "{report:?}");
+  assert_eq!(report.message(), "flat objective");
+}
+
+#[test]
+fn an_exact_start_reuses_its_jacobian_but_a_failed_or_flat_start_stays_failed() {
+  let mut optimum = tests::Rosenbrock::new();
+  optimum.set_params(ndarray::array![1.0, 1.0].view());
+  let (_, report) = solve(optimum, LmOptions::default()).repriced(&[1.0], |_| &[1.0]);
+  assert_eq!((report.converged, report.checked), (true, 0));
+  let mut failed = tests::Rosenbrock::new();
+  failed.fail_at = Some(1);
+  let (_, invalid) = solve(failed, LmOptions::default()).repriced(&[1.0], |_| &[1.0]);
+  assert!(!invalid.started && !invalid.converged);
+  let (_, flat) = solve(tests::Flat, LmOptions::default()).repriced(&[1.0], |_| &[1.0]);
+  assert!(flat.started && flat.flat && !flat.converged);
+}
+
+/// The optimiser sees a pull and a nonzero offset. The market quote is external
+/// to those rows, and its own scale decides whether to inspect stationarity.
+#[test]
+fn the_market_accuracy_decides_whether_to_check_a_regularized_fit() {
+  let options = LmOptions {
+    regularization: Some(Regularization::uniform(vec![0.0], 1.0)),
+    ..LmOptions::default()
+  };
+  let start = || Offset { x: 1.0 };
+  let (_, eager) = minimize(start(), options.clone());
+  let (_, exact) = solve(start(), options.clone()).repriced(&[1.0], |_| &[1.0]);
+  assert!(exact.converged && exact.stationarity.is_nan());
+  let (_, projected) = solve(start(), options.clone()).repriced(&[1.0 + 1e-7], |_| &[1.0]);
+  assert_eq!(
+    projected.stationarity.to_bits(),
+    eager.stationarity.to_bits()
+  );
+  assert_eq!(projected.checked, eager.checked);
+  assert_eq!(projected.message(), eager.message());
+  let (_, surrogate) = solve(start(), options).settled(1e-7, &[1.0], 8.0 * f32::EPSILON as f64);
+  assert!(surrogate.converged && surrogate.stationarity.is_nan());
+}
+
+#[test]
+fn currency_units_cannot_make_a_miss_exact_by_squaring() {
+  for scale in [2.0_f64.powi(-600), 1.0, 2.0_f64.powi(550)] {
+    let market = [3.0 * scale, 4.0 * scale];
+    let model = [2.0 * scale, 5.0 * scale];
+    let error = crate::loss::rmse(&market, &model);
+    assert_eq!(error, scale);
+    assert!(!exact(error, &market, PRICER_ACCURACY));
+    assert!(exact(error * 1e-8, &market, PRICER_ACCURACY));
+  }
+  assert!(!exact(f64::INFINITY, &[f64::MAX], PRICER_ACCURACY));
+  assert!(!exact(0.0, &[f64::INFINITY], PRICER_ACCURACY));
+}
+
+/// At (0, 0.2) the residuals are (2, 1). The second column has the larger
+/// absolute cosine and taking its full step lowers the squared error to one.
+#[test]
+fn a_winning_column_skips_weaker_directions_without_changing_the_maximum() {
+  let mut start = tests::Rosenbrock::new();
+  start.set_params(ndarray::array![0.0, 0.2].view());
+  let options = LmOptions {
+    tolerance: Some(1e9),
+    ..LmOptions::default()
+  };
+  let (model, report) = minimize(start, options);
+  assert_eq!(model.params(), ndarray::array![0.0, 0.2]);
+  assert!(!report.converged);
+  assert!((report.stationarity - 2.0 / 5.0_f64.sqrt()).abs() < 1e-15);
+  assert_eq!(report.checked, 2);
+}

@@ -18,7 +18,7 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use stochastic_rs_quant::calibration::least_squares::LeastSquaresProblem;
 use stochastic_rs_quant::calibration::least_squares::LmOptions;
-use stochastic_rs_quant::calibration::least_squares::minimize;
+use stochastic_rs_quant::calibration::least_squares::solve;
 use stochastic_rs_quant::calibration::rbergomi::RBergomiParams;
 use stochastic_rs_quant::calibration::rbergomi::RBergomiXi0;
 use stochastic_rs_quant::pricing::fourier::HestonFourier;
@@ -61,11 +61,11 @@ pub struct SurrogateCalibrationResult {
   pub rmse: f64,
   /// Largest absolute implied-volatility error on the grid.
   pub max_error: f64,
-  /// Whether Levenberg–Marquardt reported a successful termination.
+  /// Whether the fitted surface is stationary or reprices the market within network accuracy.
   pub converged: bool,
   /// Whether every parameter lies inside the training box.
   pub in_bounds: bool,
-  /// Residual evaluations the optimiser consumed.
+  /// Residual evaluations for the solve and any final first-order check.
   pub evaluations: usize,
   /// The optimiser's termination reason.
   pub message: String,
@@ -242,7 +242,8 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
     options.tolerance = Some(self.tolerance);
     options.patience = self.patience;
     options.pivoted_qr = true;
-    let (problem, report) = minimize(problem, options);
+    let mut solution = solve(problem, options);
+    let problem = solution.problem();
     let (surface, _) = problem
       .evaluate()
       .ok_or_else(|| anyhow::anyhow!("the surrogate could not be evaluated at the solution"))?;
@@ -256,7 +257,7 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
       .iter()
       .fold(0.0_f64, |acc, e| acc.max_or_nan(e.abs()));
     let in_bounds = problem.x.iter().all(|x| x.abs() <= 1.0 + 1e-9);
-    let report = report.settled(rmse, &self.market, SURROGATE_ACCURACY);
+    let (problem, report) = solution.settled(rmse, &self.market, SURROGATE_ACCURACY);
     Ok(SurrogateCalibrationResult {
       params: problem.theta().iter().map(|&t| t as f64).collect(),
       rmse,

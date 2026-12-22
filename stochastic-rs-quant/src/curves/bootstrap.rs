@@ -25,7 +25,7 @@ pub(super) use solve::trial_node;
 use self::segment::Segment;
 use super::discount_curve::DiscountCurve;
 use super::dual_curve;
-use super::interpolation::interpolate_discount_factor;
+use super::interpolation::Trial;
 use super::types::BootstrapInstrument;
 use super::types::CurvePoint;
 use super::types::InterpolationMethod;
@@ -163,7 +163,7 @@ fn global_nodes<T: RealExt>(
 pub(in crate::curves) enum Place<'a, T: RealExt> {
   Next(&'a [CurvePoint<T>]),
   At(&'a [CurvePoint<T>], usize),
-  Miss(&'a [CurvePoint<T>], usize),
+  Miss(&'a Trial<'a, T>, usize),
 }
 
 /// Reprice the finished curve in maturity order. Sweeps can stop at the first
@@ -174,12 +174,13 @@ fn residuals<'a, T: RealExt>(
   discount: Option<&'a DiscountCurve<T>>,
   method: InterpolationMethod,
 ) -> impl Iterator<Item = Result<T, QuantError>> + 'a {
+  let trial = Trial::new(points, method);
   quotes
     .iter()
     .enumerate()
     .map(move |(slot, &(instrument, quote))| {
       answer(
-        Place::Miss(points, slot),
+        Place::Miss(&trial, slot),
         instrument,
         discount,
         method,
@@ -261,8 +262,8 @@ impl<T: RealExt, C: Iterator<Item = (T, T)> + Clone> Equation<T, C> {
   }
 
   /// Read the start and the pre-maturity annuity without cloning the curve.
-  fn read(&self, points: &[CurvePoint<T>], method: InterpolationMethod) -> (T, T) {
-    let read = |t: T| interpolate_discount_factor(points, t, method);
+  fn read(&self, curve: &Trial<'_, T>) -> (T, T) {
+    let read = |t: T| curve.discount_factor(t);
     let start = read(self.start);
     let annuity = self
       .coupons
@@ -271,9 +272,9 @@ impl<T: RealExt, C: Iterator<Item = (T, T)> + Clone> Equation<T, C> {
     (start, annuity)
   }
 
-  fn residual(&self, points: &[CurvePoint<T>], slot: usize, method: InterpolationMethod) -> T {
-    let (start, annuity) = self.read(points, method);
-    self.value(start, annuity) - self.slope() * points[slot].discount_factor
+  fn residual(&self, curve: &Trial<'_, T>, slot: usize) -> T {
+    let (start, annuity) = self.read(curve);
+    self.value(start, annuity) - self.slope() * curve.points()[slot].discount_factor
   }
 }
 
@@ -359,18 +360,19 @@ fn node<T: RealExt, C: Iterator<Item = (T, T)> + Clone>(
       let mut trial = curve.to_vec();
       let residual = |x| {
         trial[slot].discount_factor = x;
-        (equation.residual(&trial, slot, method), None)
+        (equation.residual(&Trial::new(&trial, method), slot), None)
       };
       return trial_node(curve[slot].discount_factor, residual).ok_or_else(|| no_root(quote));
     }
-    Place::Miss(curve, slot) => return Ok(equation.residual(curve, slot, method)),
+    Place::Miss(curve, slot) => return Ok(equation.residual(curve, slot)),
   };
   let origin = CurvePoint {
     time: T::zero(),
     discount_factor: T::one(),
   };
   let last = points.last().copied().unwrap_or(origin);
-  let read = |t: T| interpolate_discount_factor(points, t, method);
+  let curve = Trial::new(points, method);
+  let read = |t: T| curve.discount_factor(t);
   let past = |t: T| t > last.time;
   let start = read(equation.start);
   let (mut annuity, mut coupons, mut known) = (T::zero(), 0, (T::zero(), 0));
@@ -476,7 +478,7 @@ impl<T: RealExt> Reads<T> {
         method,
       } => {
         trial[*slot].discount_factor = x;
-        let (start, annuity) = equation.read(trial, *method);
+        let (start, annuity) = equation.read(&Trial::new(trial, *method));
         (start, annuity, None)
       }
     }

@@ -2,6 +2,7 @@
 //! the Carr–Madan inversion in [`super::pricer`].
 
 use super::pricer::floor_price;
+use super::pricer::put_from_call;
 use crate::CallPut;
 use crate::OptionType;
 use crate::pricing::digital::expired;
@@ -125,11 +126,10 @@ impl HestonStochCorrPricer {
       return CallPut { call, put };
     }
     let call = self.price_call_carr_madan(s, k, r, q, tau);
-    let put = call + k * (-r * tau).exp() - s * (-q * tau).exp();
 
     CallPut {
       call: floor_price(call),
-      put: floor_price(put),
+      put: put_from_call(call, s, k, r, q, tau),
     }
   }
 
