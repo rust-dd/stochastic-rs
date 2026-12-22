@@ -30,8 +30,7 @@ use crate::traits::ModelPricer;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ChooserPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl ChooserPricer {
@@ -40,6 +39,11 @@ impl ChooserPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// The simple chooser $W$, the better leg at `choice_time = 0` and `|s - strike|` at `tau = 0`;

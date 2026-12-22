@@ -10,13 +10,33 @@ use basin::Executor;
 use basin::FirstOrderState;
 use basin::Gradient;
 use basin::Termination;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SimdRng;
+use stochastic_rs_core::simd_rng::Unseeded;
 
 use super::*;
-
 use crate::LossMetric;
+use crate::OptionType;
 use crate::QuantError;
 use crate::pricing::sabr::SabrParams;
 use crate::traits::Calibrator;
+
+#[test]
+fn basin_hops_replay_the_configured_stream_on_every_fit() {
+  let quotes = SabrSmileQuotes::new(0.5, 0.2, 0.01, 0.002);
+  let default =
+    SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes).with_basin_hopping_iters(3, 3);
+  let first_draw = |s| SimdRng::from_seed(s).next_f64();
+  assert_eq!(default.hopping_rng().next_f64(), first_draw(3));
+  let custom = default.with_seed(Deterministic::new(17));
+  let first = custom.calibrate(None).unwrap();
+  let next = custom.calibrate(None).unwrap();
+  assert_eq!(first.diagnostics, next.diagnostics);
+  assert_eq!(custom.seed.current(), 17);
+  assert_eq!(custom.hopping_rng().next_f64(), first_draw(17));
+  let fresh = custom.with_seed(Unseeded).calibrate(None).unwrap();
+  assert!(fresh.diagnostics.objective.is_finite());
+}
 
 fn bounded_problem() -> objective::SabrSmileProblem {
   objective::SabrSmileProblem {
@@ -71,7 +91,7 @@ fn a_hop_replaces_a_start_whose_cost_is_nan() {
   let problem = bounded_problem();
   let corner = [1.0, 1.0, 1.0, 1.0, 10.0, -0.99];
   assert!(problem.cost(&corner.to_vec()).unwrap().is_nan());
-  let (_, best) = objective::basin_hopping_opt(corner, 20, 1.0, &problem);
+  let (_, best) = objective::basin_hopping_opt(corner, 20, 1.0, &problem, SimdRng::from_seed(3));
   assert!(best.is_finite(), "{best}");
 }
 
@@ -491,8 +511,8 @@ fn a_strike_for_an_uncomputable_delta_is_nan_not_a_bracket_edge() {
     rho: -0.3,
     nu: 0.5,
   };
-  assert!(strike_for_delta(100.0, 0.02, 0.01, -1.0, params, 0.25, 1.0).is_nan());
-  assert!(strike_for_delta(100.0, 0.02, 0.01, 1.0, params, 0.25, 1.0).is_finite());
+  assert!(strike_for_delta(100.0, 0.02, 0.01, -1.0, params, 0.25, OptionType::Call).is_nan());
+  assert!(strike_for_delta(100.0, 0.02, 0.01, 1.0, params, 0.25, OptionType::Call).is_finite());
 }
 
 /// A strangle strike where Hagan's volatility is negative costs NaN, as a parameter set Hagan's
@@ -508,7 +528,7 @@ fn a_negative_hagan_volatility_at_a_strangle_strike_costs_nan() {
   };
   let start = [1.1, 0.9, 1.1, 0.9, 10.0, -0.99];
   assert!(problem.cost(&start.to_vec()).unwrap().is_nan());
-  let (_, best) = objective::basin_hopping_opt(start, 20, 1.0, &problem);
+  let (_, best) = objective::basin_hopping_opt(start, 20, 1.0, &problem, SimdRng::from_seed(3));
   assert!(best.is_finite(), "{best}");
 }
 

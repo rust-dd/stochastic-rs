@@ -64,16 +64,13 @@ pub struct IndexValuation {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct CdsIndex {
-  /// Constituents and their weights in the credit index.
-  pub names: Vec<IndexName>,
+  pub(crate) names: Vec<IndexName>,
   /// Running coupon (decimal).
   pub coupon: f64,
   /// Principal used to scale the cash flows.
   pub notional: f64,
-  /// First day of credit protection.
-  pub effective_date: Date,
-  /// Date on which the final protection period ends.
-  pub maturity_date: Date,
+  pub(crate) effective_date: Date,
+  pub(crate) maturity_date: Date,
   /// Interval between consecutive scheduled payments.
   pub frequency: Frequency,
   /// Convention converting coupon periods into accrual fractions.
@@ -113,6 +110,20 @@ impl CdsIndex {
       frequency: Frequency::Quarterly,
       day_count: DayCountConvention::Actual360,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      frequency: p.frequency,
+      day_count: p.day_count,
+      ..Self::new(p.names, p.coupon, p.notional, p.effective_date, p.maturity_date)
+    };
+    /// Constituents and their weights in the credit index.
+    names: Vec<IndexName> => with_names as [IndexName],
+    /// First day of credit protection.
+    effective_date: Date => with_effective_date,
+    /// Date on which the final protection period ends.
+    maturity_date: Date => with_maturity_date,
   }
 
   /// Equally weighted index of names sharing one recovery rate.

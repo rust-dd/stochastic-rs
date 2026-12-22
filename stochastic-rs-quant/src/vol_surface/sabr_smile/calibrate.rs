@@ -10,6 +10,7 @@ use plotly::common::Title;
 use plotly::layout::Axis;
 #[cfg(feature = "viz")]
 use plotly::layout::Layout;
+use stochastic_rs_core::simd_rng::SeedExt;
 #[cfg(feature = "viz")]
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_stats::optim::SolverStop;
@@ -25,6 +26,7 @@ use super::types::SmileFit;
 use super::types::SmileStrikes;
 use crate::CalibrationLossScore;
 use crate::LossMetric;
+use crate::OptionType;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::pricing::sabr::SabrParams;
@@ -34,7 +36,7 @@ use crate::pricing::sabr::fx_delta_from_forward;
 use crate::pricing::sabr::hagan_implied_vol;
 use crate::traits::Calibrator;
 
-impl Calibrator for SabrSmileCalibrator {
+impl<S: SeedExt> Calibrator for SabrSmileCalibrator<S> {
   type Params = SabrParams;
   type Output = Calibrated<SabrParams, SmileFit>;
   type Error = QuantError;
@@ -104,7 +106,7 @@ impl Calibrator for SabrSmileCalibrator {
       bounds_hi: hi.to_vec(),
     };
 
-    let (x_best, f_best) = basin_hopping_opt(x0, niter, 0.0005, &problem);
+    let (x_best, f_best) = basin_hopping_opt(x0, niter, 0.0005, &problem, self.hopping_rng());
 
     let rho = x_best[5];
     let nu = x_best[4];
@@ -161,9 +163,11 @@ impl SabrSmileCalibrator {
       .map(|(_, quotes)| SabrSmileCalibrator::new(s, r_d, r_f, beta, *quotes).calibrate(None))
       .collect()
   }
+}
 
+#[cfg(feature = "viz")]
+impl<S: SeedExt> SabrSmileCalibrator<S> {
   /// Writes the fitted smile across its strikes to `path` as a standalone plotly HTML page.
-  #[cfg(feature = "viz")]
   pub fn plot(
     &self,
     path: impl AsRef<std::path::Path>,
@@ -198,10 +202,12 @@ impl SabrSmileCalibrator {
     );
     std::fs::write(path, plot.to_html())
   }
+}
 
+#[cfg(feature = "viz")]
+impl SabrSmileCalibrator {
   /// Writes every case's smile and its five strikes to `path` as one plotly HTML page; panics
   /// unless `results` holds one fit per case.
-  #[cfg(feature = "viz")]
   pub fn plot_many(
     path: impl AsRef<std::path::Path>,
     s: f64,
@@ -290,14 +296,14 @@ pub fn strike_for_delta(
   tau: f64,
   params: SabrParams,
   target_delta: f64,
-  phi: f64,
+  option_type: OptionType,
 ) -> f64 {
   let fwd = forward_fx(s, tau, r_d, r_f);
   let mut a = s * 0.1;
   let mut b = s * 10.0;
   let fa = |k: f64| -> f64 {
     let sig = hagan_implied_vol(k, fwd, tau, &params);
-    let d = fx_delta_from_forward(k, fwd, sig, tau, r_f, phi);
+    let d = fx_delta_from_forward(k, fwd, sig, tau, r_f, option_type);
     (d - target_delta).powi(2)
   };
 

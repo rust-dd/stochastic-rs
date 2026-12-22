@@ -40,5 +40,5 @@ fn black_karasinski_fits_a_small_swaption_grid() {
 
   // The result plugs straight into the lattice pipeline through `ToShortRateModel`.
   let model = fit.to_short_rate_model();
-  assert_eq!(model.sigma, fit.params.sigma);
+  assert_eq!(model.sigma(), fit.params.sigma);
 }

@@ -176,7 +176,7 @@ impl VarianceSwapPricer {
 
   /// P&L of a long variance-swap position, $N \times (\hat\sigma^2 - K_{\text{var}})$.
   pub fn pnl(realized_var: f64, terms: &VarianceSwapTerms) -> f64 {
-    terms.notional * (realized_var - terms.strike_variance)
+    terms.notional() * (realized_var - terms.strike_variance())
   }
 }
 

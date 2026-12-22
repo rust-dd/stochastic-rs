@@ -53,7 +53,7 @@ fn cases() -> impl Iterator<Item = Case> {
 fn short_persistent_series_answer_their_exact_path_p_value_or_refuse() {
   let mut failures = Vec::new();
   for case in cases() {
-    let got = leybourne_mccabe_test(case.y.view(), case.cfg);
+    let got = leybourne_mccabe_test(case.y.view(), case.cfg.clone());
     let held = match (case.answer, &got) {
       (Some((statistic, p_value)), Ok(r)) => {
         (r.statistic - statistic).abs() <= 1e-9 * statistic

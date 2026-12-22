@@ -28,36 +28,38 @@ pub(super) const OBSERVABLES: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct HestonModel {
-  /// Initial underlying price.
-  pub s: f64,
-  /// Model parameters associated with this evaluation.
-  pub params: HestonParams,
-  /// Continuously compounded risk-free rate.
-  pub risk_free_rate: f64,
-  /// Continuous dividend yield.
-  pub dividend_yield: f64,
-  /// Time to maturity in years.
-  pub tau: f64,
+  pub(crate) s: f64,
+  pub(crate) params: HestonParams,
+  pub(crate) r: f64,
+  pub(crate) q: f64,
+  pub(crate) tau: f64,
 }
 
 impl HestonModel {
   /// Panics unless the [`HestonModel`] conditions for the Malliavin estimator hold.
-  pub fn new(
-    s: f64,
-    params: HestonParams,
-    risk_free_rate: f64,
-    dividend_yield: f64,
-    tau: f64,
-  ) -> Self {
+  pub fn new(s: f64, params: HestonParams, r: f64, q: f64, tau: f64) -> Self {
     let model = Self {
       s,
       params,
-      risk_free_rate,
-      dividend_yield,
+      r,
+      q,
       tau,
     };
     assert_model(model);
     model
+  }
+
+  checked_inputs! {
+    /// Initial underlying price.
+    s: f64 => with_s,
+    /// Model parameters associated with this evaluation.
+    params: HestonParams => with_params,
+    /// Continuously compounded risk-free rate.
+    r: f64 => with_r,
+    /// Continuous dividend yield.
+    q: f64 => with_q,
+    /// Time to maturity in years.
+    tau: f64 => with_tau,
   }
 }
 
@@ -66,9 +68,9 @@ impl HestonModel {
 #[non_exhaustive]
 pub struct HestonMalliavinConfig<S: SeedExt = Unseeded> {
   /// Total raw path count, which must be even for antithetic pairing.
-  pub paths: usize,
+  pub n_paths: usize,
   /// Number of full-truncation log-Euler time steps.
-  pub steps: usize,
+  pub n_steps: usize,
   /// Each estimate draws from a clone, so a `Deterministic` seed replays.
   pub seed: S,
   /// Symmetric bump of initial variance used by the CRN variance vega.
@@ -87,8 +89,8 @@ pub struct HestonMalliavinConfig<S: SeedExt = Unseeded> {
 impl Default for HestonMalliavinConfig {
   fn default() -> Self {
     Self {
-      paths: 100_000,
-      steps: 64,
+      n_paths: 100_000,
+      n_steps: 64,
       seed: Unseeded,
       initial_variance_bump: 1e-4,
       minimum_relative_initial_variance_bump: DEFAULT_MINIMUM_RELATIVE_BUMP,
@@ -102,17 +104,17 @@ impl Default for HestonMalliavinConfig {
 impl<S: SeedExt> HestonMalliavinConfig<S> {
   /// Set the path count. Panics unless it is even and at least four.
   #[must_use]
-  pub fn with_paths(mut self, paths: usize) -> Self {
-    Self::check_paths(paths);
-    self.paths = paths;
+  pub fn with_n_paths(mut self, n_paths: usize) -> Self {
+    Self::check_paths(n_paths);
+    self.n_paths = n_paths;
     self
   }
 
   /// Set the number of log-Euler steps. Panics on zero.
   #[must_use]
-  pub fn with_steps(mut self, steps: usize) -> Self {
-    Self::check_steps(steps);
-    self.steps = steps;
+  pub fn with_n_steps(mut self, n_steps: usize) -> Self {
+    Self::check_steps(n_steps);
+    self.n_steps = n_steps;
     self
   }
 
@@ -163,8 +165,8 @@ impl<S: SeedExt> HestonMalliavinConfig<S> {
   }
 
   fn check(&self, model: HestonModel) {
-    Self::check_paths(self.paths);
-    Self::check_steps(self.steps);
+    Self::check_paths(self.n_paths);
+    Self::check_steps(self.n_steps);
     check_positive("initial_variance_bump", self.initial_variance_bump);
     check_relative_bump(self.minimum_relative_initial_variance_bump);
     let effective = effective_initial_variance_bump(
@@ -196,17 +198,17 @@ impl<S: SeedExt> HestonMalliavinConfig<S> {
     );
   }
 
-  fn check_paths(paths: usize) {
+  fn check_paths(n_paths: usize) {
     assert!(
-      paths >= 4 && paths.is_multiple_of(2),
-      "paths must satisfy `paths >= 4 && paths.is_multiple_of(2)`, got paths = {paths:?}"
+      n_paths >= 4 && n_paths.is_multiple_of(2),
+      "n_paths must satisfy `n_paths >= 4 && n_paths.is_multiple_of(2)`, got n_paths = {n_paths:?}"
     );
   }
 
-  fn check_steps(steps: usize) {
+  fn check_steps(n_steps: usize) {
     assert!(
-      steps >= 1,
-      "steps must satisfy `steps >= 1`, got steps = {steps:?}"
+      n_steps >= 1,
+      "n_steps must satisfy `n_steps >= 1`, got n_steps = {n_steps:?}"
     );
   }
 
@@ -222,8 +224,8 @@ impl<S: SeedExt> HestonMalliavinConfig<S> {
   /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinConfig<S2> {
     HestonMalliavinConfig {
-      paths: self.paths,
-      steps: self.steps,
+      n_paths: self.n_paths,
+      n_steps: self.n_steps,
       seed,
       initial_variance_bump: self.initial_variance_bump,
       minimum_relative_initial_variance_bump: self.minimum_relative_initial_variance_bump,
@@ -254,7 +256,7 @@ pub struct HestonMalliavinEstimate {
   /// Covariance of the four reported Monte Carlo means.
   pub estimator_covariance: [[f64; OBSERVABLES]; OBSERVABLES],
   /// Number of raw simulated paths.
-  pub paths: usize,
+  pub n_paths: usize,
   /// Number of independent antithetic pairs used for standard errors.
   pub independent_samples: usize,
 }
@@ -372,18 +374,18 @@ impl<S: SeedExt> HestonMalliavinEstimator<S> {
     ),
     QuantError,
   > {
-    let pairs = self.config.paths / 2;
+    let pairs = self.config.n_paths / 2;
     let mut normal = SimdNormal::<f64>::new(0.0, 1.0).seeded(&self.config.seed.clone());
     let mut statistics = OnlineCovariance::<OBSERVABLES>::default();
     let mut comparison_statistics = OnlineScalar::default();
     let mut bump_difference_statistics = OnlineScalar::default();
     let mut contributions = if retain_contributions {
-      Vec::with_capacity(self.config.paths)
+      Vec::with_capacity(self.config.n_paths)
     } else {
       Vec::new()
     };
-    let mut variance_normals = vec![0.0; self.config.steps];
-    let mut orthogonal_normals = vec![0.0; self.config.steps];
+    let mut variance_normals = vec![0.0; self.config.n_steps];
+    let mut orthogonal_normals = vec![0.0; self.config.n_steps];
 
     for pair in 0..pairs {
       for draw in &mut variance_normals {
@@ -443,7 +445,7 @@ impl<S: SeedExt> HestonMalliavinEstimator<S> {
         initial_variance_vega_diagnostics,
         sample_covariance: summary.sample_covariance,
         estimator_covariance: summary.estimator_covariance,
-        paths: self.config.paths,
+        n_paths: self.config.n_paths,
         independent_samples: summary.independent_samples,
       },
       contributions,
@@ -510,7 +512,7 @@ impl<S: SeedExt> HestonMalliavinEstimator<S> {
       self.config.minimum_integrated_variance,
       self.config.minimum_conditional_variance,
     )?;
-    let discount = (-self.model.risk_free_rate * self.model.tau).exp();
+    let discount = (-self.model.r * self.model.tau).exp();
     let base_payoff = finite_payoff(payoff, base.terminal_spot)?;
     let up_payoff = finite_payoff(payoff, up.terminal_spot)?;
     let down_payoff = finite_payoff(payoff, down.terminal_spot)?;

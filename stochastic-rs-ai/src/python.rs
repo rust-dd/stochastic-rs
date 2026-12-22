@@ -9,6 +9,7 @@ use numpy::PyReadonlyArrayDyn;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use crate::calibration::SurrogateCalibrationResult;
 use crate::calibration::SurrogateCalibrator;
@@ -63,9 +64,10 @@ macro_rules! py_surrogate {
       fn new(hidden_dim: Option<usize>, seed: u64) -> PyResult<Self> {
         stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
           let device = crate::device::best_available().map_err(err)?;
+          let seed = Deterministic::new(seed);
           let inner = match hidden_dim {
-            Some(h) => <$inner>::with_hidden(&device, h, seed),
-            None => <$inner>::new(&device, seed),
+            Some(h) => <$inner>::with_hidden(&device, h, &seed),
+            None => <$inner>::new(&device, &seed),
           }
           .map_err(err)?;
           Ok(Self { inner })
@@ -93,7 +95,7 @@ macro_rules! py_surrogate {
           .with_batch_size(batch_size)
           .with_epochs(epochs)
           .with_learning_rate(learning_rate)
-          .with_random_seed(seed)
+          .with_random_seed(Deterministic::new(seed))
           .with_shuffle(true);
         let report = self.inner.train(&p, &s, &cfg).map_err(err)?;
         report_dict(py, &report)

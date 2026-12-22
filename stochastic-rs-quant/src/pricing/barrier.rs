@@ -50,8 +50,7 @@ pub enum BarrierType {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct BarrierPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl BarrierPricer {
@@ -59,6 +58,11 @@ impl BarrierPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// On or past the barrier its rebate (any strike) or knocked-in vanilla, at `tau = 0` its payoff;
@@ -260,8 +264,7 @@ fn deterministic(option: &BarrierOption, s: f64, r: f64, q: f64, tau: f64) -> f6
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct DoubleBarrierPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl DoubleBarrierPricer {
@@ -270,6 +273,11 @@ impl DoubleBarrierPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Price at `(s, r, q, tau)`: 0 on or outside the corridor, the payoff at `tau = 0`, and NaN for

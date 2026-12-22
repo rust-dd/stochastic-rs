@@ -27,26 +27,17 @@ use crate::traits::VanillaEuropeanCall;
 #[non_exhaustive]
 pub struct HestonStochCorrPricer {
   // Variance process  dv = κ_v(θ_v − v)dt + σ_v√v dW^v
-  /// Initial variance.
-  pub v0: f64,
-  /// Mean-reversion speed of variance.
-  pub kappa_v: f64,
-  /// Long-run variance.
-  pub theta_v: f64,
-  /// Vol-of-vol.
-  pub sigma_v: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa_v: f64,
+  pub(crate) theta_v: f64,
+  pub(crate) sigma_v: f64,
 
   // Correlation process  dρ = κ_ρ(μ_ρ − ρ)dt + σ_ρ dW^ρ
-  /// Initial correlation.
-  pub rho0: f64,
-  /// Mean-reversion speed of correlation.
-  pub kappa_r: f64,
-  /// Long-run correlation level.
-  pub mu_r: f64,
-  /// Volatility of correlation.
-  pub sigma_r: f64,
-  /// Correlation between dW^v and dW^ρ.
-  pub rho2: f64,
+  pub(crate) rho0: f64,
+  pub(crate) kappa_r: f64,
+  pub(crate) mu_r: f64,
+  pub(crate) sigma_r: f64,
+  pub(crate) rho2: f64,
 }
 
 impl HestonStochCorrPricer {
@@ -116,6 +107,27 @@ impl HestonStochCorrPricer {
       sigma_r,
       rho2,
     }
+  }
+
+  checked_inputs! {
+    /// Initial variance.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed of variance.
+    kappa_v: f64 => with_kappa_v,
+    /// Long-run variance.
+    theta_v: f64 => with_theta_v,
+    /// Vol-of-vol.
+    sigma_v: f64 => with_sigma_v,
+    /// Initial correlation.
+    rho0: f64 => with_rho0,
+    /// Mean-reversion speed of correlation.
+    kappa_r: f64 => with_kappa_r,
+    /// Long-run correlation level.
+    mu_r: f64 => with_mu_r,
+    /// Volatility of correlation.
+    sigma_r: f64 => with_sigma_r,
+    /// Correlation between dW^v and dW^ρ.
+    rho2: f64 => with_rho2,
   }
 
   /// Call and put from one Carr-Madan inversion, each floored at zero; the payoffs at `tau = 0`;

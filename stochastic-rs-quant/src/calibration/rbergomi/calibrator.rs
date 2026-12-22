@@ -134,7 +134,7 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
         self.r,
         self.q,
         slice.tau,
-        self.config.paths,
+        self.config.n_paths,
         self.config.steps_per_year,
         self.config.msoe_terms,
         &seed,

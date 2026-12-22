@@ -21,10 +21,8 @@ use crate::pricing::digital::vanilla_payoff;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct CosEngine {
-  /// Cosine terms; `None`, the default, adds terms from 256 until `|chf| < 1e-9`, up to 2,048.
-  pub n: Option<usize>,
-  /// Truncation half-width parameter (Fang-Oosterlee's `L`).
-  pub l: f64,
+  pub(crate) n: Option<usize>,
+  pub(crate) l: f64,
 }
 
 /// The terms the default sums before the decay rule adds any; a slowly decaying chf needs more.
@@ -47,6 +45,17 @@ impl CosEngine {
       n: Some(n),
       ..Self::adaptive(l)
     }
+  }
+
+  checked_inputs! {
+    |p| match p.n {
+      Some(n) => Self::new(n, p.l),
+      None => Self::adaptive(p.l),
+    };
+    /// Cosine terms; `None`, the default, adds terms from 256 until `|chf| < 1e-9`, up to 2,048.
+    n: Option<usize> => with_n,
+    /// Truncation half-width parameter (Fang-Oosterlee's `L`).
+    l: f64 => with_l,
   }
 
   /// The default's term rule over `l` cumulant standard deviations; panics unless `l` is finite

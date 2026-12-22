@@ -22,18 +22,12 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct Svensson<T: RealExt> {
-  /// Long-term level.
-  pub beta0: T,
-  /// Short-term slope.
-  pub beta1: T,
-  /// First curvature.
-  pub beta2: T,
-  /// Second curvature.
-  pub beta3: T,
-  /// First decay parameter.
-  pub lambda1: T,
-  /// Second decay parameter.
-  pub lambda2: T,
+  pub(crate) beta0: T,
+  pub(crate) beta1: T,
+  pub(crate) beta2: T,
+  pub(crate) beta3: T,
+  pub(crate) lambda1: T,
+  pub(crate) lambda2: T,
 }
 
 impl<T: RealExt> Svensson<T> {
@@ -71,6 +65,21 @@ impl<T: RealExt> Svensson<T> {
       lambda1,
       lambda2,
     }
+  }
+
+  checked_inputs! {
+    /// Long-term level.
+    beta0: T => with_beta0,
+    /// Short-term slope.
+    beta1: T => with_beta1,
+    /// First curvature.
+    beta2: T => with_beta2,
+    /// Second curvature.
+    beta3: T => with_beta3,
+    /// First decay parameter.
+    lambda1: T => with_lambda1,
+    /// Second decay parameter.
+    lambda2: T => with_lambda2,
   }
 
   fn slope_loading(&self, tau: T, lambda: T) -> T {

@@ -44,10 +44,7 @@ fn realized_variance_recovers_known_drift() {
 
 #[test]
 fn pnl_scales_with_notional() {
-  let terms = VarianceSwapTerms {
-    strike_variance: 0.04,
-    notional: 100_000.0,
-  };
+  let terms = VarianceSwapTerms::new(0.04, 100_000.0);
   assert!((VarianceSwapPricer::pnl(0.06, &terms) - 2_000.0).abs() < 1e-9);
 }
 

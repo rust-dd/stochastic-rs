@@ -340,7 +340,7 @@ pub fn estimators_b() -> Vec<Entry> {
     ),
     (
       "fit_diffusion_bayesian",
-      err(move |x| fit_diffusion_bayesian(x, DT, ou, [0.1; 3], 50, 10, 1)),
+      err(move |x| fit_diffusion_bayesian(x, DT, ou, [0.1; 3], 50, 10, &Deterministic::new(1))),
       SERIES,
     ),
     (
@@ -373,7 +373,7 @@ pub fn estimators_b() -> Vec<Entry> {
     ),
     (
       "fit_sv_particle_mle",
-      err(|x| fit_sv_particle_mle(x, 50, 7)),
+      err(|x| fit_sv_particle_mle(x, 50, &Deterministic::new(7))),
       SERIES,
     ),
     (

@@ -41,18 +41,15 @@ use crate::pricing::digital::vanilla_payoff;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct KirkSpreadPricer {
-  /// Volatility of asset 1
-  pub sigma1: f64,
-  /// Volatility of asset 2
-  pub sigma2: f64,
-  /// Correlation between asset 1 and asset 2
-  pub corr: f64,
+  sigma1: f64,
+  sigma2: f64,
+  rho: f64,
 }
 
 impl KirkSpreadPricer {
-  /// Panics unless `sigma1`, `sigma2` are finite and `≥ 0` and `corr ∈ [-1, 1]`: at `corr < -1`
+  /// Panics unless `sigma1`, `sigma2` are finite and `≥ 0` and `rho ∈ [-1, 1]`: at `rho < -1`
   /// the radicand stays positive and the price comes back finite and an order of magnitude wrong.
-  pub fn new(sigma1: f64, sigma2: f64, corr: f64) -> Self {
+  pub fn new(sigma1: f64, sigma2: f64, rho: f64) -> Self {
     assert!(
       sigma1.is_finite() && sigma1 >= 0.0,
       "sigma1 must satisfy `sigma1.is_finite() && sigma1 >= 0.0`, got sigma1 = {sigma1:?}"
@@ -62,14 +59,23 @@ impl KirkSpreadPricer {
       "sigma2 must satisfy `sigma2.is_finite() && sigma2 >= 0.0`, got sigma2 = {sigma2:?}"
     );
     assert!(
-      (-1.0..=1.0).contains(&corr),
-      "corr must satisfy `(-1.0..=1.0).contains(&corr)`, got corr = {corr:?}"
+      (-1.0..=1.0).contains(&rho),
+      "rho must satisfy `(-1.0..=1.0).contains(&rho)`, got rho = {rho:?}"
     );
     Self {
       sigma1,
       sigma2,
-      corr,
+      rho,
     }
+  }
+
+  checked_inputs! {
+    /// Volatility of asset 1
+    sigma1: f64 => with_sigma1,
+    /// Volatility of asset 2
+    sigma2: f64 => with_sigma2,
+    /// Correlation between asset 1 and asset 2
+    rho: f64 => with_rho,
   }
 
   /// Spread call and put of forwards `f1`, `f2` at strike `x`, Kirk's volatility weighting
@@ -92,7 +98,7 @@ impl KirkSpreadPricer {
 
     // Combined volatility (Kirk's approximation)
     let v = (self.sigma1.powi(2) + (self.sigma2 * f_temp).powi(2)
-      - 2.0 * self.corr * self.sigma1 * self.sigma2 * f_temp)
+      - 2.0 * self.rho * self.sigma1 * self.sigma2 * f_temp)
       .sqrt();
 
     // Black-76 style pricing (b = 0 for futures)
@@ -180,13 +186,13 @@ mod tests {
   /// `ρ = −5` keeps Kirk's radicand positive and priced `14.0959` against `1.2691`; `ρ = +5` gave
   /// NaN, so only one side of the range showed.
   #[test]
-  #[should_panic(expected = "corr must satisfy `(-1.0..=1.0).contains(&corr)`, got corr = -5.0")]
+  #[should_panic(expected = "rho must satisfy `(-1.0..=1.0).contains(&rho)`, got rho = -5.0")]
   fn new_rejects_correlation_below_minus_one() {
     let _ = KirkSpreadPricer::new(0.35, 0.35, -5.0);
   }
 
   #[test]
-  #[should_panic(expected = "corr must satisfy `(-1.0..=1.0).contains(&corr)`, got corr = 5.0")]
+  #[should_panic(expected = "rho must satisfy `(-1.0..=1.0).contains(&rho)`, got rho = 5.0")]
   fn new_rejects_correlation_above_one() {
     let _ = KirkSpreadPricer::new(0.35, 0.35, 5.0);
   }
@@ -226,7 +232,7 @@ mod tests {
   /// correlation either way, and a zero volatility leg.
   #[test]
   fn new_accepts_the_admissible_edges() {
-    assert_eq!(KirkSpreadPricer::new(0.35, 0.0, -1.0).corr, -1.0);
-    assert_eq!(KirkSpreadPricer::new(0.0, 0.35, 1.0).corr, 1.0);
+    assert_eq!(KirkSpreadPricer::new(0.35, 0.0, -1.0).rho, -1.0);
+    assert_eq!(KirkSpreadPricer::new(0.0, 0.35, 1.0).rho, 1.0);
   }
 }

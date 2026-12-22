@@ -23,8 +23,7 @@ use crate::pricing::exotic::assert_sigma;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct LookbackPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl LookbackPricer {
@@ -33,6 +32,11 @@ impl LookbackPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Price of `option` at `(s, r, q, tau)`: the payoff on its running extremes at `tau = 0`, NaN

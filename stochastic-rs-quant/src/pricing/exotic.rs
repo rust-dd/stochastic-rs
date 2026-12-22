@@ -255,10 +255,8 @@ impl CliquetOption {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct VarianceSwapTerms {
-  /// Fixed variance strike used to settle the swap.
-  pub strike_variance: f64,
-  /// Principal used to scale the cash flows.
-  pub notional: f64,
+  strike_variance: f64,
+  notional: f64,
 }
 
 impl VarianceSwapTerms {
@@ -270,6 +268,13 @@ impl VarianceSwapTerms {
       strike_variance,
       notional,
     }
+  }
+
+  checked_inputs! {
+    /// Fixed variance strike used to settle the swap.
+    strike_variance: f64 => with_strike_variance,
+    /// Principal used to scale the cash flows.
+    notional: f64 => with_notional,
   }
 }
 

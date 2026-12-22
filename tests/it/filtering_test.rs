@@ -5,6 +5,7 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use rand::distr::Distribution;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::SimdRng;
 use stochastic_rs::stats::filtering::ParticleFilter;
 use stochastic_rs::stats::filtering::UkfState;
@@ -23,7 +24,7 @@ fn particle_filter_with_systematic_resampling_runs_to_completion() {
     let z = (y[0] - x[0]) / 0.5;
     -0.5 * z * z
   };
-  let mut pf = ParticleFilter::new(200, init_fn, transition, log_obs, 5);
+  let mut pf = ParticleFilter::new(200, init_fn, transition, log_obs, &Deterministic::new(5));
   for t in 0..50 {
     let y = Array1::from(vec![t as f64 * 0.1]);
     pf.step(y.view());
@@ -41,8 +42,15 @@ fn metropolis_chain_concentrates_around_mode_of_skewed_target() {
     -0.5 * ((x[0] - m) / 0.5).powi(2)
   };
   let scale = Array1::from(vec![0.7_f64]);
-  let res =
-    random_walk_metropolis(init.view(), log_target, scale.view(), 10_000, 1_000, 23).unwrap();
+  let res = random_walk_metropolis(
+    init.view(),
+    log_target,
+    scale.view(),
+    10_000,
+    1_000,
+    &Deterministic::new(23),
+  )
+  .unwrap();
   let mean = res.samples.column(0).iter().sum::<f64>() / 10_000.0;
   assert!((mean - 2.5).abs() < 0.1);
 }

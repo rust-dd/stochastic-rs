@@ -232,8 +232,8 @@ fn pricer(
     }),
     model.s,
     strike,
-    model.risk_free_rate,
-    model.dividend_yield,
+    model.r,
+    model.q,
     model.tau,
   )
 }

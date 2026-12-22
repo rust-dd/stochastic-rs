@@ -28,12 +28,9 @@ fn first_violation(checks: &[(&str, f64, &str, bool)]) -> Option<String> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct VarianceGammaFourier {
-  /// Volatility in units per square root of time.
-  pub sigma: f64,
-  /// Brownian drift per unit of gamma time.
-  pub theta: f64,
-  /// Variance rate of the gamma clock.
-  pub nu: f64,
+  pub(crate) sigma: f64,
+  pub(crate) theta: f64,
+  pub(crate) nu: f64,
 }
 
 impl VarianceGammaFourier {
@@ -49,6 +46,15 @@ impl VarianceGammaFourier {
       "margin must satisfy `1.0 - theta * nu - 0.5 * sigma.powi(2) * nu > 0.0`, got margin = {margin:?}"
     );
     Self { sigma, theta, nu }
+  }
+
+  checked_inputs! {
+    /// Volatility in units per square root of time.
+    sigma: f64 => with_sigma,
+    /// Brownian drift per unit of gamma time.
+    theta: f64 => with_theta,
+    /// Variance rate of the gamma clock.
+    nu: f64 => with_nu,
   }
 
   /// Martingale drift `ω = ln(1 − θν − σ²ν/2)/ν`, which sets `E[e^{X_t}] = 1`.
@@ -86,14 +92,10 @@ impl FourierModelExt for VarianceGammaFourier {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct MertonJdFourier {
-  /// Volatility in units per square root of time.
-  pub sigma: f64,
-  /// Intensity of jumps per unit time.
-  pub lambda: f64,
-  /// Mean of a log jump conditional on an arrival.
-  pub mu_j: f64,
-  /// Standard deviation of a log jump conditional on an arrival.
-  pub sigma_j: f64,
+  pub(crate) sigma: f64,
+  pub(crate) lambda: f64,
+  pub(crate) mu_j: f64,
+  pub(crate) sigma_j: f64,
 }
 
 impl MertonJdFourier {
@@ -110,6 +112,17 @@ impl MertonJdFourier {
       panic!("{reason}");
     }
     model
+  }
+
+  checked_inputs! {
+    /// Volatility in units per square root of time.
+    sigma: f64 => with_sigma,
+    /// Intensity of jumps per unit time.
+    lambda: f64 => with_lambda,
+    /// Mean of a log jump conditional on an arrival.
+    mu_j: f64 => with_mu_j,
+    /// Standard deviation of a log jump conditional on an arrival.
+    sigma_j: f64 => with_sigma_j,
   }
 
   pub(super) fn jump_violation(&self) -> Option<String> {
@@ -196,16 +209,11 @@ impl FourierModelExt for MertonJdFourier {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct KouFourier {
-  /// Volatility in units per square root of time.
-  pub sigma: f64,
-  /// Intensity of jumps per unit time.
-  pub lambda: f64,
-  /// Conditional probability of an upward jump.
-  pub p_up: f64,
-  /// Exponential decay rate for upward jumps.
-  pub eta1: f64,
-  /// Exponential decay rate for downward jumps.
-  pub eta2: f64,
+  pub(crate) sigma: f64,
+  pub(crate) lambda: f64,
+  pub(crate) p_up: f64,
+  pub(crate) eta1: f64,
+  pub(crate) eta2: f64,
 }
 
 impl KouFourier {
@@ -224,6 +232,19 @@ impl KouFourier {
       panic!("{reason}");
     }
     model
+  }
+
+  checked_inputs! {
+    /// Volatility in units per square root of time.
+    sigma: f64 => with_sigma,
+    /// Intensity of jumps per unit time.
+    lambda: f64 => with_lambda,
+    /// Conditional probability of an upward jump.
+    p_up: f64 => with_p_up,
+    /// Exponential decay rate for upward jumps.
+    eta1: f64 => with_eta1,
+    /// Exponential decay rate for downward jumps.
+    eta2: f64 => with_eta2,
   }
 
   pub(super) fn jump_violation(&self, require_up_moment: bool) -> Option<String> {
@@ -326,12 +347,9 @@ impl FourierModelExt for KouFourier {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct NigFourier {
-  /// Tail heaviness ($\alpha > 0$).
-  pub alpha: f64,
-  /// Skewness ($-\alpha < \beta < \alpha$).
-  pub beta: f64,
-  /// Scale ($\delta > 0$).
-  pub delta: f64,
+  pub(crate) alpha: f64,
+  pub(crate) beta: f64,
+  pub(crate) delta: f64,
 }
 
 impl NigFourier {
@@ -346,6 +364,15 @@ impl NigFourier {
     );
     check_positive("delta", delta);
     Self { alpha, beta, delta }
+  }
+
+  checked_inputs! {
+    /// Tail heaviness ($\alpha > 0$).
+    alpha: f64 => with_alpha,
+    /// Skewness ($-\alpha < \beta < \alpha$).
+    beta: f64 => with_beta,
+    /// Scale ($\delta > 0$).
+    delta: f64 => with_delta,
   }
 
   /// Martingale drift `ω = −δ(√(α² − β²) − √(α² − (β + 1)²))`, which sets `E[e^{X_t}] = 1`.

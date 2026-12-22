@@ -50,7 +50,7 @@ fn start() -> RBergomiParams {
 
 fn config() -> RBergomiCalibrationConfig {
   RBergomiCalibrationConfig {
-    paths: 512,
+    n_paths: 512,
     steps_per_year: 96,
     msoe_terms: 12,
     learning_rate: 0.08,
@@ -141,7 +141,7 @@ fn the_start_and_the_slices_are_data() {
 /// One short slice on few paths: a stop needs a step or two, not a converged fit.
 fn quick(config: RBergomiCalibrationConfig) -> RBergomiCalibrator {
   let config = RBergomiCalibrationConfig {
-    paths: 256,
+    n_paths: 256,
     steps_per_year: 48,
     ..config
   };
@@ -211,10 +211,12 @@ fn a_knob_adam_cannot_read_is_unsupported() {
 }
 
 #[test]
-#[should_panic(expected = "config.paths must satisfy `config.paths > 0`, got config.paths = 0")]
+#[should_panic(
+  expected = "config.n_paths must satisfy `config.n_paths > 0`, got config.n_paths = 0"
+)]
 fn a_zero_path_count_panics() {
   let config = RBergomiCalibrationConfig {
-    paths: 0,
+    n_paths: 0,
     ..config()
   };
   let _ = RBergomiCalibrator::new(100.0, 0.01, 0.0, start(), Vec::new(), config);
@@ -284,7 +286,7 @@ fn the_calibrator_holds_its_slices_in_maturity_order() {
 #[test]
 fn non_finite_trials_have_no_terminal_law_or_wasserstein_loss() {
   let mut cfg = config();
-  cfg.paths = 4;
+  cfg.n_paths = 4;
   cfg.steps_per_year = 4;
   cfg.msoe_terms = 2;
   let market = [0.25, 0.5].map(|tau| RBergomiMarketSlice {

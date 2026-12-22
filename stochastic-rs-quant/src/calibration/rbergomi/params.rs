@@ -365,7 +365,7 @@ impl RBergomiMarketSlice {
 #[non_exhaustive]
 pub struct RBergomiCalibrationConfig {
   /// Monte Carlo path count per maturity in each objective evaluation.
-  pub paths: usize,
+  pub n_paths: usize,
   /// Time discretization granularity, total steps = ceil(T * steps_per_year).
   pub steps_per_year: usize,
   /// Number of exponentials in mSOE kernel approximation.
@@ -389,7 +389,7 @@ pub struct RBergomiCalibrationConfig {
 impl Default for RBergomiCalibrationConfig {
   fn default() -> Self {
     Self {
-      paths: 1_024,
+      n_paths: 1_024,
       steps_per_year: 128,
       msoe_terms: 12,
       learning_rate: 0.05,
@@ -406,9 +406,9 @@ impl Default for RBergomiCalibrationConfig {
 impl RBergomiCalibrationConfig {
   /// Set the number of paths per maturity. Panics on zero.
   #[must_use]
-  pub fn with_paths(mut self, paths: usize) -> Self {
-    Self::check_count("config.paths", paths);
-    self.paths = paths;
+  pub fn with_n_paths(mut self, n_paths: usize) -> Self {
+    Self::check_count("config.n_paths", n_paths);
+    self.n_paths = n_paths;
     self
   }
 
@@ -493,7 +493,7 @@ impl RBergomiCalibrationConfig {
   }
 
   pub(super) fn check(&self) {
-    Self::check_count("config.paths", self.paths);
+    Self::check_count("config.n_paths", self.n_paths);
     Self::check_count("config.steps_per_year", self.steps_per_year);
     Self::check_count("config.msoe_terms", self.msoe_terms);
     check_positive("config.learning_rate", self.learning_rate);

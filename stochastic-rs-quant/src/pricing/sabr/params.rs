@@ -4,14 +4,10 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct SabrParams {
-  /// Initial volatility level.
-  pub alpha: f64,
-  /// CEV exponent; `0` normal, `1` lognormal.
-  pub beta: f64,
-  /// Correlation between the driving innovations.
-  pub rho: f64,
-  /// Volatility of the lognormal volatility process.
-  pub nu: f64,
+  pub(crate) alpha: f64,
+  pub(crate) beta: f64,
+  pub(crate) rho: f64,
+  pub(crate) nu: f64,
 }
 
 impl SabrParams {
@@ -27,6 +23,17 @@ impl SabrParams {
       panic!("{reason}");
     }
     params
+  }
+
+  checked_inputs! {
+    /// Initial volatility level.
+    alpha: f64 => with_alpha,
+    /// CEV exponent; `0` normal, `1` lognormal.
+    beta: f64 => with_beta,
+    /// Correlation between the driving innovations.
+    rho: f64 => with_rho,
+    /// Volatility of the lognormal volatility process.
+    nu: f64 => with_nu,
   }
 
   /// The first of `new`'s checks these values fail, in its panic's words.

@@ -17,8 +17,8 @@ fn high_vol_of_vol_non_feller_model() -> HestonModel {
       sigma: 2.646_148,
       rho: 0.390_534,
     },
-    risk_free_rate: 0.05,
-    dividend_yield: 0.0,
+    r: 0.05,
+    q: 0.0,
     tau: 36.0 / 365.0,
   }
 }
@@ -118,8 +118,8 @@ fn short_dated_low_variance_vertical_agrees_with_its_own_bumps() {
       sigma: 1.258_813_626_480_49,
       rho: -0.479_725_587_697_811,
     },
-    risk_free_rate: 0.036_667_089_448_444_35,
-    dividend_yield: 0.006_297_374_154_871_42,
+    r: 0.036_667_089_448_444_35,
+    q: 0.006_297_374_154_871_42,
     tau: 0.076_712_328_767_123_3,
   };
   let payoff = VanillaPortfolio::vertical(OptionType::Put, 686.0, 649.0);

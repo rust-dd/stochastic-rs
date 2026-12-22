@@ -107,7 +107,7 @@ fn main() {
     0.0,
     TrsDirection::ReceiveEquity,
   );
-  let trs_v = trs.value_flat(rate_q.value());
+  let trs_v = trs.valuation_flat(rate_q.value());
   println!("Portfolio leg 3 — total return swap (1y, quarterly resets):");
   println!("  equity-leg PV  = {:>14.2}", trs_v.equity_leg_pv);
   println!("  funding-leg PV = {:>14.2}", trs_v.funding_leg_pv);

@@ -26,10 +26,8 @@ use crate::traits::RealExt;
 pub struct OisRateHelper<T: RealExt> {
   /// Quote handle producing the par OIS rate.
   pub rate_quote: Handle<dyn Quote<T>>,
-  /// Settlement (effective) date of the swap.
-  pub settlement_date: Date,
-  /// Maturity date of the swap.
-  pub maturity_date: Date,
+  pub(crate) settlement_date: Date,
+  pub(crate) maturity_date: Date,
   /// Overnight index: supplies the accrual day count and the payment
   /// calendar.
   pub index: NamedOvernightIndex<T>,
@@ -60,6 +58,18 @@ impl<T: RealExt> OisRateHelper<T> {
       fixed_frequency: Frequency::Annual,
       convention: BusinessDayConvention::ModifiedFollowing,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      fixed_frequency: p.fixed_frequency,
+      convention: p.convention,
+      ..Self::new(p.rate_quote, p.settlement_date, p.maturity_date, p.index)
+    };
+    /// Settlement (effective) date of the swap.
+    settlement_date: Date => with_settlement_date,
+    /// Maturity date of the swap.
+    maturity_date: Date => with_maturity_date,
   }
 
   /// Overrides the fixed-leg frequency used beyond one year.

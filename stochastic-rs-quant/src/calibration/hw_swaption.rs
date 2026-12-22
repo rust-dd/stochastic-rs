@@ -226,10 +226,8 @@ pub struct HullWhiteSwaptionCalibrator<'a> {
   pub quotes: &'a [SwaptionQuote],
   /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  /// Notional used consistently for all quotes.
-  pub notional: f64,
-  /// Hull–White parameters used to start the optimizer.
-  pub start: HullWhiteParams,
+  pub(crate) notional: f64,
+  pub(crate) start: HullWhiteParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -256,6 +254,17 @@ impl<'a> HullWhiteSwaptionCalibrator<'a> {
       start,
       options: CalibrationOptions::default(),
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.start)
+    };
+    /// Notional used consistently for all quotes.
+    notional: f64 => with_notional,
+    /// Hull–White parameters used to start the optimizer.
+    start: HullWhiteParams => with_start,
   }
 
   /// Applies the supplied stopping criteria and calibration settings.

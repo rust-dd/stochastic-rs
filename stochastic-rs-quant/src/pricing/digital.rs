@@ -37,10 +37,8 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct CashOrNothingPricer {
-  /// Cash payout `Q`, a term of the contract.
-  pub cash: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  cash: f64,
+  sigma: f64,
 }
 
 impl CashOrNothingPricer {
@@ -53,6 +51,13 @@ impl CashOrNothingPricer {
       "cash must satisfy `!cash.is_infinite()`, got cash = {cash:?}"
     );
     Self { cash, sigma }
+  }
+
+  checked_inputs! {
+    /// Cash payout `Q`, a term of the contract.
+    cash: f64 => with_cash,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Every Greek this pricer exposes at one query point, in a [`Greeks`] aggregate; the six it
@@ -160,8 +165,7 @@ impl ModelPricer for CashOrNothingPricer {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct AssetOrNothingPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl AssetOrNothingPricer {
@@ -169,6 +173,11 @@ impl AssetOrNothingPricer {
   pub fn new(sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Every Greek this pricer exposes at one query point, in a [`Greeks`] aggregate; the eight it
@@ -256,10 +265,8 @@ impl ModelPricer for AssetOrNothingPricer {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct GapPricer {
-  /// Payoff strike `K₂`, a term of the contract; the query's `k` is the trigger `K₁` in `d₁`.
-  pub k2: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  k2: f64,
+  sigma: f64,
 }
 
 impl GapPricer {
@@ -272,6 +279,13 @@ impl GapPricer {
       "k2 must satisfy `!k2.is_infinite()`, got k2 = {k2:?}"
     );
     Self { k2, sigma }
+  }
+
+  checked_inputs! {
+    /// Payoff strike `K₂`, a term of the contract; the query's `k` is the trigger `K₁` in `d₁`.
+    k2: f64 => with_k2,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 }
 
@@ -324,11 +338,8 @@ impl ModelPricer for GapPricer {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct SuperSharePricer {
-  /// Upper trigger `X_H`, a term of the contract; the query's `k` is `X_L`, the band edge the
-  /// payoff is struck at and divided by.
-  pub x_high: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  x_high: f64,
+  sigma: f64,
 }
 
 impl SuperSharePricer {
@@ -341,6 +352,14 @@ impl SuperSharePricer {
       "x_high must satisfy `x_high.is_finite() && x_high > 0.0`, got x_high = {x_high:?}"
     );
     Self { x_high, sigma }
+  }
+
+  checked_inputs! {
+    /// Upper trigger `X_H`, a term of the contract; the query's `k` is `X_L`, the band edge the
+    /// payoff is struck at and divided by.
+    x_high: f64 => with_x_high,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 }
 

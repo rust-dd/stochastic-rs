@@ -10,7 +10,7 @@ fn constant_volatility_params() -> MultiHestonParams<f64> {
     v0: 0.25 * 0.25,
     kappa: 1.0,
     theta: 0.25 * 0.25,
-    xi: 0.0,
+    sigma: 0.0,
     rho: 0.0,
   };
   let second = AssetParams {
@@ -18,7 +18,7 @@ fn constant_volatility_params() -> MultiHestonParams<f64> {
     v0: 0.20 * 0.20,
     kappa: 1.0,
     theta: 0.20 * 0.20,
-    xi: 0.0,
+    sigma: 0.0,
     rho: 0.0,
   };
   let mut cross_corr = Array2::<f64>::eye(2);

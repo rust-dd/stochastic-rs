@@ -26,20 +26,13 @@ fn zero_drift(_t: f64) -> f64 {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct HullWhiteSwapExposure {
-  /// Hull–White mean-reversion speed `a`.
-  pub mean_reversion: f64,
-  /// Short-rate volatility `σ`.
-  pub sigma: f64,
-  /// Notional of the payer swap.
-  pub notional: f64,
-  /// Fixed rate `K`.
-  pub fixed_rate: f64,
-  /// Payment times of the fixed leg (increasing, the last one the maturity).
-  pub payment_times: Vec<f64>,
-  /// Fixed-leg accrual fraction per period.
-  pub accrual: f64,
-  /// Simulation steps per year of the short rate.
-  pub steps_per_year: usize,
+  pub(crate) mean_reversion: f64,
+  pub(crate) sigma: f64,
+  pub(crate) notional: f64,
+  pub(crate) fixed_rate: f64,
+  pub(crate) payment_times: Vec<f64>,
+  pub(crate) accrual: f64,
+  pub(crate) steps_per_year: usize,
 }
 
 impl HullWhiteSwapExposure {
@@ -99,6 +92,30 @@ impl HullWhiteSwapExposure {
       accrual,
       steps_per_year: 52,
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      steps_per_year: p.steps_per_year,
+      ..Self::new(p.mean_reversion, p.sigma, p.notional, p.fixed_rate, p.payment_times, p.accrual)
+    };
+    /// Hull–White mean-reversion speed `a`.
+    mean_reversion: f64 => with_mean_reversion,
+    /// Short-rate volatility `σ`.
+    sigma: f64 => with_sigma,
+    /// Notional of the payer swap.
+    notional: f64 => with_notional,
+    /// Fixed rate `K`.
+    fixed_rate: f64 => with_fixed_rate,
+    /// Payment times of the fixed leg (increasing, the last one the maturity).
+    payment_times: Vec<f64> => with_payment_times as [f64],
+    /// Fixed-leg accrual fraction per period.
+    accrual: f64 => with_accrual,
+  }
+
+  /// Simulation steps per year of the short rate.
+  pub fn steps_per_year(&self) -> usize {
+    self.steps_per_year
   }
 
   /// Simulation resolution of the short rate; panics unless `steps_per_year >= 1`.

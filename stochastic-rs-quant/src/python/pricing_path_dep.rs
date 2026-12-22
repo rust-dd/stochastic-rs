@@ -220,7 +220,7 @@ impl PyMcBarrierPricer {
   }
 }
 
-/// The Rust model holds `(sigma1, sigma2, corr)`, so the wrapper carries the `(f1, f2, x, r, tau)`
+/// The Rust model holds `(sigma1, sigma2, rho)`, so the wrapper carries the `(f1, f2, x, r, tau)`
 /// query its no-argument `price()` reads.
 #[pyclass(name = "KirkSpreadPricer", unsendable)]
 pub struct PyKirkSpreadPricer {

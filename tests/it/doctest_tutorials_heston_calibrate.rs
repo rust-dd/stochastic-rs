@@ -32,6 +32,6 @@ fn heston_calibrator_recovers_generating_parameters() {
   let result = calibrator.calibrate(None).unwrap();
   let p = result.params();
   assert!(result.converged() && result.rmse() < 1e-3);
-  assert!((p.v0 - 0.05).abs() < 1e-3 && (p.rho + 0.6).abs() < 1e-2);
-  assert!((p.kappa - 1.8).abs() < 0.05 && (p.sigma - 0.5).abs() < 1e-2);
+  assert!((p.v0() - 0.05).abs() < 1e-3 && (p.rho() + 0.6).abs() < 1e-2);
+  assert!((p.kappa() - 1.8).abs() < 0.05 && (p.sigma() - 0.5).abs() < 1e-2);
 }

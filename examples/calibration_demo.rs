@@ -115,11 +115,19 @@ fn heston_demo() {
   let p = res.params();
   println!(
     "  true:        v0={:.4} κ={:.3} θ={:.4} σ={:.3} ρ={:+.3}",
-    true_params.v0, true_params.kappa, true_params.theta, true_params.sigma, true_params.rho
+    true_params.v0(),
+    true_params.kappa(),
+    true_params.theta(),
+    true_params.sigma(),
+    true_params.rho()
   );
   println!(
     "  calibrated:  v0={:.4} κ={:.3} θ={:.4} σ={:.3} ρ={:+.3}",
-    p.v0, p.kappa, p.theta, p.sigma, p.rho
+    p.v0(),
+    p.kappa(),
+    p.theta(),
+    p.sigma(),
+    p.rho()
   );
   println!(
     "  RMSE = {:.4e}, converged = {}, {} accepted iterates recorded",

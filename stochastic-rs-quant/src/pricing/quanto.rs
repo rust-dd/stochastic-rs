@@ -22,17 +22,11 @@ use crate::traits::ModelPricer;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct QuantoPricer {
-  /// Volatility σ_S of the foreign asset in its own currency.
-  pub sigma: f64,
-  /// Volatility σ_E of the exchange rate (domestic units per foreign unit).
-  pub sigma_fx: f64,
-  /// Correlation ρ between the asset and the exchange rate.
-  pub rho: f64,
-  /// Foreign risk-free rate r_f.
-  pub r_f: f64,
-  /// Fixed exchange rate E_p converting the foreign payoff into domestic
-  /// currency.
-  pub fixed_rate: f64,
+  sigma: f64,
+  sigma_fx: f64,
+  rho: f64,
+  r_f: f64,
+  fixed_rate: f64,
 }
 
 impl QuantoPricer {
@@ -63,6 +57,20 @@ impl QuantoPricer {
       r_f,
       fixed_rate,
     }
+  }
+
+  checked_inputs! {
+    /// Volatility σ_S of the foreign asset in its own currency.
+    sigma: f64 => with_sigma,
+    /// Volatility σ_E of the exchange rate (domestic units per foreign unit).
+    sigma_fx: f64 => with_sigma_fx,
+    /// Correlation ρ between the asset and the exchange rate.
+    rho: f64 => with_rho,
+    /// Foreign risk-free rate r_f.
+    r_f: f64 => with_r_f,
+    /// Fixed exchange rate E_p converting the foreign payoff into domestic
+    /// currency.
+    fixed_rate: f64 => with_fixed_rate,
   }
 
   /// Cost of carry of the foreign asset under the domestic measure,

@@ -119,8 +119,7 @@ fn calendar_free_pair<T: RealExt>(earlier: &EssviSlice<T>, later: &EssviSlice<T>
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EssviSurface<T: RealExt> {
-  /// Slices in ascending maturity.
-  pub slices: Vec<EssviSlice<T>>,
+  pub(crate) slices: Vec<EssviSlice<T>>,
 }
 
 impl<T: RealExt> EssviSurface<T> {
@@ -139,6 +138,11 @@ impl<T: RealExt> EssviSurface<T> {
       );
     }
     Self { slices }
+  }
+
+  checked_inputs! {
+    /// Slices in ascending maturity.
+    slices: Vec<EssviSlice<T>> => with_slices as [EssviSlice<T>],
   }
 
   /// Slice parameters at `t`: linear in `(θ, ψ, ρψ)` between slices, from `(0, 0, 0)` before the

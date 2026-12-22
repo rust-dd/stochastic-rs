@@ -60,14 +60,22 @@ impl SabrPricer {
 
   /// Forward-based (premium-included) FX delta, with the foreign rate read
   /// off the query's `q` slot.
-  pub fn sabr_fx_forward_delta(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, phi: f64) -> f64 {
+  pub fn sabr_fx_forward_delta(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    option_type: OptionType,
+  ) -> f64 {
     fx_delta_from_forward(
       k,
       self.forward(s, r, q, tau),
       self.sigma(s, k, r, q, tau),
       tau,
       q,
-      phi,
+      option_type,
     )
   }
 

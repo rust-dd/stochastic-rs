@@ -224,7 +224,7 @@ fn bench_jamshidian_hw_swaption(c: &mut Criterion) {
     0.01,
   );
   c.bench_function("option_jamshidian_hw_10y_semi", |b| {
-    b.iter(|| swpn.price(&curve))
+    b.iter(|| swpn.npv(&curve))
   });
 }
 

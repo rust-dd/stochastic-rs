@@ -84,7 +84,7 @@ fn hw_calibration_recovers_self_consistent_params() {
       target_a,
       target_sigma,
     );
-    let model_price = swpn.price(&curve);
+    let model_price = swpn.npv(&curve);
     let forward = fair_rate;
     let tau_exp = tau;
     let implied_vol = implied_vol_solve(model_price / annuity, forward, forward, tau_exp);
@@ -171,9 +171,9 @@ fn sabr_caplet_calibration_recovers_self_consistent_params() {
   let res = cal.calibrate(None).unwrap();
   let fit = res.params.sabr;
   assert!(res.rmse() < 1e-6, "RMSE too large: {}", res.rmse());
-  assert!((fit.alpha - target_alpha).abs() < 1e-3);
-  assert!((fit.nu - target_nu).abs() < 1e-2);
-  assert!((fit.rho - target_rho).abs() < 1e-2);
+  assert!((fit.alpha() - target_alpha).abs() < 1e-3);
+  assert!((fit.nu() - target_nu).abs() < 1e-2);
+  assert!((fit.rho() - target_rho).abs() < 1e-2);
   assert_eq!(res.params.shift, 0.0);
 }
 
@@ -274,18 +274,18 @@ fn sabr_caplet_calibration_recovers_self_consistent_params_negative_forward() {
   assert_eq!(res.params.shift, shift);
   assert!(res.rmse() < 1e-6, "RMSE too large: {}", res.rmse());
   assert!(
-    (fit.alpha - target_alpha).abs() < 1e-3,
+    (fit.alpha() - target_alpha).abs() < 1e-3,
     "alpha recovery: got {}, target {target_alpha}",
-    fit.alpha
+    fit.alpha()
   );
   assert!(
-    (fit.nu - target_nu).abs() < 1e-2,
+    (fit.nu() - target_nu).abs() < 1e-2,
     "nu recovery: got {}, target {target_nu}",
-    fit.nu
+    fit.nu()
   );
   assert!(
-    (fit.rho - target_rho).abs() < 1e-2,
+    (fit.rho() - target_rho).abs() < 1e-2,
     "rho recovery: got {}, target {target_rho}",
-    fit.rho
+    fit.rho()
   );
 }

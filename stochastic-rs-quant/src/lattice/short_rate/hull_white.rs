@@ -18,14 +18,10 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct HullWhiteTreeModel<T: RealExt> {
-  /// Initial short rate.
-  pub initial_rate: T,
-  /// Mean reversion speed.
-  pub mean_reversion: T,
-  /// Long-run level in the short-rate SDE.
-  pub theta: T,
-  /// Absolute (normal) volatility σ of the short rate.
-  pub sigma: T,
+  pub(crate) initial_rate: T,
+  pub(crate) mean_reversion: T,
+  pub(crate) theta: T,
+  pub(crate) sigma: T,
 }
 
 impl<T: RealExt> HullWhiteTreeModel<T> {
@@ -39,6 +35,18 @@ impl<T: RealExt> HullWhiteTreeModel<T> {
     };
     model.check();
     model
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Initial short rate.
+    initial_rate: T => with_initial_rate,
+    /// Mean reversion speed.
+    mean_reversion: T => with_mean_reversion,
+    /// Long-run level in the short-rate SDE.
+    theta: T => with_theta,
+    /// Absolute (normal) volatility σ of the short rate.
+    sigma: T => with_sigma,
   }
 
   fn check(&self) {

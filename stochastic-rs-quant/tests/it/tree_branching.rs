@@ -33,7 +33,7 @@ fn g2(a: f64, b: f64, sx: f64, sy: f64, horizon: f64, steps: usize) -> G2ppTree<
 
 /// Brigo & Mercurio's nearest node keeps `|η| ≤ Δx/2`, so every probability is at least 1/24.
 fn defects(tree: &TrinomialTree<f64>) -> Option<String> {
-  let branches = tree.branches.iter().flatten().map(|b| b.probabilities());
+  let branches = tree.branches().iter().flatten().map(|b| b.probabilities());
   let (mut negative, mut short, mut worst, mut off) = (0, 0, f64::INFINITY, 0.0_f64);
   for p in branches {
     negative += usize::from(p.iter().any(|&q| q < 0.0));
@@ -41,7 +41,7 @@ fn defects(tree: &TrinomialTree<f64>) -> Option<String> {
     worst = worst.min(p[0]).min(p[1]).min(p[2]);
     off = off.max((p[0] + p[1] + p[2] - 1.0).abs());
   }
-  let total = tree.branches.iter().map(Vec::len).sum::<usize>();
+  let total = tree.branches().iter().map(Vec::len).sum::<usize>();
   (short > 0 || off.is_nan() || off >= 1e-15).then(|| {
     format!(
       "{negative} of {total} negative, {short} below 1/24, worst {worst:e}, |sum - 1| {off:e}"
@@ -126,7 +126,7 @@ fn no_branch_falls_below_a_twenty_fourth_for_any_finite_input() {
 /// Forward mass of a one-factor tree, then the state's mean and variance at the horizon.
 fn terminal_moments(tree: &TrinomialTree<f64>) -> (f64, f64) {
   let mut mass = vec![1.0];
-  for (level, branches) in tree.branches.iter().enumerate() {
+  for (level, branches) in tree.branches().iter().enumerate() {
     let mut next = vec![0.0; 2 * level + 3];
     for (node, branch) in branches.iter().enumerate() {
       for (offset, p) in branch.probabilities().iter().enumerate() {
@@ -135,7 +135,7 @@ fn terminal_moments(tree: &TrinomialTree<f64>) -> (f64, f64) {
     }
     mass = next;
   }
-  let states = tree.states.last().unwrap();
+  let states = tree.states().last().unwrap();
   let mean = mass.iter().zip(states).map(|(m, x)| m * x).sum::<f64>();
   let variance = mass
     .iter()
@@ -178,7 +178,7 @@ fn one_step(down: f64, middle: f64, up: f64) -> TrinomialTree<f64> {
 #[test]
 fn a_hand_built_tree_on_a_probability_vector_builds() {
   let tree = one_step(1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0);
-  assert_eq!(tree.branches[0][0].middle_probability, 2.0 / 3.0);
+  assert_eq!(tree.branches()[0][0].middle_probability, 2.0 / 3.0);
 }
 
 #[test]

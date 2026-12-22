@@ -2,11 +2,13 @@ use anyhow::Result;
 use anyhow::bail;
 #[cfg(feature = "quant")]
 use ndarray::ArrayView2;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 
 /// Optimizer settings and the seeded split between training and validation.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
-pub struct TrainConfig {
+pub struct TrainConfig<S: SeedExt = Deterministic> {
   /// Fraction of the observations held out of training.
   pub test_ratio: f32,
   /// Number of training examples per optimizer update.
@@ -16,7 +18,7 @@ pub struct TrainConfig {
   /// Step scale passed to the optimizer.
   pub learning_rate: f64,
   /// Seed for the training split and shuffling.
-  pub random_seed: u64,
+  pub random_seed: S,
   /// Whether to permute the training observations between passes.
   pub shuffle: bool,
 }
@@ -28,13 +30,13 @@ impl Default for TrainConfig {
       batch_size: 32,
       epochs: 200,
       learning_rate: 1e-3,
-      random_seed: 42,
+      random_seed: Deterministic::new(42),
       shuffle: true,
     }
   }
 }
 
-impl TrainConfig {
+impl<S: SeedExt> TrainConfig<S> {
   /// Sets the held-out fraction. Training accepts values in `[0, 1)`.
   #[must_use]
   pub fn with_test_ratio(mut self, test_ratio: f32) -> Self {
@@ -63,11 +65,17 @@ impl TrainConfig {
     self
   }
 
-  /// Seeds the split and the order of the training examples.
+  /// Each fit uses a snapshot of this source for the split and shuffling.
   #[must_use]
-  pub fn with_random_seed(mut self, random_seed: u64) -> Self {
-    self.random_seed = random_seed;
-    self
+  pub fn with_random_seed<U: SeedExt>(self, random_seed: U) -> TrainConfig<U> {
+    TrainConfig {
+      test_ratio: self.test_ratio,
+      batch_size: self.batch_size,
+      epochs: self.epochs,
+      learning_rate: self.learning_rate,
+      random_seed,
+      shuffle: self.shuffle,
+    }
   }
 
   /// Chooses whether to shuffle the training examples between passes.

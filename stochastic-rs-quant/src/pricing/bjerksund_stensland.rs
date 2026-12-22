@@ -38,8 +38,7 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BjerksundStensland2002Pricer {
-  /// Volatility
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl BjerksundStensland2002Pricer {
@@ -51,6 +50,11 @@ impl BjerksundStensland2002Pricer {
       "sigma must satisfy `sigma.is_finite() && sigma >= 0.0`, got sigma = {sigma:?}"
     );
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Volatility
+    sigma: f64 => with_sigma,
   }
 
   /// Cost of carry: b = r - q

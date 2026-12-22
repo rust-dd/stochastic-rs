@@ -6,6 +6,8 @@
 #![deny(clippy::exhaustive_structs)]
 #![warn(missing_docs)]
 
+#[macro_use]
+mod checked_inputs;
 #[cfg(doctest)]
 mod doctest_fields;
 #[cfg(doctest)]

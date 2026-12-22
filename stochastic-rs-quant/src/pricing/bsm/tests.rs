@@ -489,5 +489,5 @@ fn new_rejects_an_infinite_volatility() {
 fn a_nan_or_zero_volatility_stays_constructible() {
   let unlinked = BsmPricer::new(f64::NAN, BsmCoc::Merton1973);
   assert!(unlinked.price_call(100.0, 105.0, 0.05, 0.02, 0.75).is_nan());
-  assert_eq!(BsmPricer::new(0.0, BsmCoc::Bsm1973).sigma, 0.0);
+  assert_eq!(BsmPricer::new(0.0, BsmCoc::Bsm1973).sigma(), 0.0);
 }

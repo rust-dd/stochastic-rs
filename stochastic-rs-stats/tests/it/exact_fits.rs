@@ -168,7 +168,7 @@ fn leybourne_mccabe_refuses_an_exact_ar_fit_at_every_scale() {
     ("0.1 × alternating + 1e-17 z", alternating(0.1, 1e-17, 6)),
   ] {
     for c in SCALES {
-      let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg).map(|r| r.statistic);
+      let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg.clone()).map(|r| r.statistic);
       assert_eq!(got, Err(EXACT), "{what}, c = {c:e}");
     }
   }
@@ -273,7 +273,7 @@ fn leybourne_mccabe_refuses_an_exact_ar_fit_of_order_three_at_every_scale() {
       .with_ar_lags(3)
       .with_bootstrap_samples(19);
     for c in SCALES {
-      let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg).map(|r| r.statistic);
+      let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg.clone()).map(|r| r.statistic);
       assert!(
         refused(&got, LagSelection::Aic),
         "{trend:?}, c = {c:e}: {got:?}"
@@ -289,9 +289,11 @@ fn leybourne_mccabe_with_a_trend_keeps_the_alternating_series_statistic() {
   let cfg = LeybourneMcCabeConfig::default()
     .with_trend(Trend::ConstantTrend)
     .with_bootstrap_samples(19);
-  let unit = leybourne_mccabe_test(y.view(), cfg).unwrap().statistic;
+  let unit = leybourne_mccabe_test(y.view(), cfg.clone())
+    .unwrap()
+    .statistic;
   for c in SCALES {
-    let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg)
+    let got = leybourne_mccabe_test(y.mapv(|v| v * c).view(), cfg.clone())
       .unwrap()
       .statistic;
     assert!(

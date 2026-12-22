@@ -49,6 +49,10 @@ impl SeedExt for SharedSeed {
   fn next_seed(&self) -> u64 {
     self.0.next_seed()
   }
+
+  fn reserve_seeds(&self, count: u64) -> u64 {
+    self.0.reserve_seeds(count)
+  }
 }
 
 /// Where a Python-side process samples. A GPU carries its ordinal (the name's, else

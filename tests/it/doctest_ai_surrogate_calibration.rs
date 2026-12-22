@@ -15,6 +15,7 @@ use stochastic_rs::ai::volatility::heston::PARAM_UB;
 use stochastic_rs::ai::volatility::heston::STRIKES;
 use stochastic_rs::quant::pricing::heston::HestonParams;
 use stochastic_rs::quant::vol_surface::ImpliedVolSurface;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::traits::CalibrationResult;
 use stochastic_rs::traits::Calibrator;
 use stochastic_rs::traits::ModelPricer;
@@ -56,7 +57,7 @@ fn calibrate_heston_on_a_surrogate() {
       .row_mut(i)
       .assign(&ndarray::Array1::from_vec(synthetic_surface(&theta)));
   }
-  let mut model = HestonNn::new(&Device::Cpu, 7).unwrap();
+  let mut model = HestonNn::new(&Device::Cpu, &Deterministic::new(7)).unwrap();
   let cfg = TrainConfig::default().with_epochs(30);
   model.train(&params, &surfaces, &cfg).unwrap();
 
@@ -76,7 +77,7 @@ fn calibrate_heston_on_a_surrogate() {
   assert!(result.fit.in_bounds);
   assert!(result.rmse() < 0.05, "rmse {}", result.rmse());
   let fitted: HestonParams = result.params();
-  assert!(fitted.kappa > 0.0 && fitted.rho < 0.0);
+  assert!(fitted.kappa() > 0.0 && fitted.rho() < 0.0);
 
   // 3. The result is a pricer: price a vanilla off the calibrated parameters.
   let pricer = result.to_model();

@@ -238,8 +238,8 @@ fn a_standard_cds_pays_on_the_rolls_and_a_vanilla_one_keeps_its_plain_schedule()
     d(2027, 6, 20),
     DayCountConvention::Actual360,
   );
-  assert_eq!(standard.premium_schedule.dates, cds_rolls());
-  assert_eq!(standard.effective_date, d(2026, 5, 10));
+  assert_eq!(standard.premium_schedule().dates, cds_rolls());
+  assert_eq!(standard.effective_date(), d(2026, 5, 10));
   let vanilla = CreditDefaultSwap::<f64>::vanilla(
     CdsPosition::Buyer,
     1.0,
@@ -250,7 +250,7 @@ fn a_standard_cds_pays_on_the_rolls_and_a_vanilla_one_keeps_its_plain_schedule()
     Frequency::Quarterly,
     DayCountConvention::Actual360,
   );
-  assert_eq!(vanilla.premium_schedule.dates[0], d(2026, 5, 10));
+  assert_eq!(vanilla.premium_schedule().dates[0], d(2026, 5, 10));
 }
 
 #[test]

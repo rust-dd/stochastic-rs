@@ -157,7 +157,7 @@ fn an_inadmissible_gamma_still_announces_itself() {
     let m = Merton1976Pricer {
       sigma: 0.2,
       lambda,
-      gamma,
+      jump_fraction: gamma,
       m: 20,
       b: BsmCoc::Bsm1973,
     };

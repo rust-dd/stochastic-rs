@@ -118,7 +118,7 @@ impl<T: RealExt> TotalReturnSwap<T> {
   }
 
   /// Value the swap given a discount-factor function `df(t)`.
-  pub fn value<F: Fn(T) -> T>(&self, df: F) -> TrsValuation<T> {
+  pub fn valuation<F: Fn(T) -> T>(&self, df: F) -> TrsValuation<T> {
     let one = T::one();
     let zero = T::zero();
     let n = self.schedule.len();
@@ -169,9 +169,19 @@ impl<T: RealExt> TotalReturnSwap<T> {
     }
   }
 
-  /// Convenience: value at flat continuously-compounded discount rate.
-  pub fn value_flat(&self, discount_rate: T) -> TrsValuation<T> {
-    self.value(|t| (-discount_rate * t).exp())
+  /// Net present value given a discount-factor function.
+  pub fn npv<F: Fn(T) -> T>(&self, df: F) -> T {
+    self.valuation(df).net_pv
+  }
+
+  /// Net present value at a flat continuously compounded discount rate.
+  pub fn npv_flat(&self, discount_rate: T) -> T {
+    self.valuation_flat(discount_rate).net_pv
+  }
+
+  /// Value both legs at a flat continuously compounded discount rate.
+  pub fn valuation_flat(&self, discount_rate: T) -> TrsValuation<T> {
+    self.valuation(|t| (-discount_rate * t).exp())
   }
 }
 
@@ -203,7 +213,9 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.04);
+    let v = trs.valuation_flat(0.04);
+    assert_eq!(v.net_pv, trs.npv_flat(0.04));
+    assert_eq!(v.net_pv, trs.npv(|t| (-0.04_f64 * t).exp()));
     // For r=4%, quarterly: per-period gap ≈ 0.5·0.04²·0.25 = 2e-4.
     assert!(v.fair_spread.abs() < 5e-4, "fair_spread={}", v.fair_spread);
     assert!(
@@ -224,7 +236,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.05);
+    let v = trs.valuation_flat(0.05);
     assert!(v.equity_leg_pv > 0.0);
   }
 
@@ -238,9 +250,9 @@ mod tests {
       spread: 0.005,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v_recv = trs.value_flat(0.04);
+    let v_recv = trs.valuation_flat(0.04);
     trs.direction = TrsDirection::PayEquity;
-    let v_pay = trs.value_flat(0.04);
+    let v_pay = trs.valuation_flat(0.04);
     assert!((v_recv.net_pv + v_pay.net_pv).abs() < 1e-9);
   }
 
@@ -254,9 +266,9 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v0 = trs.value_flat(0.04);
+    let v0 = trs.valuation_flat(0.04);
     trs.spread = v0.fair_spread;
-    let v1 = trs.value_flat(0.04);
+    let v1 = trs.valuation_flat(0.04);
     assert!(
       v1.net_pv.abs() < 1e-7,
       "net_pv at fair spread = {}",
@@ -274,7 +286,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.05);
+    let v = trs.valuation_flat(0.05);
     assert_eq!(v.equity_cashflows.len(), 4);
     assert_eq!(v.funding_cashflows.len(), 4);
   }
@@ -297,7 +309,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(r);
+    let v = trs.valuation_flat(r);
     let expected_eq_cf = (r * t).exp() - 1.0;
     let expected_fund_cf = r * t;
     assert!((v.equity_cashflows[0] - expected_eq_cf).abs() < 1e-12);

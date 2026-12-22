@@ -41,5 +41,5 @@ fn a_tikhonov_anchor_pulls_the_sabr_fit() {
   let pulled = calibrator(CalibrationOptions::default().with_regularization(anchor))
     .calibrate(None)
     .unwrap();
-  assert!((plain.params.nu - 0.6).abs() < 0.05 && (pulled.params.nu - 0.9).abs() < 0.05);
+  assert!((plain.params.nu() - 0.6).abs() < 0.05 && (pulled.params.nu() - 0.9).abs() < 0.05);
 }

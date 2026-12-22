@@ -18,8 +18,7 @@ pub struct CallableBondSpec<T: RealExt> {
   pub face: T,
   /// Annual coupon rate; the coupon paid at `t_i` is `face · rate · (t_i − t_{i−1})`.
   pub coupon_rate: T,
-  /// Increasing coupon payment times, the last one being the maturity.
-  pub coupon_times: Vec<T>,
+  coupon_times: Vec<T>,
   /// `(time, clean price)` pairs at which the issuer may call.
   pub call_schedule: Vec<(T, T)>,
   /// `(time, clean price)` pairs at which the holder may put.
@@ -52,6 +51,16 @@ impl<T: RealExt> CallableBondSpec<T> {
       call_schedule: Vec::new(),
       put_schedule: Vec::new(),
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      call_schedule: p.call_schedule,
+      put_schedule: p.put_schedule,
+      ..Self::new(p.face, p.coupon_rate, p.coupon_times)
+    };
+    /// Increasing coupon payment times, the last one being the maturity.
+    coupon_times: Vec<T> => with_coupon_times as [T],
   }
 
   /// Adds the issuer's call schedule.

@@ -64,7 +64,7 @@ fn three_maturities_recover_one_sigma() {
     fit.params().sigma
   );
   assert!(fit.converged() && fit.max_error().unwrap() < 1e-6);
-  assert_eq!(fit.to_model().sigma, fit.params.sigma);
+  assert_eq!(fit.to_model().sigma(), fit.params.sigma);
 }
 
 #[test]

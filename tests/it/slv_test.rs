@@ -259,11 +259,11 @@ fn the_process_paths_and_the_pricer_agree_on_a_vanilla() {
   let n = 51;
   let process = HestonSlv::<f64, _>::new(
     s0,
-    params.heston.v0,
-    params.heston.kappa,
-    params.heston.theta,
-    params.heston.sigma,
-    params.heston.rho,
+    params.heston.v0(),
+    params.heston.kappa(),
+    params.heston.theta(),
+    params.heston.sigma(),
+    params.heston.rho(),
     r - q,
     params.eta,
     surface,

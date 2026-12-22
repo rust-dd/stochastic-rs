@@ -1,6 +1,7 @@
 use stochastic_rs_distributions::brent;
 use stochastic_rs_distributions::special::norm_cdf;
 
+use crate::OptionType;
 use crate::pricing::bsm::BsmCoc;
 use crate::pricing::bsm::BsmPricer;
 use crate::pricing::sabr::SabrParams;
@@ -172,8 +173,19 @@ pub(crate) fn bs_price_fx(s: f64, k: f64, r_d: f64, r_f: f64, tau: f64, sigma: f
 }
 
 /// Delta on forward with premium included
-pub fn fx_delta_from_forward(k: f64, f: f64, sigma: f64, tau: f64, r_f: f64, phi: f64) -> f64 {
+pub fn fx_delta_from_forward(
+  k: f64,
+  f: f64,
+  sigma: f64,
+  tau: f64,
+  r_f: f64,
+  option_type: OptionType,
+) -> f64 {
   let d2 = (f / k).ln() / (sigma * tau.sqrt()) - 0.5 * sigma * tau.sqrt();
+  let phi = match option_type {
+    OptionType::Call => 1.0,
+    OptionType::Put => -1.0,
+  };
   let nd2 = norm_cdf(phi * d2);
   phi * (-r_f * tau).exp() * (k / f) * nd2
 }

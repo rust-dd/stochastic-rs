@@ -8,6 +8,7 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use rand::distr::Distribution;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::SimdRng;
 use stochastic_rs::stats::filtering::ParticleFilter;
 use stochastic_rs::stats::filtering::UkfState;
@@ -26,7 +27,7 @@ fn bench_particle(c: &mut Criterion) {
       let z = (y[0] - x[0]) / 0.3;
       -0.5 * z * z
     };
-    let mut pf = ParticleFilter::new(500, init_fn, transition, log_obs, 11);
+    let mut pf = ParticleFilter::new(500, init_fn, transition, log_obs, &Deterministic::new(11));
     let y = Array1::from(vec![0.0_f64]);
     b.iter(|| pf.step(y.view()));
   });
@@ -39,7 +40,15 @@ fn bench_mcmc(c: &mut Criterion) {
   c.bench_function("metropolis_5k_after_burn1k", |b| {
     b.iter(|| {
       std::hint::black_box(
-        random_walk_metropolis(init.view(), log_target, scale.view(), 5_000, 1_000, 17).unwrap(),
+        random_walk_metropolis(
+          init.view(),
+          log_target,
+          scale.view(),
+          5_000,
+          1_000,
+          &Deterministic::new(17),
+        )
+        .unwrap(),
       )
     });
   });

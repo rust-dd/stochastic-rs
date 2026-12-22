@@ -64,10 +64,10 @@ impl LewisPricer {
     let kappa = (k / forward).ln();
     let w = control_variance(model, t);
     let chf = |u: f64| model.chf(t, Complex64::new(u, -0.5));
-    let kernel = |u: f64| Complex64::new(0.0, -u * kappa).exp() / (u * u + 0.25);
     let inversion = Inversion {
-      chf_part: |u: f64| kernel(u) * chf(u),
-      control_part: |u: f64| kernel(u) * (-0.5 * w * (u * u + 0.25)).exp(),
+      kernel: |u: f64| Complex64::new(0.0, -u * kappa).exp() / (u * u + 0.25),
+      chf_part: |u: f64, kernel: Complex64| kernel * chf(u),
+      control_part: |u: f64, kernel: Complex64| kernel * (-0.5 * w * (u * u + 0.25)).exp(),
       control_frequency: -kappa,
       head_floor: None,
       reach: || reach_and_scale(chf, kappa),
@@ -114,10 +114,12 @@ impl GilPelaezPricer {
     let share = |u_j: f64, shift: f64, norm: Complex64| {
       let mean = u_j * w;
       let chf = |u: f64| model.chf(t, Complex64::new(u, shift)) / norm;
-      let kernel = |u: f64| Complex64::new(0.0, -u * kappa).exp() / Complex64::new(0.0, u);
       let inversion = Inversion {
-        chf_part: |u: f64| kernel(u) * chf(u),
-        control_part: |u: f64| kernel(u) * Complex64::new(-0.5 * u * u * w, u * mean).exp(),
+        kernel: |u: f64| Complex64::new(0.0, -u * kappa).exp() / Complex64::new(0.0, u),
+        chf_part: |u: f64, kernel: Complex64| kernel * chf(u),
+        control_part: |u: f64, kernel: Complex64| {
+          kernel * Complex64::new(-0.5 * u * u * w, u * mean).exp()
+        },
         control_frequency: mean - kappa,
         head_floor: Some(head_floor(|u| (chf(u) - 1.0).norm())),
         reach: || reach,

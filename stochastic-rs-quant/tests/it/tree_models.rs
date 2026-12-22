@@ -58,20 +58,36 @@ fn struck(direction: SwaptionDirection, strike: f64) -> BermudanSwaption<f64> {
 fn a_tree_model_reads_each_field_of_its_params() {
   let hw = HullWhiteTreeModel::<f64>::new(HW);
   assert_eq!(
-    (hw.initial_rate, hw.mean_reversion, hw.theta, hw.sigma),
+    (
+      hw.initial_rate(),
+      hw.mean_reversion(),
+      hw.theta(),
+      hw.sigma()
+    ),
     (0.03, 0.1, 0.05, 0.012)
   );
   let bk = BlackKarasinskiTreeModel::<f64>::new(BK);
   assert_eq!(
-    (bk.initial_rate, bk.mean_reversion, bk.theta_log, bk.sigma),
+    (
+      bk.initial_rate(),
+      bk.mean_reversion(),
+      bk.theta_log(),
+      bk.sigma()
+    ),
     (0.03, 0.6, 0.05_f64.ln(), 0.15)
   );
   let g2 = G2ppTreeModel::<f64>::new(0.002, -0.001, G2);
-  assert_eq!((g2.initial_x, g2.initial_y, g2.phi), (0.002, -0.001, 0.04));
-  assert_eq!((g2.mean_reversion_x, g2.mean_reversion_y), (0.1, 0.5));
-  assert_eq!((g2.sigma_x, g2.sigma_y, g2.rho), (0.01, 0.005, -0.3));
+  assert_eq!(
+    (g2.initial_x(), g2.initial_y(), g2.phi()),
+    (0.002, -0.001, 0.04)
+  );
+  assert_eq!((g2.mean_reversion_x(), g2.mean_reversion_y()), (0.1, 0.5));
+  assert_eq!((g2.sigma_x(), g2.sigma_y(), g2.rho()), (0.01, 0.005, -0.3));
   let single = HullWhiteTreeModel::<f32>::new(HW);
-  assert_eq!((single.initial_rate, single.sigma), (0.03_f32, 0.012_f32));
+  assert_eq!(
+    (single.initial_rate(), single.sigma()),
+    (0.03_f32, 0.012_f32)
+  );
 }
 
 /// The trees' own values, to the last bits libm may change between platforms.
@@ -127,7 +143,7 @@ fn a_nan_strike_propagates_at_early_and_terminal_exercise() {
         assert!(valuation.npv.is_nan());
         assert_eq!(
           valuation.exercise_count,
-          option.exercise_schedule.levels.len()
+          option.exercise_schedule.levels().len()
         );
       }
     }
@@ -137,7 +153,9 @@ fn a_nan_strike_propagates_at_early_and_terminal_exercise() {
 #[test]
 fn an_undefined_early_coupon_cannot_be_replaced_by_continuation() {
   let mut option = swaption(SwaptionDirection::Receiver);
-  option.coupon_schedule.accrual_factors[0] = f64::NAN;
+  let mut accruals = option.coupon_schedule.accrual_factors().to_vec();
+  accruals[0] = f64::NAN;
+  option.coupon_schedule = option.coupon_schedule.with_accrual_factors(accruals);
   assert!(option.npv(&hw_tree()).is_nan());
   assert!(option.npv(&g2_tree()).is_nan());
 }
@@ -152,9 +170,9 @@ fn bermudan_coupon_dates_snapped_to_maturity_pay_the_full_fixed_leg() {
     vec![0.25, 0.75],
   );
   let split = BermudanSwaption::from_dates(SwaptionDirection::Receiver, 0.045, 100.0, &dates, 0.25);
-  assert_eq!(split.exercise_schedule.levels, [20]);
-  assert_eq!(split.coupon_schedule.levels, [20, 20]);
-  assert_eq!(split.coupon_schedule.accrual_factors, [0.25, 0.75]);
+  assert_eq!(split.exercise_schedule.levels(), [20]);
+  assert_eq!(split.coupon_schedule.levels(), [20, 20]);
+  assert_eq!(split.coupon_schedule.accrual_factors(), [0.25, 0.75]);
 
   // At maturity the floating leg vanishes. The certain fixed coupon is worth 4.5 bonds.
   let hw = hw_tree();
@@ -206,8 +224,11 @@ fn missing_and_out_of_horizon_bermudan_coupons_have_no_cash_flow() {
   let prices = |v: &BermudanSwaption<f64>| [v.npv(&hw), v.npv(&g2)];
   let mut option = swaption(SwaptionDirection::Payer);
   let expected = prices(&option);
-  option.coupon_schedule.levels.push(21);
-  option.coupon_schedule.accrual_factors.push(f64::NAN);
+  let mut levels = option.coupon_schedule.levels().to_vec();
+  let mut accruals = option.coupon_schedule.accrual_factors().to_vec();
+  levels.push(21);
+  accruals.push(f64::NAN);
+  option.coupon_schedule = TreeCouponSchedule::new(levels, accruals);
   assert_eq!(prices(&option), expected);
 
   option.coupon_schedule = TreeCouponSchedule::new(vec![], vec![]);
@@ -281,8 +302,8 @@ fn a_bermudan_swaption_snaps_its_dates_to_tree_levels() {
     vec![1.0; 5],
   );
   let swaption = BermudanSwaption::from_dates(SwaptionDirection::Payer, 0.045, 100.0, &dates, 0.25);
-  assert_eq!(swaption.exercise_schedule.levels, [4, 8, 12, 16]);
-  assert_eq!(swaption.coupon_schedule.levels, [4, 8, 12, 16, 20]);
+  assert_eq!(swaption.exercise_schedule.levels(), [4, 8, 12, 16]);
+  assert_eq!(swaption.coupon_schedule.levels(), [4, 8, 12, 16, 20]);
   let on_levels = self::swaption(SwaptionDirection::Payer);
   assert_eq!(swaption.npv(&hw_tree()), on_levels.npv(&hw_tree()));
   assert_pinned(swaption.npv(&hw_tree()), HW_PAYER);
@@ -402,10 +423,8 @@ fn a_tree_without_a_step_is_a_precondition() {
 #[should_panic(
   expected = "sigma must satisfy `sigma.is_finite() && sigma >= T::zero()`, got sigma = -0.01"
 )]
-fn a_tree_checks_a_model_its_constructor_never_saw() {
-  let mut model = HullWhiteTreeModel::<f64>::new(HW);
-  model.sigma = -0.01;
-  HullWhiteTree::new(model, 5.0, 20);
+fn a_tree_model_rechecks_a_replacement_volatility() {
+  let _ = HullWhiteTreeModel::<f64>::new(HW).with_sigma(-0.01);
 }
 
 #[test]
@@ -430,3 +449,10 @@ const BK_PAYER: f64 = 0.008_026_751_004_676_364;
 const BK_RECEIVER: f64 = 4.130_389_556_069_25;
 const G2_PAYER: f64 = 0.057_901_985_908_091_126;
 const G2_RECEIVER: f64 = 5.941_117_977_275_592;
+
+#[test]
+fn replacing_exercise_levels_keeps_them_sorted_and_unique() {
+  let levels = ExerciseSchedule::new(vec![8, 4]).with_levels(vec![20, 4, 8, 20, 4]);
+  assert_eq!(levels.levels(), &[4, 8, 20]);
+  assert!(levels.contains(20) && !levels.contains(12));
+}

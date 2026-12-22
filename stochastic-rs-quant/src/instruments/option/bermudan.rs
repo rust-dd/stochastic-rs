@@ -117,10 +117,8 @@ pub struct BermudanDates<T: RealExt> {
   pub day_count: DayCountConvention,
   /// Permitted early exercise dates in chronological order.
   pub exercise_dates: Vec<Date>,
-  /// Dates on which the underlying swap exchanges coupons.
-  pub coupon_dates: Vec<Date>,
-  /// One accrual factor per coupon date, in the same order.
-  pub accrual_factors: Vec<T>,
+  pub(crate) coupon_dates: Vec<Date>,
+  pub(crate) accrual_factors: Vec<T>,
 }
 
 impl<T: RealExt> BermudanDates<T> {
@@ -148,6 +146,20 @@ impl<T: RealExt> BermudanDates<T> {
       accrual_factors,
     }
   }
+
+  checked_inputs! {
+    |p| Self::new(
+      p.valuation_date,
+      p.day_count,
+      p.exercise_dates,
+      p.coupon_dates,
+      p.accrual_factors,
+    );
+    /// Dates on which the underlying swap exchanges coupons.
+    coupon_dates: Vec<Date> => with_coupon_dates as [Date],
+    /// One accrual factor per coupon date, in the same order.
+    accrual_factors: Vec<T> => with_accrual_factors as [T],
+  }
 }
 
 /// A lattice a [`BermudanSwaption`] prices on by backward induction; a custom one-factor tree
@@ -165,7 +177,7 @@ pub fn one_factor_valuation<T: RealExt, M: OneFactorShortRateModel<T>>(
 ) -> BermudanSwaptionValuation<T> {
   BermudanSwaptionValuation {
     npv: price_on_one_factor_tree(swaption, tree, model),
-    exercise_count: swaption.exercise_schedule.levels.len(),
+    exercise_count: swaption.exercise_schedule.levels().len(),
   }
 }
 
@@ -176,7 +188,7 @@ pub(crate) fn g2pp_valuation<T: RealExt>(
 ) -> BermudanSwaptionValuation<T> {
   BermudanSwaptionValuation {
     npv: price_on_two_factor_tree(swaption, tree),
-    exercise_count: swaption.exercise_schedule.levels.len(),
+    exercise_count: swaption.exercise_schedule.levels().len(),
   }
 }
 

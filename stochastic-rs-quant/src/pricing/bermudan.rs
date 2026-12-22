@@ -25,12 +25,9 @@ use crate::traits::ProcessExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct BermudanLsmPricer {
-  /// Risk-free rate (constant).
-  pub r: f64,
-  /// Total maturity in years.
-  pub tau: f64,
-  /// Number of polynomial basis functions for the regression.
-  pub n_basis: usize,
+  r: f64,
+  tau: f64,
+  n_basis: usize,
 }
 
 impl BermudanLsmPricer {
@@ -50,6 +47,15 @@ impl BermudanLsmPricer {
       "n_basis must satisfy `n_basis >= 2`, got n_basis = {n_basis:?}"
     );
     Self { r, tau, n_basis }
+  }
+
+  checked_inputs! {
+    /// Risk-free rate (constant).
+    r: f64 => with_r,
+    /// Total maturity in years.
+    tau: f64 => with_tau,
+    /// Number of polynomial basis functions for the regression.
+    n_basis: usize => with_n_basis,
   }
 
   /// Price a Bermudan option. `exercise_steps` lists the *column indices*

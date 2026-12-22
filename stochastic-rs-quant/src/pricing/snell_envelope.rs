@@ -51,10 +51,8 @@ pub struct SnellEnvelopeResult {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct SnellEnvelopePricer {
-  /// Volatility $\sigma$.
-  pub sigma: f64,
-  /// Number of binomial time steps.
-  pub steps: usize,
+  sigma: f64,
+  steps: usize,
 }
 
 impl SnellEnvelopePricer {
@@ -70,6 +68,13 @@ impl SnellEnvelopePricer {
     );
 
     Self { sigma, steps }
+  }
+
+  checked_inputs! {
+    /// Volatility $\sigma$.
+    sigma: f64 => with_sigma,
+    /// Number of binomial time steps.
+    steps: usize => with_steps,
   }
 
   /// Finite rates, spot and strike, the last two positive; the pricing calls answer NaN otherwise.

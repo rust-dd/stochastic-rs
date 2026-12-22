@@ -32,7 +32,7 @@ fn simulate_sv(mu: f64, phi: f64, sigma_eta: f64, n: usize, seed: u64) -> Array1
 fn particle_mle_recovers_sv_params() {
   let (mu_t, phi_t, sig_t) = (-9.0, 0.9, 0.30);
   let returns = simulate_sv(mu_t, phi_t, sig_t, 750, 17);
-  let res = fit_sv_particle_mle(returns.view(), 300, 4242).unwrap();
+  let res = fit_sv_particle_mle(returns.view(), 300, &Deterministic::new(4242)).unwrap();
   assert!(res.converged, "PF-MLE optimiser must converge");
   assert_eq!(res.message, "converged");
   assert!(
@@ -66,9 +66,10 @@ fn a_nan_log_density_makes_the_particles_maximum_nan() {
 #[test]
 fn rescaled_returns_shift_mu_by_twice_the_log_scale() {
   let returns = simulate_sv(-9.0, 0.9, 0.3, 120, 3);
-  let unit = fit_sv_particle_mle(returns.view(), 64, 11).unwrap();
+  let unit = fit_sv_particle_mle(returns.view(), 64, &Deterministic::new(11)).unwrap();
   let c = 1e-7_f64;
-  let scaled = fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 64, 11).unwrap();
+  let scaled =
+    fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 64, &Deterministic::new(11)).unwrap();
   assert!(
     (scaled.mu - 2.0 * c.ln() - unit.mu).abs() < 1e-6,
     "{scaled:?} against {unit:?}"
@@ -88,7 +89,7 @@ fn a_mean_square_that_underflows_or_overflows_is_a_numerical_error() {
   let returns = simulate_sv(-9.0, 0.9, 0.3, 50, 3);
   for c in [1e-170, 1e160] {
     assert_eq!(
-      fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 32, 11).unwrap_err(),
+      fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 32, &Deterministic::new(11)).unwrap_err(),
       StatsError::Numerical {
         stage: "starting point"
       },
@@ -103,7 +104,7 @@ fn a_start_without_a_finite_likelihood_is_a_numerical_error() {
   let returns = simulate_sv(-9.0, 0.9, 0.3, 50, 3);
   for c in [1e-154, 1e-158] {
     assert_eq!(
-      fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 32, 11).unwrap_err(),
+      fit_sv_particle_mle(returns.mapv(|r| r * c).view(), 32, &Deterministic::new(11)).unwrap_err(),
       StatsError::Numerical {
         stage: "starting point"
       },
@@ -125,7 +126,7 @@ fn the_likelihood_is_nan_without_a_stationary_law() {
 fn particle_mle_rejects_a_short_series() {
   let s = Array1::from(vec![0.01, -0.02, 0.005]);
   assert_eq!(
-    fit_sv_particle_mle(s.view(), 100, 1).unwrap_err(),
+    fit_sv_particle_mle(s.view(), 100, &Deterministic::new(1)).unwrap_err(),
     StatsError::InsufficientData { needed: 10, got: 3 }
   );
 }
@@ -238,4 +239,27 @@ fn a_step_without_a_value_is_left_out_and_a_point_without_one_is_not_stationary(
   assert!(gains(&bowl, &[5.5, -2.0], 0.1, 9, 1e300).is_none());
   let clear = bar(3.0, 1_000);
   assert!(!stationary(&bowl, &[5.5, -2.0], 0.1, 9, 1e300, clear));
+}
+
+#[test]
+fn successive_fits_skip_all_thirty_two_validation_streams() {
+  let returns = simulate_sv(-9.0, 0.9, 0.3, 60, 3);
+  let source = Deterministic::new(u64::MAX);
+  let reference = source.clone();
+  for _ in 0..2 {
+    let fit = |seed: &Deterministic| {
+      let r = fit_sv_particle_mle(returns.view(), 24, seed).unwrap();
+      (
+        [r.mu, r.phi, r.sigma_eta, r.log_likelihood].map(f64::to_bits),
+        r.iterations,
+        r.converged,
+        r.message,
+      )
+    };
+    assert_eq!(fit(&source), fit(&reference.clone()));
+    for _ in 0..33 {
+      reference.next_seed();
+    }
+    assert_eq!(source.current(), reference.current());
+  }
 }

@@ -21,22 +21,14 @@ use crate::traits::RealExt;
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct G2ppTreeModel<T: RealExt> {
-  /// Initial first factor.
-  pub initial_x: T,
-  /// Initial second factor.
-  pub initial_y: T,
-  /// Constant deterministic shift.
-  pub phi: T,
-  /// Mean reversion of the first factor.
-  pub mean_reversion_x: T,
-  /// Mean reversion of the second factor.
-  pub mean_reversion_y: T,
-  /// Volatility of the first factor.
-  pub sigma_x: T,
-  /// Volatility of the second factor.
-  pub sigma_y: T,
-  /// Correlation between the two Gaussian factors.
-  pub rho: T,
+  pub(crate) initial_x: T,
+  pub(crate) initial_y: T,
+  pub(crate) phi: T,
+  pub(crate) mean_reversion_x: T,
+  pub(crate) mean_reversion_y: T,
+  pub(crate) sigma_x: T,
+  pub(crate) sigma_y: T,
+  pub(crate) rho: T,
 }
 
 impl<T: RealExt> G2ppTreeModel<T> {
@@ -55,6 +47,26 @@ impl<T: RealExt> G2ppTreeModel<T> {
     };
     model.check();
     model
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Initial first factor.
+    initial_x: T => with_initial_x,
+    /// Initial second factor.
+    initial_y: T => with_initial_y,
+    /// Constant deterministic shift.
+    phi: T => with_phi,
+    /// Mean reversion of the first factor.
+    mean_reversion_x: T => with_mean_reversion_x,
+    /// Mean reversion of the second factor.
+    mean_reversion_y: T => with_mean_reversion_y,
+    /// Volatility of the first factor.
+    sigma_x: T => with_sigma_x,
+    /// Volatility of the second factor.
+    sigma_y: T => with_sigma_y,
+    /// Correlation between the two Gaussian factors.
+    rho: T => with_rho,
   }
 
   fn check(&self) {

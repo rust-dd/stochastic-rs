@@ -136,6 +136,14 @@ pub trait SeedExt: seed_seal::Sealed + Clone + Send + Sync + 'static {
   /// Draws the next `u64` seed, advancing the source exactly as [`rng`](Self::rng) and
   /// [`rng_ext`](Self::rng_ext) do; two reads give two values.
   fn next_seed(&self) -> u64;
+
+  /// Returns a fresh root. `Deterministic` atomically reserves `count` positions and returns
+  /// the first unmixed one for algorithms that expand their own streams. Panics on zero.
+  #[doc(hidden)]
+  fn reserve_seeds(&self, count: u64) -> u64 {
+    assert!(count > 0, "cannot reserve an empty seed block");
+    self.next_seed()
+  }
 }
 
 /// No seed — each RNG is independently random. Zero overhead.
@@ -162,10 +170,7 @@ impl Deterministic {
   /// Atomically advance the splitmix state and return the next mixed output.
   #[inline(always)]
   fn next_u64(&self) -> u64 {
-    let new_state = self
-      .state
-      .fetch_add(0x9e37_79b9_7f4a_7c15, Ordering::Relaxed)
-      .wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let new_state = self.reserve_seeds(1).wrapping_add(SEED_GAMMA);
     splitmix64_mix(new_state)
   }
 
@@ -241,6 +246,14 @@ impl SeedExt for Deterministic {
   #[inline(always)]
   fn next_seed(&self) -> u64 {
     self.next_u64()
+  }
+
+  #[inline(always)]
+  fn reserve_seeds(&self, count: u64) -> u64 {
+    assert!(count > 0, "cannot reserve an empty seed block");
+    self
+      .state
+      .fetch_add(SEED_GAMMA.wrapping_mul(count), Ordering::Relaxed)
   }
 }
 

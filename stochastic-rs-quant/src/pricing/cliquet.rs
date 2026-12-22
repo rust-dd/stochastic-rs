@@ -32,8 +32,7 @@ use crate::pricing::mc_stats::par_estimate;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct CliquetPricer {
-  /// Constant volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl CliquetPricer {
@@ -42,6 +41,11 @@ impl CliquetPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Constant volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// The summed period payoffs paid at `tau`, the zero-length periods' at `tau = 0`; NaN for a NaN

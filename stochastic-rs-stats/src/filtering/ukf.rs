@@ -159,14 +159,14 @@ where
   }
 
   let mut cov_pred = process_cov.to_owned();
+  let mut dx = Array1::<f64>::zeros(n);
   for i in 0..n_sigma {
-    let mut diff = Array1::<f64>::zeros(n);
     for j in 0..n {
-      diff[j] = x_pred[[i, j]] - mean_pred[j];
+      dx[j] = x_pred[[i, j]] - mean_pred[j];
     }
     for r in 0..n {
       for c in 0..n {
-        cov_pred[[r, c]] += wc[i] * diff[r] * diff[c];
+        cov_pred[[r, c]] += wc[i] * dx[r] * dx[c];
       }
     }
   }
@@ -196,8 +196,9 @@ where
     }
   }
   let mut s = measurement_cov.to_owned();
+  let mut cross = Array2::<f64>::zeros((n, m));
+  let mut dz = Array1::<f64>::zeros(m);
   for i in 0..n_sigma {
-    let mut dz = Array1::<f64>::zeros(m);
     for j in 0..m {
       dz[j] = z_pred_set[[i, j]] - z_mean[j];
     }
@@ -206,16 +207,8 @@ where
         s[[r, c]] += wc[i] * dz[r] * dz[c];
       }
     }
-  }
-  let mut cross = Array2::<f64>::zeros((n, m));
-  for i in 0..n_sigma {
-    let mut dx = Array1::<f64>::zeros(n);
     for j in 0..n {
       dx[j] = x_pred[[i, j]] - mean_pred[j];
-    }
-    let mut dz = Array1::<f64>::zeros(m);
-    for j in 0..m {
-      dz[j] = z_pred_set[[i, j]] - z_mean[j];
     }
     for r in 0..n {
       for c in 0..m {
@@ -372,6 +365,31 @@ mod tests {
       .unwrap();
       assert!(state.mean.iter().all(|v| v.is_finite()));
     }
+  }
+
+  #[test]
+  fn three_observations_of_two_states_match_the_linear_update() {
+    let prior = UkfState::new(Array1::zeros(2), Array2::eye(2));
+    let state = unscented_kalman_step(
+      &prior,
+      |x| x.to_owned(),
+      |x| ndarray::array![x[0], x[1], x[0] + x[1]],
+      Array2::zeros((2, 2)).view(),
+      Array2::eye(3).view(),
+      ndarray::array![1.0, 2.0, 3.0].view(),
+      UkfTuning::default().with_alpha(1.0),
+    )
+    .unwrap();
+    // With unit prior and noise, the posterior precision is I + HᵀH and Hᵀy is [4, 5].
+    let mean = ndarray::array![7.0, 11.0] / 8.0;
+    let covariance = ndarray::array![[3.0, -1.0], [-1.0, 3.0]] / 8.0;
+    let tolerance = 32.0 * f64::EPSILON;
+    assert!((&state.mean - mean).iter().all(|v| v.abs() < tolerance));
+    assert!(
+      (&state.covariance - covariance)
+        .iter()
+        .all(|v| v.abs() < tolerance)
+    );
   }
 
   #[test]

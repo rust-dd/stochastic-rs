@@ -93,13 +93,9 @@ fn assert_basket_query(
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct GeometricBasketPricer {
-  /// Basket weights `wᵢ`, a term of the contract; summing to one by convention, not enforced.
-  pub weights: Array1<f64>,
-  /// Annualised Black–Scholes volatility of each asset.
-  pub sigma: Array1<f64>,
-  /// Correlation matrix $\rho_{ij}$ ($n \times n$, symmetric, ones on
-  /// diagonal).
-  pub rho: Array2<f64>,
+  weights: Array1<f64>,
+  sigma: Array1<f64>,
+  rho: Array2<f64>,
 }
 
 impl GeometricBasketPricer {
@@ -112,6 +108,16 @@ impl GeometricBasketPricer {
       sigma,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Basket weights `wᵢ`, a term of the contract; summing to one by convention, not enforced.
+    weights: Array1<f64> => with_weights as Array1<f64>,
+    /// Annualised Black–Scholes volatility of each asset.
+    sigma: Array1<f64> => with_sigma as Array1<f64>,
+    /// Correlation matrix $\rho_{ij}$ ($n \times n$, symmetric, ones on
+    /// diagonal).
+    rho: Array2<f64> => with_rho as Array2<f64>,
   }
 
   /// Either leg: the payoff at `tau = 0`; NaN past expiry, for a spot or strike not positive before
@@ -225,13 +231,9 @@ impl GeometricBasketPricer {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct ArithmeticBasketLevyPricer {
-  /// Weights (need not sum to one) — a term of the contract, not a market
-  /// quote.
-  pub weights: Array1<f64>,
-  /// Annualised Black–Scholes volatility of each asset.
-  pub sigma: Array1<f64>,
-  /// Correlation matrix.
-  pub rho: Array2<f64>,
+  weights: Array1<f64>,
+  sigma: Array1<f64>,
+  rho: Array2<f64>,
 }
 
 impl ArithmeticBasketLevyPricer {
@@ -244,6 +246,16 @@ impl ArithmeticBasketLevyPricer {
       sigma,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Weights (need not sum to one) — a term of the contract, not a market
+    /// quote.
+    weights: Array1<f64> => with_weights as Array1<f64>,
+    /// Annualised Black–Scholes volatility of each asset.
+    sigma: Array1<f64> => with_sigma as Array1<f64>,
+    /// Correlation matrix.
+    rho: Array2<f64> => with_rho as Array2<f64>,
   }
 
   /// Levy's (1992) two-moment lognormal: the payoff at `tau = 0`; NaN past expiry, for a spot or

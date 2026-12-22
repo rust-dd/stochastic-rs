@@ -15,7 +15,6 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
 use rand::distr::Distribution;
-use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::SimdRng;
 use stochastic_rs_distributions::normal::SimdNormal;
@@ -91,12 +90,13 @@ where
   G: Fn(ArrayView1<f64>, ArrayView1<f64>) -> f64,
 {
   /// `n_particles` draws of the initial distribution `init`; panics unless `n_particles >= 1`.
+  /// Draws one engine from `seed` for initialization, transitions and resampling.
   pub fn new<I>(
     n_particles: usize,
     init: I,
     transition: F,
     log_observation_lik: G,
-    seed: u64,
+    seed: &impl SeedExt,
   ) -> Self
   where
     I: Fn(&mut SimdRng) -> Array1<f64>,
@@ -105,7 +105,7 @@ where
       n_particles >= 1,
       "n_particles must satisfy `n_particles >= 1`, got n_particles = {n_particles:?}"
     );
-    let mut rng = Deterministic::new(seed).rng();
+    let mut rng = seed.rng();
     let first = init(&mut rng);
     let dim = first.len();
     let mut particles = Array2::<f64>::zeros((n_particles, dim));
@@ -297,6 +297,7 @@ pub fn gaussian_random_walk_transition(
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
   use stochastic_rs_distributions::DistributionSampler;
   use stochastic_rs_distributions::SimdDistribution;
   use stochastic_rs_distributions::normal::SimdNormal;
@@ -329,7 +330,7 @@ mod tests {
       let z = (y[0] - x[0]) / 0.2;
       -0.5 * z * z - 0.2_f64.ln() - 0.5 * (2.0 * std::f64::consts::PI).ln()
     };
-    let mut pf = ParticleFilter::new(500, init_fn, transition, log_obs, 7);
+    let mut pf = ParticleFilter::new(500, init_fn, transition, log_obs, &Deterministic::new(7));
     let mut errs = Vec::new();
     for t in 0..n {
       let y = Array1::from(vec![observations[t]]);
@@ -348,7 +349,7 @@ mod tests {
       |_| Array1::zeros(1),
       gaussian_random_walk_transition(Array1::from_vec(vec![0.5])),
       |x, y| -0.5 * (x[0] - y[0]).powi(2),
-      42,
+      &Deterministic::new(42),
     );
     let y = Array1::from_vec(vec![1.0]);
     filter.step(y.view());
@@ -371,7 +372,7 @@ mod tests {
       let z = (y[0] - x[0]) / 0.05;
       -0.5 * z * z
     };
-    let mut pf = ParticleFilter::new(100, init, transition, log_obs, 13);
+    let mut pf = ParticleFilter::new(100, init, transition, log_obs, &Deterministic::new(13));
     pf.effective_threshold = 0.0;
     let y = Array1::from(vec![3.0_f64]);
     let n = pf.particles.nrows() as f64;
@@ -384,7 +385,7 @@ mod tests {
     let init = |_rng: &mut SimdRng| Array1::from(vec![0.0_f64]);
     let transition = |prev: ArrayView1<f64>, _rng: &mut SimdRng| prev.to_owned();
     let log_obs = |_x: ArrayView1<f64>, _y: ArrayView1<f64>| 0.0;
-    let mut pf = ParticleFilter::new(4, init, transition, log_obs, 3);
+    let mut pf = ParticleFilter::new(4, init, transition, log_obs, &Deterministic::new(3));
     pf.log_weights = Array1::from(vec![-1.0, -0.5, -2.0, -3.0]);
     assert_eq!(pf.max_log_weight(), -0.5);
     pf.log_weights[2] = f64::NAN;
@@ -397,7 +398,7 @@ mod tests {
     let init = |_rng: &mut SimdRng| Array1::from(vec![0.0_f64]);
     let transition = |prev: ArrayView1<f64>, _rng: &mut SimdRng| prev.to_owned();
     let log_obs = |_x: ArrayView1<f64>, _y: ArrayView1<f64>| 0.0;
-    let pf = ParticleFilter::new(2, init, transition, log_obs, 7);
+    let pf = ParticleFilter::new(2, init, transition, log_obs, &Deterministic::new(7));
     let text = format!("{pf:?}");
     assert!(text.starts_with("ParticleFilter { particles: "), "{text}");
     assert!(

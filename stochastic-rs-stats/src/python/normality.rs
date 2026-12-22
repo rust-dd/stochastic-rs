@@ -1,5 +1,6 @@
 use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::stats_error;
 
@@ -108,7 +109,7 @@ impl PyShapiroFrancia {
       let cfg = crate::normality::shapiro_francia::ShapiroFranciaConfig::default()
         .with_alpha(alpha)
         .with_bootstrap_samples(bootstrap_samples)
-        .with_bootstrap_seed(bootstrap_seed);
+        .with_bootstrap_seed(Deterministic::new(bootstrap_seed));
       let view = sample.as_array();
       let inner =
         crate::normality::shapiro_francia::shapiro_francia_test(view, cfg).map_err(stats_error)?;

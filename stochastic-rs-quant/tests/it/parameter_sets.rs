@@ -75,8 +75,7 @@ fn every_heston_constructor_rejects_invalid_parameters_by_name() {
   use stochastic_rs_quant::pricing::heston::HestonPricer;
   use stochastic_rs_quant::pricing::heston_adi::HestonAdiPricer;
   let good = P;
-  let mut bad = P;
-  bad.sigma = 0.0;
+  let bad = HestonParams::from_array([0.04, 1.5, 0.04, 0.0, -0.7]);
   let builds: [fn(HestonParams, HestonParams); 5] = [
     |p, _| {
       HestonPricer::new(p);

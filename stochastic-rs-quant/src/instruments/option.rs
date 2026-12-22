@@ -35,6 +35,7 @@ pub use cms::CmsFloorlet;
 pub use cms::CmsValuation;
 pub use cms::hagan_linear_tsr_convexity_adjustment;
 pub use jamshidian::JamshidianHullWhiteSwaption;
+pub use jamshidian::JamshidianValuation;
 pub use jamshidian::price_jamshidian_hull_white;
 pub use swaption::EuropeanSwaption;
 pub use types::BermudanSwaptionValuation;

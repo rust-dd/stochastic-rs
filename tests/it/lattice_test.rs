@@ -40,7 +40,7 @@ fn crr_binomial_tree_matches_black_scholes_call() {
   let tree = BinomialTree::from_crr(s0, u, d, p, steps, dt);
   let terminal = Array1::from_iter(
     tree
-      .states
+      .states()
       .last()
       .unwrap()
       .iter()
@@ -126,20 +126,20 @@ fn g2pp_tree_matches_independent_factor_reference_when_rho_zero() {
   let lattice_price = tree.zero_coupon_bond_price();
 
   let ref_x = vasicek_bond_price(
-    model.initial_x,
+    model.initial_x(),
     0.0,
-    model.mean_reversion_x,
-    model.sigma_x,
+    model.mean_reversion_x(),
+    model.sigma_x(),
     maturity,
   );
   let ref_y = vasicek_bond_price(
-    model.initial_y,
+    model.initial_y(),
     0.0,
-    model.mean_reversion_y,
-    model.sigma_y,
+    model.mean_reversion_y(),
+    model.sigma_y(),
     maturity,
   );
-  let reference = (-model.phi * maturity).exp() * ref_x * ref_y;
+  let reference = (-model.phi() * maturity).exp() * ref_x * ref_y;
 
   approx(lattice_price, reference, 2.5e-4);
 }

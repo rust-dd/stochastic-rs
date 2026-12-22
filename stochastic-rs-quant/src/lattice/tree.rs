@@ -12,10 +12,8 @@ use crate::traits::RealExt;
 pub struct BinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,
-  /// Node states for each level.
-  pub states: Vec<Array1<T>>,
-  /// Up probabilities for each node at each non-terminal level.
-  pub up_probabilities: Vec<Array1<T>>,
+  pub(crate) states: Vec<Array1<T>>,
+  pub(crate) up_probabilities: Vec<Array1<T>>,
 }
 
 impl<T: RealExt> BinomialTree<T> {
@@ -56,6 +54,14 @@ impl<T: RealExt> BinomialTree<T> {
       states,
       up_probabilities,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.dt, p.states, p.up_probabilities);
+    /// Node states for each level.
+    states: Vec<Array1<T>> => with_states as [Array1<T>],
+    /// Up probabilities for each node at each non-terminal level.
+    up_probabilities: Vec<Array1<T>> => with_up_probabilities as [Array1<T>],
   }
 
   /// Cox-Ross-Rubinstein stock-price tree; panics unless `probability` is in `[0, 1]`.
@@ -146,10 +152,8 @@ impl<T: RealExt> TrinomialBranch<T> {
 pub struct TrinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,
-  /// Grid states for each level.
-  pub states: Vec<Array1<T>>,
-  /// Branch definitions for each non-terminal level.
-  pub branches: Vec<Vec<TrinomialBranch<T>>>,
+  pub(crate) states: Vec<Array1<T>>,
+  pub(crate) branches: Vec<Vec<TrinomialBranch<T>>>,
 }
 
 impl<T: RealExt> TrinomialTree<T> {
@@ -197,6 +201,14 @@ impl<T: RealExt> TrinomialTree<T> {
       states,
       branches,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.dt, p.states, p.branches);
+    /// Grid states for each level.
+    states: Vec<Array1<T>> => with_states as [Array1<T>],
+    /// Branch definitions for each non-terminal level.
+    branches: Vec<Vec<TrinomialBranch<T>>> => with_branches as [Vec<TrinomialBranch<T>>],
   }
 
   /// Backward induction under node-specific discount factors.

@@ -19,7 +19,7 @@ use stochastic_rs_quant::strategies::delta_hedge::DeltaHedgeSpec;
 #[test]
 fn simulation_and_optimizer_settings_can_be_changed_independently() {
   let config = RBergomiCalibrationConfig::default()
-    .with_paths(512)
+    .with_n_paths(512)
     .with_steps_per_year(60)
     .with_msoe_terms(9)
     .with_learning_rate(0.01)
@@ -30,7 +30,7 @@ fn simulation_and_optimizer_settings_can_be_changed_independently() {
     .with_stop_loss(Some(0.03))
     .with_improvement_tol(1e-7);
   assert_eq!(
-    (config.paths, config.steps_per_year, config.msoe_terms),
+    (config.n_paths, config.steps_per_year, config.msoe_terms),
     (512, 60, 9)
   );
   assert_eq!(
@@ -83,16 +83,16 @@ fn portfolio_settings_keep_the_rate_target_and_cvar_tail_distinct() {
 #[test]
 fn variance_bump_settings_survive_a_seed_change_without_drawing_from_it() {
   let config = HestonMalliavinConfig::default()
-    .with_paths(2048)
+    .with_n_paths(2048)
     .with_initial_variance_bump(0.001)
     .with_minimum_relative_initial_variance_bump(0.002)
     .with_seed(Deterministic::new(73))
-    .with_steps(32)
+    .with_n_steps(32)
     .with_minimum_integrated_variance(1e-12)
     .with_minimum_conditional_variance(1e-8)
     .with_minimum_orthogonal_variance_fraction(0.005);
   assert_eq!(config.seed.current(), 73);
-  assert_eq!((config.paths, config.steps), (2048, 32));
+  assert_eq!((config.n_paths, config.n_steps), (2048, 32));
   assert_eq!(config.initial_variance_bump, 0.001);
   assert_eq!(config.minimum_relative_initial_variance_bump, 0.002);
   assert_eq!(config.minimum_integrated_variance, 1e-12);
@@ -111,8 +111,14 @@ fn variance_bump_settings_survive_a_seed_change_without_drawing_from_it() {
 #[test]
 fn opening_a_hedge_and_marking_an_existing_position_use_different_quotes() {
   let opening = DeltaHedgeSpec::new(OptionType::Put, 100.0, 10.0, 125.0, 1.5, -0.2);
-  assert_eq!((opening.dotm_threshold, opening.ditm_threshold), (0.9, 1.1));
-  assert_eq!((opening.atm_threshold, opening.itm_threshold), (0.99, 1.0));
+  assert_eq!(
+    (opening.dotm_threshold(), opening.ditm_threshold()),
+    (0.9, 1.1)
+  );
+  assert_eq!(
+    (opening.atm_threshold(), opening.itm_threshold()),
+    (0.99, 1.0)
+  );
   assert_eq!(DeltaHedge::new(opening).current_hedge_profit(), 0.0);
   assert_eq!(
     DeltaHedge::new(opening).moneyness(),
@@ -124,8 +130,14 @@ fn opening_a_hedge_and_marking_an_existing_position_use_different_quotes() {
     .with_ditm_threshold(1.2)
     .with_atm_threshold(0.98)
     .with_itm_threshold(1.01);
-  assert_eq!((marked.dotm_threshold, marked.ditm_threshold), (0.75, 1.2));
-  assert_eq!((marked.atm_threshold, marked.itm_threshold), (0.98, 1.01));
+  assert_eq!(
+    (marked.dotm_threshold(), marked.ditm_threshold()),
+    (0.75, 1.2)
+  );
+  assert_eq!(
+    (marked.atm_threshold(), marked.itm_threshold()),
+    (0.98, 1.01)
+  );
   let hedge = DeltaHedge::new(marked);
   assert_eq!(hedge.current_hedge_profit(), -5.0);
   assert_eq!(hedge.moneyness(), Moneyness::OutOfTheMoney);
@@ -145,7 +157,7 @@ fn itm_takes_precedence_over_the_atm_band() {
 #[test]
 fn a_variance_swap_can_have_a_zero_strike_and_signed_notional() {
   let terms = VarianceSwapTerms::new(0.0, -100.0);
-  assert_eq!((terms.strike_variance, terms.notional), (0.0, -100.0));
+  assert_eq!((terms.strike_variance(), terms.notional()), (0.0, -100.0));
 }
 
 #[test]
@@ -161,9 +173,9 @@ fn each_coupon_needs_an_accrual_factor() {
 }
 
 #[test]
-#[should_panic(expected = "paths must satisfy")]
+#[should_panic(expected = "n_paths must satisfy")]
 fn antithetic_paths_must_come_in_pairs() {
-  let _ = HestonMalliavinConfig::default().with_paths(5);
+  let _ = HestonMalliavinConfig::default().with_n_paths(5);
 }
 
 #[test]

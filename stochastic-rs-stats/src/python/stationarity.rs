@@ -1,5 +1,6 @@
 use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::stats_error;
 
@@ -319,7 +320,7 @@ impl PyLeybourneMcCabeTest {
         .with_trend(tr)
         .with_ar_lags(ar_lags)
         .with_bootstrap_samples(bootstrap_samples)
-        .with_bootstrap_seed(bootstrap_seed)
+        .with_bootstrap_seed(Deterministic::new(bootstrap_seed))
         .with_alpha(alpha);
       Ok(Self {
         inner: crate::stationarity::leybourne_mccabe::leybourne_mccabe_test(y.as_array(), cfg)

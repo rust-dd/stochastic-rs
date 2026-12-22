@@ -23,6 +23,7 @@
 //! Reference: Hürzeler & Künsch (1998), JCGS 7(2), 175-193, DOI: 10.1080/10618600.1998.10474769
 
 use ndarray::ArrayView1;
+use stochastic_rs_core::simd_rng::SeedExt;
 
 use crate::StatsError;
 use crate::input::reject_constant;
@@ -68,12 +69,12 @@ pub struct ParticleMleFit {
   pub message: String,
 }
 
-/// SV particle-filter MLE on 500-2000 `n_particles` and a common-random-numbers `seed`; `Err` below
-/// 10 returns, a non-finite or constant one or no finite start; panics unless `n_particles >= 1`.
+/// SV particle-filter MLE reserves 33 streams per fit. Errors on fewer than 10 returns, non-finite
+/// or constant data or no finite start. Panics on zero particles. Typically uses 500–2000.
 pub fn fit_sv_particle_mle<T: FloatExt>(
   returns: ArrayView1<T>,
   n_particles: usize,
-  seed: u64,
+  seed: &impl SeedExt,
 ) -> Result<ParticleMleFit, StatsError> {
   assert!(
     n_particles >= 1,
@@ -97,6 +98,7 @@ pub fn fit_sv_particle_mle<T: FloatExt>(
   let sigma0 = 0.3_f64;
   let start = [mu0, phi0.atanh(), sigma0.ln()];
 
+  let seed = seed.reserve_seeds(1 + reading::STREAMS);
   let on = |stream: u64, p: &[f64]| -> f64 {
     let (mu, phi, sigma_eta) = unpack(p);
     if !(mu.is_finite() && phi.abs() < 0.9999 && sigma_eta > 0.0 && sigma_eta.is_finite()) {

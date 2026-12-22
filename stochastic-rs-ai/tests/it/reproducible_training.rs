@@ -6,6 +6,9 @@ use stochastic_rs_ai::Device;
 use stochastic_rs_ai::volatility::common::TrainConfig;
 use stochastic_rs_ai::volatility::heston;
 use stochastic_rs_ai::volatility::heston::HestonNn;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_core::simd_rng::Unseeded;
 
 fn data(rows: usize) -> (Array2<f32>, Array2<f32>) {
   let params = Array2::<f32>::from_shape_fn((rows, heston::INPUT_DIM), |(i, j)| {
@@ -18,11 +21,10 @@ fn data(rows: usize) -> (Array2<f32>, Array2<f32>) {
   (params, surfaces)
 }
 
-fn train(init_seed: u64) -> Vec<f32> {
+fn train(init_seed: &impl SeedExt, cfg: &TrainConfig<impl SeedExt>) -> Vec<f32> {
   let (params, surfaces) = data(64);
   let mut model = HestonNn::new(&Device::Cpu, init_seed).unwrap();
-  let cfg = TrainConfig::default().with_epochs(3).with_random_seed(11);
-  model.train(&params, &surfaces, &cfg).unwrap();
+  model.train(&params, &surfaces, cfg).unwrap();
   model
     .predict_surface(&[0.02, -0.5, 0.4, 0.05, 3.0])
     .unwrap()
@@ -30,15 +32,30 @@ fn train(init_seed: u64) -> Vec<f32> {
 
 #[test]
 fn the_same_seed_gives_the_same_network_on_the_cpu() {
-  let a = train(5);
-  let b = train(5);
+  let cfg = TrainConfig::default()
+    .with_epochs(3)
+    .with_random_seed(Deterministic::new(11));
+  let a = train(&Deterministic::new(5), &cfg);
+  let b = train(&Deterministic::new(5), &cfg);
+  assert_eq!(cfg.random_seed.current(), 11);
   let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<u32>>();
   assert_eq!(bits(&a), bits(&b));
 }
 
 #[test]
 fn a_different_seed_gives_a_different_network() {
-  let (a, b) = (train(5), train(6));
+  let cfg = TrainConfig::default().with_epochs(3);
+  let a = train(&Deterministic::new(5), &cfg);
+  let b = train(&Deterministic::new(6), &cfg);
   assert!(a.iter().chain(&b).all(|v| v.is_finite()));
   assert_ne!(a, b);
+}
+
+#[test]
+fn the_init_and_training_split_also_take_fresh_sources() {
+  let cfg = TrainConfig::default()
+    .with_epochs(1)
+    .with_random_seed(Unseeded);
+  let prediction = train(&Unseeded, &cfg);
+  assert!(prediction.iter().all(|v| v.is_finite()));
 }

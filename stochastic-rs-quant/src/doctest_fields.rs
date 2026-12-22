@@ -1,4 +1,4 @@
-//! `compile_fail` checks: a field a Monte Carlo constructor checks is set only through it.
+//! `compile_fail` checks: checked inputs cannot be overwritten directly.
 
 /// ```compile_fail,E0616
 /// use stochastic_rs_quant::pricing::barrier::McBarrierPricer;
@@ -116,6 +116,31 @@ pub struct MtGreeksIsSetThroughNew;
 /// let start = RBergomiParams::new(0.1, -0.7, 2.0, xi0);
 /// let config = RBergomiCalibrationConfig::default();
 /// let mut calibrator = RBergomiCalibrator::new(100.0, 0.01, 0.0, start, Vec::new(), config);
-/// calibrator.config.paths = 0;
+/// calibrator.config.n_paths = 0;
 /// ```
 pub struct RBergomiCalibratorIsSetThroughNew;
+
+/// ```compile_fail,E0616
+/// use stochastic_rs_quant::pricing::BsmCoc;
+/// use stochastic_rs_quant::pricing::BsmPricer;
+///
+/// let mut pricer = BsmPricer::new(0.2, BsmCoc::Merton1973);
+/// pricer.sigma = -0.1;
+/// ```
+pub struct BsmVolatilityIsChecked;
+
+/// ```compile_fail,E0616
+/// use stochastic_rs_quant::curves::NelsonSiegel;
+///
+/// let mut curve = NelsonSiegel::new(0.03_f64, -0.02, 0.01, 1.0);
+/// curve.lambda = 0.0;
+/// ```
+pub struct CurveDecayIsChecked;
+
+/// ```compile_fail,E0594
+/// use stochastic_rs_quant::instruments::option::TreeCouponSchedule;
+///
+/// let schedule = TreeCouponSchedule::new(vec![2], vec![0.5_f64]);
+/// schedule.accrual_factors()[0] = 0.0;
+/// ```
+pub struct ScheduleInputsAreBorrowedReadOnly;
