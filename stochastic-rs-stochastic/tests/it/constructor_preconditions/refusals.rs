@@ -386,7 +386,11 @@ refuses! {
     => Bessel::<f64>::default().with_delta(f64::NAN);
   a_squared_bessel_setter_refuses_a_nan_start: "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = Some(NaN)"
     => SquaredBessel::<f64>::default().with_x0(Some(f64::NAN));
-  a_black_karasinski_setter_refuses_a_nan_rate: "r0 must satisfy `r0.is_none_or(|v| v.is_finite())`, got r0 = Some(NaN)"
+  black_karasinski_refuses_a_zero_rate: "r0 must satisfy `r0.is_none_or(|v| v > T::zero() && v.is_finite())`, got r0 = Some(0.0)"
+    => BlackKarasinski::<f64>::new((|_| 0.05) as fn(f64) -> f64, 0.8, 0.1, 2, Some(0.0), None, Unseeded);
+  a_black_karasinski_setter_refuses_a_negative_rate: "r0 must satisfy `r0.is_none_or(|v| v > T::zero() && v.is_finite())`, got r0 = Some(-0.01)"
+    => BlackKarasinski::<f32>::default().with_r0(Some(-0.01));
+  a_black_karasinski_setter_refuses_a_nan_rate: "r0 must satisfy `r0.is_none_or(|v| v > T::zero() && v.is_finite())`, got r0 = Some(NaN)"
     => BlackKarasinski::<f64>::default().with_r0(Some(f64::NAN));
   a_bridge_setter_refuses_a_nan_end: "xt must satisfy `xt.is_none_or(|v| v.is_finite())`, got xt = Some(NaN)"
     => BrownianBridge::<f64>::default().with_xt(Some(f64::NAN));

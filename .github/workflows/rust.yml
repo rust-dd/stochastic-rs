@@ -234,12 +234,17 @@ jobs:
         run: >-
           cargo clippy --workspace --all-targets --locked --features stochastic-rs/ai,stochastic-rs/viz,stochastic-rs/cuda,stochastic-rs/unstable-dual-stream-rng,stochastic-rs-ai/quant,stochastic-rs-ai/viz,stochastic-rs-ai/python,stochastic-rs-quant/python,stochastic-rs-quant/viz,stochastic-rs-copulas/python,stochastic-rs-core/python,stochastic-rs-distributions/python,stochastic-rs-stats/python,stochastic-rs-stochastic/python,stochastic-rs-py/ai,stochastic-rs-py/cuda -- -D warnings
 
-  # Windows and macOS run the fast suite; they stay advisory until a first run says which tests
-  # are platform-bound.
+  # Optimize the numerical tests on all three platforms while keeping test assertions
+  # and overflow checks. rust-cache includes CARGO_ variables in its cache key.
   test_platforms:
     runs-on: ${{ matrix.os }}
     continue-on-error: true
     timeout-minutes: 120
+    env: &test_profile
+      CARGO_PROFILE_TEST_OPT_LEVEL: "2"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: "true"
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
     strategy:
       fail-fast: false
       matrix:
@@ -307,11 +312,10 @@ jobs:
         # with a message if the extension does not import.
         run: .venv/bin/python -m pytest stochastic-rs-py/tests/ -v
 
-  # The fast gate: the workspace suite under nextest without instrumentation, so a failing test
-  # shows in minutes; the `ci` profile prints a running `(N/total)`.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env: *test_profile
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -320,8 +324,7 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
-      # A debug build on the coverage job's features, which the tests' wall-clock bounds are sized
-      # for; `stochastic-rs-py` is left to the python_smoke job's pytest.
+      # The python_smoke job runs the Python bindings through pytest.
       - name: cargo nextest run (workspace)
         run: cargo nextest run --workspace --exclude stochastic-rs-py --profile ci --locked
       # The workspace run leaves quant and viz off; they gate the ai crate's
