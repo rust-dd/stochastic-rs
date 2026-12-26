@@ -72,14 +72,14 @@ def check_stats_jb():
     pv = jb.p_value
     assert stat >= 0.0
     assert 0.0 <= pv <= 1.0
-    print(f"[OK]  JarqueBera N(0,1)·2000 → JB={stat:.3f}, p={pv:.3f}")
+    print(f"[OK]  JarqueBera N(0,1), n=2000, JB={stat:.3f}, p={pv:.3f}")
 
 
 def check_quant_bsm():
     p = sr.BsmPricer(sigma=0.2)
     price = p.price(s=100.0, k=100.0, r=0.05, q=0.0, tau=1.0)
     assert 9.0 < price < 12.0, f"BSM ATM 1y 20% vol price out of range: {price}"
-    print(f"[OK]  BsmPricer ATM 1y σ=20%, r=5% → {price:.4f}")
+    print(f"[OK]  BsmPricer ATM 1y vol=20%, r=5%, price={price:.4f}")
 
 
 def check_calendar_layer():
@@ -89,7 +89,7 @@ def check_calendar_layer():
     dcc = sr.DayCount("Act365F")
     yf = dcc.year_fraction(datetime.date(2024, 1, 1), datetime.date(2025, 1, 1))
     assert abs(yf - 366.0 / 365.0) < 1e-12, f"ACT/365F leap year: {yf}"
-    print(f"[OK]  DayCount(Act365F) 2024→2025 yf = {yf:.6f}")
+    print(f"[OK]  DayCount(Act365F) 2024 to 2025 yf = {yf:.6f}")
 
     # Calendar factories + holiday lookup.
     us = sr.Calendar.us_settlement()
@@ -109,17 +109,17 @@ def check_calendar_layer():
     sb.frequency("SemiAnnual")
     sched = sb.build()
     dates = sched.dates
-    assert len(dates) == 5, f"semi-annual 2y → 5 dates, got {len(dates)}"
+    assert len(dates) == 5, f"semi-annual 2y expected 5 dates, got {len(dates)}"
     assert dates[0] == datetime.date(2024, 1, 15)
     assert dates[-1] == datetime.date(2026, 1, 15)
-    print(f"[OK]  ScheduleBuilder semi-annual 2y → {len(dates)} dates")
+    print(f"[OK]  ScheduleBuilder semi-annual 2y, {len(dates)} dates")
 
     # BusinessDayConvention.Nearest on a Sunday.
     bdc = sr.BusinessDayConvention("Nearest")
     sun = datetime.date(2024, 1, 7)
     adj = bdc.adjust(sun, us)
-    assert adj == datetime.date(2024, 1, 8), f"Nearest Sun → next Mon, got {adj}"
-    print(f"[OK]  BusinessDayConvention('Nearest') Sun → {adj}")
+    assert adj == datetime.date(2024, 1, 8), f"Nearest Sun to next Mon, got {adj}"
+    print(f"[OK]  BusinessDayConvention('Nearest') Sun to {adj}")
 
 
 CHECKS = [
