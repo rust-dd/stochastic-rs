@@ -1,12 +1,12 @@
 ---
 title: Comparison with QuantLib and RustQuant
-description: Compare simulation, calibration, pricing and market conventions in three open-source libraries, with source links and a guide to equivalent APIs.
+description: Compare simulation, calibration, option pricing and market conventions in stochastic-rs, QuantLib and RustQuant, with links to the source.
 category: reference
 since: 2.5.4
 status: stable
 ---
 
-A useful way to compare these libraries is to pick a calculation and follow it from inputs to results. For a volatility desk, that might mean fitting a smile, replaying simulated paths, or turning a schedule into discounted cash flows.
+For a Heston workflow, check three things separately. Can the library fit the model to quotes, price a European option and simulate paths with your chosen variance scheme? A library can support one of those operations without implementing the other two.
 
 ## Choosing a starting point
 
@@ -19,30 +19,32 @@ A useful way to compare these libraries is to pick a calculation and follow it f
 | | stochastic-rs | QuantLib | RustQuant |
 |---|---|---|---|
 | Implementation language | Rust | C++ | Rust |
-| Licence | [MIT](https://github.com/rust-dd/stochastic-rs/blob/de2e710bb665ffc06a533895800fe66264af0387/LICENSE) | [QuantLib licence](https://www.quantlib.org/license.shtml) | [MIT or Apache-2.0](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/Cargo.toml) |
-| Project history | [First crate in May 2023](https://docs.rs/crate/stochastic-rs/0.1.0) | [Project started in 2000](https://www.quantlib.org/press/WilmottQuantLib.pdf) | [First crate in October 2022](https://docs.rs/crate/RustQuant/0.0.1) |
-| Interfaces covered here | Rust and [PyO3 bindings](/docs/python) | C++ and [SWIG bindings](https://github.com/lballabio/QuantLib-SWIG) | [Rust crates](https://docs.rs/crate/RustQuant/0.3.1) |
+| Licence | [MIT](https://github.com/rust-dd/stochastic-rs/blob/230674066ffc05bdc09f1cb7b2329b16de736025/LICENSE) | [QuantLib licence](https://www.quantlib.org/license.shtml) | [MIT or Apache-2.0](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/Cargo.toml) |
+| Project history | [First crate on 28 May 2023](https://docs.rs/crate/stochastic-rs/0.1.0) | [Project started in 2000](https://www.quantlib.org/press/WilmottQuantLib.pdf) | [First crate on 4 October 2022](https://docs.rs/crate/RustQuant/0.0.1) |
+| Interfaces covered here | Rust and [PyO3 bindings](/docs/python) | C++ and [SWIG bindings](https://github.com/lballabio/QuantLib-SWIG/tree/v1.44) | [Rust crates](https://docs.rs/crate/RustQuant/0.3.1) |
 
 ## Feature coverage
 
-The table gives examples from each source tree. It does not rank implementations by speed or accuracy. The three projects count generic models, discretisation schemes and language bindings differently.
+The table lists examples from the specified releases. The projects count generic models, discretisation schemes and language bindings differently. For hardware timings, see the [stochastic-rs benchmarks](/docs/benchmarks).
 
-| Calculation | stochastic-rs | QuantLib 1.44 | RustQuant 0.3.1 |
+| Calculation | stochastic-rs 3.0.0-rc.6 | QuantLib 1.44 | RustQuant 0.3.1 |
 |---|---|---|---|
 | Simulate equity paths | GBM, Heston, Bates, rough Bergomi | Black–Scholes and Heston processes | Geometric Brownian motion and Merton jump diffusion |
 | Work with fractional or rough models | Fractional Gaussian noise, fractional OU, rough Heston simulation and calibration | [Rough Heston model](https://github.com/lballabio/QuantLib/blob/v1.44/ql/models/equity/roughhestonmodel.hpp) and [analytic pricing engine](https://github.com/lballabio/QuantLib/blob/v1.44/ql/pricingengines/vanilla/analyticroughhestonengine.hpp) | Fractional Brownian motion, fractional CIR and fractional OU |
-| Price options | Fourier inversion, finite differences and Monte Carlo | Analytic Heston, barrier engines and Monte Carlo for American options | Black–Scholes–Merton, barrier options and finite differences |
+| Price options | Fourier inversion, finite differences and Monte Carlo | Analytic Heston, barrier engines and Monte Carlo for American options | Black–Scholes–Merton, [barrier payoffs](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_instruments/src/options/barrier.rs#L33) and a finite-difference pricer |
 | Work with rates | Hull–White, G2++, CIR++ | Short-rate models, swaption helpers and yield-curve bootstrapping | Black–Derman–Toy, Ho–Lee and Hull–White |
 | Construct a smile or curve | SVI, SSVI, eSSVI and SABR smile calibration | SABR interpolation and piecewise yield curves | Nelson–Siegel–Svensson curve model |
 | Set dates | Holiday calendars, day counts and schedules | Market calendars, day counters and schedules | Holiday calendars, date rolling, day counting and schedules |
 
-A model name alone can be misleading. In these snapshots, QuantLib's [Merton process](https://github.com/lballabio/QuantLib/blob/v1.44/ql/processes/merton76process.hpp#L45-L47) rejects direct drift and diffusion calls. RustQuant's [Heston process](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/heston.rs#L46-L57) leaves those methods unimplemented, and its [SABR type](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/sabr.rs#L42-L66) stores parameters.
+A model name alone can be misleading. In these snapshots, QuantLib's [Merton process](https://github.com/lballabio/QuantLib/blob/v1.44/ql/processes/merton76process.hpp#L50-L52) rejects direct drift and diffusion calls. RustQuant's [Heston process](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/heston.rs#L51-L60) leaves those methods unimplemented, and its [SABR type](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/sabr.rs#L15-L42) stores three model parameters.
 
 ### Counting the stochastic-rs interface
 
-The [simulation crate](https://github.com/rust-dd/stochastic-rs/tree/de2e710bb665ffc06a533895800fe66264af0387/stochastic-rs-stochastic/src) has **130 process types**. The `ProcessExt` implementor list in rustdoc contains 131 entries because Heston has separate Euler and Andersen QE implementations.
+The [simulation crate](https://github.com/rust-dd/stochastic-rs/tree/230674066ffc05bdc09f1cb7b2329b16de736025/stochastic-rs-stochastic/tests/it/reproducibility_all_processes) has **131 process types**. Each has a replay test. The count excludes internal launch and row adapters. Two schemes for the same process, such as Heston Euler and Andersen QE, count once.
 
-The [Python module](https://github.com/rust-dd/stochastic-rs/blob/de2e710bb665ffc06a533895800fe66264af0387/stochastic-rs-py/src/lib.rs) registers **307 entries** by default, comprising 285 classes and 22 functions. Building with `ai` adds three classes and one function. This counts registrations, so a class with ten methods counts once.
+Rust also exposes **17 calibrators** through the [`Calibrator` trait](/docs/quant). Sixteen live in the calibration module. The SABR smile calibrator lives in the volatility surface module.
+
+The default [Python module](/docs/python) exports **370 classes and functions**. The optional `ai` feature adds four classes and one function. A class counts once regardless of how many methods it exposes. For example, `Heston`, `HestonPricer` and `HestonCalibrator` are three separate Python entries.
 
 ## What to check before switching libraries
 
@@ -56,7 +58,7 @@ The [Python module](https://github.com/rust-dd/stochastic-rs/blob/de2e710bb665ff
 
 ## Notes for QuantLib users
 
-These are starting points for a port. Constructors and conventions differ.
+These APIs are starting points for a port. Check each constructor and its conventions.
 
 | QuantLib | stochastic-rs |
 |---|---|
@@ -70,6 +72,6 @@ These are starting points for a port. Constructors and conventions differ.
 
 ## Sources and scope
 
-- **stochastic-rs** at [de2e710b](https://github.com/rust-dd/stochastic-rs/tree/de2e710bb665ffc06a533895800fe66264af0387), including the [quant modules](https://github.com/rust-dd/stochastic-rs/tree/de2e710bb665ffc06a533895800fe66264af0387/stochastic-rs-quant/src) and [Python registrations](https://github.com/rust-dd/stochastic-rs/blob/de2e710bb665ffc06a533895800fe66264af0387/stochastic-rs-py/src/lib.rs). Counts describe that snapshot.
+- **stochastic-rs** uses the Rust and Python interfaces in these release candidate docs. The [Rust source](https://github.com/rust-dd/stochastic-rs/tree/230674066ffc05bdc09f1cb7b2329b16de736025/stochastic-rs-quant/src) covers the models in the table. The [Python reference](/docs/python) covers the default module.
 - **QuantLib** at [v1.44](https://github.com/lballabio/QuantLib/releases/tag/v1.44). Its [source manifest](https://github.com/lballabio/QuantLib/blob/v1.44/ql/CMakeLists.txt) lists the processes, engines, instruments and term structures used here.
 - **RustQuant** at [0.3.1 on crates.io](https://crates.io/crates/RustQuant/0.3.1) and the [0.3.1 workspace](https://github.com/avhz/RustQuant/tree/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates). See its [processes](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/lib.rs), [options](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_instruments/src/options/mod.rs) and [dates](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_time/src/lib.rs).

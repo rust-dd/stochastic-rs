@@ -26,7 +26,7 @@ The `stochastic-rs-quant` crate covers pricing, calibration, vol surface constru
 | **Risk** | `risk` | VaR (Gaussian / historical / Monte Carlo), CVaR / ES, drawdown metrics, Sharpe / Sortino / IR / Calmar (no hard-coded annualisation), instrument-level Greeks, bucket DV01, scenario / shock / curve-shift stress framework, XVA (EPE / ENE / PFE exposure profiles, CVA / DVA / bilateral / FCA / FBA / FVA, Hull-White swap exposure engine). The VaR, ES, ratio and drawdown-statistics estimators return `Result`: `InsufficientData` on a short sample, `InvalidInput` on a non-finite one; a ratio with a zero denominator is NaN. |
 | **Credit** | `credit` | Merton structural model (PD, equity / debt, distance-to-default, credit spread, implied recovery), reduced-form survival / hazard curves, CDS pricing (ISDA daily-grid, fair spread, risky PV01), hazard bootstrap from CDS par-spread term structure, CDS index with ISDA standard-model upfront, CDO tranches under the one-factor Gaussian copula (ASB recursion, Vasicek large-pool limit), JLT migration matrices with pure-Rust Padé-13 matrix exponential. |
 | **Portfolio** | `portfolio` | Momentum, the portfolio variance of a sample or Ledoit–Wolf covariance (`factors::shrinkage`), and six optimizers: Markowitz, mean-CVaR, inverse volatility, risk parity, HRP and Black–Litterman. |
-| **Factors** | `factors` | PCA, two-pass Fama-MacBeth, Ledoit-Wolf shrinkage. |
+| **Factors** | `factors` | Pca, two-pass Fama-MacBeth, Ledoit-Wolf shrinkage. |
 | **Strategies** | `strategies`, `factors::pairs` | Cointegrated pairs trading (hedge ratio, spread, z-score, signal generator), the `Strategy` trait with its `Backtest` driver (a flat cost per unit traded), delta hedge. |
 | **Microstructure** | `microstructure`, `order_book` | Almgren-Chriss optimal execution, Kyle (1985) strategic-trading equilibria, Bouchaud propagator (power-law / exponential / custom kernels), Roll / Corwin-Schultz spread estimators, full price-time priority order book. |
 | **Traits** | `traits`, the crate root | `ModelPricer` with `VanillaEuropeanCall` and the `Greeks` aggregate, `GreeksExt`, `ShortRatePricer`, `Calibrator` / `CalibrationResult` / `ToModel` / `ToShortRateModel`, the `Instrument` / `PricingEngine` harness and `TimeExt`; `FourierModelExt` lives in `pricing::fourier` and `CalendarExt` in `calendar`. The crate root holds `OptionType`, `OptionStyle`, `Moneyness`, `CallPut`, `OptionQuote`, `LossMetric`, `CalibrationLossScore` and `QuantError`. |
@@ -80,16 +80,12 @@ For `SabrCalibrator`, β stays fixed while α, ρ and ν move inside their bound
 ```python
 import stochastic_rs as srs
 
-# The Python pricer takes the query, option type included, in its constructor,
-# so the accessors below take no arguments.
-pricer = srs.BSMPricer(s=100, v=0.2, k=100, r=0.05, tau=1.0, option_type="call", q=0.0)
-call, put = pricer.call_put()
-print("call =", call)
-print("put  =", put)
-
-print(f"delta={pricer.delta():.4f}, gamma={pricer.gamma():.4f}, "
-      f"vega={pricer.vega():.4f}, theta={pricer.theta():.4f}, "
-      f"rho={pricer.rho():.4f}")
+pricer = srs.BsmPricer(sigma=0.2)
+query = (100.0, 100.0, 0.05, 0.0, 1.0)  # spot, strike, rate, dividend yield, maturity
+call, put = pricer.call_put(*query)
+print(call, put)
+print(pricer.delta(*query), pricer.gamma(*query), pricer.vega(*query))
+print(pricer.theta(*query), pricer.rho(*query))
 ```
 </Tab>
 </Tabs>
@@ -106,12 +102,11 @@ print(f"delta={pricer.delta():.4f}, gamma={pricer.gamma():.4f}, "
 ```python
 import stochastic_rs as srs
 
-# Foreign equity option paid in domestic currency at the fixed rate 1.5;
-# r is the domestic rate, r_f the foreign one, rho = corr(asset, FX).
-pricer = srs.QuantoPricer(s=100, v=0.2, k=105, r=0.08, tau=0.5, r_f=0.05, v_fx=0.12, rho=0.3, fixed_rate=1.5, q=0.04)
-call, put = pricer.call_put()
-print(call, put)          # 5.2937, 12.2977 on the Reiner / Haug §2.13.4 inputs
-print(pricer.forward())   # 150.21 = E_p · S · exp((r_f − q − ρ σ_S σ_E) τ)
+# A foreign equity option paid in domestic currency at a fixed exchange rate.
+pricer = srs.QuantoPricer(sigma=0.2, r_f=0.05, sigma_fx=0.12, rho=0.3, fixed_rate=1.5)
+call, put = pricer.call_put(100.0, 105.0, 0.08, 0.04, 0.5)
+print(call, put)
+print(pricer.forward(100.0, 0.04, 0.5))
 ```
 </Tab>
 </Tabs>
@@ -181,10 +176,11 @@ print(price, straight, call_value)   # callable < straight; call_value = straigh
 ```python
 import stochastic_rs as srs
 
-pricer = srs.BachelierPricer(s=100, v=20.0, k=95, r=0.05, tau=0.75, q=0.02)
-call, put = pricer.call_put()
-print(call, put, pricer.forward())
-print(pricer.implied_volatility(call, "call"))   # 20.0: the normal vol round-trips
+pricer = srs.BachelierPricer(sigma=20.0)
+query = (100.0, 95.0, 0.05, 0.02, 0.75)
+call, put = pricer.call_put(*query)
+print(call, put, pricer.forward(100.0, 0.05, 0.02, 0.75))
+assert abs(pricer.implied_volatility(call, *query) - 20.0) < 1e-6
 ```
 </Tab>
 </Tabs>
@@ -208,12 +204,14 @@ curve = srs.DiscountCurve.from_zero_rates(np.array([0.5, 1.0, 5.0, 10.0]), np.fu
 # (expiry, tenor, black_vol, accrual, direction)
 quotes = [(1.0, 2.0, 0.22, 0.5, "payer"), (2.0, 2.0, 0.20, 0.5, "payer")]
 
-bk = srs.BlackKarasinskiSwaptionCalibrator(quotes, curve, initial_rate=0.03, long_run_rate=0.03, steps_per_year=8)
-print(bk.calibrate(initial_guess=(0.1, 0.2)))          # (a, sigma, rmse, converged)
-hw = srs.HullWhiteSwaptionCalibrator(quotes, curve, initial_rate=0.03, theta=0.03)
-print(hw.calibrate())                                  # (a, sigma, rmse, converged) via Jamshidian
-g2 = srs.G2ppSwaptionCalibrator(quotes, curve, initial_rate=0.03, max_iters=200)
-print(g2.calibrate())                                  # (a, b, sigma, eta, rho, rmse, converged)
+bk = srs.BlackKarasinskiSwaptionCalibrator(
+    quotes, curve, initial_rate=0.03, long_run_rate=0.03, steps_per_year=8, max_iters=30,
+)
+hw = srs.HullWhiteSwaptionCalibrator(quotes, curve)
+g2 = srs.G2ppSwaptionCalibrator(quotes, curve, initial_rate=0.03, max_iters=50)
+for fitter in (bk, hw, g2):
+    fit = fitter.calibrate()
+    print(fit.params, fit.rmse, fit.converged)
 ```
 </Tab>
 </Tabs>
@@ -262,7 +260,7 @@ import stochastic_rs as srs
 
 ks = np.linspace(-0.5, 0.5, 21)
 maturities = [0.25, 0.5, 1.0, 2.0]
-ssvi = srs.SsviParams(rho=-0.4, eta=0.6, gamma=0.4)
+ssvi = srs.SsviParams(-0.4, 0.6, 0.4)
 slices = [(ks, np.array([ssvi.total_variance(k, 0.04 * t) for k in ks]), 0.04 * t) for t in maturities]
 
 surface = srs.EssviSurface.calibrate(maturities, slices)  # (ks, total_variances, theta) per slice
@@ -287,12 +285,14 @@ The Levenberg–Marquardt calibrators (BSM, Heston, SABR, SVJ, double Heston, HK
 import stochastic_rs as srs
 
 strikes = [80.0, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0]
-prices = [srs.SabrPricer(s=100.0, alpha=0.2, beta=1.0, nu=0.6, rho=-0.3, k=k, r=0.01, tau=1.0).price() for k in strikes]
-
+model = srs.SabrPricer(alpha=0.2, beta=1.0, nu=0.6, rho=-0.3)
+prices = model.price(100.0, strikes, 0.01, 0.0, 1.0)
 plain = srs.SabrCalibrator(strikes, prices, s=100.0, r=0.01, tau=1.0).calibrate()
-pulled = srs.SabrCalibrator(strikes, prices, s=100.0, r=0.01, tau=1.0,
-                            regularization=([0.2, 0.9, -0.3], [0.0, 1e4, 0.0])).calibrate()
-print(plain[2], pulled[2])     # nu ≈ 0.6 without the anchor, ≈ 0.9 with it
+pulled = srs.SabrCalibrator(
+    strikes, prices, s=100.0, r=0.01, tau=1.0,
+    regularization=([0.2, 0.9, -0.3], [0.0, 1e4, 0.0]),
+).calibrate()
+print(plain.nu, pulled.nu)  # The anchor pulls nu toward 0.9.
 ```
 </Tab>
 </Tabs>
@@ -309,13 +309,13 @@ print(plain[2], pulled[2])     # nu ≈ 0.6 without the anchor, ≈ 0.9 with it
 ```python
 import stochastic_rs as srs
 
-pde = srs.HestonAdiPricer(s=100.0, k=100.0, r=0.025, tau=1.0, v0=0.04, kappa=1.5, theta=0.04, sigma=0.3, rho=-0.9,
-                          q=0.0, m1=100, m2=50, steps=50, scheme="mcs")
-call, put = pde.call_put()
-analytic = srs.HestonPricer(s=100.0, k=100.0, r=0.025, tau=1.0, v0=0.04, kappa=1.5, theta=0.04, sigma=0.3, rho=-0.9, q=0.0).price()
-print(call, analytic)                     # agree to ~1 %
-print(srs.HestonAdiPricer(s=100.0, k=100.0, r=0.025, tau=1.0, v0=0.04, kappa=1.5, theta=0.04, sigma=0.3, rho=-0.9,
-                          barrier=90.0).price())   # down-and-out call
+params = dict(v0=0.04, kappa=1.5, theta=0.04, sigma=0.3, rho=-0.9)
+query = (100.0, 100.0, 0.025, 0.0, 1.0)
+pde = srs.HestonAdiPricer(**params, m1=100, m2=50, steps=50, scheme="mcs")
+call, put = pde.call_put(*query)
+analytic = srs.HestonPricer(**params).price(*query)
+print(call, analytic)
+print(srs.HestonAdiPricer(**params, barrier=90.0).price(*query))  # down-and-out call
 ```
 </Tab>
 </Tabs>
@@ -384,11 +384,8 @@ print(equity.expected_tranche_loss(5.0), equity.large_pool_expected_tranche_loss
 ```python
 import stochastic_rs as srs
 
-pricer = srs.HestonPricer(
-    s=100, v0=0.04, k=100, r=0.03, kappa=2.0, theta=0.04, sigma=0.3,
-    rho=-0.5, tau=1.0, q=0.0,
-)
-call, put = pricer.call_put()
+model = srs.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
+call, put = model.call_put(100.0, 100.0, 0.03, 0.0, 1.0)
 print(f"call={call:.4f}, put={put:.4f}")
 ```
 </Tab>
@@ -404,17 +401,17 @@ print(f"call={call:.4f}, put={put:.4f}")
 ```python
 import stochastic_rs as srs
 
-# One MarketSlice per expiry: strikes, observed prices, per-strike call flags, tau.
-slices = [
-    srs.MarketSlice(strikes, prices, [True] * len(strikes), tau)
-    for strikes, prices, tau in quotes
-]
-v0, kappa, theta, sigma, rho, converged, rmse = srs.HestonCalibrator(
-    slices, s=100.0, r=0.03
-).calibrate()
-print(f"kappa={kappa:.3f}, theta={theta:.4f}, sigma={sigma:.3f}, "
-      f"rho={rho:.3f}, v0={v0:.4f}")
-print(f"RMSE = {rmse:.6f} (converged={converged})")
+model = srs.HestonPricer(0.05, 1.8, 0.06, 0.5, -0.6)
+spot, rate = 100.0, 0.02
+strikes = [80.0 + 5.0 * i for i in range(9)]
+slices = []
+for tau in (0.25, 0.5, 1.0):
+    prices = model.price(spot, strikes, rate, 0.0, tau)
+    slices.append(srs.MarketSlice(strikes, prices, [True] * len(strikes), tau))
+
+fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
+print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
+print(fit.rmse, fit.converged)
 ```
 </Tab>
 </Tabs>
@@ -431,19 +428,23 @@ A vanilla call surface in, a Heston stochastic-local volatility model out: the H
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
 
-# calls[j, i] = C(strikes[i], maturities[j]); eta scales the vol-of-vol and
-# the leverage makes up the difference, so the surface is reproduced either way.
+strikes = np.linspace(80.0, 120.0, 9)
+maturities = [0.25, 0.5, 0.75, 1.0]
+heston = (0.04, 1.5, 0.04, 0.3, -0.5)
+# Use flat 20% local volatility and the corresponding vanilla calls as a target.
+calls = srs.BsmPricer(0.2).price(100.0, strikes, 0.02, 0.0, np.array(maturities)[:, None])
 calibrator = srs.HestonSlvCalibrator(
-    s=100.0, r=0.02, q=0.0, strikes=list(strikes), maturities=list(maturities),
-    calls=calls, eta=0.5, n_particles=50_000, steps_per_year=100,
-)   # method="fokker_planck" swaps the cloud for the finite-volume PDE
+    100.0, 0.02, 0.0, strikes, maturities, calls, eta=0.5,
+    heston=heston, local_vol=np.full_like(calls, 0.2),
+    n_particles=1_024, steps_per_year=16, seed=7,
+)
 result = calibrator.calibrate()
-kappa, theta, sigma, rho, v0, eta = result.params()
-print(f"rmse = {result.rmse:.4f} (converged={result.converged})")
-surface = result.leverage()             # .spots, .times, .values, .interpolate(s, t)
-pricer = result.to_model(n_paths=50_000)  # anchored to the calibration (r, q)
+print(result.rmse, result.converged)
+surface = result.leverage()
+pricer = result.to_model(n_paths=1_024, steps_per_year=16, seed=7)
 print(pricer.price_call(100.0, 100.0, 0.02, 0.0, 0.5))
 ```
 </Tab>

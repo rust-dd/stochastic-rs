@@ -12,11 +12,7 @@ Processes, distribution samplers and Monte Carlo code are generic over `T: Float
 
 ## Paper-anchored implementations
 
-Every model and algorithm cites its paper in the source file:
-
-```rust
-//! Reference: Heston (1993). DOI: 10.1093/rfs/6.2.327
-```
+Rust module documentation cites the source paper. For example, the Heston model references Heston (1993), DOI `10.1093/rfs/6.2.327`.
 
 The implementation follows the paper's formulas, without simplifications; where a formula is numerically unstable, it follows a cited correction instead of an unpublished rewrite. Comparison tests check implementations against the papers' numerical examples.
 

@@ -1,242 +1,213 @@
 ---
 title: Benchmarks
 seo_title: "Benchmarks: SIMD and GPU Monte Carlo in Rust"
-description: Criterion bench numbers — fGN on CPU, Accelerate, Metal and CUDA, the Euler engine on Metal and CUDA, and distribution sampling against rand_distr.
+description: Compare normal sampling and fractional Gaussian noise on Apple silicon, inspect dated Metal and CUDA results, and run the suites on your hardware.
 category: reference
 since: 2.0.0
 status: stable
 ---
 
-Performance is tracked with [`criterion`](https://github.com/bheisler/criterion.rs); the suites live under `benches/`.
+Pick the operation and batch size you actually use. On the M4 Max, filling 4,096 normal samples with `SimdNormal` took 8.38 µs against 16.15 µs for `rand_distr` with the same RNG type. For fractional Gaussian noise (fGN), the fastest backend depended on both the path length and the number of paths.
 
-## Bench suites
+## Running the benchmarks
+
+Most suites use [Criterion](https://github.com/bheisler/criterion.rs). Save a baseline, change the code, then repeat with the same toolchain, features, CPU flags and thread count.
+
+```bash
+cargo bench --locked --bench distributions -- --save-baseline before
+cargo bench --locked --bench distributions -- --baseline before
+```
+
+Criterion reports a confidence interval for the change. Keep the same target directory so the second run can find the saved baseline. For machine-specific CPU flags, see [native CPU optimisation](/docs/getting-started/installation-rust#native-cpu-optimization).
 
 ### Default-feature suites
 
+```text
+calendar            calibration        cashflows
+copulas             credit             dist_multicore
+distributions       econometrics       factors
+fgn_fbm             filtering          gn_batching
+hurst               instruments        jump_processes
+lattice             market             mc_antithetic
+microstructure      mle                option
+poisson_process     pricing            process_generation
+realized            risk               rl_rough
+sampler_compare     slv                special_functions
 ```
-calibration         distributions   fgn_fbm           rl_rough
-process_generation  gn_batching     dist_multicore    poisson_process
-mc_antithetic       mle             hurst             calendar
-cashflows           market          instruments       credit
-risk                realized        microstructure    factors
-econometrics        filtering       lattice           option
-slv                 sampler_compare special_functions jump_processes
+
+You can also select a single group. The examples below time four Nelder–Mead fits, portfolio optimisation and momentum strategies, and two ways to interpolate a bootstrapped discount curve.
+
+```bash
+cargo bench --locked --bench calibration -- 'calibration/nelder_mead/'
+cargo bench --locked --bench risk -- 'portfolio/'
+cargo bench --locked --bench market -- 'bootstrap/'
 ```
 
 ### Feature-gated suites
 
-| Bench                 | Required features                    |
-|-----------------------|--------------------------------------|
-| `fgn_cuda`            | `cuda`                               |
-| `fgn_metal`           | `metal`                              |
-| `fgn_accelerate`      | `accelerate`                         |
-| `fgn_all_backends`    | `metal`, `accelerate`                |
-| `dual_stream_compare` | `unstable-dual-stream-rng`           |
-| `ai_surrogate`        | `ai`                                 |
+| Bench | Required features |
+|---|---|
+| `fgn_cuda` | `cuda` |
+| `fgn_metal` | `metal` |
+| `fgn_accelerate` | `accelerate` |
+| `fgn_all_backends` | `metal`, `accelerate` |
+| `dual_stream_compare` | `unstable-dual-stream-rng` |
+| `ai_surrogate` | `ai` |
 
-## FGN — CPU vs CUDA
+On Apple silicon, `fgn_all_backends` compares CPU, Metal and Accelerate on the same machine. Check [GPU support](/docs/concepts/gpu-support) for device requirements and fallback behaviour.
 
-`cuda` backend: cudarc + cuFFT + a fused Philox RNG kernel. Environment: Intel i9-285K + NVIDIA RTX 4070 SUPER, CUDA 12.x, Rust nightly, `--release` with LTO.
+## Apple M4 Max measurements
+
+We ran each of the next three suites three times on 26 December 2026 with Rust 1.99.0, Cargo's bench profile, macOS 27.2.1, 14 CPU cores and 36 GiB of unified memory. Each cell gives the **median of three run medians** followed by their **minimum and maximum** in parentheses. These ranges show how much results moved between runs. They have no confidence level.
+
+### Normal sampling vs `rand_distr`
+
+One thread fills a preallocated `Vec<f64>` with standard normal samples. The first column of timings uses `SimdNormal::fill_slice`. The other two call `rand_distr::Normal::sample` in a loop with either `SimdRng` or the thread-local RNG. Each run of this custom benchmark uses two warm-up rounds and nine timed rounds.
 
 ```bash
-cargo bench --features cuda --bench fgn_cuda
+cargo bench --locked --bench dist_multicore
 ```
 
-### Single path (`f32`, H = 0.7)
-
-| n      | CPU `sample` | `.on::<Cuda>().sample()` | Speedup    |
-|-------:|-------------:|-------------------------:|-----------:|
-|  1,024 |       8.1 µs |                    46 µs |      0.18× |
-|  4,096 |        35 µs |                    84 µs |      0.42× |
-| 16,384 |       147 µs |                   110 µs |   **1.3×** |
-| 65,536 |       850 µs |                   227 µs |   **3.7×** |
-
-### Batch (`sample_par(m)`, `f32`, H = 0.7)
-
-| n, m         | CPU `sample_par` | Cuda `sample_par` | Speedup   |
-|--------------|-----------------:|------------------:|----------:|
-|   4,096, 32  |          147 µs  |            117 µs |  **1.3×** |
-|   4,096, 512 |         1.78 ms  |           2.37 ms |    0.75×  |
-|  65,536, 128 |         12.6 ms  |           10.5 ms |  **1.2×** |
-|  65,536, 1 k |          102 ms  |             93 ms |  **1.1×** |
-
-CUDA wins for large `n` (≥ 16 k) single paths and stays competitive on `n = 65 k` batches; for medium `n` the CPU's rayon parallelism wins on zero transfer overhead.
-
-## All backends head-to-head
-
-`fgn_all_backends` (requires `metal` and `accelerate`) compares the CPU, Metal and Accelerate on the same fGN sampler over `n ∈ {1024, 4096, 16384, 65536}` single paths and `(n, m) ∈ {(4 096, 32), (4 096, 128), (4 096, 512), …}` batches. Run it to find the cross-over points on your own machine. The Metal fGN pipeline's current numbers are in [The fGN pipeline on Metal](#the-fgn-pipeline-on-metal).
-
-### Single path (`f32`, H = 0.7)
-
-**Apple M4 Max** (10 P + 4 E cores, 36 GB unified; measured 2026-09-03):
-
-| n      | CPU       | Accelerate |
-|-------:|----------:|-----------:|
-|  1,024 | **12 µs** |    12 µs   |
-|  4,096 |    53 µs  |  **48 µs** |
-| 16,384 |   219 µs  | **180 µs** |
-| 65,536 |   901 µs  | **750 µs** |
-
-**Intel i9-285K + RTX 4070 SUPER** (`cudarc` + cuFFT; converted from the `Melem/s` values in [`CUDA_BENCHMARK.md`](https://github.com/rust-dd/stochastic-rs/blob/main/CUDA_BENCHMARK.md), `fgn_cuda_compare`):
-
-| n      | CPU (i9-285K) | cuFFT (`cuda`) |
-|-------:|--------------:|---------------:|
-|  1,024 |    **7.9 µs** |          80 µs |
-|  4,096 |     **34 µs** |          84 µs |
-| 16,384 |        144 µs |     **110 µs** |
-| 65,536 |        847 µs |     **189 µs** |
-
-The SIMD CPUs dominate short paths (the i9-285K is the fastest of all up to `n = 4 k`); **cuFFT overtakes at `n ≈ 16 k`** and reaches **4.4× over the CPU at `n = 65 k`**. On the Apple side the vDSP (Accelerate) FFT edges the `ndrustfft` CPU from `n = 4 k`.
-
-### Batch throughput (`sample_par`, `f32`, H = 0.7) — Melem/s, higher is better
-
-**Apple M4 Max** (measured 2026-09-03):
-
-| n × m           |     CPU | Accelerate |
-|-----------------|--------:|-----------:|
-| 4,096 × 32      |     414 |    **446** |
-| 4,096 × 128     |     585 |    **628** |
-| 4,096 × 512     |     597 |        597 |
-| 16,384 × 128    | **596** |        577 |
-| 16,384 × 512    | **602** |        535 |
-| 1,024 × 1,024   |     532 |    **572** |
-| 4,096 × 16,384  | **591** |        585 |
-| 16,384 × 16,384 | **568** |        526 |
-| 65,536 × 16,384 | **530** |        464 |
-
-**Intel i9-285K + RTX 4070 SUPER** — small `n` stays cache-resident on the 24-core i9; batched cuFFT wins once `n ≥ 4 k`:
-
-| n × m           | CPU (i9-285K) |   cuFFT |
-|-----------------|--------------:|--------:|
-| 1,024 × 16,384  |      **1751** |     557 |
-| 4,096 × 16,384  |           269 | **581** |
-| 4,096 × 65,536  |           118 | **383** |
-| 16,384 × 16,384 |            59 | **183** |
-| 65,536 × 4,096  |       **504** |     236 |
-
-**Takeaway:** for fGN a discrete NVIDIA GPU wins from `n ≥ 16 k` single paths and `n ≥ 4 k × m ≥ 16 k` batches. On Apple Silicon the CPU-side FFTs (`ndrustfft` + rayon, vDSP/Accelerate) hold 530–630 Melem/s on batches, and Metal batches are faster still (next sections). A Colab T4 run of the CUDA path is on the [GPU support](/docs/concepts/gpu-support) page.
-
-## Euler engine — CPU against Metal
-
-The recursion, not the FFT: one thread per path, the whole step loop in the kernel. Steps per second (paths × grid points ÷ wall time), GBM in `f32`, best of nine runs through `sample_map_view`, **Apple M4 Max** (14 CPU cores, 40 GPU cores), measured 2026-09-07.
-
-| paths | steps | CPU | Metal | Metal / CPU |
-|------:|------:|----:|------:|------------:|
-| 1 000 | 1 024 | 1.63 G | 0.82 G | 0.5× |
-| 10 000 | 1 024 | 2.48 G | **6.97 G** | 2.8× |
-| 50 000 | 1 024 | 2.77 G | **17.40 G** | 6.3× |
-| 200 000 | 1 024 | 2.72 G | **45.79 G** | 16.8× |
-| 100 000 | 4 096 | 2.73 G | **47.67 G** | 17.5× |
-
-A thousand paths is still the CPU's: one launch has a fixed cost, and at a million steps there is nothing to amortise it over. From ten thousand paths the device leads, and the lead widens with the batch. Storing every step in `f32` caps this kernel at about 68 G steps/s on this machine — the memory system's write ceiling; the kernel alone runs at 50–52 G.
-
-### The fGN pipeline on Metal
-
-fGN batches on the M4 Max's GPU:
-
-| paths | points | time |
-|------:|-------:|-----:|
-| 1 000 | 4 096 | 2.24 ms |
-| 1 000 | 16 384 | 3.28 ms |
-| 10 000 | 4 096 | 4.63 ms |
-
-That is 8.85 G points/s at 10 000 × 4 096. The thousand-path shapes are noise-dominated: four million points is too little for the device work to set the wall time.
-
-### `sample_map_view` against `sample_map`
-
-`sample_map` hands the callback an owned path, so a device batch — one `m × n` block — is copied row by row after it lands. `sample_map_view` hands the callback an `ArrayView1` of the block instead, so the batch is traversed once; most callbacks compile unchanged, since a view indexes, iterates and reduces like the array it borrows. On Metal that is 1.4–2.1× faster for GBM batches of 10 000–200 000 paths × 1 024 steps. On the host the two are within noise of each other: a host path is already an owned array.
-
-## Euler engine — CPU against CUDA
-
-The same measurement (`examples/cuda_engine_profile`) on a **Tesla T4** in a Colab runtime, best of five, measured 2026-09-07. The host there is a small shared VM whose CPU column runs at about a tenth of the M4 Max's, so read the ratio, not the absolute.
-
-| paths | steps | dtype | CPU | CUDA | CUDA / CPU |
-|------:|------:|:------|-------:|-------:|-----------:|
-| 10 000 | 1 024 | `f32` | 0.21 G | **2.35 G** | 10.96× |
-| 50 000 | 1 024 | `f32` | 0.21 G | **1.58 G** | 7.41× |
-| 10 000 | 4 096 | `f32` | 0.21 G | **2.49 G** | 11.77× |
-| 10 000 | 1 024 | `f64` | 0.21 G | **0.66 G** | 3.19× |
-| 50 000 | 1 024 | `f64` | 0.20 G | **0.65 G** | 3.25× |
-| 10 000 | 4 096 | `f64` | 0.21 G | **0.81 G** | 3.83× |
-
-The bus binds here, not the kernel: 10 000 paths over 1 024 steps in `f32` is 41 MB, and 4.4 ms of it is 9.3 GB/s — PCIe 3.0 ×16 with page-locked memory, near its practical ceiling. Every step's four bytes have to cross, so this shape cannot pass about 3 G steps/s on this card, and 2.35–2.49 is 78–83 % of that. To go further, reduce on the device and return the reduction. `f64` sits at about a third of `f32`, where the T4's 1/32 double-precision rate shows. The M4 Max reaches 45.8 G steps/s on the same kernel mostly because its unified memory needs no copy at all.
-
-The fractional pipeline on the T4 is FFT-bound, so far more device work rides on each byte copied back:
-
-| paths | points | CPU | cuFFT | cuFFT / CPU |
-|------:|-------:|--------:|---------:|------------:|
-| 1 000 | 4 096 | 81.7 ms | **20.7 ms** | 3.94× |
-| 1 000 | 16 384 | 354.5 ms | **121.0 ms** | 2.93× |
-| 10 000 | 4 096 | 837.1 ms | **300.4 ms** | 2.79× |
-
-## Normal sampling vs `rand_distr` (single-thread, `fill_slice`)
-
-Measured with `cargo bench --bench dist_multicore`, single-thread `fill_slice`, median of 7 runs. Three implementations of the same workload (write `n` `N(0, 1)` samples into a pre-allocated `Vec<f64>`):
-
-- **`SimdNormal::fill_slice`** — the SIMD ziggurat with the `wide`-based RNG.
-- **`rand_distr + SimdRng`** — `rand_distr::Normal::sample` consuming `SimdRng`. Isolates the Normal algorithm: both share the same uniform stream.
-- **`rand_distr + rand::rng()`** — `rand_distr::Normal` on `rand::rng()` (`ThreadRng`-backed ChaCha).
-
-|      n  | `SimdNormal` (µs) | `rand_distr + SimdRng` (µs) | speedup | `rand_distr + rand::rng()` (µs) | speedup |
-|--------:|------------------:|-----------------------------:|--------:|---------------------------------:|--------:|
-|       4 |             0.008 |                        0.013 |  1.73×  |                            0.032 |  4.22×  |
-|       8 |             0.014 |                        0.026 |  1.78×  |                            0.065 |  4.52×  |
-|      16 |             0.029 |                        0.051 |  1.79×  |                            0.128 |  4.47×  |
-|      64 |             0.109 |                        0.208 |  1.90×  |                            0.508 |  4.64×  |
-|     256 |             0.432 |                        0.840 |  1.94×  |                            2.029 |  4.70×  |
-|   4 096 |             6.975 |                       13.176 |  1.89×  |                           32.382 |  4.64×  |
-|  65 536 |           113.458 |                      212.406 |  1.87×  |                          520.219 |  4.59×  |
-
-The `rand_distr + SimdRng` column is the algorithmic gain of the SIMD ziggurat over the scalar reference (~1.7–1.9×); the `rand_distr + rand::rng()` column adds the SIMD RNG (~4.2–4.7×).
-
-## Per-sample cost of the samplers
-
-Apple Silicon, single thread, `--release`, ns per sample, measured 2026-06-11:
-
-| Sampler | ns / sample |
-|---|---:|
-| Uniform fill | 0.35 |
-| `SimdExp` fill | 1.5 |
-| `SimdNormal` fill | 1.7–2.0 |
-| `SimdHypergeometric` N = 500, n = 100 (CDF-table inversion) | 2.6 |
-| `SimdTruncatedExp` | 5.0 |
-| `SimdGamma` (Marsaglia-Tsang squeeze; `rand_distr::Gamma` on a thread RNG: 14–17.7) | 5–6.3 |
-| `SimdStudentT` fill | 7.0 |
-| Noncentral χ² in a per-step loop (`SimdNonCentralChiSquared`) | 8.2 |
-| `SimdWeibull` buffered draw | 8.4 |
-| `SimdGev` | 10.0 |
-| `SimdBeta` fill | 10.6 |
-| `SimdGed` | 16.3 |
-| `SimdBinomial` n = 1000 (BTRS rejection; `rand_distr`'s BTPE: 29.5) | 18.0 |
+| Samples | `SimdNormal` (ns) | `rand_distr` + `SimdRng` (ns) | `rand_distr` + `rand::rng()` (ns) |
+|---:|---:|---:|---:|
+| 4 | 10 (9–11) | 17 (16–18) | 25 (24–26) |
+| 8 | 19 (19–20) | 33 (31–36) | 49 (47–51) |
+| 16 | 35 (34–38) | 67 (64–72) | 96 (90–113) |
+| 64 | 141 (131–151) | 269 (253–307) | 386 (362–456) |
+| 256 | 549 (516–652) | 1,076 (1,010–1,252) | 1,521 (1,429–1,795) |
+| 4,096 | 8,378 (8,220–10,331) | 16,152 (16,128–18,386) | 22,738 (22,626–26,064) |
+| 65,536 | 133,896 (133,021–152,750) | 260,500 (257,781–298,802) | 364,052 (362,562–417,438) |
 
 ## Dual-stream RNG
 
-The `unstable-dual-stream-rng` feature's `SimdRngDual` against the single-stream `SimdRng` for `SimdNormal` fills on Apple Silicon, measured 2026-06-11 (`cargo bench --bench dual_stream_compare --features unstable-dual-stream-rng`):
-
-|         n | single (`SimdRng`) | dual (`SimdRngDual`) |    Δ   |
-|----------:|-------------------:|---------------------:|-------:|
-|        64 |              120.6 ns |                117.5 ns |  −2.6% |
-|       256 |              494.2 ns |                467.9 ns |  −5.3% |
-|     4 096 |               7.87 µs |                 7.42 µs |  −5.7% |
-|    65 536 |              126.2 µs |                122.4 µs |  −3.0% |
-| 1 048 576 |               2.02 ms |                 1.97 ms |  −2.2% |
-
-Exponential fills measure at parity, and uniform `f64` fills show no speedup beyond noise. The trade-offs are on the [seeding page](/docs/concepts/seeding#unstable-dual-stream-rng-feature).
-
-## Running the benchmarks
+This Criterion group times `SimdNormal<f64>` fills with the single-stream and experimental dual-stream generators. Each run uses 100 samples. At 4,096 values the dual stream took less time in all three paired runs. At 1,048,576 values the ordering changed between runs. Switching generators also changes the [seeded sequence](/docs/concepts/seeding#unstable-dual-stream-rng-feature).
 
 ```bash
-# Save the current build as a baseline, then compare a later build against it
-cargo bench --bench distributions -- --save-baseline before
-cargo bench --bench distributions -- --baseline before
+RAYON_NUM_THREADS=4 cargo bench --locked --bench dual_stream_compare \
+  --features unstable-dual-stream-rng -- --noplot --nresamples 5000 '^Normal/fill_slice/'
 ```
 
-`criterion` reports `Performance has improved` / `regressed` per benchmark with the effect size and a 95 % confidence interval.
+| Samples | `SimdRng` (µs) | `SimdRngDual` (µs) |
+|---:|---:|---:|
+| 64 | 0.147 (0.126–0.162) | 0.130 (0.122–0.142) |
+| 256 | 0.553 (0.551–0.587) | 0.442 (0.441–0.552) |
+| 4,096 | 8.767 (7.526–11.118) | 7.664 (6.644–9.681) |
+| 65,536 | 152.805 (113.272–157.103) | 134.494 (132.689–142.258) |
+| 1,048,576 | 2,467.353 (1,944.164–2,687.547) | 2,485.426 (1,656.141–2,498.845) |
 
-To reproduce the FGN-vs-CUDA tables you need an NVIDIA GPU with the CUDA toolkit, and `RUSTFLAGS="-C target-cpu=native"` for the CPU side — without it `wide` emits 128-bit SSE2 instead of AVX2 / AVX-512 on x86-64 and the CPU column comes out slower (see [Native CPU optimization](/docs/getting-started/installation-rust#native-cpu-optimization)):
+## Fractional Gaussian noise on CPU and Accelerate
+
+Both implementations run on the CPU. The Accelerate path uses Apple's FFT routines. Each run uses `f32`, H = 0.7 and four Rayon workers. Criterion takes 40 samples for a single path and 30 for a batch. Both this suite and the dual-stream suite warm up for 0.5 seconds and request three seconds of measurements per case.
 
 ```bash
-RUSTFLAGS="-C target-cpu=native" cargo bench \
-  --features cuda \
-  --bench fgn_cuda -- --save-baseline local
+RAYON_NUM_THREADS=4 cargo bench --locked --bench fgn_accelerate \
+  --features accelerate -- --noplot --nresamples 5000 '^FGN_'
+```
+
+### Single path with `sample`
+
+| Points | CPU (µs) | Accelerate (µs) |
+|---:|---:|---:|
+| 1,024 | 15.5 (11.2–15.7) | 11.6 (11.4–11.8) |
+| 4,096 | 55.2 (48.7–61.1) | 52.3 (44.6–53.5) |
+| 16,384 | 256.6 (203.3–261.2) | 166.4 (162.6–214.7) |
+| 65,536 | 918.5 (849.6–1,280.0) | 947.9 (850.9–974.2) |
+
+### Batch with `sample_par`
+
+| Points × paths | CPU (ms) | Accelerate (ms) |
+|---:|---:|---:|
+| 4,096 × 32 | 0.905 (0.669–2.154) | 0.647 (0.546–0.808) |
+| 4,096 × 128 | 2.058 (2.057–2.143) | 1.787 (1.688–1.896) |
+| 4,096 × 512 | 8.111 (7.818–8.321) | 6.934 (6.775–7.155) |
+| 16,384 × 128 | 8.476 (7.986–9.051) | 6.972 (6.684–7.840) |
+| 16,384 × 512 | 42.641 (33.270–62.756) | 43.988 (30.531–51.270) |
+
+At 4,096 points and 512 paths, Accelerate took less time in every run. At 16,384 points and 512 paths, the ranges overlap and the ordering changed. Measure that shape again on your machine before choosing a backend.
+
+## Heston–Hull–White on Metal
+
+A separate [Metal run](https://github.com/rust-dd/stochastic-rs/actions/runs/51937245307/job/160579496486) on 26 December 2026 measured `HestonHullWhite2F` at [revision 23067406](https://github.com/rust-dd/stochastic-rs/blob/230674066ffc05bdc09f1cb7b2329b16de736025/benches/process_generation.rs#L228-L264). The runner used an Apple Paravirtual device, macOS 27.0.1, Xcode 27.1 and Rust 1.99.0. Each call generated 100,000 `f32` paths of 252 points with seed 42. The intervals here are Criterion's 95% confidence intervals for the median from that one run.
+
+| Variance scheme | Median (ms) | 95% interval (ms) |
+|---|---:|---:|
+| Euler | 281.43 | 247.39–325.59 |
+| Andersen QE | 294.86 | 278.31–318.27 |
+
+```bash
+cargo bench --locked --features metal --bench process_generation \
+  -- '^HestonHullWhite2F/.*metal/sample_par/100000'
+```
+
+## Historical GPU measurements
+
+The following tables come from earlier builds. The devices, host CPUs, allocators and timing methods differ. Compare columns within a table and use the commands to remeasure your own build.
+
+### fGN on an RTX 4070 SUPER
+
+The [desktop CUDA report](https://github.com/rust-dd/stochastic-rs/blob/3f8ace4def9508d6361de4b0f8d600600862c075/CUDA_BENCHMARK.md) used a 285K CPU, an RTX 4070 SUPER and `mimalloc`. These are Criterion medians from the retired `fgn_cuda_compare` suite. The library leaves allocator selection to the caller. The current `fgn_cuda` suite uses a different batch grid.
+
+| Points × paths | CPU | cuFFT |
+|---:|---:|---:|
+| 1,024 × 1 | 7.9 µs | 51 µs |
+| 4,096 × 1 | 34.2 µs | 83 µs |
+| 16,384 × 1 | 150 µs | 102 µs |
+| 65,536 × 1 | 601 µs | 219 µs |
+| 1,024 × 1,024 | 556 µs | 686 µs |
+| 4,096 × 16,384 | 33.7 ms | 51.4 ms |
+| 16,384 × 16,384 | 143 ms | 253 ms |
+
+cuFFT led on the two longest single paths. The CPU completed all three batches faster.
+
+```bash
+cargo bench --locked --features cuda --bench fgn_cuda
+```
+
+## Euler engine — CPU against Metal
+
+The [7 September 2026 measurements](https://github.com/rust-dd/stochastic-rs/blob/230674066ffc05bdc09f1cb7b2329b16de736025/website/content/docs/benchmarks.mdx) used geometric Brownian motion (GBM), `f32` and `sample_map_view` on an Apple M4 Max. Throughput is the number of paths times the number of grid points divided by the best elapsed time in nine runs.
+
+| Paths | Points | CPU (billion points/s) | Metal (billion points/s) |
+|---:|---:|---:|---:|
+| 1,000 | 1,024 | 1.63 | 0.82 |
+| 10,000 | 1,024 | 2.48 | 6.97 |
+| 50,000 | 1,024 | 2.77 | 17.40 |
+| 200,000 | 1,024 | 2.72 | 45.79 |
+| 100,000 | 4,096 | 2.73 | 47.67 |
+
+### The fGN pipeline on Metal
+
+The same report recorded these times for an fGN batch on the M4 Max GPU. Use `cargo bench --locked --features metal --bench fgn_metal` for a fresh measurement.
+
+| Paths | Points | Metal (ms) |
+|---:|---:|---:|
+| 1,000 | 4,096 | 2.24 |
+| 1,000 | 16,384 | 3.28 |
+| 10,000 | 4,096 | 4.63 |
+
+## Euler engine — CPU against CUDA
+
+The [Colab T4 report](https://github.com/rust-dd/stochastic-rs/blob/3f8ace4def9508d6361de4b0f8d600600862c075/CUDA_BENCHMARK.md#euler-engine-colab-tesla-t4) recorded the best of five GBM calls through `sample_map` on 7 September 2026. Its CPU column is the shared Colab host. The 50,000-path `f32` case took 31.6 ms on the GPU in another run on the same code, so that row is particularly sensitive to the host environment.
+
+| Paths | Points | Type | CPU (ms) | CUDA (ms) |
+|---:|---:|---|---:|---:|
+| 10,000 | 1,024 | `f32` | 48.0 | 4.4 |
+| 50,000 | 1,024 | `f32` | 242.7 | 67.0 |
+| 10,000 | 4,096 | `f32` | 192.5 | 16.7 |
+| 10,000 | 1,024 | `f64` | 48.6 | 15.6 |
+| 50,000 | 1,024 | `f64` | 362.3 | 81.9 |
+| 10,000 | 4,096 | `f64` | 192.3 | 51.5 |
+
+The same machine ran fGN `sample_par` in `f32` at H = 0.7, again taking the best of five calls.
+
+| Paths | Points | CPU (ms) | cuFFT (ms) |
+|---:|---:|---:|---:|
+| 1,000 | 4,096 | 83.6 | 20.6 |
+| 1,000 | 16,384 | 360.4 | 117.7 |
+| 10,000 | 4,096 | 891.5 | 301.4 |
+
+The current profiling example uses `sample_map_view` for GBM. Its callback borrows a path instead of taking ownership, which changes the work timed by the example.
+
+```bash
+cargo run --locked --release --example cuda_engine_profile --features cuda
 ```

@@ -169,8 +169,8 @@ moment generating function — only if it exists.>
 </Tab>
 <Tab value="Python">
 ```python
-from stochastic_rs import <PyName>
-p = <PyName>(<keyword args>)
+from stochastic_rs import <PublicName>
+p = <PublicName>(<keyword args>)
 path = p.sample()  # numpy.ndarray, shape (n,)
 ```
 </Tab>
@@ -248,9 +248,9 @@ $$ \varphi(t) = \dots $$
 <Tab value="Rust"><RustExample path="tests/it/doctest_<dist>_quickstart.rs" /></Tab>
 <Tab value="Python">
 ```python
-from stochastic_rs import <PyName>
+from stochastic_rs import <PublicName>
 import numpy as np
-d = <PyName>(<keyword args>, seed=42)
+d = <PublicName>(<keyword args>, seed=42)
 xs = d.sample(10_000)
 ```
 </Tab>
@@ -388,8 +388,7 @@ analytic Jacobian, etc. — one paragraph on why.>
 
 ## Example
 
-<Rust example only — Python calibration example goes in
-`tutorials/<model>-calibration.mdx`.>
+<Pair the Rust and Python calibration calls as in §7. Use the named result fields.>
 
 ## Typical RMSE
 
@@ -643,26 +642,49 @@ check is one of only **two** things `docs-audit.ts` actually enforces
 (see §10) — so forgetting a new file here genuinely is a hard error,
 unlike most rules in this SKILL.
 
-## 7. The `<RustExample>` component (doctest-backed examples)
+## 7. Executable Rust and Python examples
 
-For hero pages (top-50 traffic — landing, OU, GBM, Heston, BSM, ...), the
-Rust block is **not** inline. It is `<RustExample path="..." />`. It is not
-a runtime component: `website/lib/remark-rust-example.ts` replaces the tag
-at compile time with a fenced `rust` block holding the file (title = the
-path; an optional `highlight="1-3"` becomes the line-highlight meta). So the
-code reaches the HTML page, the page's Markdown twin and `llms-full.txt`
-alike, and a missing file fails the build. The contract:
+Pair each example in one tab group, Rust first. Keep setup and the operation
+together. Use the same input values, grid and output meaning in both languages.
+Never put the Rust and Python versions one below the other.
 
-1. Register new test modules in `tests/it/main.rs`. The referenced file must exist under `tests/it/doctest_*.rs` (or
-   `examples/`) and pass `cargo test --workspace`.
-2. The file's first comment line is `// docs: <slug>` — the audit script
-   uses this to verify the page-to-test mapping.
-3. The file ships only **runnable** code — no `unimplemented!`, no `todo!`,
-   no `unwrap()` on user input.
+````mdx
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_quickstart_ou.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-For long-tail pages, inline fenced `rust` blocks are fine. Annotate each
-with `// last-checked: <commit-sha>`. The quarterly audit flags blocks
-where the corresponding source has changed since the pinned sha.
+model = srs.Ou(2.0, 0.0, 1.0, 1_000, x0=0.0, t=1.0)
+assert model.sample().shape == (1_000,)
+```
+</Tab>
+</Tabs>
+````
+
+For Rust-specific concepts such as a trait bound or a Cargo import, explain why
+in one line and use `<Tabs items={['Rust']}>` with just the Rust tab. Do the
+same for a model without a Python binding. Python-only guides and installation
+shell commands can stay in their own language.
+
+- Each Rust tab must compile. Prefer `<RustExample path="..." />` pointed at
+  a registered `tests/it/doctest_*.rs` module, a child of such a module or a
+  compiled example. If using a fenced block, add a test that builds that block.
+  Start each source with `// docs: <slug>`. Register new top-level doctest modules
+  in `tests/it/main.rs`. `website/lib/remark-rust-example.ts` inlines the source
+  at build time for the HTML, Markdown and language-model exports.
+- Use the public names and signatures in
+  `stochastic-rs-py/python/stochastic_rs/__init__.pyi`. Each Python tab contains
+  a fenced `python` block with executable inputs. Define data before use. A
+  tutorial may continue a previous block on that page if it says so.
+- From the repository root, run `python -m pytest stochastic-rs-py/tests/test_website_examples.py`
+  against an installed wheel. It executes each page in order in a fresh namespace.
+  Use an AI-enabled build for the surrogate examples. Keep optional-device
+  examples runnable on CPU and document how to select the target device.
+- Check every numeric output against that run. Use a seed when the example
+  quotes a simulated value.
 
 ## 8. References block (auto-rendered)
 
@@ -693,46 +715,22 @@ in the audit script's stdout (§10 — nothing is written to disk).
 [ ] Examples: <Tabs> with Rust + Python (§3.x)
 [ ] Cross-links: §4 conventions
 [ ] Add the slug to the parent meta.json (§6)
-[ ] Optional: add a doctest under tests/it/doctest_<slug>.rs (§7)
-[ ] Run `bun lint:mdx` (frontmatter schema check)
+[ ] Compile the Rust examples and execute the Python tabs against the wheel (§7)
+[ ] Run `bun run lint:mdx` (frontmatter and language tabs)
 [ ] Run `bun build` (Fumadocs link check)
 [ ] If new doctest: `cargo test --test it 'doctest_<slug>::'`
 ```
 
 ## 10. Audit script — what it enforces
 
-`website/scripts/docs-audit.ts` describes itself in its own header as "a
-working scaffold". It first runs `scripts/lint-mdx.ts` (§2 lists what that
-fails on) and then implements two checks of its own, both hard failures
-(`process.exit(1)`):
+`bun run audit` runs `lint:mdx`, then checks sidebar membership in each
+directory's `meta.json` and the existence of files named by `<RustExample>`.
+The linter checks frontmatter (§2), flags standalone Rust or Python examples
+on a mixed-language page and rejects empty, reversed or mismatched language tabs.
+Use `bun test ./scripts/example-tabs.test.ts` to check the layout rules.
 
-1. **meta.json coverage** — `checkMetaCoverage()`: an `.mdx` file missing
-   from its directory's `pages` array. (`---Section---` divider entries
-   are filtered out, so they do not count as coverage.)
-2. **`<RustExample path="..." />` points at a non-existent file.**
-
-Everything else is a `// TODO:` at the bottom of the script and is **not
-enforced by anything**:
-
-- `module_path` resolution against the workspace
-- a public-type-without-a-page differ
-- the DOI / arXiv soft-warn checker
-- `last-checked` sha age
-- a category-conditional check on empty `references`
-
-Frontmatter *shape* violations are caught, but by fumadocs' zod schema at
-build time, not by this script. Broken internal links are caught by
-`next build`, likewise not by this script.
-
-**The output path in the script's own success message,
-`website/audit/AUDIT_*.md`, does not exist** — there is no `website/audit/`
-directory and no `AUDIT_*.md` anywhere, nor the `docs/DOCSITE_AUDIT_<date>.md`
-its header mentions. Nothing is stamped to disk today; the script prints
-to stdout. Do not tell a reader to go read an audit report.
-
-Given all of the above: **the audit script is a weak gate, so review by
-hand.** This SKILL's rules are conventions the tooling mostly does not
-check for you.
+The audit checks the page structure. Run the tests in §7 to validate the code.
+Verify module paths, coverage, citations and internal links when reviewing a page.
 
 ## 11. Bun cheatsheet (the workspace uses Bun, not pnpm/npm)
 
@@ -742,8 +740,8 @@ cd website
 bun install                    # install / update deps
 bun run dev                    # local dev server (http://localhost:3000)
 bun run build                  # production build (validates internal links)
-bun run lint                   # `next lint` only — NOT the frontmatter schema
-bun run lint:mdx               # frontmatter schema (scripts/lint-mdx.ts)
+bun run lint                   # ESLint for the site
+bun run lint:mdx               # frontmatter and example tabs (scripts/lint-mdx.ts)
 bun run typecheck              # tsc
 bun run audit                  # docs audit (scripts/docs-audit.ts) — see §10
 bun run python:parity          # regenerate public/python-parity.json

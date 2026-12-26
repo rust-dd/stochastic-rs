@@ -6,9 +6,13 @@ since: 2.0.0
 status: stable
 ---
 
-```rust
-use stochastic_rs::prelude::*;
-```
+The Rust prelude puts traits and common types in scope. Python imports names directly from `stochastic_rs`.
+
+<Tabs items={['Rust']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/prelude.rs" />
+</Tab>
+</Tabs>
 
 Brings **27 items in 6 groups**. The lists below are name groupings; [Importing concrete types](#importing-concrete-types) has a runnable example.
 
@@ -83,4 +87,16 @@ The prelude needs no feature flag: `use stochastic_rs::prelude::*;` works on eve
 
 The prelude ships traits, the option-type enums and one zero-sized backend marker (`Cpu`, to name the default backend in generic code). Concrete types — processes, pricers, calibrators — you import yourself:
 
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
 <RustExample path="tests/it/doctest_concepts_prelude_concrete_imports.rs" />
+</Tab>
+<Tab value="Python">
+```python
+from stochastic_rs import HestonCalibrator, HestonPricer, Ou
+
+model = Ou(2.0, 0.0, 1.0, 64, seed=1)
+assert model.sample().shape == (64,)
+```
+</Tab>
+</Tabs>
