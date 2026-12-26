@@ -120,6 +120,22 @@ def test_reusable_short_rate_models():
         sr.CirBond(0.3, math.nan, 0.01)
 
 
+def test_analytic_bond_limits_match_high_precision_prices():
+    cir = sr.CirBond(20, 0.04, 0.1)
+    assert cir.price(0.03, 40) == pytest.approx(0.20200152254695766, abs=2e-15)
+    for speed in [1e-18, 0.0]:
+        hw = sr.HullWhiteBond(speed, 0.1, 2.0, 5.0, 0.95, 0.8, 0.04)
+        assert hw.price(0.07, 5.0) == pytest.approx(0.5644800387668542, abs=2e-15)
+        vasicek = sr.VasicekBond(speed, 0.04, 0.1)
+        assert vasicek.price(0.03, 1.0) == pytest.approx(0.9720642913612205, abs=2e-15)
+    deterministic = sr.CirBond(0.3, 0.04, 0.0)
+    assert deterministic.price(0.03, 30) == pytest.approx(0.311401942910204, abs=2e-15)
+    with pytest.raises(ValueError):
+        sr.CirBond(-0.2, 0.04, 0.1)
+    with pytest.raises(ValueError):
+        sr.VasicekBond(0.3, 0.04, -0.01)
+
+
 def test_hull_white_reuses_curve_but_validates_fixed_maturity():
     curve = sr.DiscountCurve.from_zero_rates([1, 2, 5], [0.03] * 3)
     model = sr.HullWhiteBond.from_curve(curve, 0.5, 0.01)

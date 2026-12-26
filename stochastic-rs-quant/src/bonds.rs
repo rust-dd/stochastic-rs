@@ -6,6 +6,7 @@
 //!
 pub mod cir;
 pub mod hull_white;
+pub(crate) mod ou;
 pub mod vasicek;
 
 pub use cir::Cir;

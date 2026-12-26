@@ -16,6 +16,7 @@
 //! Reference: Hull & White (1990), Review of Financial Studies 3(4), 573–592
 //! Reference: Brigo & Mercurio (2007), "Interest Rate Models: Theory and Practice", §3.3.2
 //! Reference: Kisbye & Meier (2017), arXiv:1707.02496, §3, eq. 3.3–3.4
+use super::ou::loading;
 use crate::curves::DiscountCurve;
 use crate::traits::ShortRatePricer;
 
@@ -172,11 +173,21 @@ impl ShortRatePricer for HullWhite {
   /// Reads $P^M(0, t+\tau)$ from `curve` when it is set and from `p0_at_maturity` otherwise;
   /// panics unless `tau ≥ 0` and, without a curve, `tau == pinned_tau`.
   fn zero_coupon_price(&self, r0: f64, tau: f64) -> f64 {
-    assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
-    let a = self.alpha;
-    let sigma = self.sigma;
-    let t = self.t;
+    self.log_discount(r0, tau).exp()
+  }
 
+  fn zero_yield(&self, r0: f64, tau: f64) -> f64 {
+    if tau == 0.0 {
+      return f64::NAN;
+    }
+    -self.log_discount(r0, tau) / tau
+  }
+}
+
+impl HullWhite {
+  fn log_discount(&self, r0: f64, tau: f64) -> f64 {
+    assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
+    let t = self.t;
     let p0_at_maturity = match &self.curve {
       Some(curve) => curve.discount_factor(t + tau),
       None => {
@@ -190,15 +201,17 @@ impl ShortRatePricer for HullWhite {
       }
     };
 
-    // B(t,T) = (1 - e^{-a τ}) / a
-    let b = (1.0 - (-a * tau).exp()) / a;
-
-    // Exponent: B·f^M(0,t) - σ²/(4a)·(1-e^{-2at})·B² - B·r(t)
-    let exponent = b * self.f0_at_t
-      - (sigma * sigma) / (4.0 * a) * (1.0 - (-2.0 * a * t).exp()) * b * b
-      - b * r0;
-
-    p0_at_maturity / self.p0_at_t * exponent.exp()
+    // Hull and White (1990), (13)–(14), with constant reversion and volatility.
+    let b = loading(self.alpha, tau);
+    let volatility = self.sigma * b;
+    let ratio = p0_at_maturity / self.p0_at_t;
+    let log_ratio = if ratio.is_normal() {
+      ratio.ln()
+    } else {
+      p0_at_maturity.ln() - self.p0_at_t.ln()
+    };
+    log_ratio + b * (self.f0_at_t - r0)
+      - 0.25 * volatility * (volatility * loading(self.alpha, 2.0 * t))
   }
 }
 
@@ -363,5 +376,28 @@ mod tests {
       p_raw.to_bits(),
       "no-curve fallback must match the curve-backed computation at pinned_tau"
     );
+  }
+
+  // Hull and White (1990), (13)–(14), evaluated at 150 decimal digits.
+  #[test]
+  fn projected_bonds_include_the_zero_reversion_limit() {
+    for (alpha, price) in [
+      (1e-18, 0.5644800387668542),
+      (0.0, 0.5644800387668542),
+      (0.3, 0.7493208768116754),
+    ] {
+      let bond = HullWhite::from_projection(alpha, 0.1, 2.0, 0.95, 0.8, 0.04, 5.0);
+      let got = bond.zero_coupon_price(0.07, 5.0);
+      assert!((got - price).abs() < 2e-15, "alpha={alpha}: {got}");
+    }
+  }
+
+  #[test]
+  fn projected_bond_combines_the_discount_ratio_and_rate_shift_before_exponentiating() {
+    let bond = HullWhite::from_projection(1e-20, 0.0, 0.0, 1.0, 1e-300, 0.5, 1000.0);
+    let price = bond.zero_coupon_price(-0.22, 1000.0);
+    let expected = (720.0 + 1e-300_f64.ln()).exp();
+    assert!((price / expected - 1.0).abs() < 5e-13, "{price}");
+    assert!((bond.zero_yield(-0.22, 1000.0) + expected.ln() / 1000.0).abs() < 5e-15);
   }
 }

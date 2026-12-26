@@ -28,9 +28,9 @@ fn bond_prices(
 }
 
 fn check_reversion(theta: f64, sigma: f64) -> PyResult<()> {
-  if !(theta.is_finite() && theta > 0.0 && sigma.is_finite() && sigma >= 0.0) {
+  if !(theta.is_finite() && theta >= 0.0 && sigma.is_finite() && sigma >= 0.0) {
     return Err(PyValueError::new_err(
-      "mean reversion must be positive and volatility nonnegative, both finite",
+      "mean reversion and volatility must be finite and nonnegative",
     ));
   }
   Ok(())
@@ -72,10 +72,8 @@ impl PyCirBond {
   #[new]
   fn new(theta: f64, mu: f64, sigma: f64) -> PyResult<Self> {
     check_reversion(theta, sigma)?;
-    if !(mu.is_finite() && mu >= 0.0 && sigma > 0.0) {
-      return Err(PyValueError::new_err(
-        "mu must be finite and nonnegative and sigma must be positive",
-      ));
+    if !(mu.is_finite() && mu >= 0.0) {
+      return Err(PyValueError::new_err("mu must be finite and nonnegative"));
     }
     Ok(Self {
       inner: crate::bonds::cir::Cir::new(theta, mu, sigma),
