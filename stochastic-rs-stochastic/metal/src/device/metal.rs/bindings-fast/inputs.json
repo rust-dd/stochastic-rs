@@ -1,16 +1,12 @@
 {
   "format": 3,
-  "artifact": "74f02795df90f23746fec40727f64212db4e206e69f4b47b0c44762a115979f7",
+  "artifact": "3512f4cefdce3cee9ef0905994904674b8fb3267d3a804239dbd6dad093bdd12",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
     "debug_info": false
   },
-  "profile": {
-    "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16",
-    "CARGO_PROFILE_RELEASE_DEBUG": "0",
-    "CARGO_PROFILE_RELEASE_LTO": "false"
-  },
+  "profile": {},
   "configuration": {
     "root": "..",
     "copied": false,
