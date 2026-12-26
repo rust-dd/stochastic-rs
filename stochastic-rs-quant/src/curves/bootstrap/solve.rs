@@ -87,7 +87,8 @@ mod tests {
     let calls = Cell::new(0);
     let root = trial_node(0.5, |x: f64| {
       calls.set(calls.get() + 1);
-      (x.ln() + x - 1.5, slope.then(|| 1.0 / x + 1.0))
+      let derivative = if slope { Some(1.0 / x + 1.0) } else { None };
+      (x.ln() + x - 1.5, derivative)
     });
     (root, calls.get())
   }
