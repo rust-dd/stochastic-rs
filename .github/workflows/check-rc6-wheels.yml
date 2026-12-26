@@ -1,0 +1,154 @@
+name: Check installed rc6 wheels
+
+on:
+  pull_request:
+    types: [opened]
+    branches: [release/v3-rc6]
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    if: github.head_ref == 'test/rc6-installed-wheels' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: x86_64
+            manylinux: auto
+          - os: ubuntu-24.04-arm
+            target: aarch64
+            manylinux: 2_28
+          - os: macos-15
+            target: aarch64
+          - os: windows-latest
+            target: x64
+    steps:
+      - uses: actions/checkout@v4
+      # Linux builds use the interpreters inside the manylinux image.
+      - uses: actions/setup-python@v5
+        id: regular
+        if: runner.os != 'Linux'
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-python@v5
+        id: threaded
+        if: runner.os != 'Linux'
+        with:
+          python-version: "3.14t"
+      - name: Build the stable ABI wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+          args: >-
+            --release --locked --out dist --features pyo3/abi3-py311
+            --interpreter ${{ steps.regular.outputs.python-path || 'python3.11' }}
+      - name: Build the free-threaded wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+          args: >-
+            --release --locked --out dist
+            --interpreter ${{ steps.threaded.outputs.python-path || 'python3.14t' }}
+      - name: Check both ABI tags and package contents
+        run: python stochastic-rs-py/scripts/check_wheel.py dist --both
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  smoke:
+    if: github.head_ref == 'test/rc6-installed-wheels' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm, macos-15, windows-latest]
+        python: ["3.11", "3.14t"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: dist
+      - name: Install the matching wheel and run its public API
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --only-binary=:all: numpy
+          python -m pip install --no-index --no-deps --find-links dist --pre stochastic-rs
+          python -I stochastic-rs-py/scripts/check_wheel.py dist --both --installed
+          python -I -X faulthandler stochastic-rs-py/python_smoke.py
+
+  sdist:
+    if: github.head_ref == 'test/rc6-installed-wheels' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  python_smoke:
+    if: github.head_ref == 'test/rc6-installed-wheels' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.11"
+            numpy: "numpy==1.26.4"
+            features: "--features pyo3/abi3-py311"
+          - python: "3.14"
+            numpy: numpy
+            features: "--features ai"
+          - python: "3.14t"
+            numpy: numpy
+            features: ""
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        id: interpreter
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-${{ matrix.python }}
+      - name: Install build and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'maturin>=1.9.4,<2' '${{ matrix.numpy }}' pytest scipy
+      - name: Build and verify the installed wheel
+        run: |
+          maturin build --locked --release --out dist -i '${{ steps.interpreter.outputs.python-path }}' ${{ matrix.features }}
+          python -m pip install --no-deps dist/*.whl
+          python -I stochastic-rs-py/scripts/check_wheel.py dist --installed
+          python -I stochastic-rs-py/scripts/generate_stubs.py --check
+          python -I -X faulthandler -u stochastic-rs-py/python_smoke.py
+      - name: Exercise all bindings
+        run: python -m pytest stochastic-rs-py/tests/ -v
