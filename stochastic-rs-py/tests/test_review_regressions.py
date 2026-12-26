@@ -15,8 +15,7 @@ def test_device_sampling_advances_and_replays(device, dtype, model):
         info = sr.probe_device(device)
     except (ValueError, RuntimeError) as error:
         pytest.skip(str(error))
-    f64_only = {"ho_lee", "cir_pp", "black_karasinski", "hull_white", "hull_white_2f"}
-    if dtype not in info["precisions"] or (model in f64_only and dtype != "f64"):
+    if dtype not in info["precisions"]:
         pytest.skip("unsupported precision")
 
     def create():
@@ -36,7 +35,6 @@ def test_device_sampling_advances_and_replays(device, dtype, model):
         if model == "bates_svj":
             return sr.BatesSvj(0.2, 0.0, 0.1, 2.0, 0.04, 0.3, -0.7, 64,
                                  r=0.02, r_f=0.0, s0=100.0, v0=0.04, t=1.0, **args)
-        args.pop("dtype")
         if model == "cir_pp":
             return sr.CirPlusPlus(1.2, 0.04, 0.3, lambda t: 0.02, 64, x0=0.03, t=1.0, **args)
         if model == "black_karasinski":
@@ -49,10 +47,12 @@ def test_device_sampling_advances_and_replays(device, dtype, model):
         return sr.HoLee(0.01, 64, forward_curve=lambda t: 0.03, t=1.0, **args)
 
     first, replay = create(), create()
+    expected = np.float32 if dtype == "f32" else np.float64
     previous = None
     for method, args in [("sample", ()), ("sample", ()), ("sample_par", (4,)), ("sample_par", (4,))]:
         got = np.asarray(getattr(first, method)(*args))
         same = np.asarray(getattr(replay, method)(*args))
+        assert got.real.dtype == same.real.dtype == expected
         assert np.array_equal(got, same)
         if previous is not None and previous.shape == got.shape:
             assert not np.array_equal(got, previous)
