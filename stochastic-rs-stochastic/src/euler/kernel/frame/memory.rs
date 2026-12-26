@@ -1,25 +1,27 @@
 //! CUDA series, clock tables, lifts and history over private per-path storage.
 
-pub(super) const FRAME_SERIES_DRAW: &str = r#"    if (series_n != 0u) {
+pub(super) const FRAME_SERIES_DRAW: &str = r#"    unsigned int live_cell[512];
+    if (series_n != 0u) {
         for (unsigned int c = 0u; c < 4u; c++) { state[c] = x0[c]; }
         for (unsigned int k = 0u; k < 512u; k++) { block[k] = (REAL)0; }
         for (unsigned int j = 1u; j <= series_n; j++) {
+            stoch_philox(first_path + path, 0u, site_series_time, j, seed_lo, seed_hi, words);
+            REAL ratio = stoch_uniform(words[0], words[1]) * (REAL)(steps - 1u);
+            unsigned int cell = (unsigned int)ratio;
+            if ((REAL)cell < ratio) { cell += 1u; }
+            if (cell < 1u) { cell = 1u; }
+            if (cell > steps - 1u) { cell = steps - 1u; }
             stoch_philox(first_path + path, 0u, site_series, j, seed_lo, seed_hi, words);
             gj += stoch_exp1(words[0], words[1]);
             if (series_live != 0u) {
                 block[j - 1u] = gj;
+                live_cell[j - 1u] = cell;
             } else {
                 ej = stoch_exp1(words[2], words[3]);
                 stoch_philox(first_path + path, 0u, site_series_marks, j, seed_lo, seed_hi, words);
                 uj = stoch_uniform(words[0], words[1]);
                 uv = stoch_uniform(words[2], words[3]);
-                stoch_philox(first_path + path, 0u, site_series_time, j, seed_lo, seed_hi, words);
-                REAL ratio = stoch_uniform(words[0], words[1]) * (REAL)(steps - 1u);
 SERIES
-                unsigned int cell = (unsigned int)ratio;
-                if ((REAL)cell < ratio) { cell += 1u; }
-                if (cell < 1u) { cell = 1u; }
-                if (cell > steps - 1u) { cell = steps - 1u; }
                 block[cell] += series_size[0];
             }
         }
@@ -55,13 +57,7 @@ pub(super) const FRAME_SERIES_LIVE: &str = r#"        sj = (REAL)0;
         if (series_n != 0u) {
             if (series_live != 0u) {
                 for (unsigned int j = 1u; j <= series_n; j++) {
-                    stoch_philox(first_path + path, 0u, site_series_time, j, seed_lo, seed_hi, words);
-                    REAL ratio = stoch_uniform(words[0], words[1]) * (REAL)(steps - 1u);
-                    unsigned int cell = (unsigned int)ratio;
-                    if ((REAL)cell < ratio) { cell += 1u; }
-                    if (cell < 1u) { cell = 1u; }
-                    if (cell > steps - 1u) { cell = steps - 1u; }
-                    if (cell == i) {
+                    if (live_cell[j - 1u] == i) {
                         stoch_philox(first_path + path, 0u, site_series, j, seed_lo, seed_hi, words);
                         gj = block[j - 1u];
                         ej = stoch_exp1(words[2], words[3]);

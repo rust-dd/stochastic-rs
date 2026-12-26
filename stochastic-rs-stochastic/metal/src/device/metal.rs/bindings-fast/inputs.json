@@ -1,6 +1,6 @@
 {
   "format": 3,
-  "artifact": "3512f4cefdce3cee9ef0905994904674b8fb3267d3a804239dbd6dad093bdd12",
+  "artifact": "57800e3aaf7253185f923252fddd168fa1acb1c69ff7c2443d46aa8d2b325103",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
@@ -34,7 +34,7 @@
     "../stochastic-rs-metal-kernels/src/euler/entrypoint.rs": "b0440f232e2a3a459666a82e47d3a22a176a58ff98d082f282c210807bf00993",
     "../stochastic-rs-metal-kernels/src/euler/families.rs": "a3426dcc70045becbb7985f13c1855c3f34a36edcaa3c30e937fe597ad449c0f",
     "../stochastic-rs-metal-kernels/src/euler/families/codegen.rs": "258e859f26d23038157fb0e26d863877a2ad42ce43133cf7ad775a54d2f3ea9a",
-    "../stochastic-rs-metal-kernels/src/euler/frame.rs": "d96bea687f40bf2c63f06c96c95d30a1cd3813deb4d65455e3bdb5edc7ba7981",
+    "../stochastic-rs-metal-kernels/src/euler/frame.rs": "496e8f83c0312f01fe31774625ef845d578fb2d14f3997e9e942a9716871934b",
     "../stochastic-rs-metal-kernels/src/euler/jumps.rs": "002b8545bfc9488e533499d1bf8db16cce48ccf36063a6d567e38479f9498402",
     "../stochastic-rs-metal-kernels/src/euler/kat.rs": "98b204081f12dc3f4bbbeda6066259e7025ecf16c136332653e97d1b7fd23476",
     "../stochastic-rs-metal-kernels/src/euler/memory.rs": "e3ff9a225b6ec88da99575d147ddf7fa5d8963e7ff268ed68bb40ec113eb8289",
