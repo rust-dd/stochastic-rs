@@ -1,0 +1,85 @@
+name: Compare the dependency refresh
+on:
+  pull_request:
+    types: [opened]
+    branches: [release/v3-rc6]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.head_ref == 'test/rc6-lock-comparison' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_BENCH_LTO: "false"
+      CARGO_PROFILE_BENCH_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_INCREMENTAL: "0"
+      RAYON_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 230674066ffc05bdc09f1cb7b2329b16de736025
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.99.0
+      - name: Resolve current versions
+        run: |
+          cp Cargo.lock "$RUNNER_TEMP/before.lock"
+          cargo +1.99.0 update
+          cp Cargo.lock "$RUNNER_TEMP/after.lock"
+          git diff --stat
+          sha256sum "$RUNNER_TEMP/"*.lock
+      - name: Build both versions
+        run: |
+          for side in before after; do
+            cp "$RUNNER_TEMP/$side.lock" Cargo.lock
+            cargo +1.99.0 bench --locked --no-run -p stochastic-rs --bench distributions --bench calibration --bench pricing --bench fgn_fbm --message-format json-render-diagnostics > "$RUNNER_TEMP/artifacts"
+            mkdir "$RUNNER_TEMP/$side"
+            jq -r 'select(.executable != null and .target.kind[0] == "bench") | [.target.name,.executable] | @tsv' "$RUNNER_TEMP/artifacts" | while read -r name file; do
+              cp "$file" "$RUNNER_TEMP/$side/$name"
+            done
+            ls "$RUNNER_TEMP/$side"
+          done
+      - name: Alternate controls and candidate on this CPU
+        run: |
+          lscpu | head -24
+          for pair in 1before 1after 2after 2before 3before 3after; do
+            side=${pair:1}
+            export CRITERION_HOME="$RUNNER_TEMP/results/$pair"
+            for bench in fgn_fbm distributions calibration pricing; do
+              case "$bench" in
+                fgn_fbm) query='^FGN_f32_vs_f64/' ;;
+                distributions) query='^(DistributionExt/(cdf/beta|pdf/normal|quantile/student_t)|Normal/seeded/f(32|64)/large)$' ;;
+                calibration) query='^calibration/(bsm|sabr|levy/merton|svi|ssvi)$' ;;
+                pricing) query='^pricing/(fourier_heston/lewis_9|heston_pricer/(call_grid_9x1y|implied_vol_9))$' ;;
+              esac
+              "$RUNNER_TEMP/$side/$bench" --bench --quick --noplot "$query" > "$RUNNER_TEMP/bench.log" 2>&1 || { cat "$RUNNER_TEMP/bench.log"; exit 1; }
+              grep -E 'time:|^Benchmarking' "$RUNNER_TEMP/bench.log" | tail -15 || true
+            done
+          done
+          python3 - <<'PY'
+          import json, os, statistics
+          from pathlib import Path
+          rows={}
+          for e in sorted((Path(os.environ['RUNNER_TEMP'])/'results').glob('*/**/new/estimates.json')):
+              name=json.loads((e.parent/'benchmark.json').read_text())['full_id']
+              sample=e.relative_to(Path(os.environ['RUNNER_TEMP'])/'results').parts[0]
+              rows.setdefault(name,{}).setdefault(sample[1:],[]).append(json.loads(e.read_text())['median']['point_estimate'])
+          for name,sides in rows.items():
+              a,b=sides['before'],sides['after']
+              assert len(a)==len(b)==3
+              print('LOCKRESULT',name,a,b,100*(statistics.median(b)/statistics.median(a)-1))
+          assert len(rows)>=10
+          PY
+      - name: Record the exact candidate
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, gzip, hashlib, os
+          from pathlib import Path
+          data=(Path(os.environ["RUNNER_TEMP"])/'after.lock').read_bytes()
+          value=base64.b64encode(gzip.compress(data)).decode()
+          for n in range(0,len(value),280):
+              print('LOCKDATA',n,value[n:n+280])
+          print('LOCKSHA',hashlib.sha256(data).hexdigest())
+          PY
