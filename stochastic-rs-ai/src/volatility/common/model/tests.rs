@@ -183,7 +183,7 @@ fn shared_elu_slopes_match_each_quotes_backward_gradient() -> Result<()> {
       (1..=quotes).map(|k| k as f64).collect(),
       vec![1.0],
     )?;
-    let nn = StochVolNn::new(spec, &Device::Cpu, 7)?;
+    let nn = StochVolNn::new(spec, &Device::Cpu, &Deterministic::new(7))?;
     for level in [-0.75_f32, 0.0, 0.5] {
       let x = Var::from_slice(&vec![level; inputs], (1, inputs), &Device::Cpu)?;
       let output = nn.model.forward(x.as_tensor())?;

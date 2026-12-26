@@ -22,7 +22,8 @@ pub(crate) use language::substitute;
 /// What a device needs to run the fGN pipeline for a process with fractional increments: the
 /// precomputed circulant eigenvalues and the grid they were built for.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FgnSpec<'a, T> {
   /// Square roots of the circulant embedding's eigenvalues.
   pub sqrt_eigenvalues: &'a [T],

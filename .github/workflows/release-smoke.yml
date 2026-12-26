@@ -25,11 +25,13 @@ jobs:
       - name: Check random streams and deterministic sampling
         run: |
           cargo test --locked --release -p stochastic-rs-core --lib
-          cargo test --locked --release -p stochastic-rs-stochastic --lib \
-            --test deterministic_parallelism --test deterministic_parallelism_bates_rough_heston \
-            --test process_clone_seed_semantics --test reproducibility_all_processes \
-            --test try_sample_matches_sample
-          cargo test --locked --release -p stochastic-rs-quant --test mc_memory --test mc_seeds
+          cargo test --locked --release -p stochastic-rs-stochastic --lib
+          cargo test --locked --release -p stochastic-rs-stochastic --test it -- \
+            deterministic_parallelism:: deterministic_parallelism_bates_rough_heston:: \
+            process_clone_seed_semantics:: reproducibility_all_processes:: \
+            try_sample_matches_sample::
+          cargo test --locked --release -p stochastic-rs-quant --test mc_memory
+          cargo test --locked --release -p stochastic-rs-quant --test it -- mc_seeds::
       - name: Run Criterion benchmarks once in test mode
         run: >-
           cargo test --locked --release -p stochastic-rs

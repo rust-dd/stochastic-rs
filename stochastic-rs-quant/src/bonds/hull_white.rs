@@ -2,15 +2,15 @@
 //! `P^M(0, ·)`, where `f^M(0, t) = −∂_T ln P^M(0, t)`.
 //!
 //! $$
-//! dr_t = (\theta(t) - a\,r_t)\,dt + \sigma\,dW_t,\qquad
+//! dr_t = (\theta(t) - a\\,r_t)\\,dt + \sigma\\,dW_t,\qquad
 //! B(t,T) = \frac{1 - e^{-a(T-t)}}{a}
 //! $$
 //!
 //! $$
-//! P(t,T) = \frac{P^M(0,T)}{P^M(0,t)}\,
-//!          \exp\!\Big(B(t,T)\,f^M(0,t)
-//!                     - \frac{\sigma^2}{4a}(1 - e^{-2at})\,B(t,T)^2
-//!                     - B(t,T)\,r(t)\Big)
+//! P(t,T) = \frac{P^M(0,T)}{P^M(0,t)}\\,
+//!          \exp\\!\Big(B(t,T)\\,f^M(0,t)
+//!                     - \frac{\sigma^2}{4a}(1 - e^{-2at})\\,B(t,T)^2
+//!                     - B(t,T)\\,r(t)\Big)
 //! $$
 //!
 //! Reference: Hull & White (1990), Review of Financial Studies 3(4), 573–592

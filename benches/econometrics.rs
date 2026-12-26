@@ -69,11 +69,9 @@ fn bench_stationarity(c: &mut Criterion) {
   });
   let mut group = c.benchmark_group("adf_4097");
   for max_lags in [4, 12, 24] {
-    let cfg = AdfConfig {
-      lag_selection: LagSelection::Aic,
-      max_lags: Some(max_lags),
-      ..Default::default()
-    };
+    let cfg = AdfConfig::default()
+      .with_lag_selection(LagSelection::Aic)
+      .with_max_lags(Some(max_lags));
     group.bench_function(BenchmarkId::new("aic", max_lags), |b| {
       b.iter(|| black_box(adf_test(y.view(), cfg).unwrap()));
     });
@@ -157,10 +155,7 @@ fn bench_series(c: &mut Criterion) {
   }
   for (n, nfft) in [(1023, 1023), (4096, 4096), (4096, 8192)] {
     let signal = x.slice(ndarray::s![..n]);
-    let cfg = PeriodogramConfig {
-      nfft: Some(nfft),
-      ..Default::default()
-    };
+    let cfg = PeriodogramConfig::default().with_nfft(Some(nfft));
     group.bench_function(format!("periodogram_{n}_{nfft}"), |b| {
       b.iter(|| periodogram_fft(black_box(signal), cfg).unwrap())
     });

@@ -324,7 +324,13 @@ mod tests {
       ResamplingScheme::Stratified,
       ResamplingScheme::Multinomial,
     ] {
-      let mut pf = ParticleFilter::new(2, |_| Array1::zeros(1), |x, _| x.to_owned(), log_obs, 47);
+      let mut pf = ParticleFilter::new(
+        2,
+        |_| Array1::zeros(1),
+        |x, _| x.to_owned(),
+        log_obs,
+        &Deterministic::new(47),
+      );
       pf.resampling = scheme;
       pf.effective_threshold = n as f64 + 1.0;
       let mut rng = Deterministic::new(47).rng();
@@ -377,7 +383,7 @@ mod tests {
       |_| Array1::zeros(1),
       |x, _| x.to_owned(),
       |_, _| f64::NEG_INFINITY,
-      7,
+      &Deterministic::new(7),
     );
     let ll = pf.step(ndarray::aview1(&[0.0]));
     assert!(ll.is_nan());

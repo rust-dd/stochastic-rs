@@ -56,13 +56,10 @@ fn bench_ai_surrogate(c: &mut Criterion) {
       BatchSize::PerIteration,
     )
   });
-  let sequential = TrainConfig {
-    shuffle: false,
-    ..cfg.clone()
-  };
+  let sequential = cfg.clone().with_shuffle(false);
   group.bench_function("train_epoch/rows_2048_no_shuffle", |b| {
     b.iter_batched_ref(
-      || StochVolNn::new(spec(), &device, 1).unwrap(),
+      || StochVolNn::new(spec(), &device, &Deterministic::new(1)).unwrap(),
       |nn| black_box(nn.train(&params, &surfaces, &sequential).unwrap()),
       BatchSize::PerIteration,
     )

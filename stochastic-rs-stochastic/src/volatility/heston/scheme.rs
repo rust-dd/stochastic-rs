@@ -68,13 +68,6 @@ pub struct Euler;
 #[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct AndersenQe;
 
-fn variance_exponent<T: FloatExt>(pow: HestonPow) -> T {
-  match pow {
-    HestonPow::Sqrt => T::from_f64_fast(0.5),
-    HestonPow::ThreeHalves => T::from_f64_fast(1.5),
-  }
-}
-
 impl sealed::Sealed for Euler {
   fn fill_paths<T: FloatExt, S: SeedExt, B>(
     model: &Heston<T, Euler, S, B>,
@@ -288,7 +281,6 @@ impl<T: FloatExt, S: SeedExt> TerminalSampler<T> for HestonSampler<'_, T, Euler,
       let kappa = T::splat(model.kappa);
       let theta = T::splat(model.theta);
       let sigma = T::splat(model.sigma);
-      let exponent = variance_exponent::<T>(model.pow);
       for _ in 0..batch.groups {
         for (a, b) in ds.chunks_exact_mut(steps).zip(dv.chunks_exact_mut(steps)) {
           model.cgns.fill_increments(&self.seed, a, b);
@@ -299,8 +291,12 @@ impl<T: FloatExt, S: SeedExt> TerminalSampler<T> for HestonSampler<'_, T, Euler,
           let v = model.boundary.observed_simd::<T>(carried);
           let vol = T::simd_sqrt(v);
           s = s + mu * s * dt + s * vol * zs;
-          // Scalar Euler uses powf for the variance. Its rounding can differ from sqrt.
-          let diffusion = T::simd_from_array(T::simd_to_array(v).map(|x| x.powf(exponent)));
+          let diffusion = match model.pow {
+            HestonPow::Sqrt => vol,
+            HestonPow::ThreeHalves => {
+              T::simd_from_array(T::simd_to_array(v).map(|x| x.powf(T::from_f64_fast(1.5))))
+            }
+          };
           let change = kappa * (theta - v) * dt + sigma * diffusion * zv;
           carried = model.boundary.carried_simd::<T>(carried + change);
         }

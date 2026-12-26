@@ -20,16 +20,8 @@ fn observed<C: BivariateExt>(
   x: ArrayView2<f64>,
   config: GofConfig,
 ) -> Result<f64, CopulaError> {
-  assert!(
-    config.replications > 0,
-    "replications must satisfy `replications > 0`, got replications = {:?}",
-    config.replications
-  );
-  assert!(
-    config.alpha > 0.0 && config.alpha < 1.0,
-    "alpha must satisfy `0.0 < alpha < 1.0`, got alpha = {:?}",
-    config.alpha
-  );
+  GofConfig::check_replications(config.replications);
+  GofConfig::check_alpha(config.alpha);
   check_pairs(x)?;
   check_open(x)?;
   finite(

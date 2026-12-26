@@ -138,7 +138,7 @@ jobs:
       - name: Accelerate distribution transforms
         run: >-
           cargo test -p stochastic-rs-distributions --features accelerate,unstable-dual-stream-rng
-          --test bulk_transforms --test stream_snapshots --locked
+          --test it --locked -- bulk_transforms:: stream_snapshots::
 
   # Off macOS the Apple back-ends are inert: their features compile the crates without them.
   check_apple_features_inert:

@@ -178,7 +178,7 @@ fn check_history<T: FloatExt>() {
       for row in 0..2 {
         // Allow roundoff from the history sum and the subsequent Euler steps.
         let scale = if row == 0 { m.s0 } else { m.v0.powi(2) };
-        let tol = f(4.0) * T::epsilon() * T::from_usize_(n).sqrt();
+        let tol = f(4.0) * T::machine_epsilon() * T::from_usize_(n).sqrt();
         for i in 0..n {
           let expected = reference[row][i];
           assert_eq!(

@@ -443,10 +443,7 @@ fn bench_ranks_and_refits(c: &mut Criterion) {
   }
   let clayton = Clayton::new(1.7);
   let sample = pseudo_observations(clayton.sample(600, &Deterministic::new(17)).unwrap().view());
-  let cfg = GofConfig {
-    replications: 17,
-    alpha: 0.05,
-  };
+  let cfg = GofConfig::default().with_replications(17).with_alpha(0.05);
   group.bench_function("serial_600x17", |b| {
     b.iter(|| {
       gof_cramer_von_mises(

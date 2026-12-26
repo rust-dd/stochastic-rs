@@ -149,3 +149,10 @@ fn merton_restarts_the_count_stream_including_empty_and_multiple_jump_steps() {
   }
   assert!(empty && multiple);
 }
+
+#[test]
+#[should_panic(expected = "lambda_dt must satisfy `lambda_dt.is_finite()`, got lambda_dt = inf")]
+fn rejects_an_overflowing_jump_intensity() {
+  let seed = stochastic_rs_core::simd_rng::Deterministic::new(1);
+  let _ = grid_increments(&ConstJump(1.0), f64::MAX, &seed, 2, 2.0);
+}

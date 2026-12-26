@@ -319,20 +319,14 @@ fn terminal_calls_match_full_paths_and_analytic_prices() {
     gbm.sample_map(m, |x| payoff(x[n - 1])),
     bs.price_call(s, k, r, q, t),
   );
-  let p = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  };
+  let p = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7);
   let h = Heston::new(
     s,
-    p.v0,
-    p.kappa,
-    p.theta,
-    p.sigma,
-    p.rho,
+    p.v0(),
+    p.kappa(),
+    p.theta(),
+    p.sigma(),
+    p.rho(),
     r - q,
     n,
     Some(t),

@@ -73,14 +73,16 @@ fn bench_portfolio(c: &mut Criterion) {
     let scores = inputs
       .outer_iter()
       .enumerate()
-      .map(|(i, row)| MomentumScore {
-        ticker: format!("A{i}"),
-        predicted_return: row[0],
-        predicted_vol: row[1].abs(),
-        momentum_score: (row[0] * 30.0).round(),
-        model_label: "factor".into(),
-        calibration_window: 128,
-        model_error: 0.0,
+      .map(|(i, row)| {
+        MomentumScore::new(
+          format!("A{i}"),
+          row[0],
+          row[1].abs(),
+          (row[0] * 30.0).round(),
+          "factor",
+          128,
+          0.0,
+        )
       })
       .collect::<Vec<_>>();
     group.bench_function(BenchmarkId::from_parameter(n), |b| {
