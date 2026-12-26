@@ -222,22 +222,24 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       (self.drift.rate(), self.kappa, self.theta, self.xi, self.rho);
     match self.boundary {
       VarianceBoundary::FullTruncation => {
-        crate::euler::EulerSpec::LogHestonFullTruncation([drift, kappa, theta, xi, rho])
+        crate::euler::HestonSpec::LogHestonFullTruncation([drift, kappa, theta, xi, rho]).into()
       }
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::LogHeston {
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::LogHeston {
         drift: self.drift.rate(),
         kappa: self.kappa,
         theta: self.theta,
         xi: self.xi,
         rho: self.rho,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::LogHestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::LogHestonReflected {
         drift: self.drift.rate(),
         kappa: self.kappa,
         theta: self.theta,
         xi: self.xi,
         rho: self.rho,
-      },
+      }
+      .into(),
     }
   }
 

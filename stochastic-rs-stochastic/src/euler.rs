@@ -141,6 +141,10 @@ pub(crate) use slots::series_terms;
 pub(crate) use slots::table_terms;
 #[doc(hidden)]
 pub use spec::EulerSpec;
+#[doc(hidden)]
+pub use spec::HestonSpec;
+#[doc(hidden)]
+pub use spec::VolatilitySpec;
 
 #[cfg(feature = "python")]
 #[doc(hidden)]

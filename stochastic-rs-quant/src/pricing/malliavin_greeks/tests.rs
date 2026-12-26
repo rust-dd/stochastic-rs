@@ -5,6 +5,19 @@ use super::*;
 use crate::pricing::heston::HestonParams;
 
 #[test]
+fn gbm_driver_is_independent_of_the_currency_unit() {
+  let driver = |s| {
+    GbmMalliavinGreeks::new(0.2, s, s, 0.05, 0.01, 1.0, 16, 17)
+      .with_seed(Deterministic::new(2718))
+      .simulate()
+      .1
+  };
+  let reference = driver(1.);
+  assert!(reference.iter().any(|w| w.abs() > 0.1));
+  assert_eq!(driver(2.0_f64.powi(-90)), reference);
+}
+
+#[test]
 fn gbm_delta_positive_for_call() {
   let greeks = GbmMalliavinGreeks {
     s: 100.0,
@@ -373,6 +386,14 @@ fn heston_propagates_nan_terminal_spots_to_payoffs_and_pathwise_delta() {
   assert!(spots.iter().all(|x| x.is_nan()));
   assert!(payoffs.iter().all(|x| x.is_nan()));
   assert!(h.delta_pathwise().mean.is_nan());
+}
+
+#[test]
+#[should_panic(expected = "kappa must satisfy `kappa >= 0.0`, got kappa = -1.0")]
+fn heston_greeks_reject_negative_mean_reversion_before_sampling() {
+  // At θ = 0 the analytic model accepts negative κ, but the Euler sampler cannot use it.
+  let params = HestonParams::new(0.04, -1.0, 0.0, 0.3, -0.7);
+  let _ = HestonMalliavinGreeks::new(params, 100.0, 100.0, 0.05, 1.0, 64, 16);
 }
 
 #[test]

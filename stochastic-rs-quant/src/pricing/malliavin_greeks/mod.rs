@@ -1,4 +1,5 @@
-//! Monte Carlo Greeks by Malliavin integration-by-parts weights, for GBM and Heston:
+//! Heston calls use conditional Euler Greeks and [`HestonMalliavinGreeks::delta_el_khatib`].
+//! The GBM delta uses the following Malliavin weight.
 //!
 //! $$
 //! \Delta=\mathbb E\\!\left\[e^{-rT}\Phi(S_T)\\,\frac{W_T}{S_0\sigma T}\right\]

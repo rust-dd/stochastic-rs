@@ -136,7 +136,7 @@ fn bessel_reports_the_radius_of_a_negative_start() {
 }
 
 #[test]
-fn stochastic_correlation_heston_reports_the_positive_part_of_a_negative_variance() {
+fn stochastic_correlation_heston_observes_and_carries_a_negative_start_per_scheme() {
   let seed = Deterministic::new(42);
   let (rho0, kappa_r, mu_r, sigma_r, rho2) = (-0.5, 1.0, -0.5, 0.2, 0.1);
   let process = HestonStochCorr::new(
@@ -155,5 +155,9 @@ fn stochastic_correlation_heston_reports_the_positive_part_of_a_negative_varianc
     Some(T),
     seed,
   );
-  assert_eq!(process.sample().v[0], 0.0);
+  assert_eq!(process.clone().sample().v[0], 0.0);
+  for (boundary, start) in [(ABSORPTION, 0.0), (REFLECT, -BELOW)] {
+    let model = process.clone().with_boundary(boundary);
+    assert_eq!(model.clone().sample(), model.with_v0(start).sample());
+  }
 }

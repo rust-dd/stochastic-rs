@@ -62,7 +62,7 @@ fn cir_steps_its_own_boundary_on_the_device_outside_feller() {
   }
 }
 
-/// Family 44 has no boundary and steps full truncation; absorption would sit 11 % above.
+/// Family 44 defaults to full truncation. Absorption would sit 11 % above the CIR mean.
 #[test]
 fn stochastic_correlation_heston_truncates_in_full_on_the_device_outside_feller() {
   let build = || {

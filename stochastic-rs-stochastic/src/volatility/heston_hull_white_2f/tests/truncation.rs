@@ -72,7 +72,13 @@ fn the_euler_variance_is_hestons_full_truncation_path_bit_for_bit() {
     let [_, dw_v] = noise.sample_impl(&Deterministic::new(seed));
     let mut state = [0.0, V0, 0.03, 0.0];
     for i in 1..N {
-      (state, _) = model.euler_step(0.033, dt, state, [0.0, dw_v[i - 1], 0.0, 0.0]);
+      (state, _) = model.euler_step(
+        0.033,
+        dt,
+        state,
+        [0.0, dw_v[i - 1], 0.0, 0.0],
+        model.boundary(),
+      );
       below_zero += usize::from(state[1] < 0.0);
       let reported = state[1].max(0.0);
       assert_eq!(
@@ -131,7 +137,7 @@ fn family_report(state: [f64; 4], params: &[f64]) -> [f64; 4] {
 fn the_euler_device_family_carries_a_signed_variance_and_reports_its_positive_part() {
   let model = paper(33, 1).with_rho(rho_full()).with_s0(97.3);
   let (state, dz) = ([0.2, -0.013, 0.02, 0.01], [0.21, -0.4, 0.1, -0.05]);
-  let (host, _) = model.euler_step(0.033, model.dt(), state, dz);
+  let (host, _) = model.euler_step(0.033, model.dt(), state, dz, model.boundary());
   let spec = Euler::euler_spec(&model);
   let device = family_step(Family::HestonHullWhite2F, state, spec, 0.033, 0.0, dz);
   assert_eq!(device, host);

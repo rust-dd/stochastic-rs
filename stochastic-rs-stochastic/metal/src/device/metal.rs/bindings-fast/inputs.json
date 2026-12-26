@@ -1,6 +1,6 @@
 {
   "format": 3,
-  "artifact": "f66140a974b0a18e9badc4fafd50b0ade875c627b1dc77fe9609f522147a9c65",
+  "artifact": "3512f4cefdce3cee9ef0905994904674b8fb3267d3a804239dbd6dad093bdd12",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
@@ -40,7 +40,7 @@
     "../stochastic-rs-metal-kernels/src/euler/memory.rs": "e3ff9a225b6ec88da99575d147ddf7fa5d8963e7ff268ed68bb40ec113eb8289",
     "../stochastic-rs-metal-kernels/src/euler/mod.rs": "a7d4d801db3cb5998dc86e76ffa196289d7b49be95d3edbc70c329f85b7a6769",
     "../stochastic-rs-metal-kernels/src/euler/program.rs": "6104691dc32ea5c174a5bb044788b2eb37ae8431b19b5d3374f5718f55fa14e8",
-    "../stochastic-rs-metal-kernels/src/euler/vocabulary.rs": "9b95cd31fa5b8dc48bc1e7efca9af9c7ba5ce1371a34480831073a9f93f6db0a",
+    "../stochastic-rs-metal-kernels/src/euler/vocabulary.rs": "89b94a318ada8aff829b896e9ab2e847922d28bc7cc89b1b616d0c8985f80997",
     "../stochastic-rs-metal-kernels/src/fft.rs": "b6a8d29bcc78db33353d8e4d6fb9bf3369834c0dafd1bafee18485e1170fce43",
     "../stochastic-rs-metal-kernels/src/lib.rs": "fef644f0644feeeb2ddd31a3328455c4b22bffc19af8133e0cb41e73d93c090d",
     "../stochastic-rs-metal-kernels/src/random.rs": "0479df598ed024be5d574c71746c691987d2c94ffae5f88577bf08edc2f18304",
@@ -51,10 +51,10 @@
     "src/euler/families/definitions/lifts.rs": "b512c68c466ef2130ca64f3420b27c4e311cad86416bb30278148c4db06b9d4c",
     "src/euler/families/definitions/memory.rs": "512f6cc0122eb1f4fe6cc442e5372f0cbaf0e17da94bbe73f471ef2a8186c0cf",
     "src/euler/families/definitions/mod.rs": "8b09cf2f4dd0485d1fd4ac7689d3c5e61b9f227bfe925fd9834ffc105234010e",
-    "src/euler/families/definitions/multifactor.rs": "4a5f0e0f78f8dd916317f45e4e82173b890b7a4b776fb7a7d62228fab0157c18",
-    "src/euler/families/definitions/systems.rs": "8b056d72dae2ba38a09b1f4bca30ffc9cf1c275e84bdb355cea6614b2c18868d",
-    "src/euler/families/definitions/transformations.rs": "b6eb57a90bb9747dbd1dbdada8a79f944be9de13b5103a994f020c45cc0a3df8",
-    "src/euler/families/definitions/truncations.rs": "e89c645392f5b42bf9803de0769eb64787b68bac22c95c9adbe8e7e0d6b5b3a1",
+    "src/euler/families/definitions/multifactor.rs": "dac5af95d95b64a45233fe6be1c61704f47a9bd560ed730c2270d2ee3349219b",
+    "src/euler/families/definitions/systems.rs": "7d0b12b695c310e4b3da40ebd85cbd20a77db6930514af3e06679e2bb96d713e",
+    "src/euler/families/definitions/transformations.rs": "53f91e0eb4ff7cf23d99830fd83c8da3292c75d4f421261b38501c25cd564e46",
+    "src/euler/families/definitions/truncations.rs": "6eb32a245db5661983e4d7113e3f98ad64e1cbc3e3011c7ade0ab6c0e67331c2",
     "src/euler/philox.rs": "7b1bf9374093c0ecaa4515c61c452fb1041fafff63e95698524c71a2a10fec9b"
   }
 }

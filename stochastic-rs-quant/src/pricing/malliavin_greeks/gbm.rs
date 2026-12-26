@@ -117,7 +117,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
       for k in 0..(n - 1) {
         let s_prev = path[k];
         let s_curr = path[k + 1];
-        let dw = if s_prev.abs() > 1e-14 {
+        let dw = if s_prev.abs() > 1e-14 * self.s {
           (s_curr - s_prev - mu * s_prev * dt) / (self.sigma * s_prev)
         } else {
           0.0

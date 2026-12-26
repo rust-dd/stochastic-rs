@@ -215,12 +215,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for Sabr<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::Sabr {
+    crate::euler::VolatilitySpec::Sabr {
       beta: self.beta,
       rho: self.rho,
       nu: self.nu,
       half_nu_sq: T::from_f64_fast(0.5) * self.nu * self.nu,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

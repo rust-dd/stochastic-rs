@@ -422,3 +422,8 @@ fn fractional_cir_truncates_in_full_on_the_device() {
     "fCIR: device {device}, host {host}"
   );
 }
+
+#[test]
+fn variance_boundaries_on_the_device_carry_the_expected_overshoot() {
+  crate::variance_boundary_bias::check_variance_boundaries::<Device>();
+}

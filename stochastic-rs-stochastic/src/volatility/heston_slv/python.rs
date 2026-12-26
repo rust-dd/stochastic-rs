@@ -105,8 +105,9 @@ pub struct PyHestonSlv {
 impl PyHestonSlv {
   /// `leverage` is `L(t, s)`: a callable, a `(spots, times, values)` triple of arrays, or an
   /// object with those attributes such as a `LeverageSurface`; `eta` scales the vol-of-vol.
+  /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
   #[new]
-  #[pyo3(signature = (kappa, theta, sigma, rho, mu, eta, leverage, n, s0, v0, t=None, seed=None))]
+  #[pyo3(signature = (kappa, theta, sigma, rho, mu, eta, leverage, n, s0, v0, t=None, seed=None, *, boundary=None))]
   fn new(
     kappa: f64,
     theta: f64,
@@ -120,6 +121,7 @@ impl PyHestonSlv {
     v0: f64,
     t: Option<f64>,
     seed: Option<u64>,
+    boundary: Option<crate::python_params::PyVarianceBoundary>,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       if n < 2 {
@@ -151,28 +153,35 @@ impl PyHestonSlv {
         return Err(PyValueError::new_err("t must be finite and positive"));
       }
       let leverage = leverage_from_py(leverage)?;
+      let boundary = crate::python_params::boundary(boundary);
       Ok(match seed {
         Some(s) => Self {
           inner: None,
-          seeded: Some(HestonSlv::new(
-            s0,
-            v0,
-            kappa,
-            theta,
-            sigma,
-            rho,
-            mu,
-            eta,
-            leverage,
-            n,
-            t,
-            Deterministic::new(s),
-          )),
+          seeded: Some(
+            HestonSlv::new(
+              s0,
+              v0,
+              kappa,
+              theta,
+              sigma,
+              rho,
+              mu,
+              eta,
+              leverage,
+              n,
+              t,
+              Deterministic::new(s),
+            )
+            .with_boundary(boundary),
+          ),
         },
         None => Self {
-          inner: Some(HestonSlv::new(
-            s0, v0, kappa, theta, sigma, rho, mu, eta, leverage, n, t, Unseeded,
-          )),
+          inner: Some(
+            HestonSlv::new(
+              s0, v0, kappa, theta, sigma, rho, mu, eta, leverage, n, t, Unseeded,
+            )
+            .with_boundary(boundary),
+          ),
           seeded: None,
         },
       })

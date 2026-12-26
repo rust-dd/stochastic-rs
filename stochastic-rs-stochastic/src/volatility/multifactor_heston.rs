@@ -10,7 +10,7 @@
 //! \end{aligned}
 //! $$
 //!
-//! The asset steps by Euler, each variance factor by full truncation (Lord-Koekkoek-van Dijk 2010).
+//! The asset steps by Euler. All factors use the same boundary, full truncation by default.
 //!
 //! Reference: Christoffersen et al. (2009), Manag. Sci. 55, 1914-1932, DOI 10.1287/mnsc.1090.1065
 
@@ -43,6 +43,7 @@ pub struct MultifactorHeston<T: FloatExt, const K: usize, S: SeedExt = Unseeded,
   mu: T,
   n: usize,
   t: Option<T>,
+  boundary: VarianceBoundary,
   seed: S,
   /// One `Cgns` per factor for $(\Delta W^S_k, \Delta W^V_k)$ with
   /// correlation $\rho_k$.
@@ -94,6 +95,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHeston<T, K, S> {
       mu,
       n,
       t,
+      boundary: VarianceBoundary::default(),
       seed,
       cgns,
     }
@@ -257,25 +259,29 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>>
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let p = self.0;
     let at = |arr: &[T; K], k: usize| if k < K { arr[k] } else { T::zero() };
-    crate::euler::EulerSpec::DoubleHestonFullTruncation([
-      p.mu,
-      at(&p.kappa, 0),
-      at(&p.theta, 0),
-      at(&p.sigma, 0),
-      at(&p.rho, 0),
-      at(&p.kappa, 1),
-      at(&p.theta, 1),
-      at(&p.sigma, 1),
-      at(&p.rho, 1),
-    ])
+    crate::euler::HestonSpec::double_heston(
+      p.boundary,
+      [
+        p.mu,
+        at(&p.kappa, 0),
+        at(&p.theta, 0),
+        at(&p.sigma, 0),
+        at(&p.rho, 0),
+        at(&p.kappa, 1),
+        at(&p.theta, 1),
+        at(&p.sigma, 1),
+        at(&p.rho, 1),
+      ],
+    )
+    .into()
   }
 
-  /// The spot and the factors, each start read as `v₀⁺`, as the host sampler reads it.
+  /// Apply the same initial projection as the host before taking any variance step.
   fn initial_state(&self) -> [T; 4] {
     let p = self.0;
     let v0 = |k: usize| {
       if k < K {
-        p.v0[k].max(T::zero())
+        p.boundary.observed(p.v0[k])
       } else {
         T::zero()
       }
@@ -318,7 +324,7 @@ fn slots_to_output<T: FloatExt, const K: usize>(
   }
 }
 
-backend_switch!([T: FloatExt, const K: usize, S: SeedExt] MultifactorHeston<T, K, S> { s0, v0, kappa, theta, sigma, rho, mu, n, t, seed, cgns } via euler);
+backend_switch!([T: FloatExt, const K: usize, S: SeedExt] MultifactorHeston<T, K, S> { s0, v0, kappa, theta, sigma, rho, mu, n, t, boundary, seed, cgns } via euler);
 
 impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>>
   crate::traits::Sealed for MultifactorHeston<T, K, S, B>
@@ -340,7 +346,8 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
     MultifactorHestonSampler {
       n: self.n,
       s0: self.s0,
-      v0: std::array::from_fn(|k| self.v0[k].max(T::zero())),
+      v0: self.v0.map(|x| self.boundary.observed(x)),
+      boundary: self.boundary,
       kappa: self.kappa,
       theta: self.theta,
       sigma: self.sigma,
@@ -437,6 +444,7 @@ pub struct MultifactorHestonSampler<T: FloatExt, const K: usize, S: SeedExt> {
   mu: T,
   dt: T,
   cgns: Vec<Cgns<T>>,
+  boundary: VarianceBoundary,
   seed: S,
 }
 
@@ -457,25 +465,26 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHestonSampler<T, K, S> 
       .map(|k| self.cgns[k].sample_impl(&self.seed))
       .collect::<Vec<_>>();
 
-    let boundary = VarianceBoundary::FullTruncation;
     let mut carried = self.v0;
-    for i in 1..self.n {
-      // 1) Compute the total asset increment from all factor draws.
-      let mut sum_sqrt_v_dw = T::zero();
-      for k in 0..K {
-        let v_prev = v[k][i - 1].max(T::zero());
-        sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
-      }
-      s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
+    self.boundary.for_each_step(
+      1..self.n,
+      #[inline(always)]
+      |i, boundary| {
+        let mut sum_sqrt_v_dw = T::zero();
+        for k in 0..K {
+          let v_prev = v[k][i - 1].max(T::zero());
+          sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
+        }
+        s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
 
-      // 2) Full-truncation Euler step for each variance factor independently.
-      for k in 0..K {
-        let (kappa, theta, sigma) = (self.kappa[k], self.theta[k], self.sigma[k]);
-        let dw = factor_noises[k][1][i - 1];
-        carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
-        v[k][i] = boundary.observed(carried[k]);
-      }
-    }
+        for k in 0..K {
+          let (kappa, theta, sigma) = (self.kappa[k], self.theta[k], self.sigma[k]);
+          let dw = factor_noises[k][1][i - 1];
+          carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
+          v[k][i] = boundary.observed(carried[k]);
+        }
+      },
+    );
   }
 }
 

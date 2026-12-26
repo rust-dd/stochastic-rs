@@ -7,8 +7,8 @@ use super::GaussianPolynomialVolatility;
 use super::SumOfExponentials;
 use super::VolterraSquareRoot;
 use crate::euler::EulerCoefficients;
-use crate::euler::EulerSpec;
 use crate::euler::LIFT_SLOTS;
+use crate::euler::VolatilitySpec;
 use crate::euler::encode_lift;
 use crate::traits::ProcessExt;
 
@@ -95,9 +95,10 @@ fn a_strided_polynomial_uses_logical_coefficient_order_on_the_host_and_in_the_la
   assert_eq!(changed.sample(), fresh.sample());
   assert_eq!(
     changed.euler_spec(),
-    EulerSpec::GaussianPolynomialVolatility {
+    VolatilitySpec::GaussianPolynomialVolatility {
       coefficients: [1., 2., 3., 0., 0., 0., 0., 0.],
     }
+    .into()
   );
 }
 

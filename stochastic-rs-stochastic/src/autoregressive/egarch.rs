@@ -112,13 +112,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.gamma.len() == 1 && self.beta.len() == 1,
       "Egarch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::ExponentialGarch {
+    crate::euler::VolatilitySpec::ExponentialGarch {
       omega: self.omega,
       alpha: self.alpha[0],
       gamma: self.gamma[0],
       beta: self.beta[0],
       e_abs_z: T::from_f64_fast((2.0_f64 / std::f64::consts::PI).sqrt()),
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {

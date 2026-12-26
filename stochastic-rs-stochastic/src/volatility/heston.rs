@@ -341,24 +341,26 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     let (mu, kappa, theta, sigma, rho) = (self.mu, self.kappa, self.theta, self.sigma, self.rho);
     match self.boundary {
       VarianceBoundary::FullTruncation => {
-        crate::euler::EulerSpec::HestonFullTruncation([mu, kappa, theta, sigma, rho, pow_v])
+        crate::euler::HestonSpec::HestonFullTruncation([mu, kappa, theta, sigma, rho, pow_v]).into()
       }
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::Heston {
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::Heston {
         mu: self.mu,
         kappa: self.kappa,
         theta: self.theta,
         sigma: self.sigma,
         rho: self.rho,
         pow_v,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::HestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::HestonReflected {
         mu: self.mu,
         kappa: self.kappa,
         theta: self.theta,
         sigma: self.sigma,
         rho: self.rho,
         pow_v,
-      },
+      }
+      .into(),
     }
   }
 
@@ -459,7 +461,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     let e_kd = (-self.kappa * dt).exp();
     let eps = self.sigma;
     let krho_eps = self.kappa * self.rho / eps;
-    crate::euler::EulerSpec::AndersenQe {
+    crate::euler::HestonSpec::AndersenQe {
       theta: self.theta,
       e_kd,
       c1: eps * eps * e_kd / self.kappa,
@@ -470,6 +472,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       k34: half * dt * (one - self.rho * self.rho),
       mu: self.mu,
     }
+    .into()
   }
 
   /// The scheme evolves the log spot, so the first slot is `ln S₀` and the

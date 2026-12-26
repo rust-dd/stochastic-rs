@@ -3,6 +3,7 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use super::MultifactorHeston;
 use super::factor_drivers;
 use super::validate_params;
+use crate::params::VarianceBoundary;
 use crate::traits::FloatExt;
 
 impl<T: FloatExt, const K: usize, S: SeedExt, B> MultifactorHeston<T, K, S, B> {
@@ -34,8 +35,18 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B> MultifactorHeston<T, K, S, B> {
     /// Path horizon. `None` uses one time unit.
     t: Option<T>,
 
+    /// Euler boundary shared across all factors.
+    boundary: VarianceBoundary,
+
     /// Seed source at its current stream position.
     seed: &S,
+  }
+
+  /// Apply a variance boundary after each Euler step. Defaults to full truncation.
+  #[must_use]
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
   }
 
   fn checked(self) -> Self {

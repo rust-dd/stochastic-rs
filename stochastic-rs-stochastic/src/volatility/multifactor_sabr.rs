@@ -195,7 +195,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for MultifactorSabr<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::DynamicSabr
+    crate::euler::VolatilitySpec::DynamicSabr.into()
   }
 
   fn initial_state(&self) -> [T; 4] {

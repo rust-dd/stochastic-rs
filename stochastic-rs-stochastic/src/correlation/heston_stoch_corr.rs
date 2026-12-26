@@ -7,7 +7,7 @@
 //! dW^S\\,dW^v = \rho_t\\,dt,\quad dW^v\\,dW^\rho = \rho_2\\,dt
 //! $$
 //!
-//! Teng's eq. 2.4 at ρ₁ = 0; the variance always steps by full truncation (`ṽ` carried, `ṽ⁺` read).
+//! Teng's eq. 2.4 at ρ₁ = 0. The Euler variance defaults to full truncation.
 //!
 //! Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
 //! Reference: Teng et al. (2016), Int. J. Theor. Appl. Finance 19(6), DOI 10.1142/S0219024916500333
@@ -75,6 +75,8 @@ pub struct HestonStochCorr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub n: usize,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
+  /// Defaults to full truncation, which keeps negative intermediate states.
+  pub boundary: VarianceBoundary,
   /// Seed strategy.
   pub seed: S,
   /// The sampling backend: [`Cpu`] by default, a device handle after
@@ -146,6 +148,7 @@ impl<T: FloatExt, S: SeedExt> HestonStochCorr<T, S> {
       rho2,
       n,
       t,
+      boundary: VarianceBoundary::default(),
       seed,
     }
   }
@@ -287,6 +290,13 @@ impl<T: FloatExt, S: SeedExt, B> HestonStochCorr<T, S, B> {
     self
   }
 
+  /// Apply a variance boundary after each Euler step. Defaults to full truncation.
+  #[must_use]
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
+  }
+
   /// Replace the seed strategy's value.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
@@ -300,7 +310,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for HestonStochCorr<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::StochasticCorrelationHeston {
+    crate::euler::HestonSpec::StochasticCorrelationHeston {
+      boundary: self.boundary,
       kappa_r: self.kappa_r,
       mu_r: self.mu_r,
       sigma_r: self.sigma_r,
@@ -310,12 +321,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       r: self.r,
       rho2: self.rho2,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
     [
       self.s0,
-      self.v0,
+      self.boundary.carried(self.v0),
       self
         .rho0
         .clamp(T::from_f64_fast(-0.999), T::from_f64_fast(0.999))
@@ -343,7 +355,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] HestonStochCorr<T, S> { r, s0, v0, kappa_v, mu_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2, n, t, seed } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] HestonStochCorr<T, S> { r, s0, v0, kappa_v, mu_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2, n, t, boundary, seed } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for HestonStochCorr<T, S, B>
@@ -376,6 +388,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       rho2: self.rho2,
       n: self.n,
       t: self.t,
+      boundary: self.boundary,
       seed: self.seed.derive(),
     }
   }
@@ -428,6 +441,7 @@ pub struct HestonStochCorrSampler<T: FloatExt, S: SeedExt> {
   rho2: T,
   n: usize,
   t: Option<T>,
+  boundary: VarianceBoundary,
   seed: S,
 }
 
@@ -462,7 +476,7 @@ impl<T: FloatExt, S: SeedExt> HestonStochCorrSampler<T, S> {
     }
 
     s_path[0] = self.s0;
-    v_path[0] = self.v0.max(T::zero());
+    v_path[0] = self.boundary.observed(self.v0);
 
     // Correlation: work in X-space, X₀ = atanh(ρ₀)
     let mut x_corr = self
@@ -471,8 +485,8 @@ impl<T: FloatExt, S: SeedExt> HestonStochCorrSampler<T, S> {
       .atanh();
     rho_path[0] = x_corr.tanh();
 
-    let boundary = VarianceBoundary::FullTruncation;
-    let mut carried = self.v0;
+    let boundary = self.boundary;
+    let mut carried = boundary.carried(self.v0);
     for i in 1..self.n {
       // Correlation dynamics (modified Ou in X-space)
       let corr_drift = self.kappa_r * (self.mu_r - x_corr.tanh());
@@ -482,9 +496,10 @@ impl<T: FloatExt, S: SeedExt> HestonStochCorrSampler<T, S> {
 
       // Variance dynamics (Cir)
       let v_prev = boundary.observed(carried);
-      carried = carried
+      let stepped = carried
         + self.kappa_v * (self.mu_v - v_prev) * dt
         + self.sigma_v * v_prev.sqrt() * dw_v[i - 1];
+      carried = boundary.carried(stepped);
       v_path[i] = boundary.observed(carried);
 
       // Log-price dynamics (Cholesky, Eq. 2.7 with ρ₁=0)

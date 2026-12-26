@@ -448,7 +448,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
        `ProcessExt`, which keeps the rest on the host"
     );
     let flat = |m: &Array2<T>| [m[(0, 0)], m[(0, 1)], m[(1, 0)], m[(1, 1)]];
-    crate::euler::EulerSpec::WishartTwo {
+    crate::euler::VolatilitySpec::WishartTwo {
       m: flat(&p.step.m),
       theta: flat(&p.step.theta),
       theta_inv: flat(&p.step.theta_inv),
@@ -458,6 +458,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         T::zero()
       },
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

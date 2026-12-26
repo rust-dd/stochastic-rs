@@ -255,7 +255,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let [l11, l21, l22, l31, l32, l33, l41, l42, l43, l44] = self.chol;
     match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::TwoAssetHestonFullTruncation([
+      VarianceBoundary::FullTruncation => crate::euler::HestonSpec::TwoAssetHestonFullTruncation([
         self.mu[0],
         self.mu[1],
         self.kappa[0],
@@ -274,8 +274,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::TwoAssetHeston {
+      ])
+      .into(),
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::TwoAssetHeston {
         mu1: self.mu[0],
         mu2: self.mu[1],
         kappa1: self.kappa[0],
@@ -294,8 +295,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::TwoAssetHestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::TwoAssetHestonReflected {
         mu1: self.mu[0],
         mu2: self.mu[1],
         kappa1: self.kappa[0],
@@ -314,7 +316,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      },
+      }
+      .into(),
     }
   }
 

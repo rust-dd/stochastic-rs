@@ -61,7 +61,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     let ek = (-self.kappa * self.dt()).exp();
     let c = clock_constant(self.kappa, self.zeta, self.dt());
     let alpha = self.alpha.to_f64().unwrap();
-    crate::euler::EulerSpec::StochasticVolatilityCgmy {
+    crate::euler::VolatilitySpec::StochasticVolatilityCgmy {
       rate0: self.unit_rate(),
       inv_alpha: T::one() / self.alpha,
       lambda_plus: self.lambda_plus,
@@ -75,6 +75,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       gamma2: T::from_f64_fast(gamma(2.0 - alpha)),
       kappa1: T::from_f64_fast(centring(alpha)),
     }
+    .into()
   }
 
   /// The jump part starts at `x0 − ρ v0`, so the reported log-price starts

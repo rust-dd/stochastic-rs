@@ -7,14 +7,26 @@ use stochastic_rs_core::simd_rng::Deterministic;
 pub struct PyWuZhangD {
   inner_f32: Option<WuZhang<f32>>,
   inner_f64: Option<WuZhang<f64>>,
-  seeded_f32: Option<WuZhang<f32, stochastic_rs_core::simd_rng::Deterministic>>,
-  seeded_f64: Option<WuZhang<f64, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f32: Option<WuZhang<f32, Deterministic>>,
+  seeded_f64: Option<WuZhang<f64, Deterministic>>,
+}
+
+fn build<T: FloatExt, S: SeedExt>(
+  [alpha, beta, nu, lambda, x0, v0]: [Array1<T>; 6],
+  xn: usize,
+  n: usize,
+  t: Option<T>,
+  seed: S,
+  boundary: VarianceBoundary,
+) -> WuZhang<T, S> {
+  WuZhang::new(alpha, beta, nu, lambda, x0, v0, xn, t, n, seed).with_boundary(boundary)
 }
 
 #[pyo3::prelude::pymethods]
 impl PyWuZhangD {
+  /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
   #[new]
-  #[pyo3(signature = (alpha, beta, nu, lambda_, x0, v0, xn, n, t=None, seed=None, dtype=None))]
+  #[pyo3(signature = (alpha, beta, nu, lambda_, x0, v0, xn, n, t=None, seed=None, dtype=None, *, boundary=None))]
   fn new(
     alpha: Vec<f64>,
     beta: Vec<f64>,
@@ -27,92 +39,34 @@ impl PyWuZhangD {
     t: Option<f64>,
     seed: Option<u64>,
     dtype: Option<&str>,
+    boundary: Option<crate::python_params::PyVarianceBoundary>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      match (seed, dtype.unwrap_or("f64")) {
-        (Some(s), "f32") => {
-          let to_f32_arr =
-            |v: Vec<f64>| ndarray::Array1::from_vec(v.iter().map(|&x| x as f32).collect());
-          Self {
-            inner_f32: None,
-            inner_f64: None,
-            seeded_f32: Some(WuZhang::new(
-              to_f32_arr(alpha),
-              to_f32_arr(beta),
-              to_f32_arr(nu),
-              to_f32_arr(lambda_),
-              to_f32_arr(x0),
-              to_f32_arr(v0),
-              xn,
-              t.map(|v| v as f32),
-              n,
-              Deterministic::new(s),
-            )),
-            seeded_f64: None,
-          }
+      let data = [alpha, beta, nu, lambda_, x0, v0];
+      let boundary = crate::python_params::boundary(boundary);
+      let mut process = Self {
+        inner_f32: None,
+        inner_f64: None,
+        seeded_f32: None,
+        seeded_f64: None,
+      };
+      if dtype == Some("f32") {
+        let data = data.map(|row| Array1::from_iter(row.into_iter().map(|x| x as f32)));
+        let t = t.map(|x| x as f32);
+        if let Some(s) = seed {
+          process.seeded_f32 = Some(build(data, xn, n, t, Deterministic::new(s), boundary));
+        } else {
+          process.inner_f32 = Some(build(data, xn, n, t, Unseeded, boundary));
         }
-        (Some(s), _) => {
-          let to_arr = |v: Vec<f64>| ndarray::Array1::from_vec(v);
-          Self {
-            inner_f32: None,
-            inner_f64: None,
-            seeded_f32: None,
-            seeded_f64: Some(WuZhang::new(
-              to_arr(alpha),
-              to_arr(beta),
-              to_arr(nu),
-              to_arr(lambda_),
-              to_arr(x0),
-              to_arr(v0),
-              xn,
-              t,
-              n,
-              Deterministic::new(s),
-            )),
-          }
-        }
-        (None, "f32") => {
-          let to_f32_arr =
-            |v: Vec<f64>| ndarray::Array1::from_vec(v.iter().map(|&x| x as f32).collect());
-          Self {
-            inner_f32: Some(WuZhang::new(
-              to_f32_arr(alpha),
-              to_f32_arr(beta),
-              to_f32_arr(nu),
-              to_f32_arr(lambda_),
-              to_f32_arr(x0),
-              to_f32_arr(v0),
-              xn,
-              t.map(|v| v as f32),
-              n,
-              Unseeded,
-            )),
-            inner_f64: None,
-            seeded_f32: None,
-            seeded_f64: None,
-          }
-        }
-        (None, _) => {
-          let to_arr = |v: Vec<f64>| ndarray::Array1::from_vec(v);
-          Self {
-            inner_f32: None,
-            inner_f64: Some(WuZhang::new(
-              to_arr(alpha),
-              to_arr(beta),
-              to_arr(nu),
-              to_arr(lambda_),
-              to_arr(x0),
-              to_arr(v0),
-              xn,
-              t,
-              n,
-              Unseeded,
-            )),
-            seeded_f32: None,
-            seeded_f64: None,
-          }
+      } else {
+        let data = data.map(Array1::from_vec);
+        if let Some(s) = seed {
+          process.seeded_f64 = Some(build(data, xn, n, t, Deterministic::new(s), boundary));
+        } else {
+          process.inner_f64 = Some(build(data, xn, n, t, Unseeded, boundary));
         }
       }
+      process
     })
   }
 

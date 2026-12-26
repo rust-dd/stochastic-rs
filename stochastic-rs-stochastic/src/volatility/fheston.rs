@@ -192,7 +192,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   /// The host's constants folded once: the factor's decay over a step and the
   /// reciprocal of `Γ(H - 1/2)` the memory term is divided by.
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::RoughHestonMemory {
+    crate::euler::HestonSpec::RoughHestonMemory {
       mu: self.mu,
       theta: self.theta,
       ek: (-self.kappa * self.dt()).exp(),
@@ -202,6 +202,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       inv_g: T::from_f64_fast(1.0 / gamma(self.hurst.to_f64().unwrap() - 0.5)),
       rho: self.rho,
     }
+    .into()
   }
 
   /// Spot, variance, and the two factors behind it: `y` starts at the

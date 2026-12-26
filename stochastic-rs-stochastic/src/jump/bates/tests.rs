@@ -5,6 +5,7 @@ use stochastic_rs_distributions::normal::SimdNormal;
 use super::*;
 use crate::euler::EulerSpec;
 use crate::euler::EulerSystem;
+use crate::euler::HestonSpec;
 use crate::euler::JumpSizes;
 
 fn make_bates(drift: Drift<f64>) -> Bates<f64> {
@@ -42,7 +43,7 @@ fn every_drift_form_reaches_the_spot_drift_net_of_the_compensator() {
     (Drift::Rates { r: 0.75, r_f: 0.5 }, 0.25),
   ];
   for (drift, rate) in forms {
-    let EulerSpec::Bates1996 { drift_c, .. } =
+    let EulerSpec::Heston(HestonSpec::Bates1996 { drift_c, .. }) =
       EulerSystem::<f64, 2>::euler_spec(&make_bates(drift))
     else {
       panic!("an absorbing Bates steps through the Bates family");
@@ -151,8 +152,11 @@ fn the_lognormal_law_launches_the_log_price_families_with_the_process_compensato
       Unseeded,
     );
     let drift_c = match (EulerSystem::<f64, 2>::euler_spec(&bates), boundary) {
-      (EulerSpec::BatesJump { drift_c, .. }, VarianceBoundary::Absorption)
-      | (EulerSpec::BatesJumpReflected { drift_c, .. }, VarianceBoundary::Reflect) => drift_c,
+      (EulerSpec::Heston(HestonSpec::BatesJump { drift_c, .. }), VarianceBoundary::Absorption)
+      | (
+        EulerSpec::Heston(HestonSpec::BatesJumpReflected { drift_c, .. }),
+        VarianceBoundary::Reflect,
+      ) => drift_c,
       (spec, _) => panic!("{boundary:?} launched {spec:?}"),
     };
     assert_eq!(drift_c, 0.05 - 5.0 * 0.3);
