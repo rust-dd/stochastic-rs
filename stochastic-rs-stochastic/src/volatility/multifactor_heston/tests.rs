@@ -157,6 +157,8 @@ fn runtime_factor_count_preserves_every_rust_stream() {
       boundary,
       Deterministic::new(72),
     );
+    assert_eq!(dynamic.device_fallback(), model.device_fallback());
+    assert!(!dynamic.device_ready());
     let check = |fixed: MultifactorHestonPaths<f64, 3>, rows: Vec<Array1<f64>>| {
       assert_eq!(fixed.s, rows[0]);
       assert_eq!(fixed.v, rows[1..]);

@@ -5,8 +5,8 @@ macro_rules! py_law {
   ($class:ident, $name:literal, { $($constructor:tt)* },
     moments: ($($moment:ident),*), queries: ($($query:ident($x:ident) => $scalar:ident),*)
   ) => {
-    #[doc(hidden)]
     #[doc = concat!($name, " probability law with sampling and distribution queries.")]
+    #[doc(hidden)]
     #[pyo3::prelude::pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $class {
       inner: Box<dyn $crate::python::law::Sampler>,
