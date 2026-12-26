@@ -234,3 +234,16 @@ fn every_family_reaches_the_rendered_kernel() {
     );
   }
 }
+
+#[test]
+fn live_series_draws_each_term_time_before_the_step_loop() {
+  use super::super::families::Family;
+  let shape = super::Shape::new(Family::StochasticVolatilityCgmy, false, false);
+  for (name, lang) in languages() {
+    let source = super::render_for(&lang, shape);
+    let (setup, steps) = source.split_once("i < steps; i++)").expect("series step");
+    assert!(setup.contains("site_series_time, j,"), "{name}");
+    assert!(!steps.contains("site_series_time, j,"), "{name}");
+    assert!(steps.contains("live_cell[j - 1u] == i"), "{name}");
+  }
+}
