@@ -1,6 +1,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+/// Estimate covariance with Ledoit–Wolf shrinkage from rows of observations.
 #[pyfunction]
 pub fn ledoit_wolf_shrinkage<'py>(
   py: Python<'py>,
@@ -14,6 +15,7 @@ pub fn ledoit_wolf_shrinkage<'py>(
   Ok((res.covariance.into_pyarray(py), res.alpha))
 }
 
+/// Compute sample covariance across the columns of a data matrix.
 #[pyfunction]
 pub fn sample_covariance<'py>(
   py: Python<'py>,

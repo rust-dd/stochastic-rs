@@ -2,10 +2,13 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Gaussian-emission hidden Markov model with Baum–Welch estimation and Viterbi decoding.
 #[pyclass(name = "GaussianHmm", module = "stochastic_rs", dict)]
 pub struct PyGaussianHmm {
   inner: crate::econometrics::hmm::GaussianHmm,
 }
+
+type Parameters = (Vec<f64>, Vec<Vec<f64>>, Vec<f64>, Vec<f64>);
 
 #[pymethods]
 impl PyGaussianHmm {
@@ -27,6 +30,22 @@ impl PyGaussianHmm {
         inner: crate::econometrics::hmm::GaussianHmm::new(initial, transitions, means, stds),
       })
     })
+  }
+
+  /// Snapshot the fitted parameters without replaying Baum-Welch on load.
+  fn _parameters(&self) -> Parameters {
+    (
+      self.inner.initial.to_vec(),
+      self
+        .inner
+        .transitions
+        .rows()
+        .into_iter()
+        .map(|row| row.to_vec())
+        .collect(),
+      self.inner.means.to_vec(),
+      self.inner.stds.to_vec(),
+    )
   }
 
   fn n_states(&self) -> usize {

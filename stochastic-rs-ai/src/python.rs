@@ -55,6 +55,7 @@ fn compute<T: Send>(py: Python<'_>, f: impl FnOnce() -> PyResult<T> + Send) -> P
 
 macro_rules! py_surrogate {
   ($py_name:ident, $inner:ty, $name_str:literal) => {
+    #[doc = concat!($name_str, " neural surrogate for predicting and calibrating volatility surfaces.")]
     #[pyclass(name = $name_str, module = "stochastic_rs", dict)]
     pub struct $py_name {
       inner: $inner,

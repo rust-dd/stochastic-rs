@@ -46,7 +46,8 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<stochastic_rs_stochastic::diffusion::pearson::PyPearson>()?;
   m.add_class::<stochastic_rs_stochastic::diffusion::quadratic::PyQuadratic>()?;
   m.add_class::<stochastic_rs_stochastic::diffusion::radial_ou::PyRadialOU>()?;
-  m.add_class::<stochastic_rs_stochastic::diffusion::regime_switching::PyRegimeSwitchingDiffusion>()?;
+  m.add_class::<stochastic_rs_stochastic::diffusion::regime_switching::PyRegimeSwitchingDiffusion>(
+  )?;
   m.add_class::<stochastic_rs_stochastic::diffusion::three_half::PyThreeHalf>()?;
   m.add_class::<stochastic_rs_stochastic::diffusion::verhulst::PyVerhulst>()?;
   m.add_class::<stochastic_rs_stochastic::diffusion::wishart::PyWishart>()?;

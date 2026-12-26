@@ -1,0 +1,233 @@
+"""Configuration, value equality and pickle support for native types."""
+
+from copy import deepcopy
+from functools import wraps
+from inspect import signature
+from math import isnan
+from reprlib import Repr
+
+_short = Repr()
+_short.maxother = 100
+
+# Only these methods update configuration without exposing the changed fields.
+# Samplers deliberately retain their initial seed, independent of the draw count.
+_UPDATES = {
+    "Calendar": ("add_holiday", "remove_holiday"),
+    "ScheduleBuilder": ("frequency", "calendar", "convention", "stub", "end_of_month",
+                        "forward", "backward", "imm"),
+    "MultiCurve": ("add_forecast",),
+}
+_RESULTS = {
+    "ScheduleBuilder": ("build",),
+    "HestonSlvCalibrator": ("calibrate",),
+    "HestonSlvCalibrationResult": ("to_model",),
+    "RescaledRange": ("estimate",),
+    "Dfa": ("estimate",),
+    "Gph": ("estimate",),
+    "Wavelet": ("estimate",),
+    "Higuchi": ("estimate", "estimate_hurst"),
+    "Variogram": ("estimate", "estimate_hurst"),
+    "Whittle": ("estimate",),
+    "Variations": ("estimate",),
+}
+
+
+def _copy(value):
+    if value is None or isinstance(value, (str, bytes, int, float, type)) or callable(value):
+        return value
+    if isinstance(value, dict):
+        return {k: _copy(v) for k, v in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_copy(x) for x in value)
+    if isinstance(value, memoryview):
+        import numpy as np
+        return np.array(value, copy=True)
+    return deepcopy(value)
+
+
+def _equal(left, right):
+    if left is right:
+        return True
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(_equal(x, right[k]) for k, x in left.items())
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        return len(left) == len(right) and all(_equal(a, b) for a, b in zip(left, right))
+    if isinstance(left, type) or isinstance(right, type):
+        return False
+    if hasattr(left, "__array__") or hasattr(right, "__array__"):
+        import numpy as np
+        return np.array_equal(left, right, equal_nan=True)
+    if isinstance(left, float) and isinstance(right, float) and isnan(left) and isnan(right):
+        return True
+    return left == right
+
+
+def _network_files(network):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as path:
+        network.save(path)
+        root = Path(path)
+        return (root / "metadata.txt").read_bytes(), (root / "weights.safetensors").read_bytes()
+
+
+def _restore_network(cls, metadata, weights):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as path:
+        root = Path(path)
+        (root / "metadata.txt").write_bytes(metadata)
+        (root / "weights.safetensors").write_bytes(weights)
+        return cls.load(path)
+
+
+def _track_training(cls):
+    train = cls.train
+
+    @wraps(train)
+    def fit(self, *args, **kwargs):
+        result = train(self, *args, **kwargs)
+        self._trained = True
+        return result
+
+    cls.train = fit
+
+
+def _restore(owner, method, args, kwargs, updates):
+    factory = getattr(owner, method) if method else owner
+    value = factory(*args, **kwargs)
+    for name, pos, kw in updates:
+        getattr(value, name)(*pos, **kw)
+    return value
+
+
+def _state(obj):
+    cls = type(obj)
+    name = cls.__name__
+    if name == "OrderBook":
+        return cls, "_from_snapshot", obj._snapshot(), {}, ()
+    if name == "GaussianHmm":
+        return cls, "", obj._parameters(), {}, ()
+    if hasattr(obj, "set_tau"):
+        fields = {}
+        for key in cls.__signature__.parameters:
+            getter = "theta" if key in ("lambda_", "rho") else key
+            fields[key] = getattr(obj, getter)()
+        return cls, "", (), fields, ()
+    if name in {"GaussianMultivariate", "TMultivariate", "CVine", "DVine", "RVine",
+                "NestedArchimedean", "NacNode", "LeverageSurface"}:
+        fields = {k: getattr(obj, k) for k in cls.__signature__.parameters}
+        return cls, "", (), fields, ()
+    if "_factory" in vars(obj):
+        return (*obj._factory, getattr(obj, "_updates", ()))
+    # Native result objects returned by a fit bypass Python __init__.
+    keys = cls.__signature__.parameters
+    if keys and all(hasattr(obj, k) for k in keys):
+        return cls, "", (), {k: getattr(obj, k) for k in keys}, ()
+    raise TypeError(f"{name} has no reconstructible configuration")
+
+
+def _repr(obj):
+    name = type(obj).__name__
+    if getattr(obj, "_trained", False):
+        return f"{name}(trained=True)"
+    owner, method, args, kwargs, updates = _state(obj)
+    if method and not method.startswith("_") and owner is type(obj):
+        name += "." + method
+    values = [_short.repr(a) for a in args]
+    values.extend(f"{k}={_short.repr(v)}" for k, v in kwargs.items())
+    if updates:
+        values.append(f"updates={_short.repr(updates)}")
+    return f"{name}({', '.join(values)})"
+
+
+def _eq(obj, other):
+    if type(obj) is not type(other):
+        return NotImplemented
+    if obj is other:
+        return True
+    trained = getattr(obj, "_trained", False)
+    if trained != getattr(other, "_trained", False):
+        return False
+    if trained:
+        return _network_files(obj) == _network_files(other)
+    return _equal(_state(obj), _state(other))
+
+
+def _reduce(obj):
+    if getattr(obj, "_trained", False):
+        return _restore_network, (type(obj), *_network_files(obj))
+    return _restore, _state(obj)
+
+
+def _parameters(sig, args, kwargs):
+    bound = sig.bind(*args, **kwargs)
+    for key, param in sig.parameters.items():
+        if param.default is not param.empty and param.default is not Ellipsis:
+            bound.arguments.setdefault(key, param.default)
+    return {k: _copy(bound.arguments[k]) for k in sig.parameters if k in bound.arguments}
+
+
+def _initializer(cls, sig):
+    def initialize(self, *args, **kwargs):
+        self._factory = (cls, "", (), _parameters(sig, args, kwargs))
+
+    return initialize
+
+
+def _static(cls, method, function):
+    sig = signature(function)
+
+    @wraps(function)
+    def create(*args, **kwargs):
+        result = function(*args, **kwargs)
+        if method == "load" and hasattr(cls, "train"):
+            result._trained = True
+        elif isinstance(result, cls):
+            result._factory = (cls, method, (), _parameters(sig, args, kwargs))
+        return result
+
+    return staticmethod(create)
+
+
+def _operation(cls, method, update):
+    function = getattr(cls, method)
+
+    @wraps(function)
+    def call(self, *args, **kwargs):
+        result = function(self, *args, **kwargs)
+        if update:
+            self.__dict__.setdefault("_updates", []).append((method, _copy(args), _copy(kwargs)))
+        elif type(result).__module__ == "stochastic_rs":
+            result._factory = (self, method, _copy(args), _copy(kwargs))
+        return result
+
+    return call
+
+
+def install(native):
+    for name in native.__all__:
+        cls = getattr(native, name)
+        if not isinstance(cls, type):
+            continue
+        sig = signature(cls)
+        cls.__signature__ = sig
+        if cls.__text_signature__ is not None and not hasattr(cls, "_snapshot") and name != "GaussianHmm":
+            cls.__init__ = _initializer(cls, sig)
+        if "__repr__" not in vars(cls):
+            cls.__repr__ = _repr
+        cls.__eq__ = _eq
+        if hasattr(cls, "train") and hasattr(cls, "load"):
+            _track_training(cls)
+        cls.__hash__ = None
+        cls.__reduce__ = _reduce
+        for key, descriptor in list(vars(cls).items()):
+            if not key.startswith("_") and isinstance(descriptor, staticmethod):
+                setattr(cls, key, _static(cls, key, descriptor.__func__))
+        for key in _UPDATES.get(name, ()):
+            setattr(cls, key, _operation(cls, key, True))
+        for key in _RESULTS.get(name, ()):
+            if hasattr(cls, key):
+                setattr(cls, key, _operation(cls, key, False))

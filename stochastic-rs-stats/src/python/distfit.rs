@@ -4,6 +4,7 @@ use super::stats_error;
 
 macro_rules! fit_class {
   ($py:ident, $name:literal, $inner:path, $fit:path, $doc:literal, [$(($getter:ident, $field:ident)),+]) => {
+    #[doc = $doc]
     #[pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $py {
       inner: $inner,
@@ -11,11 +12,10 @@ macro_rules! fit_class {
 
     #[pymethods]
     impl $py {
-      #[doc = $doc]
       #[new]
-      fn new<'py>( py: Python<'py>, data: super::Series<'py>) -> PyResult<Self> {
-let data = data.as_array().to_owned();
-super::compute(py, || {
+      fn new<'py>(py: Python<'py>, data: super::Series<'py>) -> PyResult<Self> {
+        let data = data.as_array().to_owned();
+        super::compute(py, || {
           Ok(Self {
             inner: $fit(data.view()).map_err(stats_error)?,
           })
@@ -106,6 +106,7 @@ fit_class!(
   [(sigma, sigma), (nu, nu), (theta, theta), (mu, mu)]
 );
 
+/// Hosking-Wallis probability-weighted-moment GPD estimate on excesses.
 #[pyclass(name = "GpdPwm", module = "stochastic_rs", dict)]
 pub struct PyGpdPwm {
   inner: crate::evt::GpdPwmFit,
@@ -113,7 +114,6 @@ pub struct PyGpdPwm {
 
 #[pymethods]
 impl PyGpdPwm {
-  /// Hosking-Wallis probability-weighted-moment GPD estimate on excesses.
   #[new]
   fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
     let exceedances = exceedances.as_array().to_owned();

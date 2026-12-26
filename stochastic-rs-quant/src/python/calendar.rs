@@ -485,6 +485,7 @@ impl PySchedule {
   }
 }
 
+/// Return the signed number of calendar days between two dates.
 #[pyfunction]
 #[pyo3(name = "days_between")]
 pub fn py_days_between(
@@ -495,6 +496,7 @@ pub fn py_days_between(
   Ok(days_between(civil_date(d1)?, civil_date(d2)?, dcc.inner))
 }
 
+/// Return the Gregorian date of Easter Sunday in the requested year.
 #[pyfunction]
 #[pyo3(name = "easter_sunday")]
 pub fn py_easter_sunday(py: Python<'_>, year: i32) -> PyResult<Bound<'_, PyDate>> {
@@ -504,6 +506,7 @@ pub fn py_easter_sunday(py: Python<'_>, year: i32) -> PyResult<Bound<'_, PyDate>
   )
 }
 
+/// Return the third Wednesday of a quarterly IMM month.
 #[pyfunction]
 #[pyo3(name = "imm_date")]
 pub fn py_imm_date(py: Python<'_>, year: i32, quarter_month: u32) -> PyResult<Bound<'_, PyDate>> {

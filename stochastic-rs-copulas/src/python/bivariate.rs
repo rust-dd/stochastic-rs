@@ -20,6 +20,7 @@ use crate::traits::BivariateExt;
 
 macro_rules! bivariate {
   ($class:ident, $model:ident, $name:literal, { $($specific:tt)* }) => {
+    #[doc = concat!($name, " bivariate copula for fitting, density evaluation and sampling.")]
     #[pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $class {
       inner: $model,

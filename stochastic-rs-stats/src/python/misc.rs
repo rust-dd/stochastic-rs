@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Univariate Gaussian kernel density estimator with fixed or Silverman bandwidth.
 #[pyclass(name = "GaussianKde", module = "stochastic_rs", dict)]
 pub struct PyGaussianKDE {
   inner: crate::kde::GaussianKde,

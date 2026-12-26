@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Engle-Granger 2-step cointegration test for `y_t = α + β x_t + ε_t`.
 #[pyclass(name = "EngleGranger", module = "stochastic_rs", dict)]
 pub struct PyEngleGranger {
   inner: crate::econometrics::cointegration::EngleGrangerTest,
@@ -9,7 +10,6 @@ pub struct PyEngleGranger {
 
 #[pymethods]
 impl PyEngleGranger {
-  /// Engle-Granger 2-step cointegration test for `y_t = α + β x_t + ε_t`.
   #[new]
   fn new<'py>(
     py: Python<'py>,
@@ -66,6 +66,8 @@ impl PyEngleGranger {
   }
 }
 
+/// Johansen trace and maximum-eigenvalue tests on a `(t, k)` matrix with
+/// VAR order `lags`.
 #[pyclass(name = "Johansen", module = "stochastic_rs", dict)]
 pub struct PyJohansen {
   inner: crate::econometrics::cointegration::JohansenTest,
@@ -73,8 +75,6 @@ pub struct PyJohansen {
 
 #[pymethods]
 impl PyJohansen {
-  /// Johansen trace and maximum-eigenvalue tests on a `(t, k)` matrix with
-  /// VAR order `lags`.
   #[new]
   #[pyo3(signature = (series, lags=1))]
   fn new<'py>(py: Python<'py>, series: super::Matrix<'py>, lags: usize) -> pyo3::PyResult<Self> {
@@ -134,6 +134,8 @@ impl PyJohansen {
   }
 }
 
+/// Maximum-likelihood VECM of a `(t, k)` matrix at cointegrating rank
+/// `rank` with VAR order `lags` (unrestricted constant).
 #[pyclass(name = "Vecm", module = "stochastic_rs", dict)]
 pub struct PyVecm {
   inner: crate::econometrics::cointegration::VecmFit,
@@ -141,8 +143,6 @@ pub struct PyVecm {
 
 #[pymethods]
 impl PyVecm {
-  /// Maximum-likelihood VECM of a `(t, k)` matrix at cointegrating rank
-  /// `rank` with VAR order `lags` (unrestricted constant).
   #[new]
   #[pyo3(signature = (series, lags=1, rank=1))]
   fn new<'py>(
@@ -227,6 +227,7 @@ impl PyVecm {
   }
 }
 
+/// Granger causality of `x` → `y` with `lags` lags at significance `alpha`.
 #[pyclass(name = "Granger", module = "stochastic_rs", dict)]
 pub struct PyGranger {
   inner: crate::econometrics::granger::GrangerTest,
@@ -234,7 +235,6 @@ pub struct PyGranger {
 
 #[pymethods]
 impl PyGranger {
-  /// Granger causality of `x` → `y` with `lags` lags at significance `alpha`.
   #[new]
   #[pyo3(signature = (y, x, lags, alpha=0.05))]
   fn new<'py>(

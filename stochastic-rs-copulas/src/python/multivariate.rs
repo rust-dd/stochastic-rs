@@ -10,6 +10,7 @@ use crate::traits::MultivariateExt;
 
 macro_rules! multivariate {
   ($class:ident, $model:ident, $name:literal, { $($specific:tt)* }) => {
+    #[doc = concat!($name, " multivariate copula with fitted or supplied dependence parameters.")]
     #[pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $class {
       inner: $model,

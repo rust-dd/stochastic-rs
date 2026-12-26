@@ -3,6 +3,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::stats_error;
 
+/// Test normality using sample skewness and excess kurtosis.
 #[pyclass(name = "JarqueBera", module = "stochastic_rs", dict)]
 pub struct PyJarqueBera {
   inner: crate::normality::jarque_bera::JarqueBeraTest,
@@ -49,6 +50,7 @@ impl PyJarqueBera {
   }
 }
 
+/// Test normality with the tail-sensitive Anderson–Darling statistic.
 #[pyclass(name = "AndersonDarling", module = "stochastic_rs", dict)]
 pub struct PyAndersonDarling {
   inner: crate::normality::anderson_darling::AndersonDarlingTest,
@@ -91,6 +93,7 @@ impl PyAndersonDarling {
   }
 }
 
+/// Test normality against ordered normal quantiles with a seeded bootstrap.
 #[pyclass(name = "ShapiroFrancia", module = "stochastic_rs", dict)]
 pub struct PyShapiroFrancia {
   inner: crate::normality::shapiro_francia::ShapiroFranciaTest,

@@ -3,6 +3,8 @@ wheels leave candle out, so the module is skipped when the classes are absent.""
 
 from __future__ import annotations
 
+import pickle
+
 import numpy as np
 import pytest
 import stochastic_rs as sr
@@ -45,6 +47,9 @@ def test_heston_nn_trains_predicts_and_calibrates(tmp_path):
     model.save(str(tmp_path / "heston_nn"))
     loaded = sr.HestonNn.load(str(tmp_path / "heston_nn"))
     assert np.allclose(loaded.predict_surface(theta), surface, atol=1e-5)
+    for trained in (model, loaded):
+        restored = pickle.loads(pickle.dumps(trained))
+        np.testing.assert_array_equal(restored.predict_surface(theta), trained.predict_surface(theta))
     with pytest.raises(ValueError):
         sr.calibrate_surrogate(model, surface[:10])
     with pytest.raises(ValueError):

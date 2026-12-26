@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import stochastic_rs as sr
+from copula_cases import BIVARIATE, CORR, MULTIVARIATE
 
 
 def _fitted_clayton(tau: float):
@@ -150,25 +151,6 @@ def test_set_theta_replaces_a_pending_tau():
     bb1.set_theta(0.8)
     assert abs(bb1.tau() - 0.5) > 0.01 and abs(bb1.compute_theta() - 0.8) < 1e-12
 
-BIVARIATE = {
-    "Amh": (0.25,),
-    "Bb1": (0.8, 1.4),
-    "Bb7": (1.3, 0.9),
-    "Clayton": (0.5,),
-    "Fgm": (0.3,),
-    "Frank": (2.0,),
-    "Galambos": (1.5,),
-    "GaussianCopula": (0.4,),
-    "Gumbel": (1.4,),
-    "HuslerReiss": (1.0,),
-    "Independence": (),
-    "Joe": (1.4,),
-    "MarshallOlkin": (0.4, 0.7),
-    "Plackett": (2.0,),
-    "TCopula": (0.35, 6.0),
-}
-
-
 @pytest.mark.parametrize("name, args", BIVARIATE.items())
 def test_every_bivariate_family(name, args):
     model = getattr(sr, name)(*args)
@@ -181,17 +163,6 @@ def test_every_bivariate_family(name, args):
     assert np.all(model.pdf(points) >= 0)
     assert model.rosenblatt(points).shape == (2, 2)
     assert len(model.tail_dependence()) == 2
-
-
-CORR = [[1.0, 0.4], [0.4, 1.0]]
-MULTIVARIATE = {
-    "GaussianMultivariate": lambda: sr.GaussianMultivariate(CORR),
-    "TMultivariate": lambda: sr.TMultivariate(CORR, 5),
-    "CVine": lambda: sr.CVine(2),
-    "DVine": lambda: sr.DVine(2),
-    "RVine": lambda: sr.RVine(2, structure="cvine"),
-    "NestedArchimedean": lambda: sr.NestedArchimedean("clayton", sr.NacNode(0.5, [0, 1]), 2),
-}
 
 
 @pytest.mark.parametrize("build", MULTIVARIATE.values(), ids=MULTIVARIATE.keys())

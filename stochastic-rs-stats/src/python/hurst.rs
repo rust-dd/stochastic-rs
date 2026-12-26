@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Rough volatility estimates from log realized variance.
 #[pyclass(name = "FukasawaHurst", module = "stochastic_rs", dict)]
 pub struct PyFukasawaHurst {
   inner: crate::hurst::whittle::FukasawaFit,
@@ -58,6 +59,7 @@ impl PyFukasawaHurst {
   }
 }
 
+/// Fractional Ornstein–Uhlenbeck estimates from filtered variations or central differences.
 #[pyclass(name = "FouEstimate", module = "stochastic_rs", dict)]
 pub struct PyFouEstimate {
   inner: crate::fou::FouFit,
@@ -127,6 +129,7 @@ impl PyFouEstimate {
   }
 }
 
+/// Estimated Hurst exponent and diagnostics for the fitted scaling law.
 #[pyclass(name = "HurstResult", module = "stochastic_rs", dict)]
 pub struct PyHurstResult {
   inner: crate::hurst::HurstFit<f64>,
@@ -182,6 +185,7 @@ impl PyHurstResult {
   }
 }
 
+/// Estimate the Hurst exponent using rescaled ranges across block sizes.
 #[pyclass(name = "RescaledRange", module = "stochastic_rs", dict)]
 pub struct PyRescaledRange {
   inner: crate::hurst::RescaledRange,
@@ -221,6 +225,7 @@ impl PyRescaledRange {
   }
 }
 
+/// Detrended fluctuation analysis with polynomial trends and overlapping windows.
 #[pyclass(name = "Dfa", module = "stochastic_rs", dict)]
 pub struct PyDfa {
   inner: crate::hurst::Dfa,
@@ -261,6 +266,7 @@ impl PyDfa {
   }
 }
 
+/// Geweke–Porter-Hudak log-periodogram estimator of long memory.
 #[pyclass(name = "Gph", module = "stochastic_rs", dict)]
 pub struct PyGph {
   inner: crate::hurst::Gph,
@@ -291,6 +297,7 @@ impl PyGph {
   }
 }
 
+/// Estimate the Hurst exponent from the scale dependence of wavelet coefficients.
 #[pyclass(name = "Wavelet", module = "stochastic_rs", dict)]
 pub struct PyWavelet {
   inner: crate::hurst::Wavelet,
@@ -323,6 +330,7 @@ impl PyWavelet {
   }
 }
 
+/// Fractal dimension and diagnostics for the fitted scaling law.
 #[pyclass(name = "FdResult", module = "stochastic_rs", dict)]
 pub struct PyFdResult {
   inner: crate::fractal_dim::FdFit<f64>,
@@ -381,6 +389,7 @@ impl PyFdResult {
   }
 }
 
+/// Estimate fractal dimension from path lengths at several sampling intervals.
 #[pyclass(name = "Higuchi", module = "stochastic_rs", dict)]
 pub struct PyHiguchi {
   inner: crate::fractal_dim::Higuchi,
@@ -423,6 +432,7 @@ impl PyHiguchi {
   }
 }
 
+/// Estimate fractal dimension from variogram scaling at short lags.
 #[pyclass(name = "Variogram", module = "stochastic_rs", dict)]
 pub struct PyVariogram {
   inner: crate::fractal_dim::Variogram,
@@ -465,6 +475,7 @@ impl PyVariogram {
   }
 }
 
+/// Whittle estimation of the Hurst exponent from the frequency-domain likelihood.
 #[pyclass(name = "Whittle", module = "stochastic_rs", dict)]
 pub struct PyWhittle {
   inner: crate::hurst::Whittle,
@@ -496,6 +507,7 @@ impl PyWhittle {
   }
 }
 
+/// Estimate roughness from filtered or power variations of a sampled path.
 #[pyclass(name = "Variations", module = "stochastic_rs", dict)]
 pub struct PyVariations {
   inner: crate::hurst::Variations,

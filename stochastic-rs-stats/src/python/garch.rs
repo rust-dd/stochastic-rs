@@ -6,6 +6,7 @@ use crate::garch::GarchKind;
 use crate::garch::GarchSpec;
 use crate::garch::MeanSpec;
 
+/// Gaussian quasi-maximum likelihood fit of GARCH, GJR-GARCH or EGARCH returns.
 #[pyclass(name = "GarchFit", module = "stochastic_rs", dict)]
 pub struct PyGarchFit {
   inner: crate::garch::GarchFit,

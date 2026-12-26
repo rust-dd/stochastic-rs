@@ -131,6 +131,7 @@ impl PyKyleEquilibrium {
   }
 }
 
+/// Solve the multi-auction Kyle model for a given prior and noise variance.
 #[pyfunction]
 #[pyo3(signature = (prior_variance, noise_variance_per_round, n_periods))]
 pub fn multi_period_kyle(
@@ -151,6 +152,7 @@ pub fn multi_period_kyle(
   })
 }
 
+/// Estimate the Roll spread from the autocovariance of price changes.
 #[pyfunction]
 pub fn roll_spread<'py>(
   py: Python<'py>,
@@ -162,6 +164,7 @@ pub fn roll_spread<'py>(
   })
 }
 
+/// Compute effective spreads from trade prices and matching midpoint quotes.
 #[pyfunction]
 pub fn effective_spread<'py>(
   py: Python<'py>,
@@ -175,6 +178,7 @@ pub fn effective_spread<'py>(
   })
 }
 
+/// Estimate the bid–ask spread from consecutive high and low prices.
 #[pyfunction]
 pub fn corwin_schultz_spread<'py>(
   py: Python<'py>,
@@ -188,6 +192,7 @@ pub fn corwin_schultz_spread<'py>(
   })
 }
 
+/// Evaluate price impact from a sequence of signed trades and a decay kernel.
 #[pyfunction]
 #[pyo3(signature = (signed_volumes, kernel="powerlaw", g0=1.0, beta=0.5))]
 pub fn propagator_price_impact<'py>(
@@ -242,8 +247,46 @@ fn parse_side(s: &str) -> PyResult<crate::order_book::Side> {
   }
 }
 
+type RestingOrder = (u64, bool, f64, f64, u128);
+
 #[pymethods]
 impl PyOrderBook {
+  fn _snapshot(&self) -> (u64, Vec<RestingOrder>) {
+    let (id, orders) = self.inner.snapshot();
+    let rows = orders
+      .map(|o| {
+        (
+          o.id,
+          matches!(o.side, crate::order_book::Side::Buy),
+          o.price,
+          o.size,
+          o.timestamp,
+        )
+      })
+      .collect();
+    (id, rows)
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(next_id: u64, rows: Vec<RestingOrder>) -> PyResult<Self> {
+    use crate::order_book::{Order, OrderBook, Side};
+    let orders = rows
+      .into_iter()
+      .map(|(id, buy, price, size, ts)| {
+        Order::new(
+          id,
+          if buy { Side::Buy } else { Side::Sell },
+          price,
+          size,
+          ts,
+        )
+      })
+      .collect();
+    let inner = OrderBook::from_snapshot(next_id, orders)
+      .ok_or_else(|| PyValueError::new_err("invalid order book snapshot"))?;
+    Ok(Self { inner })
+  }
+
   #[new]
   fn new() -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {

@@ -2,6 +2,8 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// CUSUM control chart with reference value `k` (half the smallest shift in
+/// SD units) and threshold `h`.
 #[pyclass(name = "Cusum", module = "stochastic_rs", dict)]
 pub struct PyCusum {
   inner: crate::econometrics::changepoint::ChangepointCusumResult,
@@ -9,8 +11,6 @@ pub struct PyCusum {
 
 #[pymethods]
 impl PyCusum {
-  /// CUSUM control chart with reference value `k` (half the smallest shift in
-  /// SD units) and threshold `h`.
   #[new]
   fn new<'py>(py: Python<'py>, series: super::Series<'py>, k: f64, h: f64) -> pyo3::PyResult<Self> {
     let series = series.as_array().to_owned();
@@ -37,6 +37,8 @@ impl PyCusum {
   }
 }
 
+/// PELT changepoint detection with mean-shift cost and `penalty` per
+/// changepoint. `min_size` enforces a minimum segment length.
 #[pyclass(name = "Pelt", module = "stochastic_rs", dict)]
 pub struct PyPelt {
   inner: crate::econometrics::changepoint::PeltResult,
@@ -44,8 +46,6 @@ pub struct PyPelt {
 
 #[pymethods]
 impl PyPelt {
-  /// PELT changepoint detection with mean-shift cost and `penalty` per
-  /// changepoint. `min_size` enforces a minimum segment length.
   #[new]
   #[pyo3(signature = (series, penalty, min_size=1))]
   fn new<'py>(

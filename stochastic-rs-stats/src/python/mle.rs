@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Heston estimates from either the normalized or pseudo maximum likelihood method.
 #[pyclass(name = "HestonMle", module = "stochastic_rs", dict)]
 pub struct PyHestonMLE {
   inner: crate::heston_mle::HestonMleFit,

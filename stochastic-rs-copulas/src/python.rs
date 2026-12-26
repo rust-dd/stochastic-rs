@@ -43,6 +43,7 @@ fn evaluate<'py>(
   Ok(compute(py, || f(data.view()))?.into_pyarray(py))
 }
 
+/// Estimate a bivariate copula from paired observations and their empirical ranks.
 #[pyclass(name = "EmpiricalCopula2D", module = "stochastic_rs", dict)]
 pub struct PyEmpiricalCopula2D {
   inner: crate::empirical::EmpiricalCopula2D,
@@ -108,11 +109,13 @@ pub fn tau_matrix_to_corr_matrix<'py>(
   out.into_pyarray(py)
 }
 
+/// Map Kendall’s tau to the correlation parameter of an elliptical copula.
 #[pyfunction]
 pub fn tau_to_corr(tau: f64) -> f64 {
   crate::correlation::tau_to_corr(tau)
 }
 
+/// Map an elliptical copula correlation to Kendall’s tau.
 #[pyfunction]
 pub fn corr_to_tau(rho: f64) -> f64 {
   crate::correlation::corr_to_tau(rho)

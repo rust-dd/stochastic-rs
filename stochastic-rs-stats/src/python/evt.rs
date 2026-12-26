@@ -2,6 +2,7 @@ use pyo3::prelude::*;
 
 use super::stats_error;
 
+/// Hill (1975) tail-index estimate from the `k` largest positive entries.
 #[pyclass(name = "HillEstimator", module = "stochastic_rs", dict)]
 pub struct PyHillEstimator {
   inner: crate::evt::HillFit,
@@ -9,7 +10,6 @@ pub struct PyHillEstimator {
 
 #[pymethods]
 impl PyHillEstimator {
-  /// Hill (1975) tail-index estimate from the `k` largest positive entries.
   #[new]
   fn new<'py>(py: Python<'py>, data: super::Series<'py>, k: usize) -> pyo3::PyResult<Self> {
     let data = data.as_array().to_owned();
@@ -51,6 +51,7 @@ impl PyHillEstimator {
   }
 }
 
+/// GPD maximum-likelihood fit to non-negative threshold excesses.
 #[pyclass(name = "GpdFit", module = "stochastic_rs", dict)]
 pub struct PyGpdFit {
   inner: crate::evt::GpdFit,
@@ -58,7 +59,6 @@ pub struct PyGpdFit {
 
 #[pymethods]
 impl PyGpdFit {
-  /// GPD maximum-likelihood fit to non-negative threshold excesses.
   #[new]
   fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
     let exceedances = exceedances.as_array().to_owned();
@@ -126,6 +126,7 @@ impl PyGpdFit {
   }
 }
 
+/// Peaks-over-threshold tail model of `data` (losses) above `threshold`.
 #[pyclass(name = "PotFit", module = "stochastic_rs", dict)]
 pub struct PyPotFit {
   inner: crate::evt::PotFit,
@@ -133,7 +134,6 @@ pub struct PyPotFit {
 
 #[pymethods]
 impl PyPotFit {
-  /// Peaks-over-threshold tail model of `data` (losses) above `threshold`.
   #[new]
   fn new<'py>(py: Python<'py>, data: super::Series<'py>, threshold: f64) -> pyo3::PyResult<Self> {
     let data = data.as_array().to_owned();
@@ -206,6 +206,7 @@ impl PyPotFit {
   }
 }
 
+/// GEV maximum-likelihood fit to block maxima.
 #[pyclass(name = "GevFit", module = "stochastic_rs", dict)]
 pub struct PyGevFit {
   inner: crate::evt::GevFit,
@@ -213,7 +214,6 @@ pub struct PyGevFit {
 
 #[pymethods]
 impl PyGevFit {
-  /// GEV maximum-likelihood fit to block maxima.
   #[new]
   fn new<'py>(py: Python<'py>, maxima: super::Series<'py>) -> pyo3::PyResult<Self> {
     let maxima = maxima.as_array().to_owned();

@@ -94,6 +94,7 @@ impl PyADFTest {
   }
 }
 
+/// Test level or trend stationarity against a unit-root alternative.
 #[pyclass(name = "KpssTest", module = "stochastic_rs", dict)]
 pub struct PyKPSSTest {
   inner: crate::stationarity::kpss::KpssTest,
@@ -148,6 +149,7 @@ impl PyKPSSTest {
   }
 }
 
+/// Phillips–Perron unit-root test with a long-run variance correction.
 #[pyclass(name = "PhillipsPerronTest", module = "stochastic_rs", dict)]
 pub struct PyPhillipsPerronTest {
   inner: crate::stationarity::phillips_perron::PhillipsPerronTest,
@@ -217,6 +219,7 @@ impl PyPhillipsPerronTest {
   }
 }
 
+/// Elliott–Rothenberg–Stock DF-GLS unit-root test with a constant or linear trend.
 #[pyclass(name = "ErsTest", module = "stochastic_rs", dict)]
 pub struct PyERSTest {
   inner: crate::stationarity::ers_dfgls::ErsTest,
@@ -294,6 +297,7 @@ impl PyERSTest {
   }
 }
 
+/// Leybourne-McCabe stationarity test (parametric bootstrap p-value).
 #[pyclass(name = "LeybourneMcCabeTest", module = "stochastic_rs", dict)]
 pub struct PyLeybourneMcCabeTest {
   inner: crate::stationarity::leybourne_mccabe::LeybourneMcCabeTest,
@@ -301,7 +305,6 @@ pub struct PyLeybourneMcCabeTest {
 
 #[pymethods]
 impl PyLeybourneMcCabeTest {
-  /// Leybourne-McCabe stationarity test (parametric bootstrap p-value).
   #[new]
   #[pyo3(signature = (y, trend="level", ar_lags=1, bootstrap_samples=400, bootstrap_seed=1234, alpha=0.05))]
   fn new<'py>(
