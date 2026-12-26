@@ -135,6 +135,14 @@ pub struct PyHestonSlvPricer {
 }
 
 model_methods!(PyHestonSlvPricer, {
+  fn _sampling_options(&self) -> (usize, usize, u64) {
+    (
+      self.inner.n_paths,
+      self.inner.steps_per_year,
+      self.inner.seed.current(),
+    )
+  }
+
   /// Monte Carlo Heston SLV pricer under `leverage`; with the calibration's `r` and `q` any other
   /// query rate raises, and without them (a hand-built surface) none does.
   #[new]

@@ -20,7 +20,6 @@ _UPDATES = {
 _RESULTS = {
     "ScheduleBuilder": ("build",),
     "HestonSlvCalibrator": ("calibrate",),
-    "HestonSlvCalibrationResult": ("to_model",),
     "RescaledRange": ("estimate",),
     "Dfa": ("estimate",),
     "Gph": ("estimate",),
@@ -116,6 +115,12 @@ def _state(obj):
         return cls, "_from_snapshot", obj._snapshot(), {}, ()
     if name == "GaussianHmm":
         return cls, "", obj._parameters(), {}, ()
+    if name == "HestonStochCorrPricer":
+        return cls, "", tuple(obj._parameters()), {}, ()
+    if name == "HestonSlvPricer":
+        rates = obj.calibration_rates or (None, None)
+        args = (*obj.params, obj.leverage, *rates, *obj._sampling_options())
+        return cls, "", args, {}, ()
     if hasattr(obj, "set_tau"):
         fields = {}
         for key in cls.__signature__.parameters:

@@ -34,11 +34,11 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   use stochastic_rs_quant::python::PyHestonSlvCalibrationResult;
   use stochastic_rs_quant::python::PyHestonSlvCalibrator;
   use stochastic_rs_quant::python::PyHestonSlvPricer;
+  use stochastic_rs_quant::python::PyHestonStochCorrPricer;
   use stochastic_rs_quant::python::PyHkdeCalibrator;
   use stochastic_rs_quant::python::PyHkdeFourier;
   use stochastic_rs_quant::python::PyHscmCalibrator;
   use stochastic_rs_quant::python::PyHscmMarketOption;
-  use stochastic_rs_quant::python::PyHscmModel;
   use stochastic_rs_quant::python::PyHullWhiteBond;
   use stochastic_rs_quant::python::PyHullWhiteCallableBond;
   use stochastic_rs_quant::python::PyImpliedVolSurface;
@@ -132,7 +132,7 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<PySsviCalibrator>()?;
   m.add_class::<PyEssviSurface>()?;
   m.add_class::<PyHkdeCalibrator>()?;
-  m.add_class::<PyHscmModel>()?;
+  m.add_class::<PyHestonStochCorrPricer>()?;
   m.add_class::<PyHscmMarketOption>()?;
   m.add_class::<PyHscmCalibrator>()?;
   m.add_class::<PyRBergomiCalibrator>()?;

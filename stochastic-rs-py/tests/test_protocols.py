@@ -92,6 +92,28 @@ def test_native_factory_and_nested_values_roundtrip():
     assert roundtrip(schedule).dates == schedule.dates
 
 
+def test_fitted_pricers_preserve_prices_without_repeating_the_fit():
+    from quant_cases import CASES
+
+    quotes = ((95.0, 0.25, 8.0), (100.0, 0.5, 7.5), (105.0, 1.0, 6.0))
+    options = [sr.HscmMarketOption(k, t, price, 0.03) for k, t, price in quotes]
+    model = sr.HscmCalibrator(100.0, options, max_iter=3).calibrate_to_model()
+    assert isinstance(model, sr.HestonStochCorrPricer)
+    assert "HscmCalibrator" not in repr(model)
+    query = (100.0, 100.0, 0.03, 0.0, 0.5)
+    assert roundtrip(model).price_call(*query) == model.price_call(*query)
+
+    cal = CASES["HestonSlvCalibrator"]()
+    opts = dict(n_paths=64, steps_per_year=12, seed=111)
+    direct = cal.calibrate_to_model(**opts)
+    fitted = cal.calibrate().to_model(**opts)
+    assert isinstance(direct, sr.HestonSlvPricer)
+    assert "HestonSlvCalibrator" not in repr(direct)
+    query = (100.0, 100.0, 0.02, 0.0, 0.5)
+    assert roundtrip(direct) == roundtrip(fitted)
+    assert roundtrip(direct).price_call(*query) == fitted.price_call(*query)
+
+
 def test_order_book_keeps_live_orders_and_next_identifier():
     book = sr.OrderBook()
     key, _ = book.add_order("buy", 102.0, 4.0)

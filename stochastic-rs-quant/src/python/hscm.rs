@@ -9,14 +9,26 @@ use crate::calibration::HscmParams;
 
 /// Heston with stochastic correlation, priced by Carr-Madan through `ModelPricer`, from
 /// `(v0, kappa_v, theta_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2)`.
-#[pyclass(dict, module = "stochastic_rs", name = "HscmModel", from_py_object)]
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "HestonStochCorrPricer",
+  from_py_object
+)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct PyHscmModel {
+pub struct PyHestonStochCorrPricer {
   pub inner: crate::pricing::heston_stoch_corr::HestonStochCorrPricer,
 }
 
-model_methods!(PyHscmModel, {
+model_methods!(PyHestonStochCorrPricer, {
+  fn _parameters(&self) -> [f64; 9] {
+    let m = &self.inner;
+    [
+      m.v0, m.kappa_v, m.theta_v, m.sigma_v, m.rho0, m.kappa_r, m.mu_r, m.sigma_r, m.rho2,
+    ]
+  }
+
   #[new]
   pub fn new(
     v0: f64,
@@ -131,19 +143,19 @@ impl PyHscmCalibrator {
     ))
   }
 
-  /// Calibrate then return the resulting `HscmModel` for direct pricing.
+  /// Calibrate then return the resulting `HestonStochCorrPricer` for direct pricing.
   #[pyo3(signature = (initial_guess=None))]
   fn calibrate_to_model(
     &self,
     py: Python<'_>,
     initial_guess: Option<[f64; 9]>,
-  ) -> PyResult<PyHscmModel> {
+  ) -> PyResult<PyHestonStochCorrPricer> {
     use crate::traits::ToModel;
     let res = detached(py, || {
       self.inner.calibrate(initial_guess.map(HscmParams::new))
     })?
     .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
-    Ok(PyHscmModel {
+    Ok(PyHestonStochCorrPricer {
       inner: res.to_model(),
     })
   }

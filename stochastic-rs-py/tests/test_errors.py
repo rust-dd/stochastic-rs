@@ -227,14 +227,14 @@ HSCM = dict(v0=0.04, kappa_v=2.0, theta_v=0.04, sigma_v=0.3, rho0=-0.7, kappa_r=
 )
 def test_the_hscm_model_refuses_what_its_rust_constructor_refuses(field, value, want):
     with pytest.raises(ValueError, match=want):
-        sr.HscmModel(**{**HSCM, field: value})
+        sr.HestonStochCorrPricer(**{**HSCM, field: value})
 
 
 def test_the_hscm_model_builds_where_its_rust_constructor_does():
-    call = sr.HscmModel(**HSCM).price_call(100.0, 100.0, 0.05, 0.0, 0.5)
+    call = sr.HestonStochCorrPricer(**HSCM).price_call(100.0, 100.0, 0.05, 0.0, 0.5)
     assert 0.0 < call < 100.0
     for edge in [dict(v0=0.0, theta_v=0.0, sigma_v=0.0, sigma_r=0.0), dict(rho0=-1.0, mu_r=1.0, rho2=1.0)]:
-        sr.HscmModel(**{**HSCM, **edge})
+        sr.HestonStochCorrPricer(**{**HSCM, **edge})
 
 
 @pytest.mark.parametrize(

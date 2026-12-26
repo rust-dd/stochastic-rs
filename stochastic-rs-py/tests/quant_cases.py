@@ -96,7 +96,7 @@ CASES = {
     "HkdeFourier": lambda: sr.HkdeFourier(*HESTON, 0.5, 0.4, 10, 5),
     "HscmCalibrator": lambda: sr.HscmCalibrator(100, [sr.HscmMarketOption(100, 1, 8.4, 0.01)]),
     "HscmMarketOption": lambda: sr.HscmMarketOption(100, 1, 8.4, 0.01),
-    "HscmModel": lambda: sr.HscmModel(*HESTON, 2, -0.5, 0.1, 0.1),
+    "HestonStochCorrPricer": lambda: sr.HestonStochCorrPricer(*HESTON, 2, -0.5, 0.1, 0.1),
     "HullWhiteBond": lambda: sr.HullWhiteBond.from_curve(_curve(), 0.3, 0.01),
     "HullWhiteCallableBond": lambda: sr.HullWhiteCallableBond(0.04, 0.3, 0.04, 0.01, 3.0, 36),
     "HullWhiteSwapExposure": lambda: sr.HullWhiteSwapExposure(0.1, 0.01, 1e6, [1, 2, 3]),

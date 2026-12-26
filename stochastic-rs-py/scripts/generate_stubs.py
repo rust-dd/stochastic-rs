@@ -98,6 +98,10 @@ def returns(group, cls, method, params):
         return "tuple[float, float]"
     if method in GREEKS | {"price_call", "price_put"} and "tau" in params:
         return "float"
+    if cls == "HscmCalibrator" and method == "calibrate_to_model":
+        return "HestonStochCorrPricer"
+    if (cls, method) in {("HestonSlvCalibrator", "calibrate_to_model"), ("HestonSlvCalibrationResult", "to_model")}:
+        return "HestonSlvPricer"
     if method == "calibrate" and cls.endswith("Calibrator"):
         result = cls.removesuffix("Calibrator") + "CalibrationResult"
         if result in sr.__all__:
