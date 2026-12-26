@@ -3,9 +3,10 @@
 
 use ndarray::Array2;
 use ndarray::Ix2;
+use numpy::AllowTypeChange;
 use numpy::IntoPyArray;
-use numpy::PyReadonlyArray2;
-use numpy::PyReadonlyArrayDyn;
+use numpy::PyArrayLike2;
+use numpy::PyArrayLikeDyn;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -44,13 +45,17 @@ fn report_dict<'py>(py: Python<'py>, report: &TrainReport) -> PyResult<Bound<'py
   Ok(out)
 }
 
-fn to_f32(x: PyReadonlyArray2<'_, f64>) -> ndarray::Array2<f32> {
+fn to_f32(x: PyArrayLike2<'_, f64, AllowTypeChange>) -> ndarray::Array2<f32> {
   x.as_array().mapv(|v| v as f32)
+}
+
+fn compute<T: Send>(py: Python<'_>, f: impl FnOnce() -> PyResult<T> + Send) -> PyResult<T> {
+  py.detach(|| stochastic_rs_distributions::python::value_error_on_panic(f))?
 }
 
 macro_rules! py_surrogate {
   ($py_name:ident, $inner:ty, $name_str:literal) => {
-    #[pyclass(name = $name_str, unsendable)]
+    #[pyclass(name = $name_str, module = "stochastic_rs", dict)]
     pub struct $py_name {
       inner: $inner,
     }
@@ -61,8 +66,8 @@ macro_rules! py_surrogate {
       /// and shuffle seed is `train`'s), `hidden_dim` widens the hidden layers (the paper's is 30).
       #[new]
       #[pyo3(signature = (hidden_dim=None, seed=42))]
-      fn new(hidden_dim: Option<usize>, seed: u64) -> PyResult<Self> {
-        stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+      fn new(py: Python<'_>, hidden_dim: Option<usize>, seed: u64) -> PyResult<Self> {
+        compute(py, || {
           let device = crate::device::best_available().map_err(err)?;
           let seed = Deterministic::new(seed);
           let inner = match hidden_dim {
@@ -71,7 +76,7 @@ macro_rules! py_surrogate {
           }
           .map_err(err)?;
           Ok(Self { inner })
-        })?
+        })
       }
 
       /// Trains on `(params, surfaces)` rows; returns the per-epoch RMSE
@@ -81,8 +86,8 @@ macro_rules! py_surrogate {
       fn train<'py>(
         &mut self,
         py: Python<'py>,
-        params: PyReadonlyArray2<'py, f64>,
-        surfaces: PyReadonlyArray2<'py, f64>,
+        params: PyArrayLike2<'py, f64, AllowTypeChange>,
+        surfaces: PyArrayLike2<'py, f64, AllowTypeChange>,
         epochs: usize,
         batch_size: usize,
         learning_rate: f64,
@@ -90,14 +95,16 @@ macro_rules! py_surrogate {
         seed: u64,
       ) -> PyResult<Bound<'py, PyDict>> {
         let (p, s) = (to_f32(params), to_f32(surfaces));
-        let cfg = TrainConfig::default()
+        let report = compute(py, || {
+          let cfg = TrainConfig::default()
           .with_test_ratio(test_ratio as f32)
           .with_batch_size(batch_size)
           .with_epochs(epochs)
           .with_learning_rate(learning_rate)
           .with_random_seed(Deterministic::new(seed))
           .with_shuffle(true);
-        let report = self.inner.train(&p, &s, &cfg).map_err(err)?;
+        self.inner.train(&p, &s, &cfg).map_err(err)
+        })?;
         report_dict(py, &report)
       }
 
@@ -105,7 +112,7 @@ macro_rules! py_surrogate {
       /// (`strikes` x `maturities`).
       fn predict_surface<'py>(&self, py: Python<'py>, params: Vec<f64>) -> PyResult<Bound<'py, numpy::PyArray1<f64>>> {
         let p: Vec<f32> = params.iter().map(|&v| v as f32).collect();
-        let out = SurrogateModel::nn(&self.inner).predict_surface(&p).map_err(err)?;
+        let out = compute(py, || SurrogateModel::nn(&self.inner).predict_surface(&p).map_err(err))?;
         Ok(ndarray::Array1::from_vec(out.into_iter().map(|v| v as f64).collect()).into_pyarray(py))
       }
 
@@ -116,22 +123,24 @@ macro_rules! py_surrogate {
         params: Vec<f64>,
       ) -> PyResult<(Bound<'py, numpy::PyArray1<f64>>, Bound<'py, numpy::PyArray2<f64>>)> {
         let p: Vec<f32> = params.iter().map(|&v| v as f32).collect();
-        let (surface, jacobian) = SurrogateModel::nn(&self.inner).predict_surface_with_jacobian(&p).map_err(err)?;
+        let (surface, jacobian) = compute(py, || SurrogateModel::nn(&self.inner).predict_surface_with_jacobian(&p).map_err(err))?;
         Ok((
           ndarray::Array1::from_vec(surface.into_iter().map(|v| v as f64).collect()).into_pyarray(py),
           jacobian.mapv(|v| v as f64).into_pyarray(py),
         ))
       }
 
-      fn save(&self, dir: &str) -> PyResult<()> {
-        self.inner.save(dir).map_err(err)
+      fn save(&self, py: Python<'_>, dir: &str) -> PyResult<()> {
+        compute(py, || self.inner.save(dir).map_err(err))
       }
 
       #[staticmethod]
-      fn load(dir: &str) -> PyResult<Self> {
+      fn load(py: Python<'_>, dir: &str) -> PyResult<Self> {
+        compute(py, || {
         let device = crate::device::best_available().map_err(err)?;
         Ok(Self {
           inner: <$inner>::load(dir, &device).map_err(err)?,
+        })
         })
       }
 
@@ -180,26 +189,58 @@ py_surrogate!(
   "OneFactorNn"
 );
 
-fn result_dict<'py>(
-  py: Python<'py>,
-  fit: &SurrogateCalibrationResult,
-) -> PyResult<Bound<'py, PyDict>> {
-  let out = PyDict::new(py);
-  out.set_item("params", fit.params.clone())?;
-  out.set_item("rmse", fit.rmse)?;
-  out.set_item("max_error", fit.max_error)?;
-  out.set_item("converged", fit.converged)?;
-  out.set_item("in_bounds", fit.in_bounds)?;
-  out.set_item("evaluations", fit.evaluations)?;
-  out.set_item("message", fit.message.clone())?;
-  Ok(out)
+/// Fitted model parameters, quote errors and optimizer diagnostics.
+#[pyclass(
+  name = "SurrogateCalibrationResult",
+  module = "stochastic_rs",
+  dict,
+  frozen,
+  get_all
+)]
+pub struct PySurrogateCalibrationResult {
+  params: Vec<f64>,
+  rmse: f64,
+  max_error: f64,
+  converged: bool,
+  in_bounds: bool,
+  evaluations: usize,
+  message: String,
+}
+
+#[pymethods]
+impl PySurrogateCalibrationResult {
+  #[new]
+  fn new(
+    params: Vec<f64>,
+    rmse: f64,
+    max_error: f64,
+    converged: bool,
+    in_bounds: bool,
+    evaluations: usize,
+    message: String,
+  ) -> Self {
+    Self {
+      params,
+      rmse,
+      max_error,
+      converged,
+      in_bounds,
+      evaluations,
+      message,
+    }
+  }
+
+  #[getter]
+  fn iterations(&self) -> usize {
+    self.evaluations
+  }
 }
 
 /// The market and weights in the network's flat order: as given without axes, else the ascending
 /// grid checked against `spec` and reordered, the weights in the grid's row-major layout.
 fn network_market(
   spec: &StochVolModelSpec,
-  market: PyReadonlyArrayDyn<'_, f64>,
+  market: PyArrayLikeDyn<'_, f64, AllowTypeChange>,
   weights: Option<Vec<f64>>,
   axes: Option<(Vec<f64>, Vec<f64>, f64)>,
 ) -> PyResult<(Vec<f64>, Option<Vec<f64>>)> {
@@ -235,9 +276,11 @@ fn network_market(
   Ok((market, weights))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn fit_surrogate(
+  py: Python<'_>,
   nn: &StochVolNn,
-  market: PyReadonlyArrayDyn<'_, f64>,
+  market: PyArrayLikeDyn<'_, f64, AllowTypeChange>,
   axes: Option<(Vec<f64>, Vec<f64>, f64)>,
   initial: Option<Vec<f64>>,
   weights: Option<Vec<f64>>,
@@ -245,23 +288,25 @@ fn fit_surrogate(
   patience: usize,
 ) -> PyResult<SurrogateCalibrationResult> {
   let (market, weights) = network_market(nn.spec(), market, weights, axes)?;
-  let mut calibrator = SurrogateCalibrator::new(nn, market).map_err(err)?;
-  if let Some(w) = weights {
-    calibrator = calibrator.with_weights(w).map_err(err)?;
-  }
-  let calibrator = calibrator.with_tolerance(tolerance).with_patience(patience);
-  calibrator.run(initial).map_err(err)
+  compute(py, || {
+    let mut calibrator = SurrogateCalibrator::new(nn, market).map_err(err)?;
+    if let Some(w) = weights {
+      calibrator = calibrator.with_weights(w).map_err(err)?;
+    }
+    let calibrator = calibrator.with_tolerance(tolerance).with_patience(patience);
+    calibrator.run(initial).map_err(err)
+  })
 }
 
 /// Levenberg–Marquardt fit to `market`, flat in the network's order or, given `strikes`,
-/// `maturities` and `spot`, the ascending grid `weights` then share; returns the fit as a dict.
+/// `maturities` and `spot`, the ascending grid `weights` then share.
 #[pyfunction]
 #[pyo3(signature = (model, market, initial=None, weights=None, tolerance=1e-10, patience=200, strikes=None, maturities=None, spot=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn calibrate_surrogate<'py>(
   py: Python<'py>,
   model: &Bound<'py, PyAny>,
-  market: PyReadonlyArrayDyn<'py, f64>,
+  market: PyArrayLikeDyn<'py, f64, AllowTypeChange>,
   initial: Option<Vec<f64>>,
   weights: Option<Vec<f64>>,
   tolerance: f64,
@@ -269,7 +314,7 @@ pub fn calibrate_surrogate<'py>(
   strikes: Option<Vec<f64>>,
   maturities: Option<Vec<f64>>,
   spot: Option<f64>,
-) -> PyResult<Bound<'py, PyDict>> {
+) -> PyResult<PySurrogateCalibrationResult> {
   let axes = match (strikes, maturities, spot) {
     (None, None, None) => None,
     (Some(strikes), Some(maturities), Some(spot)) => Some((strikes, maturities, spot)),
@@ -280,8 +325,9 @@ pub fn calibrate_surrogate<'py>(
     }
   };
   let fit = if let Ok(m) = model.cast::<PyHestonNn>() {
-    let m = m.borrow();
+    let m = m.try_borrow()?;
     fit_surrogate(
+      py,
       SurrogateModel::nn(&m.inner),
       market,
       axes,
@@ -291,8 +337,9 @@ pub fn calibrate_surrogate<'py>(
       patience,
     )
   } else if let Ok(m) = model.cast::<PyRBergomiNn>() {
-    let m = m.borrow();
+    let m = m.try_borrow()?;
     fit_surrogate(
+      py,
       SurrogateModel::nn(&m.inner),
       market,
       axes,
@@ -302,8 +349,9 @@ pub fn calibrate_surrogate<'py>(
       patience,
     )
   } else if let Ok(m) = model.cast::<PyOneFactorNn>() {
-    let m = m.borrow();
+    let m = m.try_borrow()?;
     fit_surrogate(
+      py,
       SurrogateModel::nn(&m.inner),
       market,
       axes,
@@ -317,5 +365,13 @@ pub fn calibrate_surrogate<'py>(
       "model must be a HestonNn, RBergomiNn or OneFactorNn",
     ));
   }?;
-  result_dict(py, &fit)
+  Ok(PySurrogateCalibrationResult {
+    params: fit.params,
+    rmse: fit.rmse,
+    max_error: fit.max_error,
+    converged: fit.converged,
+    in_bounds: fit.in_bounds,
+    evaluations: fit.evaluations,
+    message: fit.message,
+  })
 }

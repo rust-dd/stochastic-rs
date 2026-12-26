@@ -338,6 +338,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlBlackScholesSampler<T, S> {
   }
 }
 
+py_process_1d!(PyRlBlackScholes, RlBlackScholes, "RlBlackScholes",
+  sig: (hurst, s0, r, sigma, n, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, s0: f64, r: f64, sigma: f64, n: usize, t: Option<f64>, degree: Option<usize>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;

@@ -281,7 +281,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
   }
 }
 
-py_process_1d!(PyFbm, Fbm,
+py_process_1d!(PyFbm, Fbm, "Fbm",
   sig: (hurst, n, t=None, seed=None, dtype=None),
   params: (hurst: f64, n: usize, t: Option<f64>),
   device

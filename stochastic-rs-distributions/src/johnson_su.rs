@@ -435,7 +435,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyJohnsonSu, SimdJohnsonSu,
-  sig: (gamma, delta, xi, lambda, seed=None, dtype=None),
-  params: (gamma: f64, delta: f64, xi: f64, lambda: f64)
+py_distribution!(PyJohnsonSu, "JohnsonSu", SimdJohnsonSu,
+  sig: (gamma, delta, xi, lambda_, seed=None, dtype=None),
+  params: (gamma: f64, delta: f64, xi: f64, lambda_: f64)
 );

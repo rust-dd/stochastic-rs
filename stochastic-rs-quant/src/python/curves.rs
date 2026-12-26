@@ -5,7 +5,8 @@ use crate::curves::BootstrapInstrument;
 use crate::curves::BootstrapSpec;
 use crate::curves::bootstrap;
 
-#[pyclass(name = "DiscountCurve", unsendable)]
+/// Discount factors, spot rates and forwards from market curve pillars.
+#[pyclass(dict, module = "stochastic_rs", name = "DiscountCurve")]
 pub struct PyDiscountCurve {
   pub(super) inner: crate::curves::discount_curve::DiscountCurve<f64>,
 }
@@ -17,15 +18,18 @@ impl PyDiscountCurve {
   #[staticmethod]
   #[pyo3(signature = (maturities, zero_rates, interp="linear"))]
   fn from_zero_rates<'py>(
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-    zero_rates: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'_>,
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    zero_rates: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
     interp: &str,
   ) -> PyResult<Self> {
     let im = parse_interpolation(interp)?;
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+    let maturities = maturities.as_array().to_owned();
+    let zero_rates = zero_rates.as_array().to_owned();
+    super::query::detached(py, || Self {
       inner: crate::curves::discount_curve::DiscountCurve::from_zero_rates(
-        maturities.as_array(),
-        zero_rates.as_array(),
+        maturities.view(),
+        zero_rates.view(),
         im,
       ),
     })
@@ -57,13 +61,11 @@ impl PyDiscountCurve {
   fn zero_rates<'py>(
     &self,
     py: Python<'py>,
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-  ) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+  ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
     use numpy::IntoPyArray;
-    self
-      .inner
-      .zero_rates(maturities.as_array())
-      .into_pyarray(py)
+    let maturities = maturities.as_array().to_owned();
+    Ok(super::query::detached(py, || self.inner.zero_rates(maturities.view()))?.into_pyarray(py))
   }
 
   /// OIS discount curve bootstrapped from par quotes, one fixed-leg schedule of year fractions per
@@ -71,6 +73,7 @@ impl PyDiscountCurve {
   #[staticmethod]
   #[pyo3(signature = (payment_schedules, rates, interp="log_df"))]
   fn bootstrap_ois(
+    py: Python<'_>,
     payment_schedules: Vec<Vec<f64>>,
     rates: Vec<f64>,
     interp: &str,
@@ -87,7 +90,7 @@ impl PyDiscountCurve {
       .map(|(fixed_times, rate)| BootstrapInstrument::swap_on_times(rate, fixed_times, Vec::new()))
       .collect();
     Ok(Self {
-      inner: bootstrap(BootstrapSpec::new(&instruments, method))
+      inner: super::query::detached(py, || bootstrap(BootstrapSpec::new(&instruments, method)))?
         .map_err(|e| PyValueError::new_err(e.to_string()))?,
     })
   }
@@ -97,6 +100,7 @@ impl PyDiscountCurve {
   #[staticmethod]
   #[pyo3(signature = (discount, deposits, fras, swaps, interp="log_df"))]
   fn bootstrap_forecast(
+    py: Python<'_>,
     discount: &PyDiscountCurve,
     deposits: Vec<(f64, f64)>,
     fras: Vec<(f64, f64, f64)>,
@@ -119,8 +123,10 @@ impl PyDiscountCurve {
       BootstrapInstrument::swap_on_times(rate, fixed_times, float_times)
     }));
     Ok(Self {
-      inner: bootstrap(BootstrapSpec::new(&instruments, method).discounting_with(&discount.inner))
-        .map_err(|e| PyValueError::new_err(e.to_string()))?,
+      inner: super::query::detached(py, || {
+        bootstrap(BootstrapSpec::new(&instruments, method).discounting_with(&discount.inner))
+      })?
+      .map_err(|e| PyValueError::new_err(e.to_string()))?,
     })
   }
 }
@@ -139,7 +145,7 @@ fn parse_interpolation(interp: &str) -> PyResult<crate::curves::types::Interpola
 }
 
 /// Multi-curve container: an OIS discount curve plus tenor forecast curves.
-#[pyclass(name = "MultiCurve", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "MultiCurve")]
 pub struct PyMultiCurve {
   inner: crate::curves::multi_curve::MultiCurve<f64>,
 }
@@ -195,7 +201,8 @@ fn parse_tenor(tenor: &str) -> PyResult<crate::cashflows::RateTenor> {
     .map_err(|e: crate::QuantError| PyValueError::new_err(e.to_string()))
 }
 
-#[pyclass(name = "NelsonSiegel", unsendable)]
+/// Nelson–Siegel yield curve with one decay parameter.
+#[pyclass(dict, module = "stochastic_rs", name = "NelsonSiegel")]
 pub struct PyNelsonSiegel {
   inner: crate::curves::nelson_siegel::NelsonSiegel<f64>,
 }
@@ -203,9 +210,9 @@ pub struct PyNelsonSiegel {
 #[pymethods]
 impl PyNelsonSiegel {
   #[new]
-  fn new(beta0: f64, beta1: f64, beta2: f64, lambda: f64) -> pyo3::PyResult<Self> {
+  fn new(beta0: f64, beta1: f64, beta2: f64, lambda_: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::curves::nelson_siegel::NelsonSiegel::new(beta0, beta1, beta2, lambda),
+      inner: crate::curves::nelson_siegel::NelsonSiegel::new(beta0, beta1, beta2, lambda_),
     })
   }
 
@@ -213,13 +220,15 @@ impl PyNelsonSiegel {
   /// not recovered; four quotes at least, one per parameter.
   #[staticmethod]
   fn fit_curve<'py>(
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-    market_rates: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'_>,
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    market_rates: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
   ) -> PyResult<Self> {
-    <crate::curves::nelson_siegel::NelsonSiegel<f64>>::fit(
-      maturities.as_array(),
-      market_rates.as_array(),
-    )
+    let maturities = maturities.as_array().to_owned();
+    let market_rates = market_rates.as_array().to_owned();
+    super::query::detached(py, || {
+      <crate::curves::nelson_siegel::NelsonSiegel<f64>>::fit(maturities.view(), market_rates.view())
+    })?
     .map(|inner| Self { inner })
     .map_err(|e| PyValueError::new_err(e.to_string()))
   }
@@ -239,7 +248,7 @@ impl PyNelsonSiegel {
 
 /// Nelson-Siegel-Svensson curve (Svensson 1994): the zero rate, instantaneous forward and discount
 /// factor at one maturity or on an array; NaN at a negative or non-finite maturity.
-#[pyclass(name = "Svensson", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "Svensson")]
 pub struct PySvensson {
   inner: crate::curves::svensson::Svensson<f64>,
 }
@@ -264,12 +273,17 @@ impl PySvensson {
   /// it is not recovered; six quotes at least, one per parameter.
   #[staticmethod]
   fn fit_curve<'py>(
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-    market_rates: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'_>,
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    market_rates: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
   ) -> PyResult<Self> {
-    <crate::curves::svensson::Svensson<f64>>::fit(maturities.as_array(), market_rates.as_array())
-      .map(|inner| Self { inner })
-      .map_err(|e| PyValueError::new_err(e.to_string()))
+    let maturities = maturities.as_array().to_owned();
+    let market_rates = market_rates.as_array().to_owned();
+    super::query::detached(py, || {
+      <crate::curves::svensson::Svensson<f64>>::fit(maturities.view(), market_rates.view())
+    })?
+    .map(|inner| Self { inner })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
   }
 
   /// Returns `(beta0, beta1, beta2, beta3, lambda1, lambda2)`.
@@ -293,41 +307,49 @@ impl PySvensson {
   fn zero_rates<'py>(
     &self,
     py: Python<'py>,
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-  ) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+  ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
     use numpy::IntoPyArray;
-    maturities
-      .as_array()
-      .mapv(|tau| self.inner.zero_rate(tau))
-      .into_pyarray(py)
+    let maturities = maturities.as_array().to_owned();
+    Ok(
+      super::query::detached(py, || maturities.mapv_into(|tau| self.inner.zero_rate(tau)))?
+        .into_pyarray(py),
+    )
   }
 
   fn forward_rates<'py>(
     &self,
     py: Python<'py>,
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-  ) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+  ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
     use numpy::IntoPyArray;
-    maturities
-      .as_array()
-      .mapv(|tau| self.inner.forward_rate(tau))
-      .into_pyarray(py)
+    let maturities = maturities.as_array().to_owned();
+    Ok(
+      super::query::detached(py, || {
+        maturities.mapv_into(|tau| self.inner.forward_rate(tau))
+      })?
+      .into_pyarray(py),
+    )
   }
 
   fn discount_factors<'py>(
     &self,
     py: Python<'py>,
-    maturities: numpy::PyReadonlyArray1<'py, f64>,
-  ) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+    maturities: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+  ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
     use numpy::IntoPyArray;
-    maturities
-      .as_array()
-      .mapv(|tau| self.inner.discount_factor(tau))
-      .into_pyarray(py)
+    let maturities = maturities.as_array().to_owned();
+    Ok(
+      super::query::detached(py, || {
+        maturities.mapv_into(|tau| self.inner.discount_factor(tau))
+      })?
+      .into_pyarray(py),
+    )
   }
 }
 
-#[pyclass(name = "ZeroCouponInflationCurve", unsendable)]
+/// Inflation index ratios from a curve of zero-coupon breakeven rates.
+#[pyclass(dict, module = "stochastic_rs", name = "ZeroCouponInflationCurve")]
 pub struct PyZeroCouponInflationCurve {
   inner: crate::inflation::curve::ZeroCouponInflationCurve<f64>,
 }
@@ -337,14 +359,14 @@ impl PyZeroCouponInflationCurve {
   /// Build a zero-coupon inflation curve from `(pillars, breakevens)`.
   #[new]
   fn new<'py>(
-    pillars: numpy::PyReadonlyArray1<'py, f64>,
-    breakevens: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'_>,
+    pillars: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    breakevens: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::inflation::curve::ZeroCouponInflationCurve::new(
-        pillars.as_array().to_owned(),
-        breakevens.as_array().to_owned(),
-      ),
+    let pillars = pillars.as_array().to_owned();
+    let breakevens = breakevens.as_array().to_owned();
+    super::query::detached(py, || Self {
+      inner: crate::inflation::curve::ZeroCouponInflationCurve::new(pillars, breakevens),
     })
   }
 

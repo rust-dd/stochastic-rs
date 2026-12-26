@@ -304,6 +304,13 @@ impl<T: FloatExt> PathSampler<T> for TransformedOuSampler<T> {
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyTransformedOu;
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;

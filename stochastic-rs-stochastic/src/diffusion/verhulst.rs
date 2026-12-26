@@ -258,7 +258,7 @@ impl<T: FloatExt> PathSampler<T> for VerhulstSampler<T> {
   }
 }
 
-py_process_1d!(PyVerhulst, Verhulst,
+py_process_1d!(PyVerhulst, Verhulst, "Verhulst",
   sig: (r, k, sigma, n, x0=None, t=None, clamp=None, seed=None, dtype=None),
   params: (r: f64, k: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, clamp: Option<bool> => crate::python_params::clamp),
   device

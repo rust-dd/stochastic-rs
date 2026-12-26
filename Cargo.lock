@@ -3128,6 +3128,7 @@ name = "stochastic-rs-core"
 version = "3.0.0-rc.5"
 dependencies = [
  "ndarray",
+ "pyo3",
  "rand 0.10.5",
  "wide",
 ]

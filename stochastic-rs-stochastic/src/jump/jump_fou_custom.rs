@@ -426,114 +426,62 @@ mod tests {
 }
 
 #[cfg(feature = "python")]
+/// Sample JumpFouCustom paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "JumpFouCustom", module = "stochastic_rs", dict)]
 pub struct PyJumpFOUCustom {
   inner_f32:
     Option<JumpFouCustom<f32, crate::traits::CallableDist<f32>, crate::traits::CallableDist<f32>>>,
   inner_f64:
     Option<JumpFouCustom<f64, crate::traits::CallableDist<f64>, crate::traits::CallableDist<f64>>>,
+  seeded_f32: Option<
+    JumpFouCustom<
+      f32,
+      crate::traits::CallableDist<f32>,
+      crate::traits::CallableDist<f32>,
+      stochastic_rs_core::simd_rng::Deterministic,
+    >,
+  >,
+  seeded_f64: Option<
+    JumpFouCustom<
+      f64,
+      crate::traits::CallableDist<f64>,
+      crate::traits::CallableDist<f64>,
+      stochastic_rs_core::simd_rng::Deterministic,
+    >,
+  >,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyJumpFOUCustom {
+py_process_methods!(PyJumpFOUCustom, array1, py_dispatch, {
   #[new]
-  #[pyo3(signature = (hurst, theta, mu, sigma, jump_times, jump_sizes, n, x0=None, t=None, dtype=None))]
+  #[pyo3(signature = (hurst, theta, mu, sigma, jump_times, jump_sizes, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(
     hurst: f64,
     theta: f64,
     mu: f64,
     sigma: f64,
-    jump_times: pyo3::Py<pyo3::PyAny>,
-    jump_sizes: pyo3::Py<pyo3::PyAny>,
+    jump_times: crate::python_params::Callable,
+    jump_sizes: crate::python_params::Callable,
     n: usize,
     x0: Option<f64>,
     t: Option<f64>,
-    dtype: Option<&str>,
+    seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| match dtype.unwrap_or("f64") {
-      "f32" => Self {
-        inner_f32: Some(JumpFouCustom::new(
-          hurst as f32,
-          theta as f32,
-          mu as f32,
-          sigma as f32,
-          n,
-          x0.map(|v| v as f32),
-          t.map(|v| v as f32),
-          crate::traits::CallableDist::new(jump_times),
-          crate::traits::CallableDist::new(jump_sizes),
-          Unseeded,
-        )),
-        inner_f64: None,
-      },
-      _ => Self {
-        inner_f32: None,
-        inner_f64: Some(JumpFouCustom::new(
-          hurst,
-          theta,
-          mu,
-          sigma,
-          n,
-          x0,
-          t,
-          crate::traits::CallableDist::new(jump_times),
-          crate::traits::CallableDist::new(jump_sizes),
-          Unseeded,
-        )),
-      },
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      py_build!(dtype, seed, |F, src| JumpFouCustom::new(
+        hurst as F,
+        theta as F,
+        mu as F,
+        sigma as F,
+        n,
+        x0.map(|x| x as F),
+        t.map(|x| x as F),
+        crate::traits::CallableDist::new(jump_times.0),
+        crate::traits::CallableDist::new(jump_sizes.0),
+        src
+      ))
     })
   }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      if let Some(ref inner) = self.inner_f64 {
-        inner.sample().into_pyarray(py).into_py_any(py).unwrap()
-      } else if let Some(ref inner) = self.inner_f32 {
-        inner.sample().into_pyarray(py).into_py_any(py).unwrap()
-      } else {
-        unreachable!()
-      }
-    })
-  }
-
-  /// `m` paths as an `(m, n)` array. The GIL is released while they are generated; the Python
-  /// laws run on rayon workers, one call at a time.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      if let Some(ref inner) = self.inner_f64 {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p.len());
-        let mut result = Array2::<f64>::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          result.row_mut(i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      } else if let Some(ref inner) = self.inner_f32 {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p.len());
-        let mut result = Array2::<f32>::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          result.row_mut(i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      } else {
-        unreachable!()
-      }
-    })
-  }
-}
+});

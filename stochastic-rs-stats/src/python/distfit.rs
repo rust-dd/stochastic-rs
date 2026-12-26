@@ -1,11 +1,10 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
 macro_rules! fit_class {
   ($py:ident, $name:literal, $inner:path, $fit:path, $doc:literal, [$(($getter:ident, $field:ident)),+]) => {
-    #[pyclass(name = $name, unsendable)]
+    #[pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $py {
       inner: $inner,
     }
@@ -14,12 +13,13 @@ macro_rules! fit_class {
     impl $py {
       #[doc = $doc]
       #[new]
-      fn new<'py>(data: PyReadonlyArray1<'py, f64>) -> PyResult<Self> {
-        stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+      fn new<'py>( py: Python<'py>, data: super::Series<'py>) -> PyResult<Self> {
+let data = data.as_array().to_owned();
+super::compute(py, || {
           Ok(Self {
-            inner: $fit(data.as_array()).map_err(stats_error)?,
+            inner: $fit(data.view()).map_err(stats_error)?,
           })
-        })?
+        })
       }
 
       /// Standard errors in the parameter order of the getters.
@@ -106,7 +106,7 @@ fit_class!(
   [(sigma, sigma), (nu, nu), (theta, theta), (mu, mu)]
 );
 
-#[pyclass(name = "GpdPwm", unsendable)]
+#[pyclass(name = "GpdPwm", module = "stochastic_rs", dict)]
 pub struct PyGpdPwm {
   inner: crate::evt::GpdPwmFit,
 }
@@ -115,12 +115,13 @@ pub struct PyGpdPwm {
 impl PyGpdPwm {
   /// Hosking-Wallis probability-weighted-moment GPD estimate on excesses.
   #[new]
-  fn new<'py>(exceedances: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let exceedances = exceedances.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_gpd_pwm(exceedances.as_array()).map_err(stats_error)?,
+        inner: crate::evt::fit_gpd_pwm(exceedances.view()).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]

@@ -558,13 +558,13 @@ impl<T: FloatExt> PathSampler<T> for BilateralGammaMotionSampler<T> {
 #[cfg(test)]
 mod tests;
 
-py_process_1d!(PyBilateralGamma, BilateralGamma,
+py_process_1d!(PyBilateralGamma, BilateralGamma, "BilateralGamma",
   sig: (alpha_p, lambda_p, alpha_m, lambda_m, n, x0=None, t=None, seed=None, dtype=None),
   params: (alpha_p: f64, lambda_p: f64, alpha_m: f64, lambda_m: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device
 );
 
-py_process_1d!(PyBilateralGammaMotion, BilateralGammaMotion,
+py_process_1d!(PyBilateralGammaMotion, BilateralGammaMotion, "BilateralGammaMotion",
   sig: (sigma, alpha_p, lambda_p, alpha_m, lambda_m, n, x0=None, t=None, seed=None, dtype=None),
   params: (sigma: f64, alpha_p: f64, lambda_p: f64, alpha_m: f64, lambda_m: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

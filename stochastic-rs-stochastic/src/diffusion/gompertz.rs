@@ -237,7 +237,7 @@ impl<T: FloatExt> PathSampler<T> for GompertzSampler<T> {
   }
 }
 
-py_process_1d!(PyGompertz, Gompertz,
+py_process_1d!(PyGompertz, Gompertz, "Gompertz",
   sig: (a, b, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, b: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

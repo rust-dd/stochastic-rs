@@ -549,5 +549,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for HestonStochCorrSampler<T, S> {
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyHestonStochCorr;
+
 #[cfg(test)]
 mod tests;

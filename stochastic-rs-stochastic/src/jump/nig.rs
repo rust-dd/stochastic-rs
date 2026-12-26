@@ -251,7 +251,7 @@ impl<T: FloatExt> PathSampler<T> for NigSampler<T> {
   }
 }
 
-py_process_1d!(PyNig, Nig,
+py_process_1d!(PyNig, Nig, "Nig",
   sig: (theta, sigma, kappa, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta: f64, sigma: f64, kappa: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

@@ -1,4 +1,3 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 
@@ -17,9 +16,9 @@ type Chain<'py> = (
 #[pyo3(signature = (initial, log_target, proposal_scale, n_samples, burn_in=1000, seed=42))]
 pub fn random_walk_metropolis<'py>(
   py: Python<'py>,
-  initial: PyReadonlyArray1<'py, f64>,
+  initial: super::Series<'py>,
   log_target: pyo3::Py<pyo3::PyAny>,
-  proposal_scale: PyReadonlyArray1<'py, f64>,
+  proposal_scale: super::Series<'py>,
   n_samples: usize,
   burn_in: usize,
   seed: u64,
@@ -28,17 +27,21 @@ pub fn random_walk_metropolis<'py>(
   use numpy::IntoPyArray;
   let init_arr = initial.as_array().to_owned();
   let scale_arr = proposal_scale.as_array().to_owned();
-  let log_target_ref = &log_target;
+  if !log_target.bind(py).is_callable() {
+    return Err(pyo3::exceptions::PyTypeError::new_err(
+      "log_target must be callable",
+    ));
+  }
   let target_fn = |theta: ArrayView1<f64>| -> f64 {
-    let theta_owned: Vec<f64> = theta.iter().copied().collect();
-    let theta_pyarr = numpy::PyArray1::from_vec(py, theta_owned);
-    let res = log_target_ref.call1(py, (theta_pyarr,));
-    match res {
-      Ok(obj) => obj.extract::<f64>(py).unwrap_or(f64::NEG_INFINITY),
-      Err(_) => f64::NEG_INFINITY,
-    }
+    Python::attach(|py| {
+      let state = theta.to_owned().into_pyarray(py);
+      log_target
+        .call1(py, (state,))
+        .and_then(|v| v.extract(py))
+        .unwrap_or_else(|err| std::panic::resume_unwind(Box::new(err)))
+    })
   };
-  let res = stochastic_rs_distributions::python::value_error_on_panic(|| {
+  let res = super::compute(py, || {
     crate::filtering::mcmc::random_walk_metropolis(
       init_arr.view(),
       target_fn,
@@ -47,8 +50,8 @@ pub fn random_walk_metropolis<'py>(
       burn_in,
       &Deterministic::new(seed),
     )
-  })?
-  .map_err(stats_error)?;
+    .map_err(stats_error)
+  })?;
   Ok((
     res.samples.into_pyarray(py),
     res.log_targets.into_pyarray(py),

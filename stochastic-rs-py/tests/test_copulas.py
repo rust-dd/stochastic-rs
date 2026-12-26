@@ -149,3 +149,90 @@ def test_set_theta_replaces_a_pending_tau():
     bb1 = sr.Bb1(tau=0.5, delta=1.5)
     bb1.set_theta(0.8)
     assert abs(bb1.tau() - 0.5) > 0.01 and abs(bb1.compute_theta() - 0.8) < 1e-12
+
+BIVARIATE = {
+    "Amh": (0.25,),
+    "Bb1": (0.8, 1.4),
+    "Bb7": (1.3, 0.9),
+    "Clayton": (0.5,),
+    "Fgm": (0.3,),
+    "Frank": (2.0,),
+    "Galambos": (1.5,),
+    "GaussianCopula": (0.4,),
+    "Gumbel": (1.4,),
+    "HuslerReiss": (1.0,),
+    "Independence": (),
+    "Joe": (1.4,),
+    "MarshallOlkin": (0.4, 0.7),
+    "Plackett": (2.0,),
+    "TCopula": (0.35, 6.0),
+}
+
+
+@pytest.mark.parametrize("name, args", BIVARIATE.items())
+def test_every_bivariate_family(name, args):
+    model = getattr(sr, name)(*args)
+    draws = model.sample(16, seed=87)
+    np.testing.assert_array_equal(draws, model.sample(16, seed=87))
+    assert draws.shape == (16, 2)
+    assert np.all((draws > 0) & (draws < 1))
+    points = [[0.35, 0.6], [0.8, 0.3]]
+    assert np.all((model.cdf(points) >= 0) & (model.cdf(points) <= np.min(points, axis=1) + 1e-12))
+    assert np.all(model.pdf(points) >= 0)
+    assert model.rosenblatt(points).shape == (2, 2)
+    assert len(model.tail_dependence()) == 2
+
+
+CORR = [[1.0, 0.4], [0.4, 1.0]]
+MULTIVARIATE = {
+    "GaussianMultivariate": lambda: sr.GaussianMultivariate(CORR),
+    "TMultivariate": lambda: sr.TMultivariate(CORR, 5),
+    "CVine": lambda: sr.CVine(2),
+    "DVine": lambda: sr.DVine(2),
+    "RVine": lambda: sr.RVine(2, structure="cvine"),
+    "NestedArchimedean": lambda: sr.NestedArchimedean("clayton", sr.NacNode(0.5, [0, 1]), 2),
+}
+
+
+@pytest.mark.parametrize("build", MULTIVARIATE.values(), ids=MULTIVARIATE.keys())
+def test_every_multivariate_family(build):
+    model = build()
+    x = model.sample(24, seed=71)
+    np.testing.assert_array_equal(x, model.sample(24, seed=71))
+    assert x.shape == (24, 2)
+    assert np.all((x > 0) & (x < 1))
+    assert np.all(np.isfinite(model.log_pdf(x)))
+    assert np.allclose(model.pdf(x), np.exp(model.log_pdf(x)))
+    assert np.all((model.cdf(x[:2]) >= 0.0) & (model.cdf(x[:2]) <= 1.0))
+
+
+@pytest.mark.parametrize("vine", [sr.CVine, sr.DVine, sr.RVine])
+def test_vine_order_and_conditional_probabilities(vine):
+    x = np.array([[0.2, 0.4, 0.8], [0.5, 0.9, 0.6]])
+    assert np.array_equal(vine(3, order=[2, 0, 1]).rosenblatt(x), x[:, [2, 0, 1]])
+    with pytest.raises(ValueError):
+        vine(3, order=[0, 1, 1])
+    c = vine(2, pairs=[[("gaussian", [0.6])]])
+    pair = sr.GaussianCopula(0.6)
+    np.testing.assert_allclose(c.rosenblatt(x[:, :2]), pair.rosenblatt(x[:, [1, 0]]))
+    np.testing.assert_allclose(c.pdf(x[:, :2]), pair.pdf(x[:, :2]))
+
+
+def test_nested_copula_preserves_structure_and_checks_child_parameters():
+    root = sr.NacNode(0.5, [0], [sr.NacNode(1.0, [1, 2])])
+    c = sr.NestedArchimedean("clayton", root, 3)
+    assert c.dim == 3 and c.root.children[0].leaves == [1, 2]
+    with pytest.raises(ValueError):
+        sr.NestedArchimedean("clayton", sr.NacNode(1.5, [0], root.children), 3)
+
+
+def test_failed_calls_preserve_domain_errors():
+    for call in [
+        lambda: sr.GaussianCopula(1.5), lambda: sr.TCopula(nu=-5),
+        lambda: sr.MarshallOlkin(alpha=0.1), lambda: sr.TMultivariate(nu=0),
+        lambda: sr.GaussianMultivariate([[1.0, 1.4], [1.4, 1.0]]),
+        lambda: sr.DVine(2, pairs=[[("gaussian", [1.4])]]),
+    ]:
+        with pytest.raises(ValueError):
+            call()
+

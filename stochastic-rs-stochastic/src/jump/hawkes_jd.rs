@@ -333,7 +333,7 @@ impl<T: FloatExt> PathSampler<T> for HawkesJdSampler<T> {
   }
 }
 
-py_process_1d!(PyHawkesJD, HawkesJd,
+py_process_1d!(PyHawkesJD, HawkesJd, "HawkesJd",
   sig: (mu, sigma, mu_lambda, alpha, beta, mu_j, sigma_j, n, x0=None, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, mu_lambda: f64, alpha: f64, beta: f64, mu_j: f64, sigma_j: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

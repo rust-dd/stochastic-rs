@@ -1,102 +1,60 @@
-/// A process class's `#[pymethods]` block: the `#[new]` it is handed, then `device_fallback`,
-/// `device_ready`, `sample` and `sample_par` for an `array1`, `array2` or `pair` output.
+/// The same Python boundary for handwritten and generated constructors.
 #[cfg(feature = "python")]
 macro_rules! py_process_methods {
-  ($py_name:ident, array1, $dispatch:ident, { $($new:tt)* }) => {
-    py_process_methods!(@block $py_name, array1, $dispatch, (pyo3::Py<pyo3::PyAny>), { $($new)* });
+  (PyFVasicek, array1, $dispatch:ident, $methods:tt) => {
+    py_process_methods!(PyFVasicek, $dispatch, |p| Some(&[p.n()][..]), $methods);
   };
-
-  ($py_name:ident, array2, $dispatch:ident, { $($new:tt)* }) => {
-    py_process_methods!(@block $py_name, array2, $dispatch, (pyo3::Py<pyo3::PyAny>), { $($new)* });
+  (PyFgn, array1, $dispatch:ident, $methods:tt) => {
+    py_process_methods!(PyFgn, $dispatch, |p| Some(&[p.n()][..]), $methods);
   };
-
-  ($py_name:ident, pair, $dispatch:ident, { $($new:tt)* }) => {
-    py_process_methods!(
-      @block $py_name, pair, $dispatch, ((pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)), { $($new)* }
-    );
+  ($name:ident, array1, $dispatch:ident, $methods:tt) => {
+    py_process_methods!($name, $dispatch, |p| Some(&[p.n][..]), $methods);
   };
-
-  (@block $py_name:ident, $shape:ident, $dispatch:ident, ($($out:tt)*), { $($new:tt)* }) => {
+  ($name:ident, pair, $dispatch:ident, $methods:tt) => {
+    py_process_methods!($name, $dispatch, |p| Some(&[2, p.n][..]), $methods);
+  };
+  ($name:ident, triple, $dispatch:ident, $methods:tt) => {
+    py_process_methods!($name, $dispatch, |p| Some(&[3,p.n][..]), $methods);
+  };
+  ($name:ident, sheet, $dispatch:ident, $methods:tt) => {
+    py_process_methods!($name, $dispatch, |p| Some(&[p.rows(), p.cols()][..]), $methods);
+  };
+  ($name:ident, events, $dispatch:ident, $methods:tt) => {
+    py_process_methods!($name, $dispatch, |p| $crate::python_paths::events(p.horizon).as_ref().map(std::slice::from_ref), $methods);
+  };
+  ($name:ident, $dispatch:ident, |$p:ident| $shape:expr, { $($methods:tt)* }) => {
     #[pyo3::prelude::pymethods]
-    impl $py_name {
-      $($new)*
+    impl $name {
+      $($methods)*
 
-      /// Why this configuration cannot run on a device kernel, or `None` when it can; the
-      /// configuration decides, so `device=` does not change the answer.
-      fn device_fallback(&self) -> Option<&'static str> {
+      /// The reason this configuration needs host sampling, if any.
+      fn device_fallback(&self) -> pyo3::PyResult<Option<&'static str>> {
         use $crate::traits::ProcessExt;
-        py_dispatch!(self, |inner| inner.device_fallback())
-      }
-
-      /// Whether this configuration runs on a device kernel: no
-      /// [`device_fallback`](Self::device_fallback) reason.
-      fn device_ready(&self) -> bool {
-        self.device_fallback().is_none()
-      }
-
-      fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<$($out)*> {
         stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-          use numpy::IntoPyArray;
-          use pyo3::IntoPyObjectExt;
-          use $crate::traits::ProcessExt;
-          $dispatch!(self, |inner| py_process_methods!(@one $shape, py, inner.sample()))
+          $dispatch!(self, |p| p.device_fallback())
         })
       }
 
-      /// `m` independent paths, bit-identical across rayon thread-pool sizes for a seed and `m`.
-      fn sample_par<'py>(&self, py: pyo3::Python<'py>, m: usize) -> pyo3::PyResult<$($out)*> {
+      /// Whether this configuration can run on a device kernel.
+      fn device_ready(&self) -> pyo3::PyResult<bool> {
+        Ok(self.device_fallback()?.is_none())
+      }
+
+      /// Draw one path, returning a tuple of arrays for coupled components.
+      fn sample(&self, py: pyo3::Python<'_>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+        use $crate::traits::ProcessExt;
         stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-          use numpy::IntoPyArray;
-          use pyo3::IntoPyObjectExt;
-          use $crate::traits::ProcessExt;
-          $dispatch!(self, |inner| {
-            py_process_methods!(@many $shape, py, m, inner.sample_par(m))
-          })
-        })
+          $dispatch!(self, |p| $crate::python_paths::one(py, || p.sample()))
+        })?
+      }
+
+      /// Draw m paths as a NumPy array with the batch axis first, or a list for ragged events.
+      fn sample_par(&self, py: pyo3::Python<'_>, m: usize) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+        use $crate::traits::ProcessExt;
+        stochastic_rs_distributions::python::runtime_error_on_panic(|| {
+          $dispatch!(self, |$p| $crate::python_paths::many(py, m, $shape, || $p.sample_par(m)))
+        })?
       }
     }
   };
-
-  (@one array1, $py:ident, $path:expr) => {
-    $path.into_pyarray($py).into_py_any($py).unwrap()
-  };
-
-  (@one array2, $py:ident, $path:expr) => {
-    $path.into_pyarray($py).into_py_any($py).unwrap()
-  };
-
-  (@one pair, $py:ident, $path:expr) => {{
-    let [a, b] = $path;
-    (a.into_pyarray($py).into_py_any($py).unwrap(), b.into_pyarray($py).into_py_any($py).unwrap())
-  }};
-
-  (@many array1, $py:ident, $m:ident, $paths:expr) => {{
-    let paths = $paths;
-    let n = paths[0].len();
-    let mut result = numpy::ndarray::Array2::zeros(($m, n));
-    for (i, path) in paths.iter().enumerate() {
-      result.row_mut(i).assign(path);
-    }
-    result.into_pyarray($py).into_py_any($py).unwrap()
-  }};
-
-  (@many array2, $py:ident, $m:ident, $paths:expr) => {{
-    let samples = $paths;
-    pyo3::types::PyList::new(
-      $py,
-      samples.iter().map(|s| s.clone().into_pyarray($py).into_py_any($py).unwrap()),
-    ).unwrap().into_py_any($py).unwrap()
-  }};
-
-  (@many pair, $py:ident, $m:ident, $paths:expr) => {{
-    let samples = $paths;
-    let n = samples[0][0].len();
-    let mut r0 = numpy::ndarray::Array2::zeros(($m, n));
-    let mut r1 = numpy::ndarray::Array2::zeros(($m, n));
-    for (i, [a, b]) in samples.iter().enumerate() {
-      r0.row_mut(i).assign(a);
-      r1.row_mut(i).assign(b);
-    }
-    (r0.into_pyarray($py).into_py_any($py).unwrap(), r1.into_pyarray($py).into_py_any($py).unwrap())
-  }};
 }

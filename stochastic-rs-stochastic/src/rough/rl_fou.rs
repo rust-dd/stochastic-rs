@@ -312,6 +312,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlFouSampler<T, S> {
   }
 }
 
+py_process_1d!(PyRlFou, RlFou, "RlFou",
+  sig: (hurst, kappa, mu, nu, n, x0=None, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, kappa: f64, mu: f64, nu: f64, n: usize, x0: Option<f64>, t: Option<f64>, degree: Option<usize>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use ndarray::Array1;

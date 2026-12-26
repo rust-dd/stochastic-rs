@@ -347,7 +347,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
   }
 }
 
-py_process_2d!(PyFbs, Fbs,
+py_process_2d!(PyFbs, Fbs, "Fbs",
   sig: (hurst, rows, cols, r, seed=None, dtype=None),
   params: (hurst: f64, rows: usize, cols: usize, r: f64),
   device

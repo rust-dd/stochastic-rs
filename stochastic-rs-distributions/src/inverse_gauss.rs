@@ -285,7 +285,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdInverseGauss<T> {
   }
 }
 
-py_distribution!(PyInverseGauss, SimdInverseGauss,
+py_distribution!(PyInverseGauss, "InverseGauss", SimdInverseGauss,
   sig: (mu, lambda_, seed=None, dtype=None),
   params: (mu: f64, lambda_: f64)
 );

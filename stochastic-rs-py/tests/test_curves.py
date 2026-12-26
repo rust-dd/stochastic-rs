@@ -241,8 +241,9 @@ def test_svensson_refuses_a_parameter_off_its_domain_and_quotes_it_cannot_fit():
     maturity = "quote 0 cannot be used: maturity must satisfy `maturity.is_finite() && maturity >= T::zero()`"
     with pytest.raises(ValueError, match=re.escape(maturity)):
         sr.Svensson.fit_curve(-MATURITIES, quotes)
-    with pytest.raises(TypeError):
-        sr.Svensson(*SVENSSON).zero_rates(MATURITIES.astype(np.float32))
+    maturities = MATURITIES.astype(np.float32)
+    curve = sr.Svensson(*SVENSSON)
+    np.testing.assert_array_equal(curve.zero_rates(maturities), curve.zero_rates(maturities.astype(np.float64)))
 
 
 def test_nelson_siegel_refuses_a_parameter_off_its_domain_and_quotes_it_cannot_fit():

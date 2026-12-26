@@ -321,7 +321,7 @@ impl<T: FloatExt> PathSampler<T> for BesselSampler<T> {
   }
 }
 
-py_process_1d!(PyBessel, Bessel,
+py_process_1d!(PyBessel, Bessel, "Bessel",
   sig: (delta, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (delta: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

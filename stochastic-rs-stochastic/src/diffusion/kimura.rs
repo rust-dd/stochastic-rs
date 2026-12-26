@@ -222,7 +222,7 @@ impl<T: FloatExt> PathSampler<T> for KimuraSampler<T> {
   }
 }
 
-py_process_1d!(PyKimura, Kimura,
+py_process_1d!(PyKimura, Kimura, "Kimura",
   sig: (a, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

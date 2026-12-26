@@ -118,3 +118,52 @@ fn rho_out_of_range_panics() {
     Unseeded,
   );
 }
+
+#[test]
+fn runtime_factor_count_preserves_every_rust_stream() {
+  let v0 = [0.02, 0.03, 0.01];
+  let kappa = [1.5, 0.8, 0.35];
+  let theta = [0.02, 0.04, 0.01];
+  let sigma = [0.5, 0.7, 0.3];
+  let rho = [-0.5, -0.3, 0.2];
+  for boundary in [
+    VarianceBoundary::FullTruncation,
+    VarianceBoundary::Absorption,
+    VarianceBoundary::Reflect,
+  ] {
+    let model = MultifactorHeston::<f64, 3, _>::new(
+      100.0,
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+      0.04,
+      21,
+      None,
+      Deterministic::new(72),
+    )
+    .with_boundary(boundary);
+    let dynamic = runtime::Runtime::new(
+      100.0,
+      v0.to_vec(),
+      kappa.to_vec(),
+      theta.to_vec(),
+      sigma.to_vec(),
+      rho.to_vec(),
+      0.04,
+      21,
+      None,
+      boundary,
+      Deterministic::new(72),
+    );
+    let check = |fixed: MultifactorHestonPaths<f64, 3>, rows: Vec<Array1<f64>>| {
+      assert_eq!(fixed.s, rows[0]);
+      assert_eq!(fixed.v, rows[1..]);
+    };
+    check(model.sample(), dynamic.sample());
+    for (fixed, rows) in model.sample_par(77).into_iter().zip(dynamic.sample_par(77)) {
+      check(fixed, rows);
+    }
+  }
+}

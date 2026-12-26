@@ -4,6 +4,7 @@ heavy-tailed data."""
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import stochastic_rs as sr
 
 
@@ -199,3 +200,38 @@ def test_distribution_fits_run_and_rank():
     assert np.isfinite([skt.aic, jsu.aic, vg.aic]).all()
     pwm = sr.GpdPwm(np.abs(r[np.abs(r) > 0.5]) - 0.5)
     assert np.isfinite(pwm.xi) and pwm.nobs >= 2
+
+
+def test_metropolis_preserves_target_exceptions():
+    class InvalidTarget(Exception):
+        pass
+
+    problem = InvalidTarget("bad state")
+    calls = []
+
+    def target(x):
+        calls.append(x)
+        if len(calls) == 2:
+            raise problem
+        return 0.0
+
+    with pytest.raises(InvalidTarget) as raised:
+        sr.random_walk_metropolis([0.0], target, [1.0], 5, burn_in=0)
+    assert raised.value is problem
+    assert len(calls) == 2
+    for target in [None, 2, lambda x: "missing density"]:
+        with pytest.raises(TypeError):
+            sr.random_walk_metropolis([0.0], target, [1.0], 5, burn_in=0)
+
+
+def test_metropolis_still_allows_negative_infinity_as_a_constraint():
+    def target(x):
+        return 0.0 if x[0] == 0 else -np.inf
+
+    samples, _, acceptance = sr.random_walk_metropolis([0.0], target, [1.0], 5, burn_in=0)
+    assert (samples == 0.0).all() and acceptance == 0
+
+
+def test_stats_accepts_strided_values_and_sequences():
+    observations = np.random.default_rng(42).standard_normal(80)[::-2]
+    assert sr.JarqueBera(observations.tolist()).statistic == sr.JarqueBera(observations).statistic

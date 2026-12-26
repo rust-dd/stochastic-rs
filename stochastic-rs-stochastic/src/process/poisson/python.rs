@@ -4,8 +4,9 @@ use crate::python_device::SharedSeed;
 use crate::python_params::horizon_f32;
 use crate::python_params::horizon_from_kwargs;
 
+/// Sample Poisson paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Poisson", module = "stochastic_rs", dict)]
 pub struct PyPoisson {
   inner_f32: Option<Poisson<f32>>,
   inner_f64: Option<Poisson<f64>>,
@@ -14,7 +15,7 @@ pub struct PyPoisson {
   device: Device,
 }
 
-py_process_methods!(PyPoisson, array1, py_device_dispatch, {
+py_process_methods!(PyPoisson, events, py_device_dispatch, {
   #[new]
   #[pyo3(signature = (lambda_, n=None, t_max=None, seed=None, dtype=None, device=None))]
   fn new(
@@ -22,10 +23,10 @@ py_process_methods!(PyPoisson, array1, py_device_dispatch, {
     n: Option<usize>,
     t_max: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
-    let device = Device::parse(device, dtype.unwrap_or("f64"))?;
+    let device = Device::parse(device, dtype.unwrap_or_default().as_str())?;
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
       let horizon = horizon_from_kwargs(n, t_max)?;
       let mut s = Self {
@@ -35,7 +36,7 @@ py_process_methods!(PyPoisson, array1, py_device_dispatch, {
         seeded_f64: None,
         device,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           s.seeded_f32 = Some(Poisson::new(
             lambda_ as f32,

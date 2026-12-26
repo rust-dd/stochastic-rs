@@ -486,3 +486,34 @@ fn a_released_metal_cache_rebuilds_on_the_next_launch() {
   release_host_scratch();
   assert_eq!(before, gbm().sample_par(8));
 }
+
+#[test]
+fn dimensions_beyond_the_launch_capacity_report_a_host_fallback() {
+  use stochastic_rs_stochastic::diffusion::regime_switching::RegimeSwitchingDiffusion;
+  use stochastic_rs_stochastic::noise::mcgns::Mcgns;
+  use stochastic_rs_stochastic::volatility::multifactor_heston::MultifactorHeston;
+
+  fn heston<const K: usize>() -> MultifactorHeston<f64, K> {
+    MultifactorHeston::new(
+      1.0, [0.04; K], [1.0; K], [0.04; K], [0.2; K], [-0.5; K], 0.02, 9, None, Unseeded,
+    )
+  }
+
+  assert!(heston::<2>().device_ready());
+  assert!(heston::<3>().device_fallback().is_some());
+  for dims in [4, 5] {
+    let noise = Mcgns::<f64>::new(Array2::eye(dims), 8, None, Unseeded);
+    let diffusion = RegimeSwitchingDiffusion::<f64>::new(
+      0.03,
+      Array2::zeros((dims, dims)),
+      ndarray::Array1::from_elem(dims, 0.2),
+      0,
+      9,
+      1.0,
+      None,
+      Unseeded,
+    );
+    assert_eq!(noise.device_ready(), dims <= 4);
+    assert_eq!(diffusion.device_ready(), dims <= 4);
+  }
+}

@@ -1,7 +1,8 @@
 use super::*;
 
+/// Sample Bates paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Bates", module = "stochastic_rs", dict)]
 pub struct PyBates {
   inner_f32: Option<Bates<f32, crate::traits::CallableDist<f32>>>,
   inner_f64: Option<Bates<f64, crate::traits::CallableDist<f64>>>,
@@ -13,8 +14,7 @@ pub struct PyBates {
   >,
 }
 
-#[pyo3::prelude::pymethods]
-impl PyBates {
+py_process_methods!(PyBates, pair, py_dispatch, {
   #[new]
   #[pyo3(signature = (lambda_, k, alpha, beta, sigma, rho, distribution, n, mu=None, b=None, r=None, r_f=None, *, s0, v0, t=None, boundary=None, seed=None, dtype=None))]
   fn new(
@@ -24,7 +24,7 @@ impl PyBates {
     beta: f64,
     sigma: f64,
     rho: f64,
-    distribution: pyo3::Py<pyo3::PyAny>,
+    distribution: crate::python_params::Callable,
     n: usize,
     mu: Option<f64>,
     b: Option<f64>,
@@ -35,7 +35,7 @@ impl PyBates {
     t: Option<f64>,
     boundary: Option<crate::python_params::PyVarianceBoundary>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     let boundary = crate::python_params::boundary(boundary);
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
@@ -46,10 +46,10 @@ impl PyBates {
         seeded_f32: None,
         seeded_f64: None,
       };
-      match dtype.unwrap_or("f64") {
+      match dtype.unwrap_or_default().as_str() {
         "f32" => {
           let drift = crate::python_params::drift_f32(drift);
-          let jump_dist = crate::traits::CallableDist::new(distribution);
+          let jump_dist = crate::traits::CallableDist::new(distribution.0);
           match seed {
             Some(sd) => {
               s.seeded_f32 = Some(Bates::new(
@@ -90,7 +90,7 @@ impl PyBates {
           }
         }
         _ => {
-          let jump_dist = crate::traits::CallableDist::new(distribution);
+          let jump_dist = crate::traits::CallableDist::new(distribution.0);
           match seed {
             Some(sd) => {
               s.seeded_f64 = Some(Bates::new(
@@ -122,60 +122,12 @@ impl PyBates {
       Ok(s)
     })?
   }
-
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let [a, b] = inner.sample();
-        (
-          a.into_pyarray(py).into_py_any(py).unwrap(),
-          b.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-
-  /// `m` paths as a pair of `(m, n)` arrays, price and variance. The GIL is released while they are
-  /// generated; the Python law runs on rayon workers, one call at a time.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let samples = py.detach(|| inner.sample_par(m));
-        let n = samples.first().map_or(0, |p| p[0].len());
-        let mut r0 = Array2::zeros((m, n));
-        let mut r1 = Array2::zeros((m, n));
-        for (i, [a, b]) in samples.iter().enumerate() {
-          r0.row_mut(i).assign(a);
-          r1.row_mut(i).assign(b);
-        }
-        (
-          r0.into_pyarray(py).into_py_any(py).unwrap(),
-          r1.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-}
+});
 
 /// Bates (1996) with its lognormal jump `e^Z − 1`, `Z ~ N(nu, omega²)`, compensated by its mean.
+/// Sample BatesSvj paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "BatesSvj", module = "stochastic_rs", dict)]
 pub struct PyBatesSvj {
   inner_f32: Option<Bates<f32, LogNormalJump<f32>>>,
   inner_f64: Option<Bates<f64, LogNormalJump<f64>>>,
@@ -184,8 +136,7 @@ pub struct PyBatesSvj {
   device: crate::python_device::Device,
 }
 
-#[pyo3::prelude::pymethods]
-impl PyBatesSvj {
+py_process_methods!(PyBatesSvj, pair, py_device_dispatch, {
   #[new]
   #[pyo3(signature = (lambda_, nu, omega, alpha, beta, sigma, rho, n, mu=None, b=None, r=None, r_f=None, *, s0, v0, t=None, boundary=None, seed=None, dtype=None, device=None))]
   fn new(
@@ -206,12 +157,12 @@ impl PyBatesSvj {
     t: Option<f64>,
     boundary: Option<crate::python_params::PyVarianceBoundary>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
     let boundary = crate::python_params::boundary(boundary);
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
-      let device = crate::python_device::Device::parse(device, dtype.unwrap_or("f64"))?;
+      let device = crate::python_device::Device::parse(device, dtype.unwrap_or_default().as_str())?;
       let drift = crate::python_params::drift_from_kwargs(mu, b, r, r_f)?;
       let mut s = Self {
         inner_f32: None,
@@ -220,7 +171,7 @@ impl PyBatesSvj {
         seeded_f64: None,
         device,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           let law = LogNormalJump::new(nu as f32, omega as f32);
           s.seeded_f32 = Some(Bates::new(
@@ -301,62 +252,4 @@ impl PyBatesSvj {
       Ok(s)
     })?
   }
-
-  /// Why this configuration cannot run on a device kernel, or `None` when it can; the
-  /// configuration decides, so `device=` does not change the answer.
-  fn device_fallback(&self) -> Option<&'static str> {
-    use crate::traits::ProcessExt;
-    py_dispatch!(self, |inner| inner.device_fallback())
-  }
-
-  fn device_ready(&self) -> bool {
-    self.device_fallback().is_none()
-  }
-
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch!(self, |inner| {
-        let [a, b] = inner.sample();
-        (
-          a.into_pyarray(py).into_py_any(py).unwrap(),
-          b.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch!(self, |inner| {
-        let samples = inner.sample_par(m);
-        let n = samples.first().map_or(0, |p| p[0].len());
-        let mut r0 = Array2::zeros((m, n));
-        let mut r1 = Array2::zeros((m, n));
-        for (i, [a, b]) in samples.iter().enumerate() {
-          r0.row_mut(i).assign(a);
-          r1.row_mut(i).assign(b);
-        }
-        (
-          r0.into_pyarray(py).into_py_any(py).unwrap(),
-          r1.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-}
+});

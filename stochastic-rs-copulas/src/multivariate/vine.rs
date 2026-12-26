@@ -114,6 +114,23 @@ macro_rules! impl_vine {
         self.order().len()
       }
 
+      /// Conditional probabilities in vine order for observations in data order.
+      #[cfg(feature = "python")]
+      pub(crate) fn rosenblatt(&self, x: ArrayView2<'_, f64>) -> Result<Array2<f64>, CopulaError> {
+        self.check_input(x)?;
+        crate::bivariate::conditional::check_open(x)?;
+        let mut rows = self.0.order.to_vine(x);
+        let mut workspace = self.workspace();
+        for mut row in rows.rows_mut() {
+          self.walk(&mut workspace, |i, v| {
+            let p = self.conditional_cdf(i, row[i - 1], v);
+            row[i - 1] = p;
+            (i < row.len()).then_some(p)
+          });
+        }
+        Ok(rows)
+      }
+
       /// Tree `m` contains `dim − 1 − m` pairs.
       pub fn pair_copulas(&self) -> &[Vec<PairCopula>] {
         &self.0.pairs

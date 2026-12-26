@@ -510,9 +510,9 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdGig<T> {
   }
 }
 
-py_distribution!(PyGig, SimdGig,
-  sig: (lambda, chi, psi, seed=None, dtype=None),
-  params: (lambda: f64, chi: f64, psi: f64)
+py_distribution!(PyGig, "Gig", SimdGig,
+  sig: (lambda_, chi, psi, seed=None, dtype=None),
+  params: (lambda_: f64, chi: f64, psi: f64)
 );
 
 mod concentrated;

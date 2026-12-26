@@ -507,5 +507,12 @@ impl<T: FloatExt> PathSampler<T> for Heston2DSampler<T> {
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyHeston2D;
+
 #[cfg(test)]
 mod tests;

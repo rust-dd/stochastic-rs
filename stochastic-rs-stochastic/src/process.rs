@@ -37,25 +37,3 @@ impl<T> From<[Array1<T>; 3]> for CompoundPaths<T> {
     }
   }
 }
-
-#[cfg(feature = "python")]
-pub(crate) type PyTriple = (
-  pyo3::Py<pyo3::PyAny>,
-  pyo3::Py<pyo3::PyAny>,
-  pyo3::Py<pyo3::PyAny>,
-);
-
-#[cfg(feature = "python")]
-impl<T: numpy::Element> CompoundPaths<T> {
-  /// The tuple `(arrivals, cumulative, jumps)` the Python classes return.
-  pub(crate) fn into_py_tuple(self, py: pyo3::Python<'_>) -> PyTriple {
-    use numpy::IntoPyArray;
-    use pyo3::IntoPyObjectExt;
-
-    (
-      self.arrivals.into_pyarray(py).into_py_any(py).unwrap(),
-      self.cumulative.into_pyarray(py).into_py_any(py).unwrap(),
-      self.jumps.into_pyarray(py).into_py_any(py).unwrap(),
-    )
-  }
-}

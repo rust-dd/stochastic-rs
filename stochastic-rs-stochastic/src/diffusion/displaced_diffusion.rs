@@ -311,7 +311,7 @@ impl<T: FloatExt> PathSampler<T> for DisplacedDiffusionSampler<T> {
   }
 }
 
-py_process_1d!(PyDisplacedDiffusion, DisplacedDiffusion,
+py_process_1d!(PyDisplacedDiffusion, DisplacedDiffusion, "DisplacedDiffusion",
   sig: (mu, sigma, beta, n, x0, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, beta: f64, n: usize, x0: f64, t: Option<f64>),
   device

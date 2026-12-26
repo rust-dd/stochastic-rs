@@ -273,7 +273,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FvasicekSampler<'_, T, S> {
   }
 }
 
-py_process_1d!(PyFVasicek, Fvasicek,
+py_process_1d!(PyFVasicek, Fvasicek, "Fvasicek",
   sig: (hurst, theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (hurst: f64, theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

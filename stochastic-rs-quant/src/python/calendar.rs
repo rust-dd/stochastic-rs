@@ -5,7 +5,6 @@ use jiff::civil::Date;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDate;
-use pyo3::types::PyDateAccess;
 use stochastic_rs_distributions::python::value_error_on_panic;
 
 use crate::calendar::business_day::BusinessDayConvention;
@@ -22,9 +21,9 @@ use crate::calendar::schedule::StubConvention;
 
 fn civil_date(date: &Bound<'_, PyDate>) -> PyResult<Date> {
   Date::new(
-    date.get_year().try_into()?,
-    date.get_month().try_into()?,
-    date.get_day().try_into()?,
+    date.getattr("year")?.extract()?,
+    date.getattr("month")?.extract()?,
+    date.getattr("day")?.extract()?,
   )
   .map_err(|e| PyValueError::new_err(e.to_string()))
 }
@@ -73,7 +72,8 @@ fn parse_day_count(name: &str) -> PyResult<DayCountConvention> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "DayCount", from_py_object)]
+/// Convention for computing the year fraction between two dates.
+#[pyclass(dict, module = "stochastic_rs", name = "DayCount", from_py_object)]
 #[derive(Clone)]
 pub struct PyDayCount {
   inner: DayCountConvention,
@@ -121,7 +121,9 @@ fn parse_bdc(name: &str) -> PyResult<BusinessDayConvention> {
   }
 }
 
+/// Adjustment rule for a payment date that falls on a non-business day.
 #[pyclass(
+  dict,
   module = "stochastic_rs",
   name = "BusinessDayConvention",
   from_py_object
@@ -180,7 +182,8 @@ fn parse_joint_mode(name: &str) -> PyResult<JointMode> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "Calendar", from_py_object)]
+/// Business-day calendar for a market, including its holidays.
+#[pyclass(dict, module = "stochastic_rs", name = "Calendar", from_py_object)]
 #[derive(Clone)]
 pub struct PyCalendar {
   inner: Calendar,
@@ -338,7 +341,8 @@ fn parse_stub(name: &str) -> PyResult<StubConvention> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "ScheduleBuilder")]
+/// Payment schedule generator with calendar and business-day adjustments.
+#[pyclass(dict, module = "stochastic_rs", name = "ScheduleBuilder")]
 pub struct PyScheduleBuilder {
   inner: Option<ScheduleBuilder>,
   direction: DateGenerationRule,
@@ -448,7 +452,8 @@ impl PyScheduleBuilder {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "Schedule")]
+/// Payment dates and accrual periods produced by a schedule builder.
+#[pyclass(dict, module = "stochastic_rs", name = "Schedule")]
 pub struct PySchedule {
   inner: Schedule,
 }

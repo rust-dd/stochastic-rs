@@ -26,7 +26,7 @@ import json
 import sys
 import stochastic_rs as sr
 m = int(sys.argv[1])
-p = sr.PyGbm(0.05, 0.2, {n}, x0=100.0, t=1.0, seed={seed}).sample_par(m)
+p = sr.Gbm(0.05, 0.2, {n}, x0=100.0, t=1.0, seed={seed}).sample_par(m)
 print(json.dumps(p.tolist()))
 """.format(n=_N, seed=_SEED)
 

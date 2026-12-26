@@ -384,7 +384,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
 backend_switch!([T: FloatExt, S: SeedExt] Fjacobi<T, S> { hurst, alpha, beta, sigma, n, x0, t, seed } via fgn euler);
 
-py_process_1d!(PyFJacobi, Fjacobi,
+py_process_1d!(PyFJacobi, Fjacobi, "Fjacobi",
   sig: (hurst, alpha, beta, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (hurst: f64, alpha: f64, beta: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

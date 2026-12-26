@@ -2,8 +2,9 @@ use super::*;
 
 use stochastic_rs_core::simd_rng::Deterministic;
 
+/// Sample RoughBergomi paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "RoughBergomi", module = "stochastic_rs", dict)]
 pub struct PyRoughBergomi {
   inner_f32: Option<RoughBergomi<f32>>,
   inner_f64: Option<RoughBergomi<f64>>,
@@ -11,8 +12,7 @@ pub struct PyRoughBergomi {
   seeded_f64: Option<RoughBergomi<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
-#[pyo3::prelude::pymethods]
-impl PyRoughBergomi {
+py_process_methods!(PyRoughBergomi, pair, py_dispatch, {
   #[new]
   #[pyo3(signature = (hurst, nu, r, rho, n, v0, s0, t=None, seed=None, dtype=None))]
   fn new(
@@ -25,7 +25,7 @@ impl PyRoughBergomi {
     s0: f64,
     t: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
       let mut s = Self {
@@ -34,7 +34,7 @@ impl PyRoughBergomi {
         seeded_f32: None,
         seeded_f64: None,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           s.seeded_f32 = Some(RoughBergomi::new(
             hurst as f32,
@@ -81,51 +81,4 @@ impl PyRoughBergomi {
       s
     })
   }
-
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let [a, b] = inner.sample();
-        (
-          a.into_pyarray(py).into_py_any(py).unwrap(),
-          b.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let samples = inner.sample_par(m);
-        let n = samples[0][0].len();
-        let mut r0 = Array2::zeros((m, n));
-        let mut r1 = Array2::zeros((m, n));
-        for (i, [a, b]) in samples.iter().enumerate() {
-          r0.row_mut(i).assign(a);
-          r1.row_mut(i).assign(b);
-        }
-        (
-          r0.into_pyarray(py).into_py_any(py).unwrap(),
-          r1.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-}
+});

@@ -229,7 +229,7 @@ impl<T: FloatExt> PathSampler<T> for ThreeHalfSampler<T> {
   }
 }
 
-py_process_1d!(PyThreeHalf, ThreeHalf,
+py_process_1d!(PyThreeHalf, ThreeHalf, "ThreeHalf",
   sig: (kappa, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

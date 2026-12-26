@@ -2,8 +2,9 @@ use super::*;
 
 use stochastic_rs_core::simd_rng::Deterministic;
 
+/// Sample WuZhang paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "WuZhang", module = "stochastic_rs", dict)]
 pub struct PyWuZhangD {
   inner_f32: Option<WuZhang<f32>>,
   inner_f64: Option<WuZhang<f64>>,
@@ -22,8 +23,7 @@ fn build<T: FloatExt, S: SeedExt>(
   WuZhang::new(alpha, beta, nu, lambda, x0, v0, xn, t, n, seed).with_boundary(boundary)
 }
 
-#[pyo3::prelude::pymethods]
-impl PyWuZhangD {
+py_process_methods!(PyWuZhangD, py_dispatch, |p| Some(&[2 * p.xn, p.n][..]), {
   /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
   #[new]
   #[pyo3(signature = (alpha, beta, nu, lambda_, x0, v0, xn, n, t=None, seed=None, dtype=None, *, boundary=None))]
@@ -38,7 +38,7 @@ impl PyWuZhangD {
     n: usize,
     t: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     boundary: Option<crate::python_params::PyVarianceBoundary>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
@@ -50,7 +50,7 @@ impl PyWuZhangD {
         seeded_f32: None,
         seeded_f64: None,
       };
-      if dtype == Some("f32") {
+      if dtype == Some(stochastic_rs_core::python::Dtype::F32) {
         let data = data.map(|row| Array1::from_iter(row.into_iter().map(|x| x as f32)));
         let t = t.map(|x| x as f32);
         if let Some(s) = seed {
@@ -69,43 +69,4 @@ impl PyWuZhangD {
       process
     })
   }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let samples = inner.sample_par(m);
-        pyo3::types::PyList::new(
-          py,
-          samples
-            .iter()
-            .map(|s| s.clone().into_pyarray(py).into_py_any(py).unwrap()),
-        )
-        .unwrap()
-        .into_py_any(py)
-        .unwrap()
-      })
-    })
-  }
-}
+});

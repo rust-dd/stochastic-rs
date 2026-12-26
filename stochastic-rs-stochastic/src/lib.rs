@@ -55,8 +55,12 @@ pub mod process;
 #[doc(hidden)]
 pub mod python_device;
 #[cfg(feature = "python")]
+mod python_kernel;
+#[cfg(feature = "python")]
 #[doc(hidden)]
 pub mod python_params;
+#[cfg(feature = "python")]
+mod python_paths;
 pub mod rough;
 pub mod sde;
 pub mod sheet;

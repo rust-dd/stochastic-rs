@@ -1,9 +1,11 @@
+use super::query::detached;
 use pyo3::prelude::*;
 
 use super::pricing_fourier::PyBatesFourier;
 use super::pricing_fourier::PyHestonFourier;
 
-#[pyclass(name = "SviRawParams", unsendable)]
+/// Raw SVI parameters for a total variance smile at one maturity.
+#[pyclass(dict, module = "stochastic_rs", name = "SviRawParams")]
 pub struct PySviRawParams {
   inner: crate::vol_surface::svi::SviRawParams<f64>,
 }
@@ -21,8 +23,8 @@ impl PySviRawParams {
     self.inner.total_variance(k)
   }
 
-  fn implied_vol(&self, k: f64, t: f64) -> f64 {
-    self.inner.implied_vol(k, t)
+  fn implied_vol(&self, k: f64, tau: f64) -> f64 {
+    self.inner.implied_vol(k, tau)
   }
 
   fn min_variance(&self) -> f64 {
@@ -34,7 +36,8 @@ impl PySviRawParams {
   }
 }
 
-#[pyclass(name = "SsviParams", unsendable)]
+/// Surface SVI parameters for total implied variance across maturities.
+#[pyclass(dict, module = "stochastic_rs", name = "SsviParams")]
 pub struct PySsviParams {
   inner: crate::vol_surface::ssvi::SsviParams<f64>,
 }
@@ -42,9 +45,9 @@ pub struct PySsviParams {
 #[pymethods]
 impl PySsviParams {
   #[new]
-  fn new(rho: f64, eta: f64, gamma: f64) -> pyo3::PyResult<Self> {
+  fn new(rho: f64, eta: f64, gamma_: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      inner: crate::vol_surface::ssvi::SsviParams::new(rho, eta, gamma),
+      inner: crate::vol_surface::ssvi::SsviParams::new(rho, eta, gamma_),
     })
   }
 
@@ -52,8 +55,8 @@ impl PySsviParams {
     self.inner.total_variance(k, theta)
   }
 
-  fn implied_vol(&self, k: f64, theta: f64, t: f64) -> f64 {
-    self.inner.implied_vol(k, theta, t)
+  fn implied_vol(&self, k: f64, theta: f64, tau: f64) -> f64 {
+    self.inner.implied_vol(k, theta, tau)
   }
 
   fn satisfies_no_butterfly_condition(&self) -> bool {
@@ -63,7 +66,7 @@ impl PySsviParams {
 
 /// Implied vol surface — built from a `(N_T, N_K)` price grid via FFT
 /// inversion.
-#[pyclass(name = "ImpliedVolSurface", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "ImpliedVolSurface")]
 pub struct PyImpliedVolSurface {
   inner: crate::vol_surface::implied::ImpliedVolSurface,
 }
@@ -74,6 +77,7 @@ impl PyImpliedVolSurface {
   /// ascend.
   #[staticmethod]
   fn from_heston(
+    py: Python<'_>,
     model: &PyHestonFourier,
     s: f64,
     r: f64,
@@ -81,7 +85,7 @@ impl PyImpliedVolSurface {
     strikes: Vec<f64>,
     maturities: Vec<f64>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+    detached(py, || Self {
       inner: crate::vol_surface::model_surface::fourier_model_surface_fft(
         &model.inner,
         s,
@@ -96,6 +100,7 @@ impl PyImpliedVolSurface {
   /// Bates Fourier model and grid by Carr-Madan FFT; `ValueError` unless both axes strictly ascend.
   #[staticmethod]
   fn from_bates(
+    py: Python<'_>,
     model: &PyBatesFourier,
     s: f64,
     r: f64,
@@ -103,7 +108,7 @@ impl PyImpliedVolSurface {
     strikes: Vec<f64>,
     maturities: Vec<f64>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+    detached(py, || Self {
       inner: crate::vol_surface::model_surface::fourier_model_surface_fft(
         &model.inner,
         s,
@@ -132,7 +137,7 @@ impl PyImpliedVolSurface {
 
 /// Standalone SVI single-slice calibrator (least-squares fit of a single
 /// `SviRawParams` to a `(log_moneyness, total_variance)` slice).
-#[pyclass(name = "SviCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "SviCalibrator")]
 pub struct PySviCalibrator {
   fit: crate::calibration::Calibrated<crate::vol_surface::svi::SviRawParams<f64>>,
 }
@@ -140,10 +145,20 @@ pub struct PySviCalibrator {
 #[pymethods]
 impl PySviCalibrator {
   #[new]
-  fn new(log_moneyness: Vec<f64>, total_variance: Vec<f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+  fn new(
+    py: Python<'_>,
+    log_moneyness: Vec<f64>,
+    total_variance: Vec<f64>,
+  ) -> pyo3::PyResult<Self> {
+    detached(py, || Self {
       fit: crate::vol_surface::svi::calibrate_svi(&log_moneyness, &total_variance, None),
     })
+  }
+
+  /// Return the fitted parameters and diagnostics without running the fit again.
+  fn calibrate(&self) -> super::PySviCalibrationResult {
+    let p = &self.fit.params;
+    super::PySviCalibrationResult::from_fit(&self.fit, p.a, p.b, p.rho, p.m, p.sigma)
   }
 
   /// `(a, b, rho, m, sigma)`.
@@ -166,8 +181,8 @@ impl PySviCalibrator {
     crate::traits::CalibrationResult::rmse(&self.fit)
   }
 
-  fn implied_vol(&self, k: f64, t: f64) -> f64 {
-    self.fit.params.implied_vol(k, t)
+  fn implied_vol(&self, k: f64, tau: f64) -> f64 {
+    self.fit.params.implied_vol(k, tau)
   }
 
   fn total_variance(&self, k: f64) -> f64 {
@@ -176,7 +191,7 @@ impl PySviCalibrator {
 }
 
 /// Standalone SSVI joint multi-slice calibrator.
-#[pyclass(name = "SsviCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "SsviCalibrator")]
 pub struct PySsviCalibrator {
   fit: crate::calibration::Calibrated<crate::vol_surface::ssvi::SsviParams<f64>>,
 }
@@ -185,16 +200,22 @@ pub struct PySsviCalibrator {
 impl PySsviCalibrator {
   /// `slices`: list of `(log_moneyness, total_variance, theta_atm)` triplets.
   #[new]
-  fn new(slices: Vec<(Vec<f64>, Vec<f64>, f64)>) -> pyo3::PyResult<Self> {
+  fn new(py: Python<'_>, slices: Vec<(Vec<f64>, Vec<f64>, f64)>) -> pyo3::PyResult<Self> {
     let slices = slices
       .into_iter()
       .map(|(ks, ws, theta)| crate::vol_surface::ssvi::SsviSlice::new(ks, ws, theta))
       .collect::<Vec<_>>();
-    let fit = stochastic_rs_distributions::python::value_error_on_panic(|| {
+    let fit = detached(py, || {
       crate::vol_surface::ssvi::calibrate_ssvi(&slices, None)
     })?
     .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     Ok(Self { fit })
+  }
+
+  /// Return the fitted parameters and diagnostics without running the fit again.
+  fn calibrate(&self) -> super::PySsviCalibrationResult {
+    let p = &self.fit.params;
+    super::PySsviCalibrationResult::from_fit(&self.fit, p.rho, p.eta, p.gamma)
   }
 
   /// `(rho, eta, gamma)`.
@@ -217,14 +238,14 @@ impl PySsviCalibrator {
     crate::traits::CalibrationResult::rmse(&self.fit)
   }
 
-  fn implied_vol(&self, k: f64, theta: f64, t: f64) -> f64 {
-    self.fit.params.implied_vol(k, theta, t)
+  fn implied_vol(&self, k: f64, theta: f64, tau: f64) -> f64 {
+    self.fit.params.implied_vol(k, theta, tau)
   }
 }
 
 /// Extended SSVI: `(θ, ρ, ψ)` slices calibrated forward within the butterfly and calendar bounds,
 /// linear in `(θ, ψ, ρψ)` between maturities.
-#[pyclass(name = "EssviSurface", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "EssviSurface")]
 pub struct PyEssviSurface {
   inner: crate::vol_surface::essvi::EssviSurface<f64>,
 }
@@ -234,7 +255,11 @@ impl PyEssviSurface {
   /// `slices`: one `(log_moneyness, total_variance, theta_atm)` triplet per
   /// maturity, in ascending maturity order.
   #[staticmethod]
-  fn calibrate(maturities: Vec<f64>, slices: Vec<(Vec<f64>, Vec<f64>, f64)>) -> PyResult<Self> {
+  fn calibrate(
+    py: Python<'_>,
+    maturities: Vec<f64>,
+    slices: Vec<(Vec<f64>, Vec<f64>, f64)>,
+  ) -> PyResult<Self> {
     let inner_slices: Vec<crate::vol_surface::ssvi::SsviSlice<f64>> = slices
       .into_iter()
       .map(
@@ -246,8 +271,10 @@ impl PyEssviSurface {
       )
       .collect();
     Ok(Self {
-      inner: crate::vol_surface::essvi::try_calibrate_essvi(&inner_slices, &maturities)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+      inner: detached(py, || {
+        crate::vol_surface::essvi::try_calibrate_essvi(&inner_slices, &maturities)
+      })?
+      .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
     })
   }
 
@@ -261,12 +288,12 @@ impl PyEssviSurface {
       .collect()
   }
 
-  fn total_variance(&self, k: f64, t: f64) -> f64 {
-    self.inner.total_variance(k, t)
+  fn total_variance(&self, k: f64, tau: f64) -> f64 {
+    self.inner.total_variance(k, tau)
   }
 
-  fn implied_vol(&self, k: f64, t: f64) -> f64 {
-    self.inner.implied_vol(k, t)
+  fn implied_vol(&self, k: f64, tau: f64) -> f64 {
+    self.inner.implied_vol(k, tau)
   }
 
   fn is_butterfly_free(&self) -> bool {

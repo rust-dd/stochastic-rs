@@ -20,7 +20,7 @@ pub(super) fn parse_swaption_direction(direction: &str) -> PyResult<SwaptionDire
 
 /// Two Gaussian factors starting at zero with constant shift phi. Prices are per unit notional.
 /// Times are in years from today. Accruals are the individual coupon year fractions.
-#[pyclass(name = "G2ppPricer", frozen)]
+#[pyclass(dict, module = "stochastic_rs", name = "G2ppPricer", frozen)]
 pub struct PyG2ppPricer {
   inner: G2ppPricer,
 }
@@ -51,11 +51,11 @@ impl PyG2ppPricer {
     accruals: Vec<f64>,
   ) -> PyResult<f64> {
     let direction = parse_swaption_direction(direction)?;
-    Ok(py.detach(|| {
+    super::query::detached(py, || {
       self
         .inner
         .price_swaption(direction, strike, tau, &coupon_times, &accruals)
-    }))
+    })
   }
 
   /// Cap or floor resetting at start and each earlier payment. Invalid numerical queries give NaN.
@@ -77,10 +77,10 @@ impl PyG2ppPricer {
         )));
       }
     };
-    Ok(py.detach(|| {
+    super::query::detached(py, || {
       self
         .inner
         .price_cap_floor(kind, strike, start, &coupon_times, &accruals)
-    }))
+    })
   }
 }

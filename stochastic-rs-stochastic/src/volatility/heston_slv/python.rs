@@ -1,11 +1,3 @@
-use std::panic::AssertUnwindSafe;
-use std::panic::catch_unwind;
-
-use numpy::IntoPyArray;
-use numpy::PyReadonlyArray1;
-use numpy::PyReadonlyArray2;
-use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::PyRuntimeError;
 use pyo3::exceptions::PyTypeError;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -15,29 +7,16 @@ use stochastic_rs_core::simd_rng::Deterministic;
 use super::*;
 use crate::traits::Grid2D;
 
-/// Fn2D's Rust API is infallible, so a failed Python callback unwinds.
-/// Translate it at the Python boundary, including panics relayed by Rayon.
-fn callback_result<R>(operation: impl FnOnce() -> R) -> PyResult<R> {
-  catch_unwind(AssertUnwindSafe(operation)).map_err(|payload| {
-    let message = payload
-      .downcast_ref::<String>()
-      .map(String::as_str)
-      .or_else(|| payload.downcast_ref::<&str>().copied())
-      .unwrap_or("unknown sampler failure");
-    PyRuntimeError::new_err(format!("HestonSlv evaluation failed: {message}"))
-  })
-}
-
 /// The leverage from Python: a callable `L(t, s)`, run under the GIL at every step, or a
 /// `(spots, times, values)` triple or an object with those attributes, interpolated in Rust.
-fn leverage_from_py(obj: &Bound<'_, PyAny>) -> PyResult<Fn2D<f64>> {
+fn leverage_from_py<T: FloatExt>(obj: &Bound<'_, PyAny>) -> PyResult<Fn2D<T>> {
   if obj.is_callable() {
     return Ok(Fn2D::Py(obj.clone().unbind()));
   }
   type Triple<'py> = (
-    PyReadonlyArray1<'py, f64>,
-    PyReadonlyArray1<'py, f64>,
-    PyReadonlyArray2<'py, f64>,
+    numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
   );
   let (spots, times, values) = if obj.is_instance_of::<PyTuple>() {
     obj.extract::<Triple<'_>>().map_err(|e| {
@@ -58,9 +37,9 @@ fn leverage_from_py(obj: &Bound<'_, PyAny>) -> PyResult<Fn2D<f64>> {
        object with spots, times and values attributes such as LeverageSurface",
     ));
   };
-  let spots = spots.as_array().to_owned();
-  let times = times.as_array().to_owned();
-  let values = values.as_array().to_owned();
+  let spots = spots.as_array().mapv(T::from_f64_fast);
+  let times = times.as_array().mapv(T::from_f64_fast);
+  let values = values.as_array().mapv(T::from_f64_fast);
   if spots.is_empty() || times.is_empty() {
     return Err(PyValueError::new_err(
       "leverage: spots and times must not be empty",
@@ -94,20 +73,22 @@ fn leverage_from_py(obj: &Bound<'_, PyAny>) -> PyResult<Fn2D<f64>> {
   Ok(Fn2D::Grid(Grid2D::new(times, spots, values)))
 }
 
+/// Sample HestonSlv paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyclass]
+#[pyclass(name = "HestonSlv", module = "stochastic_rs", dict)]
 pub struct PyHestonSlv {
-  inner: Option<HestonSlv<f64>>,
-  seeded: Option<HestonSlv<f64, Deterministic>>,
+  inner_f32: Option<HestonSlv<f32>>,
+  inner_f64: Option<HestonSlv<f64>>,
+  seeded_f32: Option<HestonSlv<f32, Deterministic>>,
+  seeded_f64: Option<HestonSlv<f64, Deterministic>>,
 }
 
-#[pymethods]
-impl PyHestonSlv {
+py_process_methods!(PyHestonSlv, pair, py_dispatch, {
   /// `leverage` is `L(t, s)`: a callable, a `(spots, times, values)` triple of arrays, or an
   /// object with those attributes such as a `LeverageSurface`; `eta` scales the vol-of-vol.
   /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
   #[new]
-  #[pyo3(signature = (kappa, theta, sigma, rho, mu, eta, leverage, n, s0, v0, t=None, seed=None, *, boundary=None))]
+  #[pyo3(signature = (kappa, theta, sigma, rho, mu, eta, leverage, n, s0, v0, t=None, seed=None, dtype=None, *, boundary=None))]
   fn new(
     kappa: f64,
     theta: f64,
@@ -121,6 +102,7 @@ impl PyHestonSlv {
     v0: f64,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     boundary: Option<crate::python_params::PyVarianceBoundary>,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
@@ -152,92 +134,34 @@ impl PyHestonSlv {
       if t.is_some_and(|t| !(t.is_finite() && t > 0.0)) {
         return Err(PyValueError::new_err("t must be finite and positive"));
       }
-      let leverage = leverage_from_py(leverage)?;
+
       let boundary = crate::python_params::boundary(boundary);
-      Ok(match seed {
-        Some(s) => Self {
-          inner: None,
-          seeded: Some(
-            HestonSlv::new(
-              s0,
-              v0,
-              kappa,
-              theta,
-              sigma,
-              rho,
-              mu,
-              eta,
-              leverage,
-              n,
-              t,
-              Deterministic::new(s),
-            )
-            .with_boundary(boundary),
-          ),
-        },
-        None => Self {
-          inner: Some(
-            HestonSlv::new(
-              s0, v0, kappa, theta, sigma, rho, mu, eta, leverage, n, t, Unseeded,
-            )
-            .with_boundary(boundary),
-          ),
-          seeded: None,
-        },
-      })
+      Ok(py_build!(dtype, seed, |F, src| HestonSlv::new(
+        s0 as F,
+        v0 as F,
+        kappa as F,
+        theta as F,
+        sigma as F,
+        rho as F,
+        mu as F,
+        eta as F,
+        leverage_from_py::<F>(leverage)?,
+        n,
+        t.map(|x| x as F),
+        src,
+      )
+      .with_boundary(boundary)))
     })?
   }
 
-  /// Why a device kernel cannot carry this configuration: from Python the leverage is a callable
-  /// or a grid, neither of which a kernel evaluates, so the process samples on the host.
-  fn device_fallback(&self) -> Option<&'static str> {
-    py_dispatch_f64!(self, |inner| inner.device_fallback())
-  }
-
-  fn device_ready(&self) -> bool {
-    self.device_fallback().is_none()
-  }
-
-  /// The leverage at `(t, s)`, as the sampler reads it.
-  fn leverage(&self, t: f64, s: f64) -> PyResult<f64> {
-    callback_result(|| py_dispatch_f64!(self, |inner| inner.leverage.call(t, s)))
-  }
-
-  /// One path as the pair `(s, v)` of arrays.
-  /// A failed leverage callback raises `RuntimeError` with its error message.
-  fn sample<'py>(&self, py: Python<'py>) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(
-      || -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-        let [s, v] = callback_result(|| py_dispatch_f64!(self, |inner| inner.sample()))?;
-        Ok((
-          s.into_pyarray(py).into_py_any(py)?,
-          v.into_pyarray(py).into_py_any(py)?,
+  /// Leverage at (t, s), using the sampler's interpolation or callback.
+  fn leverage(&self, py: Python<'_>, t: f64, s: f64) -> PyResult<f64> {
+    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
+      py.detach(|| {
+        py_dispatch!(self, |p| crate::python_paths::scalar(
+          p.leverage.call(t as _, s as _)
         ))
-      },
-    )?
+      })
+    })
   }
-
-  /// `m` paths as a pair of `(m, n)` arrays. A callable leverage runs under the GIL at every step,
-  /// which bounds the parallel speed-up; a failed callback raises `RuntimeError` with its message.
-  fn sample_par<'py>(&self, py: Python<'py>, m: usize) -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(
-      || -> PyResult<(Py<PyAny>, Py<PyAny>)> {
-        py_dispatch_f64!(self, |inner| {
-          // The callbacks re-attach to the interpreter from the worker threads, so
-          // the GIL must be released here or the parallel sampler deadlocks.
-          let samples = callback_result(|| py.detach(|| inner.sample_par(m)))?;
-          let mut ss = ndarray::Array2::<f64>::zeros((m, inner.n));
-          let mut vs = ndarray::Array2::<f64>::zeros((m, inner.n));
-          for (i, [s, v]) in samples.iter().enumerate() {
-            ss.row_mut(i).assign(s);
-            vs.row_mut(i).assign(v);
-          }
-          Ok((
-            ss.into_pyarray(py).into_py_any(py)?,
-            vs.into_pyarray(py).into_py_any(py)?,
-          ))
-        })
-      },
-    )?
-  }
-}
+});

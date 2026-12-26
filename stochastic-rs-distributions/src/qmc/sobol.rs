@@ -496,7 +496,7 @@ mod tests {
 
 #[cfg(feature = "python")]
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "SobolSeq", module = "stochastic_rs", dict)]
 pub struct PySobolSeq {
   inner: SobolSeq,
 }
@@ -528,7 +528,8 @@ impl PySobolSeq {
   ) -> pyo3::PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
     crate::python::runtime_error_on_panic(|| {
       use numpy::IntoPyArray;
-      self.inner.sample::<f64>(n_points).into_pyarray(py)
+      py.detach(|| self.inner.sample::<f64>(n_points))
+        .into_pyarray(py)
     })
   }
 

@@ -212,7 +212,7 @@ impl<T: FloatExt> PathSampler<T> for WnSampler<T> {
   }
 }
 
-py_process_1d!(PyWn, Wn,
+py_process_1d!(PyWn, Wn, "Wn",
   sig: (n, mu=None, sigma=None, seed=None, dtype=None),
   params: (n: usize, mu: Option<f64>, sigma: Option<f64>),
   device

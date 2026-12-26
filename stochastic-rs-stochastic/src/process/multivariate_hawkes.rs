@@ -451,6 +451,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultivariateHawkesSampler<'_, T
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyMultivariateHawkes;
+
 #[cfg(test)]
 mod tests {
   use ndarray::Array2;

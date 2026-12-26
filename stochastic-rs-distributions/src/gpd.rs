@@ -558,7 +558,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyGpd, SimdGpd,
+py_distribution!(PyGpd, "Gpd", SimdGpd,
   sig: (mu, sigma, xi, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, xi: f64)
 );

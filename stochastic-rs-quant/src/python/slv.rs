@@ -2,13 +2,15 @@ use ndarray::Array1;
 use numpy::IntoPyArray;
 use numpy::PyArray1;
 use numpy::PyArray2;
-use numpy::PyReadonlyArray1;
-use numpy::PyReadonlyArray2;
+use numpy::PyArrayLike1;
+use numpy::PyArrayLike2;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::PyMcEstimate;
+use super::query::detached;
+use super::query::model_methods;
 use crate::calibration::Calibrated;
 use crate::calibration::heston_slv::HestonSlvCalibrator;
 use crate::calibration::heston_slv::HestonSlvFit;
@@ -20,14 +22,19 @@ use crate::pricing::slv::LeverageSurface;
 use crate::pricing::slv::ParticleMethod;
 use crate::traits::CalibrationResult;
 use crate::traits::Calibrator;
-use crate::traits::ModelPricer;
 
 fn params_tuple(p: &HestonSlvParams) -> (f64, f64, f64, f64, f64, f64) {
   let h = p.heston;
   (h.kappa, h.theta, h.sigma, h.rho, h.v0, p.eta)
 }
 
-#[pyclass(name = "LeverageSurface", from_py_object)]
+/// Leverage values over a grid of spot prices and times.
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "LeverageSurface",
+  from_py_object
+)]
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PyLeverageSurface {
@@ -45,9 +52,9 @@ impl PyLeverageSurface {
   /// `values[j, i] = L(spots[i], times[j])`, both axes strictly ascending.
   #[new]
   fn new(
-    spots: PyReadonlyArray1<'_, f64>,
-    times: PyReadonlyArray1<'_, f64>,
-    values: PyReadonlyArray2<'_, f64>,
+    spots: PyArrayLike1<'_, f64, numpy::AllowTypeChange>,
+    times: PyArrayLike1<'_, f64, numpy::AllowTypeChange>,
+    values: PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       let spots = spots.as_array().to_owned();
@@ -121,13 +128,13 @@ impl PyLeverageSurface {
   }
 }
 
-#[pyclass(name = "HestonSlvPricer")]
+/// Monte Carlo valuation with Heston variance and a leverage surface.
+#[pyclass(dict, module = "stochastic_rs", name = "HestonSlvPricer")]
 pub struct PyHestonSlvPricer {
   inner: HestonSlvPricer<Deterministic>,
 }
 
-#[pymethods]
-impl PyHestonSlvPricer {
+model_methods!(PyHestonSlvPricer, {
   /// Monte Carlo Heston SLV pricer under `leverage`; with the calibration's `r` and `q` any other
   /// query rate raises, and without them (a hand-built surface) none does.
   #[new]
@@ -188,32 +195,20 @@ impl PyHestonSlvPricer {
     })?
   }
 
-  /// Raises when the pricer is anchored and `(r, q)` is not the calibration
-  /// pair. `NaN` when `(s, tau)` lies outside the leverage surface.
-  #[pyo3(signature = (s, k, r, q, tau))]
-  fn price_call(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> PyResult<f64> {
-    self.check_rates(r, q)?;
-    Ok(self.inner.price_call(s, k, r, q, tau))
-  }
-
-  #[pyo3(signature = (s, k, r, q, tau))]
-  fn price_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> PyResult<f64> {
-    self.check_rates(r, q)?;
-    Ok(self.inner.price_put(s, k, r, q, tau))
-  }
-
   /// The call price with its Monte Carlo error bar.
   #[pyo3(signature = (s, k, r, q, tau))]
   fn price_call_estimate(
     &self,
+    py: Python<'_>,
     s: f64,
     k: f64,
     r: f64,
     q: f64,
     tau: f64,
   ) -> PyResult<PyMcEstimate> {
-    self.check_rates(r, q)?;
-    Ok(self.inner.price_call_estimate(s, k, r, q, tau).into())
+    detached(py, || {
+      self.inner.price_call_estimate(s, k, r, q, tau).into()
+    })
   }
 
   /// `(kappa, theta, sigma, rho, v0, eta)`.
@@ -234,23 +229,10 @@ impl PyHestonSlvPricer {
   fn calibration_rates(&self) -> Option<(f64, f64)> {
     self.inner.calibration_rates
   }
-}
+});
 
-impl PyHestonSlvPricer {
-  fn check_rates(&self, r: f64, q: f64) -> PyResult<()> {
-    match self.inner.calibration_rates {
-      Some((r0, q0)) if (r - r0).abs() > 1e-12 || (q - q0).abs() > 1e-12 => {
-        Err(PyValueError::new_err(format!(
-          "the leverage surface was calibrated at r={r0}, q={q0} but the query is at r={r}, q={q}; \
-         recalibrate at the query rates"
-        )))
-      }
-      _ => Ok(()),
-    }
-  }
-}
-
-#[pyclass(name = "HestonSlvCalibrationResult")]
+/// Fitted leverage surface, underlying Heston parameters and repricing diagnostics.
+#[pyclass(dict, module = "stochastic_rs", name = "HestonSlvCalibrationResult")]
 pub struct PyHestonSlvCalibrationResult {
   inner: Calibrated<HestonSlvFit, Option<Calibrated<HestonParams>>>,
 }
@@ -291,8 +273,8 @@ impl PyHestonSlvCalibrationResult {
   }
 
   #[getter]
-  fn max_error(&self) -> f64 {
-    self.inner.max_error.expect("an SLV fit reprices its grid")
+  fn max_error(&self) -> Option<f64> {
+    self.inner.max_error
   }
 
   #[getter]
@@ -309,19 +291,24 @@ impl PyHestonSlvCalibrationResult {
   /// The Monte Carlo pricer of the calibrated model, anchored to the
   /// calibration rates.
   #[pyo3(signature = (n_paths=100_000, steps_per_year=200, seed=42))]
-  fn to_model(&self, n_paths: usize, steps_per_year: usize, seed: u64) -> PyHestonSlvPricer {
-    PyHestonSlvPricer {
+  fn to_model(
+    &self,
+    n_paths: usize,
+    steps_per_year: usize,
+    seed: u64,
+  ) -> PyResult<PyHestonSlvPricer> {
+    stochastic_rs_distributions::python::value_error_on_panic(|| PyHestonSlvPricer {
       inner: crate::traits::ToModel::to_model(&self.inner)
         .with_paths(n_paths)
         .with_steps_per_year(steps_per_year)
         .with_seed(Deterministic::new(seed)),
-    }
+    })
   }
 }
 
 /// `method` is `"particle"` (tuned by `n_particles`, `seed`, `bandwidth_*`) or `"fokker_planck"`
 /// (by `log_spot_nodes`, `variance_nodes`, `inner_iterations`); `steps_per_year` tunes both.
-#[pyclass(name = "HestonSlvCalibrator")]
+#[pyclass(dict, module = "stochastic_rs", name = "HestonSlvCalibrator")]
 pub struct PyHestonSlvCalibrator {
   inner: HestonSlvCalibrator<Deterministic>,
   heston_start: Option<HestonParams>,
@@ -356,11 +343,11 @@ impl PyHestonSlvCalibrator {
     q: f64,
     strikes: Vec<f64>,
     maturities: Vec<f64>,
-    calls: PyReadonlyArray2<'_, f64>,
+    calls: PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
     eta: f64,
     heston: Option<(f64, f64, f64, f64, f64)>,
     heston_initial_guess: Option<(f64, f64, f64, f64, f64)>,
-    local_vol: Option<PyReadonlyArray2<'_, f64>>,
+    local_vol: Option<PyArrayLike2<'_, f64, numpy::AllowTypeChange>>,
     dupire_eps: f64,
     method: &str,
     n_particles: usize,
@@ -416,10 +403,8 @@ impl PyHestonSlvCalibrator {
     })?
   }
 
-  fn calibrate(&self) -> PyResult<PyHestonSlvCalibrationResult> {
-    let inner = self
-      .inner
-      .calibrate(self.start())
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyHestonSlvCalibrationResult> {
+    let inner = detached(py, || self.inner.calibrate(self.start()))?
       .map_err(|e| PyValueError::new_err(format!("Heston SLV calibration failed: {e}")))?;
     Ok(PyHestonSlvCalibrationResult { inner })
   }
@@ -428,11 +413,12 @@ impl PyHestonSlvCalibrator {
   #[pyo3(signature = (n_paths=100_000, steps_per_year=200, seed=42))]
   fn calibrate_to_model(
     &self,
+    py: Python<'_>,
     n_paths: usize,
     steps_per_year: usize,
     seed: u64,
   ) -> PyResult<PyHestonSlvPricer> {
-    Ok(self.calibrate()?.to_model(n_paths, steps_per_year, seed))
+    self.calibrate(py)?.to_model(n_paths, steps_per_year, seed)
   }
 
   /// The strikes of the input grid.

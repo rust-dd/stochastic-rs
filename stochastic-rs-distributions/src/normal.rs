@@ -455,7 +455,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdNormal<T> {
   }
 }
 
-py_distribution!(PyNormal, SimdNormal,
+py_distribution!(PyNormal, "Normal", SimdNormal,
   sig: (mu, sigma, seed=None, dtype=None),
   params: (mu: f64, sigma: f64)
 );

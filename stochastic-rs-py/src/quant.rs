@@ -233,5 +233,24 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFamaMacBeth>()?;
     m.add_class::<PyPairsStrategy>()?;
   }
+  m.add_class::<stochastic_rs_quant::python::PyBlackKarasinskiSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyBsmCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyCgmysvCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyDoubleHestonCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyG2ppSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHestonCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHkdeCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHscmCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHullWhiteSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyLevyCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRBergomiCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySabrCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySabrCapletCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySsviCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySviCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySvjCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHeston>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHestonCalibrator>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHestonCalibrationResult>()?;
   Ok(())
 }
