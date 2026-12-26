@@ -56,7 +56,13 @@ def _equal(left, right):
         return False
     if hasattr(left, "__array__") or hasattr(right, "__array__"):
         import numpy as np
-        return np.array_equal(left, right, equal_nan=True)
+        a, b = np.asarray(left), np.asarray(right)
+        if a.shape != b.shape:
+            return False
+        if a.dtype.hasobject or b.dtype.hasobject:
+            return all(_equal(x, y) for x, y in zip(a.flat, b.flat))
+        numeric = a.dtype.kind in "buifc" and b.dtype.kind in "buifc"
+        return np.array_equal(a, b, equal_nan=numeric)
     if isinstance(left, float) and isinstance(right, float) and isnan(left) and isnan(right):
         return True
     return left == right

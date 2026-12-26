@@ -49,6 +49,24 @@ def test_numpy_inputs_are_snapshots():
     np.testing.assert_array_equal(roundtrip(model).sample(), model.sample())
 
 
+@pytest.mark.parametrize("dtype", [object, str])
+def test_curve_factory_accepts_non_numeric_array_storage(dtype):
+    rates = np.array([0.03, 0.02], dtype=dtype)
+    curve = sr.DiscountCurve.from_zero_rates([1.0, 2.0], rates)
+    assert roundtrip(curve).zero_rate(1.0) == curve.zero_rate(1.0)
+    rates[1] = 0.01
+    assert curve != sr.DiscountCurve.from_zero_rates([1.0, 2.0], rates)
+
+
+def test_array_equality_preserves_nan_and_shape():
+    from stochastic_rs._protocols import _equal
+
+    for dtype in (float, object):
+        values = np.array([float("nan"), 1.0], dtype=dtype)
+        assert _equal(values, pickle.loads(pickle.dumps(values)))
+        assert not _equal(values, values.reshape(1, 2))
+
+
 def test_calibrated_and_fitted_parameters_are_current():
     c = sr.Clayton(theta=2.0)
     c.set_theta(3.0)
