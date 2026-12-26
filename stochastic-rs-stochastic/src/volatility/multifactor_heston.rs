@@ -465,23 +465,26 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHestonSampler<T, K, S> 
       .map(|k| self.cgns[k].sample_impl(&self.seed))
       .collect::<Vec<_>>();
 
-    let boundary = self.boundary;
     let mut carried = self.v0;
-    for i in 1..self.n {
-      let mut sum_sqrt_v_dw = T::zero();
-      for k in 0..K {
-        let v_prev = v[k][i - 1].max(T::zero());
-        sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
-      }
-      s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
+    self.boundary.for_each_step(
+      1..self.n,
+      #[inline(always)]
+      |i, boundary| {
+        let mut sum_sqrt_v_dw = T::zero();
+        for k in 0..K {
+          let v_prev = v[k][i - 1].max(T::zero());
+          sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
+        }
+        s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
 
-      for k in 0..K {
-        let (kappa, theta, sigma) = (self.kappa[k], self.theta[k], self.sigma[k]);
-        let dw = factor_noises[k][1][i - 1];
-        carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
-        v[k][i] = boundary.observed(carried[k]);
-      }
-    }
+        for k in 0..K {
+          let (kappa, theta, sigma) = (self.kappa[k], self.theta[k], self.sigma[k]);
+          let dw = factor_noises[k][1][i - 1];
+          carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
+          v[k][i] = boundary.observed(carried[k]);
+        }
+      },
+    );
   }
 }
 

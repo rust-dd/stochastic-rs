@@ -491,21 +491,28 @@ impl<T: FloatExt> HestonSlvSampler<'_, T> {
 
     let dt = self.dt;
     let half = T::from_f64_fast(0.5);
-    let boundary = self.boundary;
     let mut carried = v[0];
-    for i in 1..self.n {
-      let t_prev = T::from_usize_(i - 1) * dt;
-      let v_prev = boundary.observed(carried);
-      let sqrt_v = v_prev.sqrt();
-      let l = self.leverage.call(t_prev, s[i - 1]);
+    self.boundary.for_each_step(
+      1..self.n,
+      #[inline(always)]
+      |i, boundary| {
+        let t_prev = T::from_usize_(i - 1) * dt;
+        let v_prev = boundary.observed(carried);
+        let sqrt_v = v_prev.sqrt();
+        // Keep the native call in the loop even when the expression interpreter is out of line.
+        let l = match self.leverage {
+          Fn2D::Native(f) => f(t_prev, s[i - 1]),
+          other => other.call(t_prev, s[i - 1]),
+        };
 
-      let log_inc = (self.mu - half * l * l * v_prev) * dt + l * sqrt_v * dws[i - 1];
-      s[i] = s[i - 1] * log_inc.exp();
+        let log_inc = (self.mu - half * l * l * v_prev) * dt + l * sqrt_v * dws[i - 1];
+        s[i] = s[i - 1] * log_inc.exp();
 
-      let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma_mixed);
-      carried = boundary.square_root_step(carried, kappa, theta, sigma, dt, dwv[i - 1]);
-      v[i] = boundary.observed(carried);
-    }
+        let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma_mixed);
+        carried = boundary.square_root_step(carried, kappa, theta, sigma, dt, dwv[i - 1]);
+        v[i] = boundary.observed(carried);
+      },
+    );
   }
 }
 

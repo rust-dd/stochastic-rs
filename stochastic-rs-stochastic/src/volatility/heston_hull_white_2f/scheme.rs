@@ -133,15 +133,15 @@ impl HybridScheme for Euler {
     let (s0, v0, r0) = model.start();
     let (mut state, mut int_r) = ([s0.ln(), v0, r0, T::zero()], T::zero());
     write_point(out, 0, [s0, v0, r0, T::zero(), int_r]);
-    for i in 1..n {
+    model.boundary.for_each_step(1..n, |i, boundary| {
       let j = i - 1;
       let shocks = [z[(0, j)], z[(1, j)], z[(2, j)], z[(3, j)]];
-      let (next, r_dt) = model.euler_step(curve[i], dt, state, shocks);
+      let (next, r_dt) = model.euler_step(curve[i], dt, state, shocks, boundary);
       int_r += r_dt;
-      let v = model.boundary.observed(next[1]);
+      let v = boundary.observed(next[1]);
       write_point(out, i, [next[0].exp(), v, next[2], next[3], int_r]);
       state = next;
-    }
+    });
   }
 }
 
@@ -160,19 +160,25 @@ impl<T: FloatExt, S: SeedExt, B> HestonHullWhite2F<T, Euler, S, B> {
 
   /// One Euler step of `(log S, v, r, u)` from four independent increments, with `½(r + r′)dt`,
   /// the trapezoid the spot and the integrated rate share.
-  pub(super) fn euler_step(&self, target: T, dt: T, state: [T; 4], z: [T; 4]) -> ([T; 4], T) {
+  #[inline]
+  pub(super) fn euler_step(
+    &self,
+    target: T,
+    dt: T,
+    state: [T; 4],
+    z: [T; 4],
+    boundary: VarianceBoundary,
+  ) -> ([T; 4], T) {
     let half = T::from_f64_fast(0.5);
     let l = &self.chol;
     let [log_s, carried, r, u] = state;
-    let v = self.boundary.observed(carried);
+    let v = boundary.observed(carried);
     let dw_x = l[(0, 0)] * z[0];
     let dw_v = l[(1, 0)] * z[0] + l[(1, 1)] * z[1];
     let dw_r = l[(2, 0)] * z[0] + l[(2, 1)] * z[1] + l[(2, 2)] * z[2];
     let dw_u = l[(3, 0)] * z[0] + l[(3, 1)] * z[1] + l[(3, 2)] * z[2] + l[(3, 3)] * z[3];
     let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma);
-    let v_next = self
-      .boundary
-      .square_root_step(carried, kappa, theta, sigma, dt, dw_v);
+    let v_next = boundary.square_root_step(carried, kappa, theta, sigma, dt, dw_v);
     let (r_next, u_next) = self.rate_step(target, dt, r, u, dw_r, dw_u);
     let r_dt = half * (r + r_next) * dt;
     let log_s_next = log_s + r_dt - half * v * dt + v.sqrt() * dw_x;
