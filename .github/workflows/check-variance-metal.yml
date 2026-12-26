@@ -1,0 +1,122 @@
+name: Compare Euler variance boundaries on Metal
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event.label.name == 'metal' && github.head_ref == 'fix/rc6-w4-numerics' && github.event.pull_request.head.repo.full_name == github.repository && github.event.number == 99 && github.base_ref == 'release/v3-rc6'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      METAL_OXIDE_ARTIFACTS: locked
+      METAL_OXIDE_BACKEND: classic
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c8eb27eeed18bf5be810b6cfac70270e45012e0a
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2e403eba84faba7ab468c62038930b43c9deb223
+          path: change
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Record and replay the two revisions on one GPU
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          gpu=$(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice()!.name)')
+          lib=stochastic-rs-stochastic/metal/src/device/metal.rs/bindings-fast/kernels.metallib
+          os="$(sw_vers -productVersion)($(sw_vers -buildVersion))"
+          xc=$(xcodebuild -version | paste -sd ' ' -)
+          sdk=$(xcrun --sdk macosx --show-sdk-version)
+          for dir in base change; do
+            cd "$GITHUB_WORKSPACE/$dir"
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$dir"
+            rev=$(git rev-parse HEAD)
+            digest=$(shasum -a 256 "$lib" | cut -c1-12)
+            if [ "$dir" = base ]; then
+              test "$digest" = c680650fb4a3
+            else
+              test "$digest" = 4b152fc66826
+            fi
+            export STOCHASTIC_RS_EULER_BASELINE_LABEL="revision=$rev; metal-oxide=0.1.0-alpha.1; artifact=kernels.metallib sha256 $digest; GPU=$gpu; OS=macOS$os; Xcode=$xc; SDK=$sdk; math=Fast; Euler=metal-oxide"
+            echo "$STOCHASTIC_RS_EULER_BASELINE_LABEL"
+            export STOCHASTIC_RS_EULER_FIXTURE="$RUNNER_TEMP/$dir.bin"
+            for test_case in record_euler_paths euler_paths_match_recording; do
+              cargo test --locked -p stochastic-rs-stochastic --features metal --lib \
+                "euler::family_parity::migration::$test_case" -- --ignored --exact --test-threads=1 2>&1 | tee "$RUNNER_TEMP/$dir-$test_case.log"
+              grep -Fq "migration::$test_case ... ok" "$RUNNER_TEMP/$dir-$test_case.log"
+            done
+            shasum -a 256 "$STOCHASTIC_RS_EULER_FIXTURE"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metal-euler-pair
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/base.bin
+            ${{ runner.temp }}/base.meta
+            ${{ runner.temp }}/change.bin
+            ${{ runner.temp }}/change.meta
+      - name: Check every default path on the same GPU
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib, struct
+          def cases(path, families, count):
+              data = path.read_bytes()
+              assert data[:12] == b"STOEULR1" + struct.pack("<I", families)
+              i, output = 12, {}
+              while i < len(data):
+                  size, = struct.unpack_from("<I", data, i)
+                  i += 4
+                  label = data[i:i+size].decode()
+                  i += size
+                  n, = struct.unpack_from("<I", data, i)
+                  i += 4
+                  output[label] = data[i:i+4*n]
+                  i += 4*n
+              assert i == len(data) and len(output) == count
+              return output
+          work = pathlib.Path(os.environ["RUNNER_TEMP"])
+          base = cases(work / "base.bin", 135, 1761)
+          result = cases(work / "change.bin", 135, 1761)
+          assert base.keys() <= result.keys()
+          changed = [key for key, value in base.items() if result[key] != value]
+          extra = result.keys() - base.keys()
+          print("Existing", len(base), "changed", len(changed), changed[:4], "new", len(extra))
+          print("Recorded SHA256", hashlib.sha256((work / "change.bin").read_bytes()).hexdigest())
+          print((work / "change.meta").read_text())
+          assert not changed and not extra
+          PY
+      - name: Exercise variance boundaries and signed initial variance
+        if: ${{ !cancelled() }}
+        working-directory: change
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-change"
+          a=device_law::truncation::variance_boundaries_on_the_device_carry_the_expected_overshoot
+          b=device_law::negative_start::a_radius_and_a_negative_heston_variance_start_the_same_on_host_and_device
+          cargo test --locked -p stochastic-rs-stochastic --features metal --test it -- \
+            --exact "$a" "$b" --test-threads=1 2>&1 | tee "$RUNNER_TEMP/law.log"
+          grep -F "$a ... ok" "$RUNNER_TEMP/law.log"
+          grep -F "$b ... ok" "$RUNNER_TEMP/law.log"
+      - name: Exercise all the families on the device
+        if: ${{ !cancelled() }}
+        working-directory: change
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target-change"
+          cargo test --locked -p stochastic-rs-stochastic --features metal --lib \
+            euler::family_parity::every_family_runs_on_the_device -- --exact --test-threads=1 2>&1 | tee "$RUNNER_TEMP/families.log"
+          grep -F 'every_family_runs_on_the_device ... ok' "$RUNNER_TEMP/families.log"
