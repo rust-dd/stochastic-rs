@@ -46,7 +46,14 @@ def test_empty_batch_preserves_dimensions_and_seed(model, args, shape, dtype):
     actual = first.sample_par(4)
     assert actual.shape == (4, *shape)
     assert actual.flags.c_contiguous
-    np.testing.assert_array_equal(actual, cls(*args, seed=11, dtype=dtype).sample_par(4))
+    reference = cls(*args, seed=11, dtype=dtype)
+    expected = reference.sample_par(4)
+    np.testing.assert_array_equal(actual, expected)
+    assert first.sample_par(0).shape == empty.shape
+    following = first.sample_par(3)
+    np.testing.assert_array_equal(following, reference.sample_par(3))
+    assert not np.shares_memory(actual, following)
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("model, args", [("Poisson", (3.0,)), ("Hawkes", (3.0, 0.3, 1.0))])
@@ -54,6 +61,9 @@ def test_time_horizon_preserves_ragged_arrivals(model, args):
     proc = getattr(sr, model)(*args, t_max=2.0, seed=1)
     assert proc.sample_par(0) == []
     arrivals = proc.sample_par(21)
+    reference = getattr(sr, model)(*args, t_max=2.0, seed=1)
+    for row, expected in zip(arrivals, reference.sample_par(21), strict=True):
+        np.testing.assert_array_equal(row, expected)
     assert isinstance(arrivals, list)
     assert len({len(row) for row in arrivals}) > 1
     assert all(row.ndim == 1 and np.all(np.diff(row) > 0) for row in arrivals)
@@ -78,6 +88,7 @@ def test_callback_errors_keep_their_python_type_and_traceback():
     with pytest.raises(TypeError, match="callable"):
         sr.HullWhite(0.0, 0.5, 0.1, 8)
     proc = sr.HullWhite(missing, 0.5, 0.1, 8, seed=1)
+    assert proc.sample_par(0).shape == (0, 8)
     with pytest.raises(CurveError, match="curve error"):
         proc.sample()
     with pytest.raises(CurveError, match="curve error"):
