@@ -473,7 +473,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHestonSampler<T, K, S> 
 // Runtime-sized Python inputs and Rust's const-sized host sampler share the same order of draws
 // and floating-point operations. A caller supplies the initial variances as scratch storage.
 #[inline]
-fn fill_factors<T: FloatExt, S: SeedExt>(
+fn fill_factors<T: FloatExt, S: SeedExt, B: crate::device::HostBackend>(
   s: &mut [T],
   v: &mut [&mut [T]],
   s0: T,
@@ -483,7 +483,7 @@ fn fill_factors<T: FloatExt, S: SeedExt>(
   sigma: &[T],
   mu: T,
   dt: T,
-  cgns: &[Cgns<T>],
+  cgns: &[Cgns<T, Unseeded, B>],
   boundary: VarianceBoundary,
   seed: &S,
 ) {

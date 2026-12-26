@@ -495,8 +495,8 @@ mod tests {
 }
 
 #[cfg(feature = "python")]
-#[doc(hidden)]
 /// Generate a Sobol low-discrepancy sequence with optional seeded scrambling.
+#[doc(hidden)]
 #[pyo3::prelude::pyclass(name = "SobolSeq", module = "stochastic_rs", dict)]
 pub struct PySobolSeq {
   inner: SobolSeq,

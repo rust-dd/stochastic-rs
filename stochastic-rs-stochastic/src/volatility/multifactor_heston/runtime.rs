@@ -1,9 +1,10 @@
 //! The host path for a factor count supplied at runtime.
 
 use super::*;
+use crate::device::HostBackend;
 
 #[derive(Clone)]
-pub(super) struct Runtime<T: FloatExt, S: SeedExt> {
+pub(super) struct Runtime<T: FloatExt, S: SeedExt, B = Cpu> {
   pub(super) v0: Vec<T>,
   pub(super) n: usize,
   s0: T,
@@ -11,7 +12,7 @@ pub(super) struct Runtime<T: FloatExt, S: SeedExt> {
   theta: Vec<T>,
   sigma: Vec<T>,
   mu: T,
-  cgns: Vec<Cgns<T>>,
+  cgns: Vec<Cgns<T, Unseeded, B>>,
   boundary: VarianceBoundary,
   seed: S,
 }
@@ -46,18 +47,18 @@ impl<T: FloatExt, S: SeedExt> Runtime<T, S> {
   }
 }
 
-pub(super) struct Draw<'a, T: FloatExt, S: SeedExt> {
-  model: &'a Runtime<T, S>,
+pub(super) struct Draw<'a, T: FloatExt, S: SeedExt, B> {
+  model: &'a Runtime<T, S, B>,
   seed: S,
 }
 
-impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for Runtime<T, S> {}
-impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for Draw<'_, T, S> {}
+impl<T: FloatExt, S: SeedExt, B: HostBackend> crate::traits::Sealed for Runtime<T, S, B> {}
+impl<T: FloatExt, S: SeedExt, B: HostBackend> crate::traits::Sealed for Draw<'_, T, S, B> {}
 
-impl<T: FloatExt, S: SeedExt> ProcessExt<T> for Runtime<T, S> {
+impl<T: FloatExt, S: SeedExt, B: HostBackend> ProcessExt<T> for Runtime<T, S, B> {
   type Output = Vec<Array1<T>>;
   type Sampler<'a>
-    = Draw<'a, T, S>
+    = Draw<'a, T, S, B>
   where
     Self: 'a;
 
@@ -73,7 +74,7 @@ impl<T: FloatExt, S: SeedExt> ProcessExt<T> for Runtime<T, S> {
   }
 }
 
-impl<T: FloatExt, S: SeedExt> PathSampler<T> for Draw<'_, T, S> {
+impl<T: FloatExt, S: SeedExt, B: HostBackend> PathSampler<T> for Draw<'_, T, S, B> {
   type Output = Vec<Array1<T>>;
 
   fn sample(&mut self) -> Self::Output {
