@@ -162,7 +162,13 @@ impl Mesh {
     let heaviest = f64::max_or_nan_fold(sums.iter().map(|(_, den)| *den)).max_or_nan(0.0);
     sums
       .into_iter()
-      .map(|(num, den)| (den > threshold * heaviest && den > 0.0).then(|| num / den))
+      .map(|(num, den)| {
+        if den > threshold * heaviest && den > 0.0 {
+          Some(num / den)
+        } else {
+          None
+        }
+      })
       .collect()
   }
 }
