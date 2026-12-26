@@ -33,34 +33,13 @@ The library is organised around a small set of traits, each capturing one abstra
 
 The numeric bound is a three-layer hierarchy. `RealExt` is the scalar floor — arithmetic, conversions and constants (`Float` for transcendentals, `FloatConst` for `PI`/`TAU`, `ScalarOperand` so `ndarray` ops work elementwise, `AddAssign`/`SubAssign` for in-place accumulation, …):
 
-```rust
-pub trait RealExt:
-  num_traits::Float
-  + num_traits::FromPrimitive
-  + num_traits::Signed
-  + num_traits::FloatConst
-  + std::iter::Sum
-  + num_traits::Zero
-  + Default
-  + std::fmt::Debug
-  + Send
-  + Sync
-  + ndarray::ScalarOperand
-  + std::ops::AddAssign
-  + std::ops::SubAssign
-  + 'static
-{
-  // from_usize_, from_f64_fast, pi, two_pi, min_positive_val, machine_epsilon
-}
+Rust checks these bounds at compile time. Python chooses `dtype` at construction.
 
-pub trait SimdFloatExt: RealExt + Sealed {
-  // fill_uniform, fill_uniform_simd, sample_uniform, sample_uniform_simd
-}
-
-pub trait FloatExt: RealExt + SimdFloatExt {
-  // fill_standard_normal_slice, with_fgn_complex_scratch, normal_array
-}
-```
+<Tabs items={['Rust']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/numeric_traits.rs" />
+</Tab>
+</Tabs>
 
 `f32` and `f64` implement all three. `RealExt` asks for scalar math only, so a custom scalar — an AAD dual number, a higher-precision float — can implement it and flow through everything bounded on it. `SimdFloatExt` adds the uniform fills the SIMD samplers draw from and is sealed to `f32`/`f64` (its lane kernels are hidden, outside the stability promise); `FloatExt` adds the batched normal fill and the fGN scratch on top. Analytic pricing code is bounded on `RealExt`; path generation and Monte Carlo on `FloatExt`.
 
@@ -68,15 +47,23 @@ pub trait FloatExt: RealExt + SimdFloatExt {
 
 Every stochastic process implements `ProcessExt<T>`, sealed to the crate's own processes:
 
-```rust
-pub trait ProcessExt<T: FloatExt>: Send + Sync + Sealed {
-  type Output: Send; // Array1<T>, [Array1<T>; N], Array2<T>, …
-  fn sample(&self) -> Self::Output;
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R>;
-  fn sample_par(&self, m: usize) -> Vec<Self::Output>;
-  // also: sample_map_view, try_sample, try_sample_par, device_ready, device_fallback
-}
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_process_ext_choosing_method.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+gbm = srs.Gbm(0.05, 0.2, 64, 1.0, seed=42)
+assert gbm.sample().shape == (64,)
+paths = gbm.sample_par(1_000)
+mean_payoff = np.maximum(paths[:, -1] - 1.0, 0.0).mean()
+assert mean_payoff >= 0.0
 ```
+</Tab>
+</Tabs>
 
 `sample()` produces a single path; `sample_map(m, f)` maps `f` over `m` independent paths in parallel, reusing one buffer per worker (the fast Monte Carlo path); `sample_par(m)` keeps every path. See [ProcessExt](/docs/concepts/process-ext) for the full contract and when to use which.
 
@@ -84,60 +71,49 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + Sealed {
 
 Closed-form moments, pdf, cdf and characteristic function, implemented by **32 of the 36** distribution types; a method without a closed form for the law returns `None` (see [coverage](/docs/concepts/distribution-ext#coverage)). The trait is `f64`-only (not generic over `T`):
 
-```rust
-// Every method is provided and defaults to None; a law overrides the ones it has a closed form for.
-pub trait DistributionExt {
-  fn characteristic_function(&self, t: f64) -> Option<num_complex::Complex64>;
-  fn pdf(&self, x: f64) -> Option<f64>;
-  fn cdf(&self, x: f64) -> Option<f64>;
-  fn quantile(&self, p: f64) -> Option<f64>;
-  fn mean(&self) -> Option<f64>;
-  fn median(&self) -> Option<f64>;
-  fn mode(&self) -> Option<f64>;
-  fn variance(&self) -> Option<f64>;
-  fn skewness(&self) -> Option<f64>;
-  fn kurtosis(&self) -> Option<f64>;
-  fn entropy(&self) -> Option<f64>;
-  fn moment_generating_function(&self, t: f64) -> Option<f64>;
-}
-```
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/normal_analytics.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-A missing closed form is `None`, never a silent zero and never a panic.
+law = srs.Normal(0.0, 1.0, seed=42)
+print(law.pdf(0.5), law.cdf(0.5), law.characteristic_function(2.0))
+assert law.variance() == 1.0
+```
+</Tab>
+</Tabs>
+
+Rust returns `None` for an unavailable closed form. Python raises `NotImplementedError`.
 
 ## `Calibrator` and `CalibrationResult`
 
 Calibration is `Result`-based, with associated types for the parameter struct, the output and the error. Market data (prices, strikes, spots, …) goes to the calibrator's own constructor, not to `calibrate`:
 
-```rust
-pub trait Calibrator {
-  type Params: Clone;
-  type Output: CalibrationResult<Params = Self::Params>;
-  type Error: std::fmt::Debug + std::fmt::Display + Send + Sync + 'static;
-  fn calibrate(&self, initial: Option<Self::Params>) -> Result<Self::Output, Self::Error>;
-}
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_quant_heston_calibration.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-pub trait CalibrationResult {
-  type Params: Clone;
-  fn rmse(&self) -> f64;
-  fn converged(&self) -> bool;
-  fn params(&self) -> Self::Params;
-  fn loss_score(&self) -> Option<&CalibrationLossScore> {
-    None
-  }
-  fn iterations(&self) -> Option<usize> {
-    None
-  }
-  fn message(&self) -> Option<&str> {
-    None
-  }
-  fn max_error(&self) -> Option<f64> {
-    None
-  }
-  fn history(&self) -> &[CalibrationHistory<Self::Params>] {
-    &[]
-  }
-}
+model = srs.HestonPricer(0.05, 1.8, 0.06, 0.5, -0.6)
+spot, rate = 100.0, 0.02
+strikes = [80.0 + 5.0 * i for i in range(9)]
+slices = []
+for tau in (0.25, 0.5, 1.0):
+    prices = model.price(spot, strikes, rate, 0.0, tau)
+    slices.append(srs.MarketSlice(strikes, prices, [True] * len(strikes), tau))
+
+fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
+print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
+print(fit.rmse, fit.converged)
 ```
+</Tab>
+</Tabs>
 
 `calibrate(None)` lets the calibrator pick its own start, and `calibrate(Some(p))` starts from a value of the type the fit returns. Every quant calibrator returns a `Calibrated<P, D>`: the parameters (`params`), the loss breakdown, whether the fit converged and, where the optimiser reports them, its iterations, stop message and worst error and, under `CalibrationOptions::with_record_history(true)`, the start and each accepted iterate (`history()`). Its error type is `QuantError`, a fit that does not converge is `Ok` with `converged` false, and a fit answers an option it cannot read with `Unsupported`. For a Levenberg–Marquardt fit `converged` is read at the point it returns, whatever stopped the solve: a fit that reprices its quotes within `1e-8` of their root mean square, at a cap or a budget too, or else a first-order check there. A Heston, CGMYSV, rough Heston, SVI or SSVI fit that does not reprice its quotes and ends on a bound its own reading names is not converged and says `stopped at the bound of <name>`. HSCM uses bounded Levenberg–Marquardt on relative price errors, with a floor of one hundred-millionth of spot in the denominator. The returned loss and the exact-fit check use observed price units. For a Nelder–Mead fit it is a first-order check at the point it returns, and a cap is not a convergence. `SabrSmileCalibrator`'s is its residual test, `diagnostics.objective < success_tol`, and `RBergomiCalibrator`'s is its own stop, never a cap. The [Quant catalog](/docs/quant) lists the calibrators.
 
@@ -147,7 +123,20 @@ pub trait CalibrationResult {
 
 `GreeksExt` is a separate, narrower trait: nine accessors that return `Option<McEstimate<f64>>`, each estimate with its standard error (`delta` required, the other eight `None` unless the estimator exposes them), and an aggregating `greeks()` that writes each mean, NaN for a `None`, all taking `&self` and nothing else. Only the Monte Carlo Malliavin estimators (`GbmMalliavinGreeks`, `HestonMalliavinGreeks`) implement it; their `greeks()` runs one simulation, so the nine numbers come from the same paths. It is not in the prelude — import `stochastic_rs::traits::GreeksExt`.
 
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
 <RustExample path="tests/it/doctest_concepts_greeks_shape.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+model = srs.BsmPricer(sigma=0.2)
+query = (100.0, 100.0, 0.03, 0.0, 1.0)
+print(model.delta(*query), model.gamma(*query), model.vega(*query))
+```
+</Tab>
+</Tabs>
 
 Use `Greeks::new(delta, gamma, vega, theta, rho, vanna, charm, volga, veta)` to return a full set. For a partial result, start with `let mut g = Greeks::nan();` and assign the available fields. `g.components()` yields each `(name, value)` in declaration order, including unavailable values.
 

@@ -35,7 +35,7 @@ The engine steps a bounded forward recursion over four scalar state slots and fo
 - **Jump-size laws other than `SimdNormal` / `SimdExp`** for the processes generic over one (`Merton`, `Kou`, `LevyDiffusion`, `Bates`, `JumpFou`, `JumpFouCustom`); `Bates` also draws its `LogNormalJump` on a device.
 - **Dense jump counts.** A process whose kernel reads the step's Poisson count, past `λ·dt = 25` expected events a step, where the kernels' 64-event count would cut the tail.
 - **Lag order above one** for `Ar`, `Ma` and the GARCH family.
-- **`Svcgmy`** with `4κη/ζ² < 1`, where the exact variance step needs a Poisson mixture.
+- **`Svcgmy`** uses the host when `4κη/ζ² < 1` or `j > 402`. Below one degree of freedom, the exact variance step needs a Poisson mixture. Above 402 terms, the series can exceed the device buffer.
 - **`InverseAlphaStableSubordinator`** with more than 512 `u_steps`.
 - **`Fbs`** when `m − 1` or `n − 1` is not a power of two.
 
@@ -43,13 +43,21 @@ The engine steps a bounded forward recursion over four scalar state slots and fo
 
 `Cheyette`, `VolterraSde` and `HestonSlv` take their coefficients as `Fn2D` callables of time and state. A Rust closure or a Python callable of the state runs on the host only (a closure of time alone is tabulated on the grid and reaches the device). Written as an `Expr`, the same coefficient reaches the device:
 
-```rust
-use stochastic_rs::traits::Expr;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/coefficient.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-// σ(t, x) = 0.01 + 0.4 |x|, a displaced local volatility
-let sigma = (Expr::lit(0.01) + Expr::x().abs() * 0.4).compile()?;
-let cheyette = Cheyette::<f32, _>::new(f0, 0.5, sigma, 252, Some(1.0), seed).on::<Cuda>();
+# Python callables run on the host. A Rust Expr can execute on the device.
+model = srs.Cheyette(lambda t: 0.03, 0.5, lambda t, x: 0.01 + 0.4 * abs(x), 252)
+assert not model.device_ready()
+print(model.device_fallback())
 ```
+</Tab>
+</Tabs>
 
 `Expr::t()` and `Expr::x()` are the time and the state, `Expr::lit` a constant; the arithmetic operators, `sqrt`, `exp`, `ln`, `abs`, `tanh`, `powf`, `max` and `min` build the tree. `Expr::compile()` (or `Fn2D::try_from`) turns it into a postfix `Program` of at most 62 operations on a stack of at most 8, and returns a `ProgramError` for a tree no kernel could run; `HestonSlv::new(.., leverage.compile()?, ..)` is the shape. The host evaluates the same program, so host and device compute the same coefficient, not a tabulation of it.
 
@@ -82,7 +90,7 @@ Probing a device, handling its failures and choosing an ordinal are on [Sampling
 
 ## From Python
 
-90 process classes take `device=` (`PyGbm(..., dtype="f32", device="metal")`); the ones without it, listed on [Python bindings](/docs/python#devices), sample on the host. The name is one of `"cpu"`, `"accelerate"`, `"cuda"`, `"metal"`, optionally with an ordinal (`"cuda:1"`); one the build does not carry raises `ValueError` with a rebuild hint, and the device is probed when the object is built. Arrays come back in the class's dtype, and the `f32`-only Metal backend needs `dtype="f32"`. A class also answers `device_ready()` and `device_fallback()` for the configuration it holds. The published wheels are CPU-only; the device backends need a source build — `maturin develop --features metal` on a Mac, `--features cuda` on an NVIDIA machine. See [Python bindings](/docs/python#devices).
+Device-capable process classes take `device=` (`Gbm(..., dtype="f32", device="metal")`); the ones without it, listed on [Python bindings](/docs/python#devices), sample on the host. The name is one of `"cpu"`, `"accelerate"`, `"cuda"`, `"metal"`, optionally with an ordinal (`"cuda:1"`); one the build does not carry raises `ValueError` with a rebuild hint, and the device is probed when the object is built. Arrays come back in the class's dtype, and the `f32`-only Metal backend needs `dtype="f32"`. A class also answers `device_ready()` and `device_fallback()` for the configuration it holds. The published wheels are CPU-only; the device backends need a source build — `maturin develop --features metal` on a Mac, `--features cuda` on an NVIDIA machine. See [Python bindings](/docs/python#devices).
 
 ## Trying the CUDA back-end without a CUDA machine
 
@@ -101,7 +109,7 @@ The variance of fractional Brownian motion sampled on the GPU sits on the `t^{2H
 | fGN, `n` = 4096, `m` = 2000, `f64` | ≈ 0.55 s | ≈ 0.22 s (2.5×) |
 | fGN, `n` = 16384, `m` = 1000, `f64` | ≈ 0.65 s | ≈ 0.36 s (1.8×) |
 
-The fGN pipeline is FFT-bound and already wins at these sizes; the gap widens with `m`. For the Euler engine on a T4, `dtype="f32"` is the setting to use: the card runs double precision at 1/32 of its single-precision rate. Current Euler-engine numbers on the T4 are on [Benchmarks](/docs/benchmarks#euler-engine--cpu-against-cuda).
+The T4 finished both batches faster than the Colab host. For the separate GBM measurements in both `f32` and `f64`, see the [T4 Euler benchmark](/docs/benchmarks#euler-engine--cpu-against-cuda).
 
 ## Stability
 

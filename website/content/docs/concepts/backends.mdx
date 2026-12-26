@@ -12,18 +12,22 @@ Every process chooses **where** it samples — CPU, CUDA, Metal or Apple Acceler
 
 Re-type the process by naming a backend marker, then sample as usual. `Cuda` only exists when the `cuda` feature is compiled:
 
-```rust
-use stochastic_rs::simd_rng::Unseeded;
-use stochastic_rs::stochastic::device::Cuda;
-use stochastic_rs::stochastic::noise::fgn::Fgn;
-use stochastic_rs::traits::ProcessExt;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/fgn_cuda.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import os
+import stochastic_rs as srs
 
-let cpu = Fgn::<f32, _>::new(0.7, 65_536, None, Unseeded).sample(); // default Cpu
-
-let gpu = Fgn::<f32, _>::new(0.7, 65_536, None, Unseeded)
-  .on::<Cuda>()
-  .sample(); // same call, runs on the GPU
+# Set SRS_EXAMPLE_DEVICE=cuda with a matching wheel and device.
+device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
+fgn = srs.Fgn(0.7, 65_536, dtype="f32", device=device)
+assert fgn.sample().shape == (65_536,)
 ```
+</Tab>
+</Tabs>
 
 `.on::<B>()` consumes the process and returns it re-typed to backend `B`; the fields are moved, not copied.
 
@@ -49,7 +53,13 @@ Bound on `Backend` to say "device-parameterised"; bound on a capability when the
 
 `Backend`, `Cpu`, `HostBackend`, `FgnBackend`, `SheetBackend` and `EulerBackend` are re-exported at `stochastic_rs::traits`; the device markers live under `stochastic_rs::stochastic::device` and **only exist when their feature is compiled**, so selecting an unavailable backend is a compile error.
 
+Backend marker traits are Rust type bounds. Python selects a backend by name.
+
+<Tabs items={['Rust']}>
+<Tab value="Rust">
 <RustExample path="tests/it/doctest_concepts_backends_import.rs" />
+</Tab>
+</Tabs>
 
 ## Which processes support it
 
@@ -61,11 +71,22 @@ Some configurations exceed what the kernels carry: a grid past a per-path array,
 
 `device_fallback()` returns the reason — `Some("a Wishart outside the two-dimensional cone the kernel steps")` — and `None` when a kernel carries the configuration; `device_ready()` is the absence of a reason. Check it, because the fallback is otherwise silent and costs an order of magnitude in speed:
 
-```rust
-if let Some(why) = wishart.device_fallback() {
-  eprintln!("sampling on the host: {why}");
-}
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/host_fallback.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+model = srs.Mcgns(np.eye(5), 64)
+if reason := model.device_fallback():
+    print("Sampling on the host", reason)
+assert not model.device_ready()
 ```
+</Tab>
+</Tabs>
 
 Both are `ProcessExt` methods, and both are available from Python as `process.device_fallback()` and `process.device_ready()`.
 
@@ -75,11 +96,22 @@ Both are `ProcessExt` methods, and both are available from Python as `process.de
 
 A backend is a value, not only a type. `.on::<B>()` re-types the process with `B`'s default handle; `with_backend(handle)` takes an explicit one:
 
-```rust
-use stochastic_rs::stochastic::device::Cuda;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/cuda_handle.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import os
+import stochastic_rs as srs
 
-let on_second_gpu = gbm.with_backend(Cuda::new(1).with_batch_budget(256 << 20));
+# Set SRS_EXAMPLE_DEVICE=cuda:1 to select the second GPU.
+device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
+model = srs.Gbm(0.05, 0.2, 253, 100.0, dtype="f32", device=device)
+assert model.sample().shape == (253,)
 ```
+</Tab>
+</Tabs>
 
 `Cuda` and `Metal` carry the device ordinal (the CUDA ordinal; the index into `Device::all()` on Metal) and the bytes of path data one launch may hold, readable as fields and built with `Cuda::new(1)`, `.with_batch_budget(..)` or `Cuda::default()` (ordinal `0`, 1 GiB); the structs are `#[non_exhaustive]`, so a struct literal does not compile. `Cuda::from_env()` reads `STOCHASTIC_RS_DEVICE` and `STOCHASTIC_RS_DEVICE_BATCH_BYTES` and returns `Err(DeviceError::Config)` for a value it cannot use. There is no process-wide device state: two processes on two GPUs hold two handles. `Cpu` and `Accelerate` carry nothing.
 
@@ -87,15 +119,23 @@ let on_second_gpu = gbm.with_backend(Cuda::new(1).with_batch_budget(256 << 20));
 
 A missing GPU, a runtime that will not start or a kernel that will not compile is an environmental failure, reported as a value:
 
-```rust
-use stochastic_rs::stochastic::device::{Backend, DeviceError, Metal};
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/device_probe.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-match Metal::default().probe() {
-  Ok(info) => println!("{} on {} ({:?})", info.backend, info.name, info.precisions),
-  Err(DeviceError::Unavailable(why)) => eprintln!("no device: {why}"),
-  Err(other) => eprintln!("{other}"),
-}
+try:
+    model = srs.Gbm(0.05, 0.2, 253, 100.0, dtype="f32", device="metal")
+except (ValueError, RuntimeError) as error:
+    print("Metal unavailable", error)
+else:
+    print("Metal is ready")
 ```
+</Tab>
+</Tabs>
 
 `probe()` opens the device behind the handle and describes it (`backend`, `name`, `precisions`, `ordinal`). The plain `sample()` / `sample_par(m)` calls panic with the device's error if something still fails at launch time (an allocation, typically); `try_sample()` / `try_sample_par(m)` return `Result<_, DeviceError>` instead (always `Ok` on the host devices, bit-identical to the plain calls). `DeviceError` is `#[non_exhaustive]` with `Unavailable`, `Compile`, `Launch`, `OutOfMemory` and `Config`. From Python, a device failure is a `RuntimeError` with the same message.
 

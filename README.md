@@ -110,19 +110,17 @@ fn main() {
 ```python
 import stochastic_rs as srs
 
-# PyOu(theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None, device=None): a mean-reverting
-# OU path, here a numpy.ndarray of shape (1000,).
-path = srs.PyOu(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
+# One mean-reverting Ornstein–Uhlenbeck path.
+path = srs.Ou(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
+assert path.shape == (1000,)
 
-# Heston European option, closed form
-pricer = srs.HestonPricer(
-    s=100, v0=0.04, k=100, r=0.03, kappa=2.0, theta=0.04, sigma=0.3,
-    rho=-0.5, tau=1.0, q=0.0,
-)
-call, put = pricer.call_put()
+# Reuse the Heston model across European option contracts.
+pricer = srs.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
+call, put = pricer.call_put(s=100, k=100, r=0.03, q=0.0, tau=1.0)
+print(f"call={call:.4f}, put={put:.4f}")
 ```
 
-A process samples on a device by re-typing it: `Gbm::new(...).on::<Metal>()` (`Cuda`, `Accelerate`), with `handle.probe()` to check the device first; from Python, `device="metal"` on the device-capable classes. The [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) page has the support matrix, and [`notebooks/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) a Colab notebook that runs the CUDA back-end on a free T4.
+In Rust, check the device with `handle.probe()`, then select a backend with `Gbm::new(...).on::<Metal>()` (or `Cuda`, `Accelerate`). In a Python build with the Metal feature, pass `device="metal", dtype="f32"` to a supported process. The [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) page has the support matrix, and [`notebooks/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) a Colab notebook that runs the CUDA back-end on a free T4.
 
 ## Benchmarks
 

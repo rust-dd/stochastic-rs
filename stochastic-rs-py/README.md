@@ -5,83 +5,91 @@
 
 # stochastic-rs for Python
 
-**Quantitative finance for Python, powered by Rust.** stochastic-rs is an
-open-source quantitative-finance library: it simulates 131 stochastic
-processes, prices and calibrates option models, builds volatility surfaces
-and estimates model parameters from data. The Python module has 308
-entries, takes and returns NumPy arrays, and ships prebuilt wheels for
-Linux, macOS and Windows — the same code the
-[Rust crate](https://crates.io/crates/stochastic-rs) runs.
-
-📖 Documentation: **[stochastic.rust-dd.com](https://stochastic.rust-dd.com/docs/python)**
+Simulate stochastic processes, price and calibrate option models, build
+volatility surfaces and estimate parameters from data. The Python package
+runs the [Rust implementations](https://crates.io/crates/stochastic-rs)
+and accepts and returns NumPy arrays.
 
 ## Install
 
 ```bash
-pip install stochastic-rs
+python -m pip install stochastic-rs
 ```
 
-Python 3.11 or newer. NumPy is the only dependency.
+Use Python 3.11 or newer. NumPy 1.26.4 or newer is the only required
+runtime dependency. CPU wheels target Linux, macOS and Windows. Standard
+CPython uses the `cp311-abi3` wheel. Free-threaded CPython 3.14 uses
+a separate `cp314t` binary.
 
 ## Quickstart
 
 ```python
-import stochastic_rs as srs
+import numpy as np
+import stochastic_rs as sr
 
-# Ornstein-Uhlenbeck path: PyOu(theta, mu, sigma, n, x0=None, t=None, seed=None)
-path = srs.PyOu(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
-print(path.shape)                    # (1000,)
+# Simulate 64 single-precision paths on a grid of 253 points.
+process = sr.Gbm(mu=0.03, sigma=0.2, n=253, x0=100.0, t=1.0, seed=42, dtype=np.float32)
+paths = process.sample_par(64)
+assert paths.shape == (64, 253) and paths.dtype == np.float32
+print("Mean terminal spot", paths[:, -1].mean())
 
-# Heston (1993) European call and put in closed form
-pricer = srs.HestonPricer(
-    s=100, v0=0.04, k=100, r=0.03, kappa=2.0, theta=0.04, sigma=0.3,
-    rho=-0.5, tau=1.0, q=0.0,
-)
-call, put = pricer.call_put()
+# Use the same model for a single contract and a strip of strikes.
+model = sr.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
+call, put = model.call_put(s=100, k=100, r=0.03, q=0, tau=1)
+calls = model.price(100, np.array([90, 100, 110]), 0.03, 0, 1)
+np.testing.assert_allclose(calls[1], call)
+print("Calls", calls, "ATM put", put)
 
-# Read the Hurst exponent back from fractional Gaussian noise
-noise = srs.PyFgn(0.3, 4096, t=1.0, seed=7).sample()
-est = srs.RescaledRange(take_differences=False).estimate(noise)
-print(round(est.hurst, 2))           # 0.38, for a true H of 0.3
+# Fractional Gaussian noise already consists of increments.
+noise = sr.Fgn(hurst=0.3, n=4096, t=1.0, seed=7).sample()
+estimate = sr.RescaledRange(take_differences=False).estimate(noise)
+print("Estimated H", estimate.hurst)
 ```
 
-Processes and distributions carry a `Py` prefix (`PyHeston`, `PyGbm`,
-`PyNormal`); pricers, calibrators and estimators do not (`HestonPricer`,
-`SabrCalibrator`, `FukasawaHurst`). Every process has `sample()` for one
-path and `sample_par(m)` for `m` paths in parallel.
+`sample()` draws one path. For a fixed grid, `sample_par(m)` puts the
+path index first. A Heston batch has shape `(m, 2, n)` for spot and
+variance. A Poisson process with a time limit returns a list of arrival
+arrays because the event counts may differ.
 
-## What is inside
+Process samplers default to double precision. To replay a sequence of
+draws, create a new sampler with the same parameters, seed, precision and
+backend. For bivariate copulas pass the seed to `sample(n, seed=...)`.
+
+## What's available
 
 | Area | Examples |
 |---|---|
-| Stochastic processes | `PyGbm`, `PyHeston`, `PyRoughBergomi`, `PyFbm`, `PyCir`, `PyHullWhite`, `PyMerton`, `PyHawkes` |
-| Option pricing | `BSMPricer`, `HestonPricer`, `SabrPricer`, `Merton1976Pricer`, Fourier models (`HestonFourier`, `CGMYFourier`, …) priced by quadrature or by `CosEngine` on a strike array |
-| Yield curves | `NelsonSiegel`, `Svensson` |
+| Stochastic processes | `Gbm`, `Heston`, `RoughBergomi`, `RlHeston`, `Fbm`, `Cir`, `HullWhite`, `Merton`, `Hawkes` |
+| Option pricing | `BsmPricer`, `HestonPricer`, `SabrPricer`, `Merton1976Pricer`, `HestonFourier`, `CgmyFourier`, `CosEngine` |
+| Yield curves | `DiscountCurve`, `NelsonSiegel`, `Svensson` |
 | Calibration | `HestonCalibrator`, `SabrCalibrator`, `SviCalibrator`, `SsviCalibrator`, `RBergomiCalibrator` |
-| Estimation | `FukasawaHurst`, `RescaledRange`, `GarchFit`, `HestonMLE` |
-| Distributions | `PyNormal`, `PyAlphaStable`, `PyNig`, `PyVarianceGamma` |
+| Estimation | `FukasawaHurst`, `RescaledRange`, `GarchFit`, `HestonMle` |
+| Distributions | `Normal`, `AlphaStable`, `NormalInverseGauss`, `VarianceGamma`, `PoissonDistribution` |
 | Copulas | `Clayton`, `Gumbel`, `Frank`, `fit_vine` |
 
-The [Python bindings page](https://stochastic.rust-dd.com/docs/python) lists
-every entry. The tutorials walk through whole workflows with runnable Python:
-[the Heston model](https://stochastic.rust-dd.com/docs/tutorials/heston) (simulate, price, calibrate),
-[the Hurst exponent](https://stochastic.rust-dd.com/docs/tutorials/hurst-exponent),
-[SVI and SSVI volatility surfaces](https://stochastic.rust-dd.com/docs/tutorials/svi-volatility-surface) and
-[GPU paths on a free Colab GPU](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab).
+See `sr.__all__` for the names in your installation. The
+[Python guide](https://stochastic.rust-dd.com/docs/python) explains array
+shapes, pricing and device selection. Try the tutorials on
+[Heston simulation and calibration](https://stochastic.rust-dd.com/docs/tutorials/heston),
+[estimating the Hurst exponent](https://stochastic.rust-dd.com/docs/tutorials/hurst-exponent)
+or [fitting SVI and SSVI surfaces](https://stochastic.rust-dd.com/docs/tutorials/svi-volatility-surface).
 
-## GPU sampling
+## Optional backends
 
-The wheels run on the CPU. Device-capable classes take a `device=` argument
-(`"cuda"`, `"metal"`), which needs a source build with that back-end:
+For CUDA, Metal, Accelerate or neural surrogates, build from source in a
+virtual environment at the repository root. For example, on a machine
+with a CUDA toolkit and compatible GPU, run
 
 ```bash
-pip install "maturin>=1.9.4"
-maturin develop --release --features metal   # or: --features cuda
+python -m pip install "maturin>=1.9.4,<2" "numpy>=1.26.4"
+maturin develop --release --features cuda
 ```
 
-`srs.probe_device("metal")` reports whether the build can open a device. See
-[GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) for
-what runs where.
+Use `sr.probe_device("cuda")` to open the GPU and inspect its precisions,
+then pass `device="cuda"` to a supported process. Other feature names are
+`metal`, `accelerate` and `ai`. See the
+[source build instructions](https://stochastic.rust-dd.com/docs/getting-started/installation-python)
+or the [Colab GPU tutorial](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab).
 
 ## Links
 

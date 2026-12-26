@@ -8,23 +8,27 @@ status: stable
 
 `DistributionExt` is `f64`-only (not generic over `T`), and every method returns `Option` and defaults to `None` — a distribution overrides only the methods it has a closed form for:
 
-```rust
-// Every method is provided and defaults to None; a law overrides the ones it has a closed form for.
-pub trait DistributionExt {
-  fn characteristic_function(&self, t: f64) -> Option<Complex64>;
-  fn pdf(&self, x: f64) -> Option<f64>;
-  fn cdf(&self, x: f64) -> Option<f64>;
-  fn quantile(&self, p: f64) -> Option<f64>;
-  fn mean(&self) -> Option<f64>;
-  fn median(&self) -> Option<f64>;
-  fn mode(&self) -> Option<f64>;
-  fn variance(&self) -> Option<f64>;
-  fn skewness(&self) -> Option<f64>;
-  fn kurtosis(&self) -> Option<f64>;
-  fn entropy(&self) -> Option<f64>;
-  fn moment_generating_function(&self, t: f64) -> Option<f64>;
-}
+| Quantity | Methods |
+| --- | --- |
+| Density, probability and inverse probability | `pdf(x)`, `cdf(x)`, `quantile(p)` |
+| Location and dispersion | `mean()`, `median()`, `mode()`, `variance()` |
+| Shape and information | `skewness()`, `kurtosis()`, `entropy()` |
+| Transforms | `characteristic_function(t)`, `moment_generating_function(t)` |
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/normal_analytics.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+law = srs.Normal(0.0, 1.0, seed=42)
+print(law.pdf(0.5), law.cdf(0.5), law.characteristic_function(2.0))
+assert law.variance() == 1.0
 ```
+</Tab>
+</Tabs>
 
 ## Coverage
 
@@ -34,9 +38,26 @@ Implementing the trait does not mean every method has a closed form: eight laws 
 
 ## A missing closed form is None, never zero
 
-A quantity the law has no closed form for is `None`, never a silent `0.0` and never a panic, so generic code can test for it. `Some(NaN)` means the quantity provably does not exist (the Cauchy mean) or the argument is outside the method's domain. A NaN argument and a `quantile` level outside `[0, 1]` answer `Some(NaN)`; `quantile(0)` and `quantile(1)` are the ends of the support; a moment generating function whose integral diverges answers `Some(+∞)`.
+In Rust a quantity the law has no closed form for is `None`, never a silent `0.0` and never a panic, so generic code can test for it. `Some(NaN)` means the quantity provably does not exist (the Cauchy mean) or the argument is outside the method's domain. A NaN argument and a `quantile` level outside `[0, 1]` answer `Some(NaN)`; `quantile(0)` and `quantile(1)` are the ends of the support; a moment generating function whose integral diverges answers `Some(+∞)`.
 
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
 <RustExample path="tests/it/doctest_concepts_missing_closed_form.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+# A missing closed form raises NotImplementedError in Python.
+law = srs.Beta(2.0, 5.0)
+assert law.pdf(0.5) > 0
+try:
+    value = law.characteristic_function(1.0)
+except NotImplementedError:
+    print("No closed form for this law")
+```
+</Tab>
+</Tabs>
 
 If you hit such a `None`, use a different distribution, or open an issue / PR with the closed form and its citation.
 
