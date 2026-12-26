@@ -24,11 +24,11 @@ pub(crate) fn par_estimate(
     })
     .collect::<Vec<(f64, f64)>>();
   let (sum, sum_sq) = moments.into_iter().fold((-0.0, -0.0), add);
-  McEstimate {
-    mean: scale * sum / n as f64,
-    std_err: scale.abs() * std_err_from_sums(sum, sum_sq, n),
-    n_samples: n,
-  }
+  McEstimate::new(
+    scale * sum / n as f64,
+    scale.abs() * std_err_from_sums(sum, sum_sq, n),
+    n,
+  )
 }
 
 /// Whether a Monte Carlo query has no price: a NaN coordinate, `tau < 0`, or one of `positive` (the
@@ -40,11 +40,7 @@ pub(crate) fn off_domain(positive: &[f64], others: &[f64], tau: f64) -> bool {
 
 /// The estimate of a query no path is simulated for: exact for a number, NaN for a NaN.
 pub(crate) fn pathless(mean: f64) -> McEstimate<f64> {
-  McEstimate {
-    mean,
-    std_err: 0.0 * mean,
-    n_samples: 0,
-  }
+  McEstimate::new(mean, 0.0 * mean, 0)
 }
 
 /// Undiscounted `sqrt(((sum_sq − sum²/n)/(n − 1))/n)` (Glasserman 2003, §1.1): NaN for a NaN sum or

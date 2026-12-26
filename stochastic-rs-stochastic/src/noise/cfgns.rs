@@ -300,7 +300,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
 backend_switch!([T: FloatExt, S: SeedExt] Cfgns<T, S> { hurst, rho, n, t, seed } via fgn euler);
 
-py_process_2x1d!(PyCfgns, Cfgns,
+py_process_2x1d!(PyCfgns, Cfgns, "Cfgns",
   sig: (hurst, rho, n, t=None, seed=None, dtype=None),
   params: (hurst: f64, rho: f64, n: usize, t: Option<f64>),
   device

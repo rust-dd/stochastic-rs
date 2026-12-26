@@ -10,8 +10,8 @@ use crate::traits::ModelPricer;
 
 fn config() -> HestonMalliavinConfig<Deterministic> {
   HestonMalliavinConfig {
-    paths: 140_000,
-    steps: 64,
+    n_paths: 140_000,
+    n_steps: 64,
     seed: Deterministic::new(8_675_309),
     initial_variance_bump: 1e-4,
     minimum_relative_initial_variance_bump: 0.03,
@@ -26,13 +26,7 @@ fn analytic_call(model: HestonModel, strike: f64, spot: f64, initial_variance: f
     v0: initial_variance,
     ..model.params
   })
-  .price_call(
-    spot,
-    strike,
-    model.risk_free_rate,
-    model.dividend_yield,
-    model.tau,
-  )
+  .price_call(spot, strike, model.r, model.q, model.tau)
 }
 
 fn assert_mc_close(value: f64, standard_error: f64, expected: f64, floor: f64) {
@@ -54,8 +48,8 @@ fn stochastic_volatility_greeks_match_analytic_heston_finite_differences() {
       sigma: 0.4,
       rho: -0.7,
     },
-    risk_free_rate: 0.03,
-    dividend_yield: 0.01,
+    r: 0.03,
+    q: 0.01,
     tau: 0.5,
   };
   let strike = 100.0;

@@ -1,21 +1,40 @@
+use super::query::detached;
+use super::results::PyBsmCalibrationResult;
+use super::results::PyHestonCalibrationResult;
+use super::results::PySabrCalibrationResult;
+use super::results::PySabrCapletCalibrationResult;
+use crate::traits::Calibrator;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use stochastic_rs_distributions::RealExt;
 
 use super::parse_option_type;
 use crate::OptionQuote;
 use crate::OptionType;
-use crate::total_order::ascending;
 
-#[pyclass(name = "MarketSlice", from_py_object, unsendable)]
-#[derive(Clone)]
+/// Strikes, observed prices and call flags at a common time to expiry.
+#[pyclass(dict, module = "stochastic_rs", name = "MarketSlice", from_py_object)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyMarketSlice {
   pub inner: Vec<OptionQuote>,
+}
+
+impl From<Vec<OptionQuote>> for PyMarketSlice {
+  fn from(inner: Vec<OptionQuote>) -> Self {
+    Self { inner }
+  }
 }
 
 #[pymethods]
 impl PyMarketSlice {
   #[new]
-  fn new(strikes: Vec<f64>, prices: Vec<f64>, is_call: Vec<bool>, t: f64) -> pyo3::PyResult<Self> {
+  fn new(
+    strikes: Vec<f64>,
+    prices: Vec<f64>,
+    is_call: Vec<bool>,
+    tau: f64,
+  ) -> pyo3::PyResult<Self> {
     if strikes.len() != prices.len() || strikes.len() != is_call.len() {
       return Err(PyValueError::new_err(format!(
         "strikes, prices and is_call must have equal length, got {}, {} and {}",
@@ -35,9 +54,9 @@ impl PyMarketSlice {
       .into_iter()
       .zip(prices)
       .zip(is_call)
-      .map(|((k, price), call)| OptionQuote::new(k, t, price, side(call)))
-      .collect();
-    Ok(Self { inner })
+      .map(|((k, price), call)| OptionQuote::new(k, tau, price, side(call)))
+      .collect::<Vec<_>>();
+    Ok(Self::from(inner))
   }
 }
 
@@ -57,7 +76,8 @@ pub(super) fn quotes(slices: Vec<PyMarketSlice>) -> Vec<OptionQuote> {
   slices.into_iter().flat_map(|slice| slice.inner).collect()
 }
 
-#[pyclass(name = "BSMCalibrator", unsendable)]
+/// Fit a single Black–Scholes volatility to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "BsmCalibrator")]
 pub struct PyBsmCalibrator {
   inner: crate::calibration::bsm::BsmCalibrator,
 }
@@ -76,7 +96,7 @@ impl PyBsmCalibrator {
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
       let quotes = quotes_as(slices, parse_option_type(option_type)?);
-      let start = crate::calibration::bsm::BsmParams { sigma: sigma_init };
+      let start = crate::calibration::bsm::BsmParams::new(sigma_init);
       Ok(Self {
         inner: crate::calibration::bsm::BsmCalibrator::new(s, r, q.unwrap_or(0.0), quotes)
           .with_start(start),
@@ -84,19 +104,17 @@ impl PyBsmCalibrator {
     })?
   }
 
-  /// Run calibration. Returns `(sigma, converged, loss_rmse)`.
-  fn calibrate(&self) -> PyResult<(f64, bool, f64)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyBsmCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("BSM calibration failed: {e}")))?;
-    Ok((fit.params.sigma, fit.converged, fit.rmse()))
+    let p = &fit.params;
+    Ok(PyBsmCalibrationResult::from_fit(&fit, p.sigma))
   }
 }
 
-#[pyclass(name = "HestonCalibrator", unsendable)]
+/// Fit Heston variance and correlation parameters to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "HestonCalibrator")]
 pub struct PyHestonCalibrator {
   inner: crate::calibration::heston::HestonCalibrator,
 }
@@ -137,48 +155,23 @@ impl PyHestonCalibrator {
     })?
   }
 
-  /// `initial_guess` is `(v0, kappa, theta, sigma, rho)`; returns those, `converged`, `loss_rmse`
-  /// and, with `full_output`, the stop reason (`"converged"`, `"evaluation budget exhausted"`, …).
-  #[pyo3(signature = (initial_guess=None, full_output=false))]
+  /// Return the fitted parameters, errors and solver diagnostics.
+  #[pyo3(signature = (initial_guess=None))]
   fn calibrate(
     &self,
     py: Python<'_>,
     initial_guess: Option<[f64; 5]>,
-    full_output: bool,
-  ) -> PyResult<Py<PyAny>> {
-    use pyo3::IntoPyObjectExt;
-
-    use crate::pricing::heston::HestonParams;
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let initial_guess = initial_guess.map(|[v0, kappa, theta, sigma, rho]| HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    });
-    let res = self
-      .inner
-      .calibrate(initial_guess)
-      .map_err(|e| PyValueError::new_err(format!("Heston calibration failed: {e}")))?;
-    let p = &res.params;
-    let rmse = res.rmse();
-    if full_output {
-      (
-        p.v0,
-        p.kappa,
-        p.theta,
-        p.sigma,
-        p.rho,
-        res.converged,
-        rmse,
-        res.message(),
-      )
-        .into_py_any(py)
-    } else {
-      (p.v0, p.kappa, p.theta, p.sigma, p.rho, res.converged, rmse).into_py_any(py)
-    }
+  ) -> PyResult<PyHestonCalibrationResult> {
+    let fit = detached(py, || {
+      self
+        .inner
+        .calibrate(initial_guess.map(crate::pricing::heston::HestonParams::from_array))
+    })?
+    .map_err(|e| PyValueError::new_err(format!("Heston calibration failed: {e}")))?;
+    let p = &fit.params;
+    Ok(PyHestonCalibrationResult::from_fit(
+      &fit, p.v0, p.kappa, p.theta, p.sigma, p.rho,
+    ))
   }
 }
 
@@ -195,7 +188,8 @@ fn parse_heston_jacobian_method(
   }
 }
 
-#[pyclass(name = "SabrCalibrator", unsendable)]
+/// Fit SABR parameters to a volatility smile.
+#[pyclass(dict, module = "stochastic_rs", name = "SabrCalibrator")]
 pub struct PySabrCalibrator {
   inner: crate::calibration::sabr::SabrCalibrator,
 }
@@ -241,16 +235,14 @@ impl PySabrCalibrator {
     })?
   }
 
-  /// Returns `(alpha, beta, nu, rho, converged, loss_rmse)`.
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, bool, f64)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PySabrCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("SABR calibration failed: {e}")))?;
-    let p = fit.params;
-    Ok((p.alpha, p.beta, p.nu, p.rho, fit.converged, fit.rmse()))
+    let p = &fit.params;
+    Ok(PySabrCalibrationResult::from_fit(
+      &fit, p.alpha, p.beta, p.nu, p.rho,
+    ))
   }
 }
 
@@ -264,7 +256,8 @@ fn hagan_order(v: Vec<f64>) -> Vec<f64> {
   }
 }
 
-#[pyclass(name = "SabrCapletCalibrator", unsendable)]
+/// Fit SABR parameters to caplet volatility quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "SabrCapletCalibrator")]
 pub struct PySabrCapletCalibrator {
   inner: crate::calibration::sabr_caplet::SabrCapletCalibrator,
 }
@@ -276,7 +269,7 @@ impl PySabrCapletCalibrator {
   #[new]
   fn new(
     forward: f64,
-    expiry: f64,
+    tau: f64,
     beta: f64,
     strikes: Vec<f64>,
     market_vols: Vec<f64>,
@@ -286,7 +279,7 @@ impl PySabrCapletCalibrator {
       Ok(Self {
         inner: crate::calibration::sabr_caplet::SabrCapletCalibrator::new(
           forward,
-          expiry,
+          tau,
           strikes,
           market_vols,
           start,
@@ -295,17 +288,14 @@ impl PySabrCapletCalibrator {
     })?
   }
 
-  /// Returns `(alpha, beta, nu, rho, rmse, converged)`; `converged` is `false` at 600 iterations
-  /// and for a stagnated, collapsed, flat or nonfinite simplex.
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, bool)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PySabrCapletCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("SABR caplet calibration failed: {e}")))?;
-    let p = fit.params.sabr;
-    Ok((p.alpha, p.beta, p.nu, p.rho, fit.rmse(), fit.converged))
+    let p = &fit.params.sabr;
+    Ok(PySabrCapletCalibrationResult::from_fit(
+      &fit, p.alpha, p.beta, p.nu, p.rho,
+    ))
   }
 }
 
@@ -318,7 +308,7 @@ fn caplet_start(
   let atm = strikes
     .iter()
     .zip(vols)
-    .min_by(|a, b| ascending(&(a.0 - forward).abs(), &(b.0 - forward).abs()))
+    .min_by(|a, b| (a.0 - forward).abs().nan_last(&(b.0 - forward).abs()))
     .map_or(0.2, |(_, &vol)| vol);
   let alpha = atm * forward.powf(1.0 - beta);
   if !(alpha.is_finite() && alpha > 0.0) {
@@ -326,13 +316,8 @@ fn caplet_start(
       "forward {forward} and the vol nearest it give no positive starting alpha, got {alpha}"
     )));
   }
-  Ok(crate::calibration::sabr_caplet::SabrCapletParams {
-    sabr: crate::pricing::sabr::SabrParams {
-      alpha,
-      beta,
-      rho: -0.2,
-      nu: 0.4,
-    },
-    shift: 0.0,
-  })
+  Ok(crate::calibration::sabr_caplet::SabrCapletParams::new(
+    crate::pricing::sabr::SabrParams::new(alpha, beta, -0.2, 0.4),
+    0.0,
+  ))
 }

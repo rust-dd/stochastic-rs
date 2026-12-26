@@ -1,31 +1,33 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "EngleGranger", unsendable)]
+/// Engle-Granger 2-step cointegration test for `y_t = α + β x_t + ε_t`.
+#[pyclass(name = "EngleGranger", module = "stochastic_rs", dict)]
 pub struct PyEngleGranger {
   inner: crate::econometrics::cointegration::EngleGrangerTest,
 }
 
 #[pymethods]
 impl PyEngleGranger {
-  /// Engle-Granger 2-step cointegration test for `y_t = α + β x_t + ε_t`.
   #[new]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
-    x: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
+    x: super::Series<'py>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
         inner: crate::econometrics::cointegration::engle_granger_test(
-          y.as_array(),
-          x.as_array(),
+          y.view(),
+          x.view(),
           crate::econometrics::cointegration::EngleGrangerConfig::default(),
         )
         .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -64,24 +66,25 @@ impl PyEngleGranger {
   }
 }
 
-#[pyclass(name = "Johansen", unsendable)]
+/// Johansen trace and maximum-eigenvalue tests on a `(t, k)` matrix with
+/// VAR order `lags`.
+#[pyclass(name = "Johansen", module = "stochastic_rs", dict)]
 pub struct PyJohansen {
   inner: crate::econometrics::cointegration::JohansenTest,
 }
 
 #[pymethods]
 impl PyJohansen {
-  /// Johansen trace and maximum-eigenvalue tests on a `(t, k)` matrix with
-  /// VAR order `lags`.
   #[new]
   #[pyo3(signature = (series, lags=1))]
-  fn new<'py>(series: numpy::PyReadonlyArray2<'py, f64>, lags: usize) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, series: super::Matrix<'py>, lags: usize) -> pyo3::PyResult<Self> {
+    let series = series.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::econometrics::cointegration::johansen_test(series.as_array(), lags)
+        inner: crate::econometrics::cointegration::johansen_test(series.view(), lags)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   fn eigenvalues<'py>(&self, py: Python<'py>) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
@@ -131,28 +134,30 @@ impl PyJohansen {
   }
 }
 
-#[pyclass(name = "Vecm", unsendable)]
+/// Maximum-likelihood VECM of a `(t, k)` matrix at cointegrating rank
+/// `rank` with VAR order `lags` (unrestricted constant).
+#[pyclass(name = "Vecm", module = "stochastic_rs", dict)]
 pub struct PyVecm {
   inner: crate::econometrics::cointegration::VecmFit,
 }
 
 #[pymethods]
 impl PyVecm {
-  /// Maximum-likelihood VECM of a `(t, k)` matrix at cointegrating rank
-  /// `rank` with VAR order `lags` (unrestricted constant).
   #[new]
   #[pyo3(signature = (series, lags=1, rank=1))]
   fn new<'py>(
-    series: numpy::PyReadonlyArray2<'py, f64>,
+    py: Python<'py>,
+    series: super::Matrix<'py>,
     lags: usize,
     rank: usize,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let series = series.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::econometrics::cointegration::fit_vecm(series.as_array(), lags, rank)
+        inner: crate::econometrics::cointegration::fit_vecm(series.view(), lags, rank)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Cointegrating vectors as columns (`k × rank`), `beta' S11 beta = I`.
@@ -222,33 +227,36 @@ impl PyVecm {
   }
 }
 
-#[pyclass(name = "Granger", unsendable)]
+/// Granger causality of `x` → `y` with `lags` lags at significance `alpha`.
+#[pyclass(name = "Granger", module = "stochastic_rs", dict)]
 pub struct PyGranger {
   inner: crate::econometrics::granger::GrangerTest,
 }
 
 #[pymethods]
 impl PyGranger {
-  /// Granger causality of `x` → `y` with `lags` lags at significance `alpha`.
   #[new]
   #[pyo3(signature = (y, x, lags, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
-    x: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
+    x: super::Series<'py>,
     lags: usize,
     alpha: f64,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
         inner: crate::econometrics::granger::granger_causality_test(
-          y.as_array(),
-          x.as_array(),
+          y.view(),
+          x.view(),
           lags,
           alpha,
         )
         .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]

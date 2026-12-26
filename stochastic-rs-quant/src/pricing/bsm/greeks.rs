@@ -58,12 +58,12 @@ impl BsmPricer {
     }
     let (d1, _) = self.d1_d2(s, k, r, q, tau);
 
-    ((self.b(r, q) - r) * tau).exp() * norm_pdf(d1) / (s * self.sigma * tau.sqrt())
+    ((self.b(r, q) - r) * tau).exp() * norm_pdf(d1) / (s * self.sigma() * tau.sqrt())
   }
 
-  /// Gamma per 1% of spot.
+  /// `S·Γ/100`, the change in delta for a 1 % move in spot.
   pub fn gamma_percent(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
-    self.gamma(s, k, r, q, tau) / s * 100.0
+    self.gamma(s, k, r, q, tau) * s / 100.0
   }
 
   /// Theta — $\partial V/\partial t$ (calendar convention).
@@ -78,7 +78,7 @@ impl BsmPricer {
     let exp_rt = (-r * tau).exp();
     let pdf_d1 = norm_pdf(d1);
 
-    let first_term = -s * exp_bt * pdf_d1 * self.sigma / (2.0 * tau.sqrt());
+    let first_term = -s * exp_bt * pdf_d1 * self.sigma() / (2.0 * tau.sqrt());
 
     if option_type == OptionType::Call {
       let second_term = -(b - r) * s * exp_bt * norm_cdf(d1);
@@ -121,7 +121,7 @@ impl BsmPricer {
   pub fn volga(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     let (d1, d2) = self.d1_d2(s, k, r, q, tau);
 
-    self.vega(s, k, r, q, tau) * d1 * d2 / self.sigma
+    self.vega(s, k, r, q, tau) * d1 * d2 / self.sigma()
   }
 
   /// Charm — $\partial^2 V/\partial S\partial t$ (delta decay).
@@ -129,7 +129,7 @@ impl BsmPricer {
     if tau == 0.0 {
       return f64::NAN;
     }
-    let v = self.sigma;
+    let v = self.sigma();
     let b = self.b(r, q);
     let (d1, d2) = self.d1_d2(s, k, r, q, tau);
 
@@ -154,14 +154,14 @@ impl BsmPricer {
     }
     let (d1, d2) = self.d1_d2(s, k, r, q, tau);
 
-    -((self.b(r, q) - r) * tau).exp() * norm_pdf(d1) * d2 / self.sigma
+    -((self.b(r, q) - r) * tau).exp() * norm_pdf(d1) * d2 / self.sigma()
   }
 
   /// Zomma — $\partial \Gamma/\partial \sigma$.
   pub fn zomma(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     let (d1, d2) = self.d1_d2(s, k, r, q, tau);
 
-    self.gamma(s, k, r, q, tau) * (d1 * d2 - 1.0) / self.sigma
+    self.gamma(s, k, r, q, tau) * (d1 * d2 - 1.0) / self.sigma()
   }
 
   /// Zomma per 1% of spot.
@@ -173,7 +173,7 @@ impl BsmPricer {
   pub fn speed(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     let (d1, _) = self.d1_d2(s, k, r, q, tau);
 
-    -self.gamma(s, k, r, q, tau) * (1.0 + d1 / (self.sigma * tau.sqrt())) / s
+    -self.gamma(s, k, r, q, tau) * (1.0 + d1 / (self.sigma() * tau.sqrt())) / s
   }
 
   /// Color — $\partial \Gamma/\partial t$.
@@ -182,17 +182,17 @@ impl BsmPricer {
     let b = self.b(r, q);
 
     self.gamma(s, k, r, q, tau)
-      * (r - b + b * d1 / (self.sigma * tau.sqrt()) + (1.0 - d1 * d2) / (2.0 * tau))
+      * (r - b + b * d1 / (self.sigma() * tau.sqrt()) + (1.0 - d1 * d2) / (2.0 * tau))
   }
 
   /// Ultima — $\partial^3 V/\partial \sigma^3$,
-  /// $$\mathrm{Vega}\,(d_1^2 d_2^2 - d_1^2 - d_2^2 - d_1 d_2)/\sigma^2.$$
+  /// $$\mathrm{Vega}\\,(d_1^2 d_2^2 - d_1^2 - d_2^2 - d_1 d_2)/\sigma^2.$$
   ///
-  /// Reference: Haug (2007), *The Complete Guide to Option Pricing Formulas*, 2nd ed., DvommaDvol.
+  /// Reference: Haug (2007), Option Pricing Formulas, 2nd ed., ISBN 978-0-07-138997-6, DvommaDvol
   pub fn ultima(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     let (d1, d2) = self.d1_d2(s, k, r, q, tau);
 
-    self.vega(s, k, r, q, tau) / self.sigma.powi(2)
+    self.vega(s, k, r, q, tau) / self.sigma().powi(2)
       * (d1 * d1 * d2 * d2 - d1 * d1 - d2 * d2 - d1 * d2)
   }
 
@@ -202,10 +202,10 @@ impl BsmPricer {
     let b = self.b(r, q);
 
     self.vega(s, k, r, q, tau)
-      * (r - b + b * d1 / (self.sigma * tau.sqrt()) - (d1 * d2 + 1.0) / (2.0 * tau))
+      * (r - b + b * d1 / (self.sigma() * tau.sqrt()) - (d1 * d2 + 1.0) / (2.0 * tau))
   }
 
-  /// Lambda (elasticity) $\Delta\,S/V$ of the given option.
+  /// Lambda (elasticity) $\Delta\\,S/V$ of the given option.
   pub fn lambda(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, option_type: OptionType) -> f64 {
     let price = self.price_option(s, k, r, q, tau, option_type);
     self.delta(s, k, r, q, tau, option_type) * s / price
@@ -230,7 +230,7 @@ impl BsmPricer {
   /// Zeta — the in-the-money probability of Haug (2007), *The Complete Guide to Option Pricing
   /// Formulas*: `N(d₂)` (call) or `N(−d₂)` (put), and `1{s > k}` or `1{s < k}` at `tau = 0`.
   pub fn zeta(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, option_type: OptionType) -> f64 {
-    if tau == 0.0 && self.sigma.is_finite() {
+    if tau == 0.0 && self.sigma().is_finite() {
       return expiry_indicator(option_type, s * (self.b(r, q) * tau).exp(), k);
     }
     let (_, d2) = self.d1_d2(s, k, r, q, tau);
@@ -273,6 +273,6 @@ impl BsmPricer {
     }
     let (_, d2) = self.d1_d2(s, k, r, q, tau);
 
-    norm_pdf(d2) * (-r * tau).exp() / (k * self.sigma * tau.sqrt())
+    norm_pdf(d2) * (-r * tau).exp() / (k * self.sigma() * tau.sqrt())
   }
 }

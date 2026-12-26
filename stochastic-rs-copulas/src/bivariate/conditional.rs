@@ -5,8 +5,10 @@
 use std::cell::Cell;
 
 use ndarray::Array1;
+use ndarray::ArrayView;
 use ndarray::ArrayView1;
 use ndarray::ArrayView2;
+use ndarray::Dimension;
 use ndarray::Zip;
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::brent;
@@ -179,15 +181,43 @@ pub(crate) fn ln_one_minus_exp(z: f64) -> f64 {
   }
 }
 
-/// `MarginalOutOfRange` unless every value lies in `[0, 1]`, a NaN failing: the input rule of every
-/// batch entry point.
-pub(crate) fn check_unit<'a>(values: impl IntoIterator<Item = &'a f64>) -> Result<(), CopulaError> {
-  // `&` without short-circuit folds to one vector reduction.
-  if values.into_iter().fold(true, |ok, &x| ok & in_unit(x)) {
-    Ok(())
-  } else {
-    Err(CopulaError::MarginalOutOfRange)
+/// Keep the valid path a vector reduction. Only a failed check needs the logical view index.
+fn check_unit_view<D: Dimension>(
+  x: ArrayView<f64, D>,
+  cell: impl FnOnce(D::Pattern) -> (usize, usize),
+) -> Result<(), CopulaError> {
+  if x.iter().fold(true, |ok, &u| ok & in_unit(u)) {
+    return Ok(());
   }
+  if let Some((index, &value)) = x.indexed_iter().find(|&(_, &u)| !in_unit(u)) {
+    let (row, column) = cell(index);
+    return Err(CopulaError::MarginalOutOfRange { row, column, value });
+  }
+  Ok(())
+}
+
+pub(crate) fn check_unit(x: ArrayView2<f64>) -> Result<(), CopulaError> {
+  check_unit_view(x, |cell| cell)
+}
+
+pub(crate) fn check_unit_column(x: ArrayView1<f64>, column: usize) -> Result<(), CopulaError> {
+  check_unit_view(x, |row| (row, column))
+}
+
+/// Raw marginal samples can have any scale. NaN alone has no rank.
+pub(crate) fn check_raw_marginals(
+  x: ArrayView1<f64>,
+  y: ArrayView1<f64>,
+) -> Result<(), CopulaError> {
+  if !x.iter().chain(y).any(|v| v.is_nan()) {
+    return Ok(());
+  }
+  for (column, margin) in [x, y].into_iter().enumerate() {
+    if let Some((row, &value)) = margin.indexed_iter().find(|&(_, &v)| v.is_nan()) {
+      return Err(CopulaError::MarginalOutOfRange { row, column, value });
+    }
+  }
+  Ok(())
 }
 
 /// `MarginalOnBoundary` at the first 0 or 1 in `x`: a fit or test runs on pseudo-observations,
@@ -232,15 +262,16 @@ pub(crate) fn check_pairs(x: ArrayView2<f64>) -> Result<(), CopulaError> {
   check_unit(x)
 }
 
-/// `DimensionMismatch` unless every quantile level in `y` has its conditioning value in `v`.
-pub(crate) fn check_lengths(y: ArrayView1<f64>, v: ArrayView1<f64>) -> Result<(), CopulaError> {
-  if y.len() == v.len() {
-    return Ok(());
+/// Check the lengths first, then the quantile levels and conditioning values in argument order.
+pub(crate) fn check_quantiles(y: ArrayView1<f64>, v: ArrayView1<f64>) -> Result<(), CopulaError> {
+  if y.len() != v.len() {
+    return Err(CopulaError::DimensionMismatch {
+      expected: y.len(),
+      got: v.len(),
+    });
   }
-  Err(CopulaError::DimensionMismatch {
-    expected: y.len(),
-    got: v.len(),
-  })
+  check_unit_column(y, 0)?;
+  check_unit_column(v, 1)
 }
 
 /// `u` with an exact 0 or 1 moved one ulp into `(0, 1)`, the one adjustment a sampler or a vine's h

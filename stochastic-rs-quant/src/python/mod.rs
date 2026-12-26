@@ -2,6 +2,7 @@
 //! bond closed forms, registered by the `stochastic-rs-py` cdylib.
 
 #![cfg(feature = "python")]
+// A pyo3 signature takes one argument per Python keyword.
 #![allow(clippy::too_many_arguments)]
 
 use pyo3::exceptions::PyValueError;
@@ -17,15 +18,22 @@ mod calibration_rates;
 mod credit_portfolio;
 mod curves;
 mod factors;
+mod fourier_malliavin;
 mod hscm;
 mod lattice;
+mod malliavin;
+mod malliavin_thalmaier;
 mod microstructure;
 mod pricing_analytic;
 mod pricing_digital;
 mod pricing_exotic;
 mod pricing_fourier;
 mod pricing_path_dep;
+mod pricing_rates;
+mod query;
+mod results;
 mod risk;
+mod rough_heston;
 mod slv;
 mod survival;
 mod vol_surface;
@@ -69,10 +77,15 @@ pub use factors::PyPca;
 pub use factors::empirical_cvar;
 pub use factors::ledoit_wolf_shrinkage;
 pub use factors::sample_covariance;
+pub use fourier_malliavin::PyFmVol;
+pub use hscm::PyHestonStochCorrPricer;
 pub use hscm::PyHscmCalibrator;
 pub use hscm::PyHscmMarketOption;
-pub use hscm::PyHscmModel;
 pub use lattice::PyHullWhiteCallableBond;
+pub use malliavin::PyGbmMalliavinGreeks;
+pub use malliavin::PyHestonMalliavinGreeks;
+pub use malliavin_thalmaier::PyMtGreeks;
+pub use malliavin_thalmaier::PyMtPayoff;
 pub use microstructure::PyAlmgrenChrissPlan;
 pub use microstructure::PyKyleEquilibrium;
 pub use microstructure::PyOrderBook;
@@ -117,9 +130,29 @@ pub use pricing_path_dep::PyBjerksundStensland2002Pricer;
 pub use pricing_path_dep::PyKirkSpreadPricer;
 pub use pricing_path_dep::PyMcBarrierPricer;
 pub use pricing_path_dep::PyMcEstimate;
+pub use pricing_rates::PyG2ppPricer;
+pub use results::PyBlackKarasinskiSwaptionCalibrationResult;
+pub use results::PyBsmCalibrationResult;
+pub use results::PyCgmysvCalibrationResult;
+pub use results::PyDoubleHestonCalibrationResult;
+pub use results::PyG2ppSwaptionCalibrationResult;
+pub use results::PyHestonCalibrationResult;
+pub use results::PyHkdeCalibrationResult;
+pub use results::PyHscmCalibrationResult;
+pub use results::PyHullWhiteSwaptionCalibrationResult;
+pub use results::PyLevyCalibrationResult;
+pub use results::PyRBergomiCalibrationResult;
+pub use results::PySabrCalibrationResult;
+pub use results::PySabrCapletCalibrationResult;
+pub use results::PySsviCalibrationResult;
+pub use results::PySviCalibrationResult;
+pub use results::PySvjCalibrationResult;
 pub use risk::PyDrawdownStats;
 pub use risk::PyExpectedShortfall;
 pub use risk::PyVaR;
+pub use rough_heston::PyRoughHeston;
+pub use rough_heston::PyRoughHestonCalibrationResult;
+pub use rough_heston::PyRoughHestonCalibrator;
 pub use slv::PyHestonSlvCalibrationResult;
 pub use slv::PyHestonSlvCalibrator;
 pub use slv::PyHestonSlvPricer;

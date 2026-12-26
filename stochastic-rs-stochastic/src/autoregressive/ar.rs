@@ -30,6 +30,7 @@ pub struct AcronymsAreOneWord;
 
 /// AR(p) on Gaussian noise; `x0`, when given, holds the first `phi.len()` values of the path.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ar<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// AR coefficients
   pub phi: Array1<T>,
@@ -287,7 +288,7 @@ impl<T: FloatExt> PathSampler<T> for ArSampler<T> {
   }
 }
 
-py_process_1d!(PyARp, Ar,
+py_process_1d!(PyARp, Ar, "Ar",
   sig: (phi, sigma, n, x0=None, seed=None, dtype=None),
   params: (phi: Vec<f64>, sigma: f64, n: usize, x0: Option<Vec<f64>>),
   device

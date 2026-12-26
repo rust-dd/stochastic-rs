@@ -8,6 +8,7 @@ use std::path::Path;
 use anyhow::Result;
 use candle_core::Device;
 use ndarray::Array2;
+use stochastic_rs_core::simd_rng::SeedExt;
 
 use super::common::StochVolModelSpec;
 use super::common::StochVolNn;
@@ -15,26 +16,36 @@ use super::common::TrainConfig;
 use super::common::TrainReport;
 use super::grid;
 
+/// Identifier written to the saved network specification.
 pub const MODEL_ID: &str = "rbergomi";
+/// Number of model parameters per training row.
 pub const INPUT_DIM: usize = 4;
+/// Number of implied volatilities in one flattened surface.
 pub const OUTPUT_DIM: usize = grid::LEN;
+/// Width of the hidden layers when no custom width is requested.
 pub const DEFAULT_HIDDEN_DIM: usize = 30;
+/// Lower parameter limits in the network's input order.
 pub const PARAM_LB: [f32; INPUT_DIM] = [0.01, 0.3, -0.95, 0.025];
+/// Upper parameter limits in the network's input order.
 pub const PARAM_UB: [f32; INPUT_DIM] = [0.16, 4.0, -0.1, 0.5];
 
 /// `K / S0` of output column `i`, ascending.
 pub const STRIKES: [f64; grid::MONEYNESS.len()] = grid::MONEYNESS;
 
+/// Rough Bergomi surrogate with flat initial forward variance.
+#[derive(Debug)]
 pub struct RBergomiNn {
   inner: StochVolNn,
 }
 
 impl RBergomiNn {
-  pub fn new(device: &Device, seed: u64) -> Result<Self> {
+  /// Initializes the default network on the requested device from the given seed.
+  pub fn new(device: &Device, seed: &impl SeedExt) -> Result<Self> {
     Self::with_hidden(device, DEFAULT_HIDDEN_DIM, seed)
   }
 
-  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: u64) -> Result<Self> {
+  /// Initializes the seeded network with a caller-selected hidden layer width.
+  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: &impl SeedExt) -> Result<Self> {
     let spec = StochVolModelSpec::new(
       MODEL_ID,
       hidden_dim,
@@ -48,11 +59,12 @@ impl RBergomiNn {
     })
   }
 
+  /// Fits the network and records the error on both sides of the data split.
   pub fn train(
     &mut self,
     params: &Array2<f32>,
     surfaces: &Array2<f32>,
-    config: &TrainConfig,
+    config: &TrainConfig<impl SeedExt>,
   ) -> Result<TrainReport> {
     self.inner.train(params, surfaces, config)
   }
@@ -63,6 +75,7 @@ impl RBergomiNn {
     self.inner.predict_surface(params)
   }
 
+  /// Each input row is one parameter vector and each output row a flattened surface.
   pub fn predict_surfaces(&self, params: &Array2<f32>) -> Result<Array2<f32>> {
     self.inner.predict_surfaces(params)
   }
@@ -81,10 +94,12 @@ impl RBergomiNn {
       .predict_implied_vol_surface(params, spot, forwards)
   }
 
+  /// Writes the model weights and their grid specification to the supplied directory.
   pub fn save<P: AsRef<Path>>(&self, dir: P) -> Result<()> {
     self.inner.save(dir)
   }
 
+  /// Restores the weights and grid specification on the requested device.
   pub fn load<P: AsRef<Path>>(dir: P, device: &Device) -> Result<Self> {
     let inner = StochVolNn::load(MODEL_ID, dir, device)?;
     inner.spec().ensure_grid(&STRIKES, &grid::MATURITIES)?;
@@ -103,6 +118,8 @@ impl crate::calibration::SurrogateModel for RBergomiNn {
 mod tests {
   use std::fs;
 
+  use stochastic_rs_core::simd_rng::Deterministic;
+
   use super::*;
   use crate::volatility::common::synthetic_surface_dataset;
 
@@ -110,13 +127,13 @@ mod tests {
   fn train_save_load_roundtrip() -> Result<()> {
     let device = Device::Cpu;
     let (params, surfaces) = synthetic_surface_dataset(&PARAM_LB, &PARAM_UB, 192, OUTPUT_DIM, 13);
-    let mut model = RBergomiNn::new(&device, 7)?;
+    let mut model = RBergomiNn::new(&device, &Deterministic::new(7))?;
     let cfg = TrainConfig {
       test_ratio: 0.2,
       batch_size: 32,
       epochs: 20,
       learning_rate: 1e-3,
-      random_seed: 1234,
+      random_seed: Deterministic::new(1234),
       shuffle: true,
     };
     let report = model.train(&params, &surfaces, &cfg)?;

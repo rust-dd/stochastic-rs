@@ -25,6 +25,7 @@ const RATE_MATCH_TOL: f64 = 1e-12;
 /// Heston-SLV Monte Carlo under a calibrated leverage surface: NaN outside the surface's `(s, tau)`
 /// extent, where it would hold flat, and, from [`new`](Self::new), at rates other than its own.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonSlvPricer<S: SeedExt = Unseeded> {
   /// Model parameters.
   pub params: HestonSlvParams,
@@ -70,16 +71,19 @@ impl HestonSlvPricer {
 }
 
 impl<S: SeedExt> HestonSlvPricer<S> {
+  /// Sets the number of simulated paths per price estimate.
   pub fn with_paths(mut self, n: usize) -> Self {
     self.n_paths = n;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, n: usize) -> Self {
     self.steps_per_year = n;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonSlvPricer<S2> {
     HestonSlvPricer {
       params: self.params,
@@ -149,11 +153,11 @@ impl<S: SeedExt> HestonSlvPricer<S> {
     }
 
     let discount = (-r * tau).exp();
-    McEstimate {
-      mean: discount * payoff_sum / self.n_paths as f64,
-      std_err: discount * std_err_from_sums(payoff_sum, payoff_sq_sum, self.n_paths),
-      n_samples: self.n_paths,
-    }
+    McEstimate::new(
+      discount * payoff_sum / self.n_paths as f64,
+      discount * std_err_from_sums(payoff_sum, payoff_sq_sum, self.n_paths),
+      self.n_paths,
+    )
   }
 }
 

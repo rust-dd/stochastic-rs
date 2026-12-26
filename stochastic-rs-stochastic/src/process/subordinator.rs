@@ -1,7 +1,7 @@
 //! Monotone drivers: stable, its inverse, tempered stable, gamma, inverse Gaussian, Poisson; CTRW.
 //!
 //! $$
-//! \mathbb E[e^{-\lambda S_t}] = e^{-t\phi(\lambda)},\qquad \lambda \ge 0
+//! \mathbb E\[e^{-\lambda S_t}\] = e^{-t\phi(\lambda)},\qquad \lambda \ge 0
 //! $$
 
 pub mod alpha_stable;

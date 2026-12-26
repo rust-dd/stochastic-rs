@@ -10,8 +10,8 @@
 //!   K e^{-rT}M(\gamma_1-\sigma_1\sqrt T,\gamma_2-\sigma_2\sqrt T;\rho)
 //! $$
 //!
-//! Reference: Stulz (1982), J. Financ. Econ. 10
-//! Reference: Johnson (1987), J. Financ. Quant. Anal. 22
+//! Reference: Stulz (1982), J. Financ. Econ. 10(2), 161–185, DOI 10.1016/0304-405X(82)90011-3
+//! Reference: Johnson (1987), J. Financ. Quant. Anal. 22(3), DOI 10.2307/2330963
 //! Reference: Haug (2007), The Complete Guide to Option Pricing Formulas, 2nd ed., Ch. 5
 
 use ndarray::Array1;
@@ -37,6 +37,7 @@ use crate::traits::RealExt;
 
 /// Type of multi-asset rainbow payoff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RainbowPayoff {
   /// $\max(\max(S_i) - K, 0)$
   CallOnMax,
@@ -77,16 +78,14 @@ impl RainbowPayoff {
 /// assert!(cmax > cmin, "the best of two assets is worth more than the worst");
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct StulzRainbowPricer {
   /// Payoff type — a term of the contract, not a market quote, so it stays
   /// on the struct next to the model rather than travelling with the query.
   pub payoff: RainbowPayoff,
-  /// Volatility 1.
-  pub sigma1: f64,
-  /// Volatility 2.
-  pub sigma2: f64,
-  /// Correlation.
-  pub rho: f64,
+  sigma1: f64,
+  sigma2: f64,
+  rho: f64,
 }
 
 impl StulzRainbowPricer {
@@ -102,7 +101,19 @@ impl StulzRainbowPricer {
     }
   }
 
+  checked_inputs! {
+    |p| Self::new(p.payoff, p.sigma1, p.sigma2, p.rho);
+    /// Volatility 1.
+    sigma1: f64 => with_sigma1,
+    /// Volatility 2.
+    sigma2: f64 => with_sigma2,
+    /// Correlation.
+    rho: f64 => with_rho,
+  }
+
   /// The contract at one query point: its payoff at `tau = 0`, NaN past expiry.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price(&self, s1: f64, s2: f64, k: f64, r: f64, q1: f64, q2: f64, tau: f64) -> f64 {
     if let Some(value) = expired(tau, &[r, q1, q2], || self.payoff.evaluate(&[s1, s2], k)) {
       return value;
@@ -115,6 +126,8 @@ impl StulzRainbowPricer {
     }
   }
 
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   fn call_on_min(&self, s1: f64, s2: f64, k: f64, r: f64, q1: f64, q2: f64, tau: f64) -> f64 {
     let v1 = self.sigma1;
     let v2 = self.sigma2;
@@ -139,6 +152,8 @@ impl StulzRainbowPricer {
       - k * (-r * t).exp() * bvn(y1 - v1 * sqrt_t, y2 - v2 * sqrt_t, rho)
   }
 
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   fn call_on_max(&self, s1: f64, s2: f64, k: f64, r: f64, q1: f64, q2: f64, tau: f64) -> f64 {
     use crate::pricing::bsm::BsmCoc;
     use crate::pricing::bsm::BsmPricer;
@@ -151,6 +166,8 @@ impl StulzRainbowPricer {
     c1 + c2 - self.call_on_min(s1, s2, k, r, q1, q2, tau)
   }
 
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   fn put_on_min(&self, s1: f64, s2: f64, k: f64, r: f64, q1: f64, q2: f64, tau: f64) -> f64 {
     // Min-option parity, `P_min = C_min + Ke^{−rT} − F_min`, `F_min` the discounted `E[min]`.
     let call_min = self.call_on_min(s1, s2, k, r, q1, q2, tau);
@@ -164,6 +181,8 @@ impl StulzRainbowPricer {
     call_min + k * (-r * tau).exp() - f_min
   }
 
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   fn put_on_max(&self, s1: f64, s2: f64, k: f64, r: f64, q1: f64, q2: f64, tau: f64) -> f64 {
     let call_max = self.call_on_max(s1, s2, k, r, q1, q2, tau);
     use crate::pricing::spread::MargrabePricer;
@@ -221,6 +240,7 @@ impl McRainbowPricer {
 }
 
 impl<S: SeedExt> McRainbowPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McRainbowPricer<S2> {
     McRainbowPricer {
       payoff: self.payoff,

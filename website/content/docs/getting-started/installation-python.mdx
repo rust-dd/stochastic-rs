@@ -1,59 +1,51 @@
 ---
 title: Installation (Python)
-seo_title: Install stochastic-rs for Python (pip)
-description: Install the stochastic-rs Python bindings — pre-built wheels via pip, or a local build with maturin.
+seo_title: Install stochastic-rs for Python with pip
+description: Install the CPU wheel or build a local extension with CUDA, Metal, Accelerate or AI support. Verify the package with a seeded NumPy example.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-The `stochastic_rs` Python package wraps the Rust crates via PyO3: 285 classes and 22 functions across distributions, stochastic processes, pricers, calibrators, copulas and stats (see [Python bindings](/docs/python)).
+Use Python 3.11 or newer. The package requires NumPy 1.26.4 or newer, which pip installs automatically. The package name is `stochastic-rs` and the Python import is `stochastic_rs`.
 
-## From PyPI (pre-built wheels)
+## Install the CPU wheel
 
 ```bash
-pip install stochastic-rs
+python -m pip install stochastic-rs
 ```
 
-Wheels are published for:
-
-- **CPython** 3.11 / 3.12 / 3.13 / 3.14, and free-threaded 3.14t
-- **Linux** (manylinux x86_64, aarch64), **macOS** (Apple Silicon, arm64), **Windows** (x86_64)
-
-On PyPy, and on any other platform, `pip` builds from the sdist, which needs a Rust toolchain.
+The wheel targets are Linux (x86-64 and AArch64), macOS (Apple Silicon) and Windows (x86-64). Standard CPython uses the `cp311-abi3` wheel across supported versions. Free-threaded CPython 3.14 uses its own `cp314t` binary. If a compatible wheel is unavailable, installing the source distribution requires a Rust toolchain.
 
 ## Build from source
 
-You need the Rust toolchain (`rustup`), Python 3.11 or newer, and `maturin` 1.9.4 or newer.
+Use Rust 1.89 or newer. The optional `ai` feature on x86-64 requires Rust 1.94 or newer. From a shell with Git and Rust installed, create a virtual environment in the repository root.
 
 ```bash
 git clone https://github.com/rust-dd/stochastic-rs.git
 cd stochastic-rs
-
 python -m venv .venv
 source .venv/bin/activate
-
-pip install "maturin>=1.9.4"
+python -m pip install "maturin>=1.9.4,<2" "numpy>=1.26.4"
 maturin develop --release
 ```
 
-Run it from the workspace root; `pyproject.toml` points maturin at the Python crate. Add `--features metal`, `cuda`, `accelerate` or `ai` for the parts the published wheels leave out.
+In Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`. Run maturin from the workspace root, where `pyproject.toml` selects the Python extension crate.
+
+The default build runs on the CPU. Add `--features cuda`, `--features metal` or `--features accelerate` to the maturin command for a [device backend](/docs/concepts/gpu-support). Add `--features ai` for the [neural surrogates](/docs/ai). To combine features, use a comma-separated list such as `--features metal,ai`.
 
 ## Verify
 
 ```python
-import stochastic_rs as srs
 import numpy as np
+import stochastic_rs as sr
 
-p = srs.PyOu(theta=2.0, mu=0.0, sigma=1.0, n=1000, x0=0.0, t=1.0)
-path = p.sample()
+process = sr.Ou(theta=2.0, mu=0.0, sigma=1.0, n=1000, x0=0.0, t=1.0, seed=42)
+path = process.sample()
 assert isinstance(path, np.ndarray)
-assert path.shape == (1000,)
-print("OK", path.mean(), path.std())
+assert path.shape == (1000,) and path.dtype == np.float64
+assert np.isfinite(path).all()
+print(sr.__version__, path.mean(), path.std())
 ```
 
-If this prints two finite numbers, continue with the [Quickstart](/docs/getting-started/quickstart).
-
-## NumPy interop
-
-Every `sample()` returns NumPy arrays. A one-dimensional process's `sample_par(m)` returns an `(m, n)` array; a distribution's `sample_par(m, n)` does too. The dtype is `float64` by default; pass `dtype="f32"` for `float32` where the class takes it (most distributions and processes do).
+Continue with the [quickstart](/docs/getting-started/quickstart) or see [Python bindings](/docs/python) for batches, precision and reproducible streams.

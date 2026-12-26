@@ -83,22 +83,29 @@ fn l1_refit_does_not_regress_the_worst_pointwise_error() {
 }
 
 #[test]
-#[should_panic(expected = "t_min must be strictly positive")]
+#[should_panic(expected = "t_min must satisfy `t_min > 0.0`, got t_min = 0.0")]
 fn rejects_a_nonpositive_t_min() {
   let k = RlKernel::<f64>::new(0.3, 16);
   let _ = fit_l1(&k, 0.0, 1.0, 100);
 }
 
 #[test]
-#[should_panic(expected = "t_max must exceed t_min")]
+#[should_panic(expected = "t_max must satisfy `t_max > t_min`, got t_max = 0.0001, t_min = 1.0")]
 fn rejects_an_inverted_interval() {
   let k = RlKernel::<f64>::new(0.3, 16);
   let _ = fit_l1(&k, 1.0, 1e-4, 100);
 }
 
 #[test]
-#[should_panic(expected = "or the fit is underdetermined")]
+#[should_panic(expected = "grid must satisfy `grid >= degree`, got grid = 16, degree = 32")]
 fn rejects_a_grid_smaller_than_the_degree() {
   let k = RlKernel::<f64>::new(0.3, 32);
   let _ = fit_l1(&k, T_MIN, T_MAX, 16);
+}
+
+#[test]
+#[should_panic(expected = "t_min must satisfy `t_min > 0.0`, got t_min = -1.0")]
+fn error_rejects_a_negative_start() {
+  let k = RlKernel::<f64>::new(0.3, 16);
+  let _ = l1_error(&k, &k, -1.0, T_MAX, GRID);
 }

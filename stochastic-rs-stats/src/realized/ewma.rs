@@ -1,7 +1,7 @@
 //! Exponentially weighted moving-average (EWMA, RiskMetrics) variance.
 //!
 //! $$
-//! \hat\sigma_t^2 = \lambda\,\hat\sigma_{t-1}^2 + (1-\lambda)\,r_{t-1}^2,\qquad
+//! \hat\sigma_t^2 = \lambda\\,\hat\sigma_{t-1}^2 + (1-\lambda)\\,r_{t-1}^2,\qquad
 //! \hat\sigma_1^2 = r_1^2
 //! $$
 //!
@@ -21,6 +21,7 @@ pub const RISKMETRICS_DAILY_LAMBDA: f64 = 0.94;
 
 /// Result of an EWMA variance pass over a return series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EwmaResult {
   /// Conditional variance series $\hat\sigma_t^2$, same length as the
   /// input; `variance[0] = r_0^2` is the seed.

@@ -1,25 +1,23 @@
 //! One-factor quasi-Gaussian HJM with separable volatility (Andersen & Piterbarg 2010, Ch. 13).
 //!
 //! $$
-//! dx_t = (y_t - \kappa x_t)\,dt + \sigma(t, x_t)\,dW_t,\qquad
+//! dx_t = (y_t - \kappa x_t)\\,dt + \sigma(t, x_t)\\,dW_t,\qquad
 //! dy_t = \left(\sigma^2(t, x_t) - 2\kappa y_t\right)dt,\qquad r_t = f_0(t) + x_t
 //! $$
 //!
 //! $$
-//! f_t(T) = f_0(T) + e^{-\kappa(T-t)}\bigl(x_t + G(t,T)\,y_t\bigr),\quad
+//! f_t(T) = f_0(T) + e^{-\kappa(T-t)}\bigl(x_t + G(t,T)\\,y_t\bigr),\quad
 //! G(t,T) = \frac{1-e^{-\kappa(T-t)}}{\kappa},\quad
-//! P_t(T) = \frac{P_0(T)}{P_0(t)}\exp\bigl(-G(t,T)\,x_t - \tfrac12 G(t,T)^2 y_t\bigr)
+//! P_t(T) = \frac{P_0(T)}{P_0(t)}\exp\bigl(-G(t,T)\\,x_t - \tfrac12 G(t,T)^2 y_t\bigr)
 //! $$
 //!
 //! Constant `σ` is Hull–White; Euler-stepped from `x_0 = y_0 = 0`, `σ` at the left grid point.
 //!
-//! Reference: Cheyette (1992), BARRA working paper, DOI 10.2139/ssrn.6073
+//! Reference: Cheyette (2001), Markov Representation of the HJM Model, DOI 10.2139/ssrn.6073
 //! Reference: Andersen & Piterbarg (2010), "Interest Rate Modeling", Vol. II, Ch. 13
 //! Reference: Gairat, Gorovoy & Shcherbakov (2025), arXiv:2506.23876, §2, eqs. (1)–(3)
 
 use ndarray::Array1;
-#[cfg(feature = "python")]
-use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
@@ -39,7 +37,9 @@ use crate::traits::ProcessExt;
 /// [`Cheyette::initial_discount`].
 const FORWARD_INTEGRATION_PANELS: usize = 256;
 
+/// Markovian interest-rate dynamics with an auxiliary variance state.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cheyette<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial instantaneous forward curve `f₀(t)`.
   pub f0: Fn1D<T>,
@@ -351,107 +351,73 @@ impl<T: FloatExt> PathSampler<T> for CheyetteSampler<'_, T> {
 mod tests;
 
 #[cfg(feature = "python")]
+/// Sample Cheyette paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Cheyette", module = "stochastic_rs", dict)]
 pub struct PyCheyette {
-  inner: Option<Cheyette<f64>>,
-  seeded: Option<Cheyette<f64, Deterministic>>,
+  inner_f32: Option<Cheyette<f32>>,
+  inner_f64: Option<Cheyette<f64>>,
+  seeded_f32: Option<Cheyette<f32, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f64: Option<Cheyette<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyCheyette {
+py_process_methods!(PyCheyette, pair, py_dispatch, {
+  callbacks: [f0, sigma],
   /// `f0(t)` is the initial forward curve, `sigma(t, x)` the local
   /// volatility of the state; both are Python callables.
   #[new]
-  #[pyo3(signature = (f0, kappa, sigma, n, t=None, seed=None))]
+  #[pyo3(signature = (f0, kappa, sigma, n, t=None, seed=None, dtype=None))]
   fn new(
-    f0: pyo3::Py<pyo3::PyAny>,
+    f0: crate::python_params::Callable,
     kappa: f64,
-    sigma: pyo3::Py<pyo3::PyAny>,
+    sigma: crate::python_params::Callable,
     n: usize,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| match seed {
-      Some(s) => Self {
-        inner: None,
-        seeded: Some(Cheyette::new(
-          Fn1D::Py(f0),
-          kappa,
-          Fn2D::Py(sigma),
-          n,
-          t,
-          Deterministic::new(s),
-        )),
-      },
-      None => Self {
-        inner: Some(Cheyette::new(
-          Fn1D::Py(f0),
-          kappa,
-          Fn2D::Py(sigma),
-          n,
-          t,
-          Unseeded,
-        )),
-        seeded: None,
-      },
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      py_build!(dtype, seed, |F, src| Cheyette::new(
+        Fn1D::Py(f0.0),
+        kappa as F,
+        Fn2D::Py(sigma.0),
+        n,
+        t.map(|x| x as F),
+        src
+      ))
     })
   }
 
-  /// One path of the state as the pair `(x, y)` of arrays.
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
+  /// Short rate at state x.
+  fn short_rate(&self, py: pyo3::Python<'_>, t: f64, x: f64) -> pyo3::PyResult<f64> {
     stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| {
-        let [x, y] = inner.sample();
-        (
-          x.into_pyarray(py).into_py_any(py).unwrap(),
-          y.into_pyarray(py).into_py_any(py).unwrap(),
-        )
+      py.detach(|| {
+        py_dispatch!(self, |p| crate::python_paths::scalar(
+          p.short_rate(t as _, x as _)
+        ))
       })
     })
   }
 
-  /// `m` paths as a pair of `(m, n)` arrays. Each step calls the Python `f0` and `sigma` under
-  /// the GIL, which bounds the parallel speed-up.
-  fn sample_par<'py>(
+  /// Zero-coupon bond at state (x, y).
+  fn zero_bond(
     &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
+    py: pyo3::Python<'_>,
+    t: f64,
+    maturity: f64,
+    x: f64,
+    y: f64,
+  ) -> pyo3::PyResult<f64> {
     stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| {
-        // The callbacks re-attach to the interpreter from the worker threads, so
-        // the GIL must be released here or the parallel sampler deadlocks.
-        let samples = py.detach(|| inner.sample_par(m));
-        let mut xs = ndarray::Array2::<f64>::zeros((m, inner.n));
-        let mut ys = ndarray::Array2::<f64>::zeros((m, inner.n));
-        for (i, [x, y]) in samples.iter().enumerate() {
-          xs.row_mut(i).assign(x);
-          ys.row_mut(i).assign(y);
-        }
-        (
-          xs.into_pyarray(py).into_py_any(py).unwrap(),
-          ys.into_pyarray(py).into_py_any(py).unwrap(),
-        )
+      py.detach(|| {
+        py_dispatch!(self, |p| crate::python_paths::scalar(p.zero_bond(
+          t as _,
+          maturity as _,
+          x as _,
+          y as _
+        )))
       })
     })
   }
-
-  /// Short rate `f0(t) + x`.
-  fn short_rate(&self, t: f64, x: f64) -> f64 {
-    py_dispatch_f64!(self, |inner| inner.short_rate(t, x))
-  }
-
-  /// Zero-coupon bond `P_t(T)` at state `(x, y)`.
-  fn zero_bond(&self, t: f64, maturity: f64, x: f64, y: f64) -> f64 {
-    py_dispatch_f64!(self, |inner| inner.zero_bond(t, maturity, x, y))
-  }
-}
+});

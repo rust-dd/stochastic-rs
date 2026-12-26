@@ -208,13 +208,14 @@ macro_rules! euler_transformations {
     step { x + ($ct - $ct1 * x) * $dt + sigma * dz }
     report { $ct2 + $ct3 * x + $ct4 * x * x },
 
-  /// One Wu-Zhang pair: a variance reverting to `alpha` at speed `beta` under full truncation, and
+  /// One Wu-Zhang pair: a variance reverting to `alpha` at speed `beta`, and
   /// a rate whose diffusion is `lambda` times the root of the variance just stepped, bound first.
-  90 => WuZhang { alpha, beta, nu, lambda }
+  90 => WuZhang { alpha, beta, nu, lambda, boundary }
     state (f, v)
     noise (df, dv)
     step {
-      bind vn = v + beta * (alpha - positive(v)) * $dt + nu * sqrt(positive(v)) * dv;
+      bind step_v = v + beta * (alpha - positive(v)) * $dt + nu * sqrt(positive(v)) * dv;
+      bind vn = variance_carry(step_v, boundary);
       positive(f) + positive(f) * lambda * sqrt(positive(vn)) * df,
       vn
     }

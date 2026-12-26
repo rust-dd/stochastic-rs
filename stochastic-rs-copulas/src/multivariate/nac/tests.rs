@@ -188,7 +188,7 @@ fn nac_fit_on_a_flat_clayton_sample_keeps_every_theta_near_the_truth() {
   thetas(fitted.root().unwrap(), &mut all);
   assert_eq!(all.len(), 2, "{all:?}");
   assert!(all.iter().all(|t| (t - 2.0).abs() < 0.35), "{all:?}");
-  assert_eq!(fitted.index_order().len(), 3);
+  assert_eq!(fitted.order().len(), 3);
   assert!(
     fitted
       .cdf(u.slice(ndarray::s![..5, ..]))
@@ -217,7 +217,7 @@ fn nac_fit_rejects_negative_dependence_and_an_unfitted_copula_reports_it() {
   assert_eq!(c.cdf(neg.view()), Err(CopulaError::NotFitted));
   assert_eq!(c.pdf(neg.view()), Err(CopulaError::NotFitted));
   assert_eq!(c.log_pdf(neg.view()), Err(CopulaError::NotFitted));
-  assert_eq!(c.check_fit(neg.view()), Err(CopulaError::NotFitted));
+  assert_eq!(c.check_input(neg.view()), Err(CopulaError::NotFitted));
   assert!(matches!(
     NestedArchimedean::unfitted(BivariateFamily::Joe),
     Err(CopulaError::Unsupported(_))
@@ -324,10 +324,10 @@ fn nac_fit_checks_columns_rows_range_then_tau() {
     fit(ndarray::array![[2.0, 0.5, 0.5]]),
     Err(CopulaError::InsufficientData { needed: 2, got: 1 })
   );
-  assert_eq!(
+  assert!(matches!(
     fit(ndarray::array![[0.2, f64::NAN], [0.4, 0.5], [0.6, 0.7]]),
-    Err(CopulaError::MarginalOutOfRange)
-  );
+    Err(CopulaError::MarginalOutOfRange { row: 0, column: 1, value }) if value.is_nan()
+  ));
   let flat = ndarray::Array2::from_shape_fn((20, 3), |(i, j)| match j {
     0 => (i + 1) as f64 / 21.0,
     1 => ((7 * i) % 20 + 1) as f64 / 21.0,

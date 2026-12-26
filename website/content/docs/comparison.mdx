@@ -1,108 +1,77 @@
 ---
 title: Comparison with QuantLib and RustQuant
-description: A feature-coverage comparison of stochastic-rs, QuantLib and RustQuant, including where each library is the better choice.
+description: Compare simulation, calibration, option pricing and market conventions in stochastic-rs, QuantLib and RustQuant, with links to the source.
 category: reference
 since: 2.5.4
 status: stable
 ---
 
-Three open-source options price derivatives without you writing the numerics: [QuantLib](https://github.com/lballabio/QuantLib) (C++, since 2000), [RustQuant](https://github.com/avhz/RustQuant) (Rust), and stochastic-rs. They overlap less than their descriptions suggest. This page compares feature coverage, including the cases where stochastic-rs is the wrong choice.
+For a Heston workflow, check three things separately. Can the library fit the model to quotes, price a European option and simulate paths with your chosen variance scheme? A library can support one of those operations without implementing the other two.
 
-## Short version
+## Choosing a starting point
 
-- **You are modelling volatility** — rough volatility, stochastic volatility, calibration to a smile, path simulation, Greeks by Malliavin calculus. Pick stochastic-rs.
-- **You are booking and settling real cash products** across many jurisdictions — convertibles, commodities, exotic coupon structures. Pick QuantLib: its instrument and calendar coverage is far wider.
-- **You want a small, dependency-light Rust crate with automatic differentiation** and need only vanilla instruments. Look at RustQuant.
+- **stochastic-rs** exposes [process simulation](/docs/processes), [calibration](/docs/quant) and [statistical estimation](/docs/stats) in Rust. Start here for seeded path batches, fractional noise, rough volatility or Malliavin Greeks. Selected simulations also run on [CUDA, Metal or Accelerate](/docs/concepts/gpu-support).
+- **QuantLib** connects quotes, term structures, instruments and pricing engines. Its [instrument catalogue](https://github.com/lballabio/QuantLib/tree/v1.44/ql/instruments) includes convertible bonds, overnight indexed swaps and credit default swaps. Check its [calendars](https://github.com/lballabio/QuantLib/tree/v1.44/ql/time/calendars) if settlement conventions drive your choice.
+- **RustQuant** includes [automatic differentiation](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_autodiff/src/lib.rs) in Rust. Its workspace also separates market data, time conventions, instruments and trading into crates that can be used individually.
 
 ## At a glance
 
 | | stochastic-rs | QuantLib | RustQuant |
 |---|---|---|---|
-| Language | Rust | C++ | Rust |
-| Licence | MIT | BSD-style | Apache-2.0 |
-| Python | Native PyO3, 307 entries | SWIG wrappers | Early-stage (`rustquant` 0.0.x) |
-| Float precision | Generic `f32` / `f64` simulation | `double` | `f64` |
-| SIMD / GPU | CPU SIMD, CUDA, Metal, Accelerate | None | None |
-| First released | 2024 | 2000 | 2023 |
-
-## Where stochastic-rs is ahead
-
-Areas where the other two have little or nothing:
-
-**Rough and fractional volatility.** 130 processes including rough Bergomi, rough Heston, fractional OU, fractional CIR, Volterra kernels and a Markovian lift. QuantLib ships one rough engine (`analyticroughhestonengine`); RustQuant has none. See [processes](/docs/processes).
-
-**Malliavin Greeks.** Thalmaier and El Khatib weight schemes, plus a Fourier-Malliavin volatility estimator. Neither of the others implements Malliavin calculus.
-
-**Statistical estimation.** Hurst exponent (Fukasawa, R/S, DFA, GPH, wavelet, Whittle), maximum likelihood for 1-D diffusions with six transition-density approximations, realised variance with BNHLS bandwidth, a full stationarity battery (ADF, KPSS, Phillips-Perron, ERS-DFGLS, Leybourne-McCabe), HMM, changepoint, particle filter, UKF. QuantLib has descriptive statistics but not econometric estimators. See [statistics](/docs/stats).
-
-**Copulas.** Fifteen bivariate families plus C-vine, D-vine, R-vine and nested Archimedean constructions. QuantLib's `ql/math/copulas` covers the basic families only. See [copulas](/docs/copulas).
-
-**Hardware acceleration.** SIMD sampling on the CPU, every process on a CUDA or Metal GPU, and Apple's vDSP FFT (Accelerate) for fractional Gaussian noise. Neither alternative attempts this. See [GPU support](/docs/concepts/gpu-support) and [benchmarks](/docs/benchmarks).
-
-**Native Python.** 307 PyO3 entries, NumPy in and NumPy out, no SWIG layer and no C++ toolchain needed to install. See [Python bindings](/docs/python).
-
-## Where QuantLib is the better choice
-
-**Instrument coverage.** QuantLib has convertible bonds, asset swaps, bond forwards, BMA swaps, range accruals, digital and capped/floored coupons, non-standard swaps, and swing and storage options for energy. stochastic-rs has none of these.
-
-**Calendars and conventions.** Roughly forty holiday calendars against our nine (United States, United Kingdom, TARGET, Tokyo, HKEX, ASX, SGX, Brazil, B3). To settle a EUR trade against German, French or Italian holidays, QuantLib is the only option.
-
-**Interpolation.** Around twenty-four interpolators including Chebyshev, Lagrange, kernel, convex-monotone variants and 2-D bicubic. We ship four curve interpolators.
-
-**American options at machine precision.** QuantLib implements Barone-Adesi-Whaley, Ju-Zhong and the QD+/QD-FP engines. We have Bjerksund-Stensland 2002, a CRR lattice, finite differences and Bermudan LSM, which is enough for most work but not for the last few basis points.
-
-**Market models.** QuantLib's LMM framework includes products, pathwise Greeks, callability bounds and correlation parameterisations. Our LMM is a drift-coupled simulator without the product layer.
-
-**Institutional familiarity.** Twenty-five years of production use and audit trails count in a regulated setting.
-
-## Where RustQuant fits
-
-RustQuant's distinguishing feature is `RustQuant_autodiff`, an adjoint automatic differentiation engine. stochastic-rs has no AAD — its Greeks come from closed forms, Malliavin weights or finite differences. If gradient-based work is central to your problem and vanilla instruments suffice, that is a real advantage.
-
-It also ships ISO-3166 country codes and ISO-10383 market identifier codes, a small machine-learning module, and CSV/JSON/Parquet data loading. We cover ISO-4217 currencies (162 of them) but not the other two standards, and have no general data-loading layer.
+| Implementation language | Rust | C++ | Rust |
+| Licence | [MIT](https://github.com/rust-dd/stochastic-rs/blob/230674066ffc05bdc09f1cb7b2329b16de736025/LICENSE) | [QuantLib licence](https://www.quantlib.org/license.shtml) | [MIT or Apache-2.0](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/Cargo.toml) |
+| Project history | [First crate on 28 May 2023](https://docs.rs/crate/stochastic-rs/0.1.0) | [Project started in 2000](https://www.quantlib.org/press/WilmottQuantLib.pdf) | [First crate on 4 October 2022](https://docs.rs/crate/RustQuant/0.0.1) |
+| Interfaces covered here | Rust and [PyO3 bindings](/docs/python) | C++ and [SWIG bindings](https://github.com/lballabio/QuantLib-SWIG/tree/v1.44) | [Rust crates](https://docs.rs/crate/RustQuant/0.3.1) |
 
 ## Feature coverage
 
-| Area | stochastic-rs | QuantLib | RustQuant |
+The table lists examples from the specified releases. The projects count generic models, discretisation schemes and language bindings differently. For hardware timings, see the [stochastic-rs benchmarks](/docs/benchmarks).
+
+| Calculation | stochastic-rs 3.0.0-rc.6 | QuantLib 1.44 | RustQuant 0.3.1 |
 |---|---|---|---|
-| Stochastic processes | 130 | ~20 | ~10 |
-| Rough / fractional volatility | Extensive | One engine | None |
-| Fourier pricing | Heston, Bates, Merton, Kou, VG, CGMY, double Heston | Heston family | None |
-| Model calibration | Heston, Heston SLV, SABR, SVJ, Lévy, rough Bergomi, double Heston, Hull-White, G2++, Black-Karasinski | Broad | None |
-| Volatility surfaces | SVI, SSVI, eSSVI, SABR smile | SABR, ZABR, optionlet stripping | None |
-| Yield curves | Bootstrap, Nelson-Siegel, Svensson, multi-curve | Comprehensive | Basic |
-| Credit | Merton, hazard bootstrap, CDS, CDS index, CDO tranches, JLT migration | Comprehensive | None |
-| XVA / counterparty exposure | Exposure profiles, CVA / DVA / FVA | Partial | None |
-| Automatic differentiation | None | Via XAD fork | Native |
-| Serialisation | None | Boost | Serde |
-| Market microstructure | Almgren-Chriss, Kyle, propagator, order book | None | Order book |
-| Neural volatility surrogates | Heston, Bergomi, rough Bergomi (experimental) | None | None |
+| Simulate equity paths | GBM, Heston, Bates, rough Bergomi | Black–Scholes and Heston processes | Geometric Brownian motion and Merton jump diffusion |
+| Work with fractional or rough models | Fractional Gaussian noise, fractional OU, rough Heston simulation and calibration | [Rough Heston model](https://github.com/lballabio/QuantLib/blob/v1.44/ql/models/equity/roughhestonmodel.hpp) and [analytic pricing engine](https://github.com/lballabio/QuantLib/blob/v1.44/ql/pricingengines/vanilla/analyticroughhestonengine.hpp) | Fractional Brownian motion, fractional CIR and fractional OU |
+| Price options | Fourier inversion, finite differences and Monte Carlo | Analytic Heston, barrier engines and Monte Carlo for American options | Black–Scholes–Merton, [barrier payoffs](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_instruments/src/options/barrier.rs#L33) and a finite-difference pricer |
+| Work with rates | Hull–White, G2++, CIR++ | Short-rate models, swaption helpers and yield-curve bootstrapping | Black–Derman–Toy, Ho–Lee and Hull–White |
+| Construct a smile or curve | SVI, SSVI, eSSVI and SABR smile calibration | SABR interpolation and piecewise yield curves | Nelson–Siegel–Svensson curve model |
+| Set dates | Holiday calendars, day counts and schedules | Market calendars, day counters and schedules | Holiday calendars, date rolling, day counting and schedules |
 
-## Known gaps in stochastic-rs
+A model name alone can be misleading. In these snapshots, QuantLib's [Merton process](https://github.com/lballabio/QuantLib/blob/v1.44/ql/processes/merton76process.hpp#L50-L52) rejects direct drift and diffusion calls. RustQuant's [Heston process](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/heston.rs#L51-L60) leaves those methods unimplemented, and its [SABR type](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/sabr.rs#L15-L42) stores three model parameters.
 
-Beyond the instrument and calendar coverage above, the gaps we consider most significant:
+### Counting the stochastic-rs interface
 
-1. **No automatic differentiation.** All sensitivities are closed-form, Malliavin or bumped.
-2. **No serialisation.** Curves, calibration results and surfaces cannot be persisted; there are no `serde` derives in the workspace.
-3. **No netting or collateral layer.** Exposure profiles and CVA / DVA / FVA exist, but there is no netting-set or collateral modelling.
-4. **QMC path construction stops at Brownian motion.** `BrownianBridgeQmc` (`stochastic::mc`) builds Brownian levels and increments from a scrambled Sobol sequence, but the processes draw their own Gaussian stream: QMC reaches a model through an explicit Euler loop fed with those increments, not through `ProcessExt::sample`, and there is no PCA path construction.
-5. **No commodities.** No seasonal forward curves, no Schwartz-Smith, no storage or swing optionality.
-6. **No discrete dividends.** Equity pricing assumes a continuous dividend yield.
+The [simulation crate](https://github.com/rust-dd/stochastic-rs/tree/230674066ffc05bdc09f1cb7b2329b16de736025/stochastic-rs-stochastic/tests/it/reproducibility_all_processes) has **131 process types**. Each has a replay test. The count excludes internal launch and row adapters. Two schemes for the same process, such as Heston Euler and Andersen QE, count once.
+
+Rust also exposes **17 calibrators** through the [`Calibrator` trait](/docs/quant). Sixteen live in the calibration module. The SABR smile calibrator lives in the volatility surface module.
+
+The default [Python module](/docs/python) exports **370 classes and functions**. The optional `ai` feature adds four classes and one function. A class counts once regardless of how many methods it exposes. For example, `Heston`, `HestonPricer` and `HestonCalibrator` are three separate Python entries.
+
+## What to check before switching libraries
+
+**Volatility.** For a Heston comparison, match the initial variance, long-run variance, mean reversion, volatility of variance and correlation. A volatility quoted as 20% corresponds to a variance of 0.04. Compare a European price with the same discount and dividend curves before comparing Monte Carlo paths. The [Heston tutorial](/docs/tutorials/heston) shows the stochastic-rs workflow.
+
+**Sensitivity calculations.** RustQuant provides a differentiation graph. In stochastic-rs the available Greeks depend on the pricer. Check whether a requested sensitivity uses a closed form, a bump or a Malliavin weight. The [pricing API](/docs/concepts/model-pricer) describes how to query capabilities.
+
+**Calendars and cash flows.** Align the evaluation date, day count, business-day adjustment, payment lag and discount curve. Compare the generated payment dates before comparing present values.
+
+**Replaying simulations.** A numeric seed alone does not identify a common random stream across libraries. Use the same input paths where the APIs allow it. Otherwise compare estimated means, variances and sampling uncertainty. See [reproducibility](/docs/stability#8-replaying-a-simulation).
 
 ## Notes for QuantLib users
+
+These APIs are starting points for a port. Check each constructor and its conventions.
 
 | QuantLib | stochastic-rs |
 |---|---|
 | `StochasticProcess` | `ProcessExt<T>` |
-| `PricingEngine` + `Instrument` | `ModelPricer` or `.valuation(curve)`; a small `PricingEngine` + `Instrument` comparison harness also exists |
-| `Handle<Quote>` / observers | `market::handle` / `market::observable` |
+| `PricingEngine` and `Instrument` | `ModelPricer`, an instrument's `valuation` method, or the `PricingEngine` and `Instrument` traits |
+| `Handle<Quote>` and observers | `market::handle` and `market::observable` |
 | `DayCounter` | `DayCountConvention` |
-| `Calendar` | `Calendar` + `HolidayCalendar` |
-| `YieldTermStructure` | `curves::DiscountCurve` |
+| `Calendar` | `Calendar` and `HolidayCalendar` |
+| `YieldTermStructure` | `curves::DiscountCurve` for discount factors |
 | `Schedule` | `calendar::schedule` |
 
-The main structural difference is that stochastic-rs avoids `&dyn` and `Box<dyn>` in hot paths: where QuantLib hands you a polymorphic engine pointer, stochastic-rs uses concrete types and generics, so the engine choice is made at compile time.
+## Sources and scope
 
-## Using them together
-
-They are not mutually exclusive. A common arrangement is QuantLib for the fixed-income and settlement layer and stochastic-rs for volatility modelling, calibration and simulation, both imported side by side from Python.
+- **stochastic-rs** uses the Rust and Python interfaces in these release candidate docs. The [Rust source](https://github.com/rust-dd/stochastic-rs/tree/230674066ffc05bdc09f1cb7b2329b16de736025/stochastic-rs-quant/src) covers the models in the table. The [Python reference](/docs/python) covers the default module.
+- **QuantLib** at [v1.44](https://github.com/lballabio/QuantLib/releases/tag/v1.44). Its [source manifest](https://github.com/lballabio/QuantLib/blob/v1.44/ql/CMakeLists.txt) lists the processes, engines, instruments and term structures used here.
+- **RustQuant** at [0.3.1 on crates.io](https://crates.io/crates/RustQuant/0.3.1) and the [0.3.1 workspace](https://github.com/avhz/RustQuant/tree/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates). See its [processes](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_stochastics/src/lib.rs), [options](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_instruments/src/options/mod.rs) and [dates](https://github.com/avhz/RustQuant/blob/c9ae943c068f6a8ba157f475ebfc16a179b931a7/crates/RustQuant_time/src/lib.rs).

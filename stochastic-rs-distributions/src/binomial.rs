@@ -354,7 +354,7 @@ impl<T: PrimInt> crate::traits::DistributionExt for SimdBinomial<T> {
   }
 }
 
-py_distribution_int!(PyBinomial, SimdBinomial,
+py_distribution_int!(PyBinomial, "Binomial", SimdBinomial,
   sig: (n, p, seed=None),
   params: (n: u32, p: f64)
 );

@@ -19,13 +19,7 @@ fn main() {
   println!("=== stochastic-rs MC Greeks demo ===");
   println!("Setup: S₀={s}, K={k}, r={r:.2}, σ={sigma:.2}, T={t}, n_paths=50 000, n_steps=252\n");
 
-  let far_barrier = BarrierOption {
-    strike: k,
-    barrier: 10.0 * s,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let far_barrier = BarrierOption::new(k, 10.0 * s, 0.0, BarrierType::UpAndOut, OptionType::Call);
   let mc_est = McBarrierPricer::new(sigma, 50_000, 252).price(&far_barrier, s, r, 0.0, t);
 
   let bs = BsmPricer::new(sigma, BsmCoc::Bsm1973);
@@ -53,15 +47,9 @@ fn main() {
     greeks.vanna, greeks.charm, greeks.volga, greeks.veta
   );
 
-  let arr = greeks.as_array();
-  println!(
-    "\nGreeks::as_array (length = {}, COMPONENT_NAMES order):",
-    arr.len()
-  );
-  for (name, value) in stochastic_rs::quant::traits::Greeks::COMPONENT_NAMES
-    .iter()
-    .zip(arr.iter())
-  {
+  let components = greeks.components();
+  println!("\nGreeks by name ({} components)", components.len());
+  for (name, value) in components {
     println!("  {name:<6} = {value:+.4}");
   }
 }

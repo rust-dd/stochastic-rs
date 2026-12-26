@@ -2,6 +2,59 @@
 //! `f64`, `Option<f64>` or `Vec<f64>` from Python to an `f32` or `f64` sampler.
 
 use ndarray::Array1;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+
+/// Precision selected at the Python boundary, before constructing a sampler.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dtype {
+  /// Single precision.
+  F32,
+  /// Double precision, also used when dtype is omitted.
+  #[default]
+  F64,
+}
+
+impl Dtype {
+  /// Canonical precision used by the device dispatcher.
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::F32 => "f32",
+      Self::F64 => "f64",
+    }
+  }
+}
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Dtype {
+  type Error = PyErr;
+
+  fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+    if let Ok(name) = value.extract::<String>() {
+      match name.as_str() {
+        "float32" | "f32" => return Ok(Self::F32),
+        "float64" | "f64" => return Ok(Self::F64),
+        _ => {}
+      }
+    } else {
+      let np = value.py().import("numpy")?;
+      let dtype = np.getattr("dtype")?;
+      let kind = if value.is_instance(&dtype)? {
+        value.getattr("type")?
+      } else {
+        value.to_owned()
+      };
+      if kind.is(&np.getattr("float32")?) {
+        return Ok(Self::F32);
+      }
+      if kind.is(&np.getattr("float64")?) {
+        return Ok(Self::F64);
+      }
+    }
+    Err(PyValueError::new_err(
+      "dtype must be f32, float32, f64, float64 or the matching NumPy type",
+    ))
+  }
+}
 
 pub trait IntoF32 {
   type Target;

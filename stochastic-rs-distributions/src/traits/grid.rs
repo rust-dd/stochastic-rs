@@ -18,8 +18,8 @@ pub struct Grid2D<T: FloatExt> {
 }
 
 impl<T: FloatExt> Grid2D<T> {
-  /// A grid over non-empty, strictly ascending `ts` and `xs` and `values` of shape
-  /// `(ts.len(), xs.len())`, a one-node axis constant along it; panics otherwise.
+  /// Panics unless both axes are nonempty and strictly increasing and the value grid has shape
+  /// `(ts.len(), xs.len())`. A one-node axis is constant.
   pub fn new(ts: Array1<T>, xs: Array1<T>, values: Array2<T>) -> Self {
     assert!(
       !ts.is_empty(),

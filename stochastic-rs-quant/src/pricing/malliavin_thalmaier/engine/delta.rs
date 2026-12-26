@@ -15,7 +15,7 @@ impl<T: FloatExt, S: SeedExt> MtGreeks<T, S> {
       .unwrap_or_else(|e| panic!("{e}"))
   }
 
-  /// Delta at `rho == 0` or deterministic variance (`xi == 0`); `InvalidInput` for `xi ≠ 0` with
+  /// Delta at `rho == 0` or deterministic variance (`sigma == 0`); `InvalidInput` for `sigma ≠ 0` with
   /// `rho ≠ 0`, whose correlated variance shock needs the variance path's full Skorohod derivative.
   pub fn try_delta(&self, payoff: &MtPayoff<T>, asset: usize) -> Result<T, QuantError> {
     self.try_delta_at(payoff, asset, &self.path_seeds())

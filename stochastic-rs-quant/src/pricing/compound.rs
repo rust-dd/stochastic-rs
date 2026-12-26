@@ -56,9 +56,9 @@ impl CompoundType {
 
 /// Geske (1979) compound option: an option on an option, both on the spot.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CompoundPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl CompoundPricer {
@@ -67,6 +67,11 @@ impl CompoundPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Geske's price with `tau` the inner maturity, at `outer_tau = 0` the outer payoff on the inner

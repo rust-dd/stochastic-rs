@@ -43,6 +43,7 @@ delta/gamma/vega from re-runs.
 // `Default` is `Greeks::nan()` by hand: a derived all-zeros default is the
 // plausible-looking sentinel section 8 forbids.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Greeks {
     pub delta: f64,
     pub gamma: f64,
@@ -95,6 +96,11 @@ impl BsmPricer {
     pub fn greeks(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, ot: OptionType) -> Greeks { ... }
 }
 ```
+
+The struct literals in this guide are internal to `stochastic-rs-quant`.
+External implementations use `Greeks::new(delta, gamma, vega, theta, rho, vanna, charm, volga, veta)`,
+or start with `Greeks::nan()` and assign the sensitivities they provide.
+Iterate with `for (name, value) in greeks.components()`.
 
 ## 2. Which Greek when
 

@@ -41,6 +41,7 @@ impl Display for PairsSignal {
 
 /// Configuration of a cointegrated pairs-trading strategy.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PairsStrategy {
   /// Estimated intercept $\hat\alpha$.
   pub alpha: f64,

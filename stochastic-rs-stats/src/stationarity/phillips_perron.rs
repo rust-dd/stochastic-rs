@@ -33,6 +33,7 @@ pub enum PpTestType {
 
 /// Configuration for the Phillips-Perron unit-root test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct PhillipsPerronConfig {
   /// Deterministic terms in the test regression.
   pub trend: Trend,
@@ -55,8 +56,40 @@ impl Default for PhillipsPerronConfig {
   }
 }
 
+impl PhillipsPerronConfig {
+  /// Selects the deterministic terms included in the test regression.
+  #[must_use]
+  pub fn with_trend(mut self, trend: Trend) -> Self {
+    self.trend = trend;
+    self
+  }
+
+  /// Selects the Z-tau or Z-rho form of the Phillips–Perron statistic.
+  #[must_use]
+  pub fn with_test_type(mut self, test_type: PpTestType) -> Self {
+    self.test_type = test_type;
+    self
+  }
+
+  /// Sets the Newey–West lag length. Pass `None` to select it from the sample size.
+  #[must_use]
+  pub fn with_lags(mut self, lags: Option<usize>) -> Self {
+    self.lags = lags;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// Phillips–Perron test (null: a unit root); `Rho` has no shipped table, so it carries no decision.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PhillipsPerronTest {
   /// PP statistic value.
   pub statistic: f64,

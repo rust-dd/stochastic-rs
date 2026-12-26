@@ -136,13 +136,13 @@ where
     self
   }
 
-  /// Replace the inter-arrival law.
+  /// Change the waiting times between jumps while keeping the jump-size distribution.
   pub fn with_jump_time_law(mut self, law: DT) -> Self {
     self.jump_times = law;
     self
   }
 
-  /// Replace the jump-size law.
+  /// Change the jump-size distribution while keeping the waiting-time law.
   pub fn with_jump_size_law(mut self, law: DS) -> Self {
     self.jump_sizes = law;
     self

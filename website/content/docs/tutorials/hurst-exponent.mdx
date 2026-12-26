@@ -37,7 +37,7 @@ The Hurst exponent $H \in (0, 1)$ measures the long memory of a series. Fraction
 
 ## What you'll build
 
-One path with $H = 0.7$, four estimates of $H$ from it — two of them with a standard error — and a rule for choosing among the eight estimators the library ships.
+Estimate $H$ four ways on a path with $H = 0.7$. Two methods also report a standard error. The guide below compares the seven Hurst estimators and explains when to use a separate Whittle fit for volatility roughness.
 
 ## Prerequisites
 
@@ -54,25 +54,30 @@ $$
 
 `Fbm` builds the path from fractional Gaussian noise (`Fgn`), which it samples exactly by circulant embedding (Davies–Harte), so the path has this covariance up to floating-point rounding, not up to a discretisation error.
 
-```python
-import stochastic_rs as srs
-
-path = srs.PyFbm(0.7, 4096, t=1.0, seed=1).sample()  # 4096 points on [0, 1]
-```
-
-In Rust the same line is `Fbm::<f64, _>::new(0.7, 4_096, Some(1.0), Deterministic::new(1)).sample()`, which opens the example in step 2.
-
-## Step 2 — estimate H
-
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_tutorials_hurst_estimate.rs" />
+<RustExample path="tests/it/doctest_site/fractional_path.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-path = srs.PyFbm(0.7, 4096, t=1.0, seed=1).sample()
+path = srs.Fbm(0.7, 4096, t=1.0, seed=1).sample()  # 4096 points on [0, 1]
+```
+</Tab>
+</Tabs>
+
+## Step 2 — estimate H
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_hurst_estimate.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+path = srs.Fbm(0.7, 4096, t=1.0, seed=1).sample()
 
 for est in (srs.Dfa(), srs.Gph(), srs.Wavelet()):
     r = est.estimate(path)
@@ -120,4 +125,4 @@ On this path the four estimates land within 0.07 of the true 0.7, and the two st
 
 - [Choosing a Hurst estimator](/docs/stats#choosing-a-hurst-estimator) on the statistics page, with the per-estimator notes and their references
 - [Fractional Brownian motion](/docs/processes#fractional-brownian-motion) and the other fractional processes, which all take `hurst` as a parameter
-- [GPU paths on a free Colab GPU](/docs/tutorials/gpu-paths-on-colab) — fractional Gaussian noise has its own device pipeline
+- [GPU paths on Google Colab](/docs/tutorials/gpu-paths-on-colab) — fractional Gaussian noise has its own device pipeline

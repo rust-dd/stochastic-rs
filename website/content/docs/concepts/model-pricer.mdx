@@ -8,30 +8,26 @@ status: stable
 
 The single-underlying pricing trait. A plain `f64` trait, not generic over `T: FloatExt`.
 
-```rust
-pub trait ModelPricer {
-  fn price_call(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_quickstart_heston.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-  // override unless the carry is e^{-qτ} and exercise European (below)
-  fn price_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
-    let call = self.price_call(s, k, r, q, tau);
-    call - s * (-q * tau).exp() + k * (-r * tau).exp()
-  }
-
-  fn price_option(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, option_type: OptionType) -> f64 {
-    match option_type {
-      OptionType::Call => self.price_call(s, k, r, q, tau),
-      OptionType::Put => self.price_put(s, k, r, q, tau),
-    }
-  }
-}
+model = srs.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
+call, put = model.call_put(100.0, 100.0, 0.03, 0.0, 1.0)
+print(f"call={call:.4f}, put={put:.4f}")
 ```
+</Tab>
+</Tabs>
 
 ## Model, then query
 
 The struct holds **model parameters only** — `BsmPricer` holds a volatility and a cost-of-carry convention, `HestonPricer` holds $(v_0,\kappa,\theta,\sigma,\rho)$. The contract (spot, strike, rate, dividend yield, maturity) is not baked in; every price query passes its own `(s, k, r, q, tau)`. One model instance therefore prices a whole strike/maturity grid — vol-surface construction, calibration — with no `&dyn` and no `Box<dyn>`.
 
-A pricer whose one computation yields both legs (`HestonPricer`, `Merton1976Pricer`, `HestonStochCorrPricer`, `GbmMalliavinPricer`) also has an inherent `price_call_put(s, k, r, q, tau) -> CallPut { call, put }`.
+A pricer whose one computation yields both legs (`HestonPricer`, `Merton1976Pricer`, `HestonStochCorrPricer`, `GbmMalliavinPricer`) also has an inherent `price_call_put(s, k, r, q, tau) -> CallPut`. Read `pair.call` and `pair.put`, or unpack the result with `let CallPut { call, put, .. } = pair;`.
 
 ## Override `price_put` unless parity holds
 
@@ -49,12 +45,32 @@ The default `price_put` recomposes the put from the call by **European** put-cal
 
 `ToModel` turns a calibration result into the concrete `ModelPricer` it determines:
 
-```rust
-pub trait ToModel {
-  type Model: ModelPricer;
-  fn to_model(&self) -> Self::Model;
-}
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_quant_heston_calibration.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+model = srs.HestonPricer(0.05, 1.8, 0.06, 0.5, -0.6)
+spot, rate = 100.0, 0.02
+strikes = [80.0 + 5.0 * i for i in range(9)]
+slices = []
+for tau in (0.25, 0.5, 1.0):
+    prices = model.price(spot, strikes, rate, 0.0, tau)
+    slices.append(srs.MarketSlice(strikes, prices, [True] * len(strikes), tau))
+
+fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
+print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
+print(fit.rmse, fit.converged)
+
+# A Python result exposes the parameters by name.
+pricer = srs.HestonPricer(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
+print(pricer.price_call(spot, 100.0, rate, 0.0, 1.0))
 ```
+</Tab>
+</Tabs>
 
 ## Bonds and multi-asset payoffs
 

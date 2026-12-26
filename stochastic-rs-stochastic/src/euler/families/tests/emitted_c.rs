@@ -59,8 +59,22 @@ fn a_report_sees_the_family_parameters() {
 #[test]
 fn every_function_used_has_a_c_definition() {
   for name in [
-    "sqrt", "exp", "ln", "pow", "abs", "negate", "tanh", "positive", "max", "min", "lit", "less",
-    "leq", "geq", "pick",
+    "sqrt",
+    "exp",
+    "ln",
+    "pow",
+    "abs",
+    "negate",
+    "tanh",
+    "positive",
+    "max",
+    "min",
+    "lit",
+    "less",
+    "leq",
+    "geq",
+    "pick",
+    "variance_carry",
   ] {
     assert!(
       C_PRELUDE.contains(&format!("#define {name}(")),

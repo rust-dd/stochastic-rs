@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 
 /// MA(q): Gaussian noise of scale `sigma` plus its last `theta.len()` values weighted by `theta`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ma<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// MA coefficients
   pub theta: Array1<T>,
@@ -261,7 +262,7 @@ impl<T: FloatExt> PathSampler<T> for MaSampler<T> {
   }
 }
 
-py_process_1d!(PyMAq, Ma,
+py_process_1d!(PyMAq, Ma, "Ma",
   sig: (theta, sigma, n, seed=None, dtype=None),
   params: (theta: Vec<f64>, sigma: f64, n: usize),
   device

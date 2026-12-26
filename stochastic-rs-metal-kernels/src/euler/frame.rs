@@ -150,6 +150,8 @@ pub(crate) unsafe fn run<
   }
   // SAFETY: series, table and history clauses write each cell before reading it.
   let mut block: [f32; BLOCK] = unsafe { uninit_array() };
+  // SAFETY: the live series writes one cell per term before the step loop reads it.
+  let mut live_cell: [u32; BLOCK] = unsafe { uninit_array() };
   let mut table_position = 1u32;
   // SAFETY: launch validation establishes every buffer's extent.
   unsafe {
@@ -173,6 +175,7 @@ pub(crate) unsafe fn run<
         if args.series_live != 0 {
           if j >= 1 && j <= BLOCK as u32 {
             block[(j - 1) as usize] = arrival;
+            live_cell[(j - 1) as usize] = memory::cell(global, j, key, args.steps);
           }
         } else {
           let term = memory::term(input, global, j, key, words, arrival);
@@ -262,7 +265,7 @@ pub(crate) unsafe fn run<
           };
           let mut j = 1u32;
           while j <= terms {
-            if memory::cell(global, j, key, args.steps) == step {
+            if live_cell[(j - 1) as usize] == step {
               let words = memory::arrival(global, j, key);
               input = memory::term(input, global, j, key, words, block[(j - 1) as usize]);
               input.series += F::series(params, state, input)[0];

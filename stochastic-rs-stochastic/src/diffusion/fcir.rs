@@ -1,7 +1,7 @@
 //! Euler scheme of the non-zero-mean fCIR under a `VarianceBoundary`, as `diffusion::cir::Cir`.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t}\,dB_t^H
+//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t}\\,dB_t^H
 //! $$
 //!
 //! Reference: Mishura & Yurchenko-Tytarenko (2018), MSTA 5(1), 99–111, DOI 10.15559/18-vmsta97
@@ -170,7 +170,7 @@ impl<T: FloatExt, S: SeedExt, B> Fcir<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls how a negative fractional Euler step enters the next step and the reported state.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
@@ -392,7 +392,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
 backend_switch!([T: FloatExt, S: SeedExt] Fcir<T, S> { hurst, theta, mu, sigma, n, x0, t, boundary, seed } via fgn euler);
 
-py_process_1d!(PyFcir, Fcir,
+py_process_1d!(PyFcir, Fcir, "Fcir",
   sig: (hurst, theta, mu, sigma, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (hurst: f64, theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

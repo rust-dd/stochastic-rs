@@ -1,92 +1,40 @@
 use super::*;
 
+/// Sample MultiGbm paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "MultiGbm", module = "stochastic_rs", dict)]
 pub struct PyMultiGbm {
-  inner: Option<MultiGbm<f64>>,
-  seeded: Option<MultiGbm<f64, stochastic_rs_core::simd_rng::Deterministic>>,
+  inner_f32: Option<MultiGbm<f32>>,
+  inner_f64: Option<MultiGbm<f64>>,
+  seeded_f32: Option<MultiGbm<f32, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f64: Option<MultiGbm<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
-#[pyo3::prelude::pymethods]
-impl PyMultiGbm {
+py_process_methods!(PyMultiGbm, py_dispatch, |p| Some(&[p.mu.len(), p.n][..]), {
   /// Correlated multi-asset GBM: `mu`, `sigma`, `x0` per asset, `rho` the
   /// `k × k` correlation matrix, `n` grid points over `[0, t]`.
   #[new]
-  #[pyo3(signature = (mu, sigma, rho, n, x0, t=None, seed=None))]
+  #[pyo3(signature = (mu, sigma, rho, n, x0, t=None, seed=None, dtype=None))]
   fn new(
     mu: Vec<f64>,
     sigma: Vec<f64>,
-    rho: numpy::PyReadonlyArray2<'_, f64>,
+    rho: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
     n: usize,
     x0: Vec<f64>,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let rho = rho.as_array().to_owned();
-      match seed {
-        Some(s) => Self {
-          inner: None,
-          seeded: Some(MultiGbm::new(
-            Array1::from_vec(mu),
-            Array1::from_vec(sigma),
-            rho,
-            n,
-            Array1::from_vec(x0),
-            t,
-            stochastic_rs_core::simd_rng::Deterministic::new(s),
-          )),
-        },
-        None => Self {
-          inner: Some(MultiGbm::new(
-            Array1::from_vec(mu),
-            Array1::from_vec(sigma),
-            rho,
-            n,
-            Array1::from_vec(x0),
-            t,
-            Unseeded,
-          )),
-          seeded: None,
-        },
-      }
+      py_build!(dtype, seed, |F, src| MultiGbm::new(
+        Array1::from_iter(mu.into_iter().map(|x| x as F)),
+        Array1::from_iter(sigma.into_iter().map(|x| x as F)),
+        rho.as_array().mapv(|x| x as F),
+        n,
+        Array1::from_iter(x0.into_iter().map(|x| x as F)),
+        t.map(|x| x as F),
+        src
+      ))
     })
   }
-
-  /// One `(k, n)` path matrix.
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  /// `m` independent path matrices as a list of `(k, n)` arrays.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| {
-        let samples = inner.sample_par(m);
-        pyo3::types::PyList::new(
-          py,
-          samples
-            .iter()
-            .map(|s| s.clone().into_pyarray(py).into_py_any(py).unwrap()),
-        )
-        .unwrap()
-        .into_py_any(py)
-        .unwrap()
-      })
-    })
-  }
-}
+});

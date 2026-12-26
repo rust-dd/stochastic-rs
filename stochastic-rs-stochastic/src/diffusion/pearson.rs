@@ -1,7 +1,7 @@
 //! Pearson diffusion: a mean-reverting drift and a squared diffusion quadratic in the state.
 //!
 //! $$
-//! dX_t=\kappa(\mu-X_t)\,dt+\sqrt{2\kappa(aX_t^2+bX_t+c)}\,dW_t
+//! dX_t=\kappa(\mu-X_t)\\,dt+\sqrt{2\kappa(aX_t^2+bX_t+c)}\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Mean reversion with an instantaneous variance quadratic in the state.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Pearson<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ.
   pub kappa: T,
@@ -258,7 +260,7 @@ impl<T: FloatExt> PathSampler<T> for PearsonSampler<T> {
   }
 }
 
-py_process_1d!(PyPearson, Pearson,
+py_process_1d!(PyPearson, Pearson, "Pearson",
   sig: (kappa, mu, a, b, c, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, mu: f64, a: f64, b: f64, c: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

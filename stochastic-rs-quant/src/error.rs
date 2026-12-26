@@ -8,48 +8,73 @@ use std::fmt;
 pub enum QuantError {
   /// A value carried by the data (a start, a config knob, a model input) lies outside its domain.
   InvalidInput {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Explanation of why the requested operation failed.
     reason: String,
   },
   /// Quote `index` cannot be used: a non-finite or non-positive strike, price or maturity, or an
   /// unknown maturity.
   InvalidQuote {
+    /// Position of the invalid observation in the input.
     index: usize,
+    /// Explanation of why the requested operation failed.
     reason: String,
   },
+  /// Input sizes disagree with the required shape.
   DimensionMismatch {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Required dimension of the input.
     expected: usize,
+    /// Observed size of the supplied input.
     got: usize,
   },
+  /// Too few observations for the requested calculation.
   InsufficientData {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Minimum number of observations required by the method.
     needed: usize,
+    /// Observed size of the supplied input.
     got: usize,
   },
   /// An input the computation needs was not supplied (a forward for a maturity, a derivative grid).
   MissingInput {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Additional context for the failed numerical operation.
     detail: String,
   },
+  /// Matrix factorization encountered a non-positive pivot.
   NotPositiveDefinite {
+    /// Name of the input or operation that failed.
     what: &'static str,
   },
   /// The optimiser produced no usable iterate; non-convergence is `Ok(converged = false)` instead.
   Optimizer {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Explanation of why the requested operation failed.
     reason: String,
   },
   /// Overflow, a non-finite intermediate or a degenerate covariance where a finite number was due.
   Numerical {
+    /// Name of the input or operation that failed.
     what: &'static str,
+    /// Explanation of why the requested operation failed.
     reason: String,
   },
+  /// A required market observation could not be obtained.
   MarketData {
+    /// Identifier of the requested market series.
     symbol: String,
+    /// Explanation of why the requested operation failed.
     reason: String,
   },
+  /// This model or backend does not implement the requested operation.
   Unsupported {
+    /// Name of the input or operation that failed.
     what: &'static str,
   },
 }
@@ -61,6 +86,30 @@ impl QuantError {
       reason: reason.into(),
     }
   }
+}
+
+#[track_caller]
+pub(crate) fn check_finite(name: &str, value: f64) {
+  assert!(
+    value.is_finite(),
+    "{name} must satisfy `{name}.is_finite()`, got {name} = {value:?}"
+  );
+}
+
+#[track_caller]
+pub(crate) fn check_positive(name: &str, value: f64) {
+  assert!(
+    value.is_finite() && value > 0.0,
+    "{name} must satisfy `{name}.is_finite() && {name} > 0.0`, got {name} = {value:?}"
+  );
+}
+
+#[track_caller]
+pub(crate) fn check_nonnegative(name: &str, value: f64) {
+  assert!(
+    value.is_finite() && value >= 0.0,
+    "{name} must satisfy `{name}.is_finite() && {name} >= 0.0`, got {name} = {value:?}"
+  );
 }
 
 pub(crate) fn check_grid_shape(

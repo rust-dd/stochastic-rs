@@ -79,3 +79,13 @@ pub use stationarity::PyPhillipsPerronTest;
 pub(crate) fn stats_error(e: crate::StatsError) -> pyo3::PyErr {
   pyo3::exceptions::PyValueError::new_err(e.to_string())
 }
+
+type Series<'py> = numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>;
+type Matrix<'py> = numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>;
+
+fn compute<T: Send>(
+  py: pyo3::Python<'_>,
+  f: impl FnOnce() -> pyo3::PyResult<T> + Send,
+) -> pyo3::PyResult<T> {
+  py.detach(|| stochastic_rs_distributions::python::value_error_on_panic(f))?
+}

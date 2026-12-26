@@ -1,7 +1,7 @@
 //! GJR-GARCH(p, q): the variance-level threshold recursion of Glosten, Jagannathan and Runkle.
 //!
 //! $$
-//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\gamma_i\mathbf 1_{\{X_{t-i}<0\}})X_{t-i}^2
+//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\gamma_i\mathbf 1_{\\{X_{t-i}<0\\}})X_{t-i}^2
 //! +\sum_{j=1}^q\beta_j\sigma_{t-j}^2
 //! $$
 //!
@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// GJR-GARCH(p, q): `gamma` adds to `alpha` on a fall, and the path starts at its unconditional
 /// variance; `new` enforces the stationarity `Σα + Σγ/2 + Σβ < 1`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GjrGarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,
@@ -99,12 +100,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.gamma.len() == 1 && self.beta.len() == 1,
       "GjrGarch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::ThresholdGarch {
+    crate::euler::VolatilitySpec::ThresholdGarch {
       omega: self.omega,
       alpha: self.alpha[0],
       gamma: self.gamma[0],
       beta: self.beta[0],
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {
@@ -326,7 +328,7 @@ impl<T: FloatExt> PathSampler<T> for GjrGarchSampler<T> {
   }
 }
 
-py_process_1d!(PyGjrGarch, GjrGarch,
+py_process_1d!(PyGjrGarch, GjrGarch, "GjrGarch",
   sig: (omega, alpha, gamma_, beta, n, seed=None, dtype=None),
   params: (omega: f64, alpha: Vec<f64>, gamma_: Vec<f64>, beta: Vec<f64>, n: usize),
   device

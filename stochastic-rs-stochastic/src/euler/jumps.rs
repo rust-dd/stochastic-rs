@@ -125,6 +125,7 @@ impl<T: FloatExt> JumpSizes<T> {
 /// `Gamma(shape, scale)` with the boost for a shape below one. `second` is `None` for one draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[doc(hidden)]
+#[non_exhaustive]
 pub struct GammaDraws<T: FloatExt> {
   /// The shape, scale and per-jump shape of `gm`. The kernel's shape is `shape + per_jump · nj`:
   /// a sum of `k` gamma jumps is one draw with `k` times the shape. Zero for no jump dependence.

@@ -1,8 +1,8 @@
 //! Generalized inverse Gaussian (GIG) law, the GH clock (IG at `λ = −½`); no closed cdf.
 //!
 //! $$
-//! f(x) = \frac{(\psi/\chi)^{\lambda/2}}{2K_\lambda(\sqrt{\chi\psi})}\,x^{\lambda-1}
-//! \exp\!\Bigl(-\tfrac12\bigl(\tfrac{\chi}{x} + \psi x\bigr)\Bigr),\qquad x > 0,\qquad
+//! f(x) = \frac{(\psi/\chi)^{\lambda/2}}{2K_\lambda(\sqrt{\chi\psi})}\\,x^{\lambda-1}
+//! \exp\\!\Bigl(-\tfrac12\bigl(\tfrac{\chi}{x} + \psi x\bigr)\Bigr),\qquad x > 0,\qquad
 //! \mathbb E X^k = (\chi/\psi)^{k/2}
 //! \frac{K_{\lambda+k}(\sqrt{\chi\psi})}{K_\lambda(\sqrt{\chi\psi})},
 //! $$
@@ -228,7 +228,7 @@ pub struct SimdGig<T> {
 }
 
 impl<T: SimdFloatExt> SimdGig<T> {
-  /// Construct a GIG$(\lambda, \chi, \psi)$.
+  /// Panics unless λ, χ and ψ are finite and χ and ψ are strictly positive.
   pub fn new(lambda: T, chi: T, psi: T) -> Self {
     assert!(
       lambda.is_finite(),
@@ -510,9 +510,9 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdGig<T> {
   }
 }
 
-py_distribution!(PyGig, SimdGig,
-  sig: (lambda, chi, psi, seed=None, dtype=None),
-  params: (lambda: f64, chi: f64, psi: f64)
+py_distribution!(PyGig, "Gig", SimdGig,
+  sig: (lambda_, chi, psi, seed=None, dtype=None),
+  params: (lambda_: f64, chi: f64, psi: f64)
 );
 
 mod concentrated;

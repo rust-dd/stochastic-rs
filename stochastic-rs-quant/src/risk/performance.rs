@@ -115,7 +115,7 @@ pub fn information_ratio<T: RealExt>(
 /// Annualised Calmar ratio, NaN with no drawdown; `InsufficientData` for no return, `InvalidInput`
 /// for a non-finite one, `Numerical` if the mean or the equity curve overflows.
 ///
-/// $$\mathrm{Calmar}=\frac{\bar r\,k}{|\mathrm{MDD}|}.$$
+/// $$\mathrm{Calmar}=\frac{\bar r\\,k}{|\mathrm{MDD}|}.$$
 pub fn calmar_ratio<T: RealExt>(
   returns: ArrayView1<T>,
   periods_per_year: T,

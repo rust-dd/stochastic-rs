@@ -3,6 +3,7 @@ use crate::pricing::heston::HestonParams;
 /// Cumulants of $X_T = \ln(S_T/F_T)$ under the model's own `chf`, so `c1` holds no carry
 /// `(r − q)T`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cumulants {
   /// First cumulant, the mean of $\ln(S_T/F_T)$.
   pub c1: f64,
@@ -13,6 +14,11 @@ pub struct Cumulants {
 }
 
 impl Cumulants {
+  /// Supply the first two log-return cumulants and the fourth when available.
+  pub const fn new(c1: f64, c2: f64, c4: Option<f64>) -> Self {
+    Self { c1, c2, c4 }
+  }
+
   /// Fang & Oosterlee (2008) half-width `l·√(c2 + √c4)`, `c4` counted as 0 when `None`, not finite
   /// or negative; NaN unless `c2` is finite and positive.
   pub fn truncation_half_width(&self, l: f64) -> f64 {
@@ -106,10 +112,10 @@ pub(crate) fn heston_cumulants(p: &HestonParams, t: f64) -> Cumulants {
 /// `ln E[e^{sX}] = C + D·v0`, `C' = κθD`, `D' = ½σ²D² + (ρσs − κ)D + ½(s² − s)`; exact at `κ = 0`.
 /// $$
 /// \begin{aligned}
-/// d_1' &= -\kappa d_1 - \tfrac12, &
-/// d_2' &= -\kappa d_2 + 1 + 2\rho\sigma d_1 + \sigma^2 d_1^2, \\
-/// d_3' &= -\kappa d_3 + 3\rho\sigma d_2 + 3\sigma^2 d_1 d_2, &
-/// d_4' &= -\kappa d_4 + 4\rho\sigma d_3 + \sigma^2\bigl(4 d_1 d_3 + 3 d_2^2\bigr)
+/// d_1\' &= -\kappa d_1 - \tfrac12, &
+/// d_2\' &= -\kappa d_2 + 1 + 2\rho\sigma d_1 + \sigma^2 d_1^2, \\\\
+/// d_3\' &= -\kappa d_3 + 3\rho\sigma d_2 + 3\sigma^2 d_1 d_2, &
+/// d_4\' &= -\kappa d_4 + 4\rho\sigma d_3 + \sigma^2\bigl(4 d_1 d_3 + 3 d_2^2\bigr)
 /// \end{aligned}
 /// $$
 fn heston_cumulants_series(p: &HestonParams, t: f64) -> Cumulants {

@@ -1,47 +1,36 @@
+use super::results::PyHscmCalibrationResult;
+use crate::traits::Calibrator;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+use super::query::detached;
+use super::query::model_methods;
 use crate::calibration::HscmParams;
-use crate::traits::ModelPricer;
-
-fn hscm_start(guess: [f64; 9]) -> HscmParams {
-  let [
-    kappa_v,
-    theta_v,
-    sigma_v,
-    v0,
-    kappa_r,
-    mu_r,
-    sigma_r,
-    rho0,
-    rho2,
-  ] = guess;
-  HscmParams {
-    kappa_v,
-    theta_v,
-    sigma_v,
-    v0,
-    kappa_r,
-    mu_r,
-    sigma_r,
-    rho0,
-    rho2,
-  }
-}
 
 /// Heston with stochastic correlation, priced by Carr-Madan through `ModelPricer`, from
 /// `(v0, kappa_v, theta_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2)`.
-#[pyclass(name = "HscmModel", from_py_object, unsendable)]
-#[derive(Clone)]
-pub struct PyHscmModel {
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "HestonStochCorrPricer",
+  from_py_object
+)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct PyHestonStochCorrPricer {
   pub inner: crate::pricing::heston_stoch_corr::HestonStochCorrPricer,
 }
 
-#[pymethods]
-impl PyHscmModel {
+model_methods!(PyHestonStochCorrPricer, {
+  fn _parameters(&self) -> [f64; 9] {
+    let m = &self.inner;
+    [
+      m.v0, m.kappa_v, m.theta_v, m.sigma_v, m.rho0, m.kappa_r, m.mu_r, m.sigma_r, m.rho2,
+    ]
+  }
+
   #[new]
-  #[allow(clippy::too_many_arguments)]
-  fn new(
+  pub fn new(
     v0: f64,
     kappa_v: f64,
     theta_v: f64,
@@ -58,17 +47,18 @@ impl PyHscmModel {
       ),
     })
   }
-
-  /// Carr-Madan FFT call price.
-  fn price_call(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
-    self.inner.price_call(s, k, r, q, tau)
-  }
-}
+});
 
 /// Market option for HSCM calibration: strike, maturity, observed call price and the rate it was
 /// quoted at, which every option given to one `HscmCalibrator` shares.
-#[pyclass(name = "HscmMarketOption", from_py_object, unsendable)]
-#[derive(Clone)]
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "HscmMarketOption",
+  from_py_object
+)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PyHscmMarketOption {
   pub inner: crate::OptionQuote,
   pub rate: f64,
@@ -77,7 +67,7 @@ pub struct PyHscmMarketOption {
 #[pymethods]
 impl PyHscmMarketOption {
   #[new]
-  fn new(strike: f64, maturity: f64, price: f64, rate: f64) -> Self {
+  pub fn new(strike: f64, maturity: f64, price: f64, rate: f64) -> Self {
     Self {
       inner: crate::OptionQuote::new(strike, maturity, price, crate::OptionType::Call),
       rate,
@@ -105,16 +95,17 @@ impl PyHscmMarketOption {
   }
 }
 
-/// Heston-stochastic-correlation calibrator (SLSQP, 9 parameters); `initial_guess` overrides the
+/// Heston-stochastic-correlation calibrator (bounded Levenberg–Marquardt, 9 parameters); `initial_guess` overrides the
 /// default mild-skew SPX-style start.
-#[pyclass(name = "HscmCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "HscmCalibrator")]
 pub struct PyHscmCalibrator {
   inner: crate::calibration::heston_stoch_corr::HscmCalibrator,
 }
 
 #[pymethods]
 impl PyHscmCalibrator {
-  /// `max_iter` caps SLSQP's evaluations; every option must carry the same `rate`.
+  /// `max_iter` caps solver iterations within a budget of 1,000 residual evaluations.
+  /// Every option must carry the same `rate`.
   #[new]
   #[pyo3(signature = (s0, options, max_iter=500))]
   fn new(s0: f64, options: Vec<PyHscmMarketOption>, max_iter: usize) -> pyo3::PyResult<Self> {
@@ -135,46 +126,36 @@ impl PyHscmCalibrator {
     })?
   }
 
-  /// `(kappa_v, theta_v, sigma_v, v0, kappa_r, mu_r, sigma_r, rho0, rho2, rmse, converged)`, the
-  /// calibrator's internal order, not `HscmModel`'s constructor order.
+  /// initial_guess follows (kappa_v, theta_v, sigma_v, v0, kappa_r, mu_r, sigma_r, rho0, rho2).
   #[pyo3(signature = (initial_guess=None))]
-  #[allow(clippy::type_complexity)]
   fn calibrate(
     &self,
+    py: Python<'_>,
     initial_guess: Option<[f64; 9]>,
-  ) -> PyResult<(f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, bool)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(initial_guess.map(hscm_start))
-      .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
+  ) -> PyResult<PyHscmCalibrationResult> {
+    let fit = detached(py, || {
+      self.inner.calibrate(initial_guess.map(HscmParams::new))
+    })?
+    .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
     let p = &fit.params;
-    Ok((
-      p.kappa_v,
-      p.theta_v,
-      p.sigma_v,
-      p.v0,
-      p.kappa_r,
-      p.mu_r,
-      p.sigma_r,
-      p.rho0,
-      p.rho2,
-      fit.rmse(),
-      fit.converged,
+    Ok(PyHscmCalibrationResult::from_fit(
+      &fit, p.kappa_v, p.theta_v, p.sigma_v, p.v0, p.kappa_r, p.mu_r, p.sigma_r, p.rho0, p.rho2,
     ))
   }
 
-  /// Calibrate then return the resulting `HscmModel` for direct pricing.
+  /// Calibrate then return the resulting `HestonStochCorrPricer` for direct pricing.
   #[pyo3(signature = (initial_guess=None))]
-  fn calibrate_to_model(&self, initial_guess: Option<[f64; 9]>) -> PyResult<PyHscmModel> {
-    use crate::traits::Calibrator;
+  fn calibrate_to_model(
+    &self,
+    py: Python<'_>,
+    initial_guess: Option<[f64; 9]>,
+  ) -> PyResult<PyHestonStochCorrPricer> {
     use crate::traits::ToModel;
-    let res = self
-      .inner
-      .calibrate(initial_guess.map(hscm_start))
-      .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
-    Ok(PyHscmModel {
+    let res = detached(py, || {
+      self.inner.calibrate(initial_guess.map(HscmParams::new))
+    })?
+    .map_err(|e| PyValueError::new_err(format!("HSCM calibration failed: {e}")))?;
+    Ok(PyHestonStochCorrPricer {
       inner: res.to_model(),
     })
   }

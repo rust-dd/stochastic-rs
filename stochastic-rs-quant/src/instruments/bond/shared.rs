@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use stochastic_rs_distributions::brent;
 
 use super::types::BondAnalytics;
@@ -13,7 +13,7 @@ use crate::traits::RealExt;
 
 pub(crate) fn bond_analytics_from_dirty_price<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   dirty_price: T,
   accrued_interest: T,
   yield_day_count: DayCountConvention,
@@ -57,7 +57,7 @@ pub(crate) fn bond_analytics_from_dirty_price<T: RealExt>(
 
 pub(crate) fn price_deterministic_leg_from_curve<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
 ) -> BondPrice<T> {
@@ -71,7 +71,7 @@ pub(crate) fn price_deterministic_leg_from_curve<T: RealExt>(
 
 pub(crate) fn accrued_interest_for_deterministic_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
 ) -> T {
   leg
     .cashflows()
@@ -88,7 +88,7 @@ pub(crate) fn accrued_interest_for_deterministic_leg<T: RealExt>(
 
 pub(crate) fn dirty_price_from_yield_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   yield_to_maturity: T,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
@@ -107,7 +107,7 @@ pub(crate) fn dirty_price_from_yield_for_leg<T: RealExt>(
 
 pub(crate) fn yield_to_maturity_from_dirty_price_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   dirty_price: T,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
@@ -164,7 +164,7 @@ pub(crate) fn yield_to_maturity_from_dirty_price_for_leg<T: RealExt>(
 
 pub(crate) fn macaulay_duration_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   yield_to_maturity: T,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
@@ -197,7 +197,7 @@ pub(crate) fn macaulay_duration_for_leg<T: RealExt>(
 
 pub(crate) fn modified_duration_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   yield_to_maturity: T,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
@@ -242,7 +242,7 @@ pub(crate) fn modified_duration_for_leg<T: RealExt>(
 
 pub(crate) fn convexity_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   yield_to_maturity: T,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
@@ -297,7 +297,7 @@ pub(crate) fn convexity_for_leg<T: RealExt>(
 
 pub(crate) fn price_with_constant_spread_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
   spread: T,
@@ -319,7 +319,7 @@ pub(crate) fn price_with_constant_spread_for_leg<T: RealExt>(
 
 pub(crate) fn solve_constant_spread_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   market_dirty_price: T,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
@@ -371,7 +371,7 @@ pub(crate) fn solve_constant_spread_for_leg<T: RealExt>(
 
 pub(crate) fn fixed_leg_spread_annuity<T: RealExt>(
   leg: &Leg<T>,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
 ) -> T {
@@ -379,10 +379,10 @@ pub(crate) fn fixed_leg_spread_annuity<T: RealExt>(
     .cashflows()
     .iter()
     .map(|cashflow| match cashflow {
-      Cashflow::Fixed(coupon) if coupon.period.payment_date >= valuation_date => {
-        let tau = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date);
+      Cashflow::Fixed(coupon) if coupon.period.payment_date() >= valuation_date => {
+        let tau = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date());
         let df = curves.discount_curve().discount_factor(tau);
-        df * coupon.notional * coupon.period.accrual_factor
+        df * coupon.notional * coupon.period.accrual_factor()
       }
       _ => T::zero(),
     })
@@ -391,7 +391,7 @@ pub(crate) fn fixed_leg_spread_annuity<T: RealExt>(
 
 fn min_yield_for_leg<T: RealExt>(
   leg: &Leg<T>,
-  settlement_date: NaiveDate,
+  settlement_date: Date,
   yield_day_count: DayCountConvention,
   compounding: Compounding,
 ) -> f64 {

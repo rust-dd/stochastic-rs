@@ -21,6 +21,7 @@ pub trait ToShortRateModel {
   /// Concrete short-rate model produced by this calibration result.
   type Model;
 
+  /// Maps the fitted parameters to the short-rate dynamics used for pricing.
   fn to_short_rate_model(&self) -> Self::Model;
 }
 
@@ -29,6 +30,7 @@ pub trait ToShortRateModel {
 pub trait Calibrator {
   /// The parameter set the fit produces and `calibrate` starts from; its result's `Params`.
   type Params: Clone;
+  /// Fit summary returned on successful evaluation of the calibration.
   type Output: CalibrationResult<Params = Self::Params>;
   /// Why calibration produced no result; every quant calibrator uses [`crate::QuantError`].
   type Error: std::fmt::Debug + std::fmt::Display + Send + Sync + 'static;
@@ -39,14 +41,16 @@ pub trait Calibrator {
 
 /// What a calibration produced; [`Calibrated`](crate::calibration::Calibrated) implements it.
 pub trait CalibrationResult {
+  /// Parameter type estimated by this calibration.
   type Params: Clone;
 
   /// Root-mean-square pricing error on the calibration grid.
   fn rmse(&self) -> f64;
 
-  /// Whether the underlying optimiser reported convergence.
+  /// Whether the calibrator accepted the fit. A solver stop alone can leave this false.
   fn converged(&self) -> bool;
 
+  /// Parameters held by this model or returned by the fit.
   fn params(&self) -> Self::Params;
 
   /// The loss-metric breakdown; `None` for a calibrator that only tracks `rmse`.
@@ -59,7 +63,7 @@ pub trait CalibrationResult {
     None
   }
 
-  /// Why the optimiser stopped; `None` when the calibrator does not surface it.
+  /// Reason for the final fit verdict, or `None` if the calibrator supplies none.
   fn message(&self) -> Option<&str> {
     None
   }

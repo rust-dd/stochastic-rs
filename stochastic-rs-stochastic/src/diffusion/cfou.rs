@@ -1,15 +1,15 @@
 //! Complex fractional Ornstein–Uhlenbeck: decay `lambda`, rotation `omega`, on a complex fBM.
 //!
 //! $$
-//! dZ_t=-(\lambda-i\omega)Z_t\,dt+\sqrt{a}\,d\zeta_t,\qquad
+//! dZ_t=-(\lambda-i\omega)Z_t\\,dt+\sqrt{a}\\,d\zeta_t,\qquad
 //! \zeta_t=\frac{B_t^{(1)}+iB_t^{(2)}}{\sqrt{2}}
 //! $$
 //!
 //! The real-imaginary form this implementation steps:
 //! $$
 //! \begin{aligned}
-//! dX_1(t)&=-(\lambda X_1(t)+\omega X_2(t))\,dt+\sqrt{a/2}\,dB_t^{(1)},\\
-//! dX_2(t)&=(\omega X_1(t)-\lambda X_2(t))\,dt+\sqrt{a/2}\,dB_t^{(2)}.
+//! dX_1(t)&=-(\lambda X_1(t)+\omega X_2(t))\\,dt+\sqrt{a/2}\\,dB_t^{(1)},\\\\
+//! dX_2(t)&=(\omega X_1(t)-\lambda X_2(t))\\,dt+\sqrt{a/2}\\,dB_t^{(2)}.
 //! \end{aligned}
 //! $$
 //!
@@ -211,12 +211,12 @@ impl<T: FloatExt, S: SeedExt, B> Cfou<T, S, B> {
     self.n
   }
 
-  /// Initial value of the real part `X_1(0)`.
+  /// Initial value of the real part `X_1(0)`; `None` starts at zero.
   pub fn x1_0(&self) -> Option<T> {
     self.x1_0
   }
 
-  /// Initial value of the imaginary part `X_2(0)`.
+  /// Initial value of the imaginary part `X_2(0)`; `None` starts at zero.
   pub fn x2_0(&self) -> Option<T> {
     self.x2_0
   }
@@ -499,9 +499,9 @@ impl<T: FloatExt, S: SeedExt> Cfou<T, S> {
   }
 }
 
-py_process_2d!(PyCfou, Cfou,
-  sig: (hurst, lambda, omega, a, n, x1_0=None, x2_0=None, t=None, seed=None, dtype=None),
-  params: (hurst: f64, lambda: f64, omega: f64, a: f64, n: usize, x1_0: Option<f64>, x2_0: Option<f64>, t: Option<f64>),
+py_process_1d!(PyCfou, Cfou, "Cfou",
+  sig: (hurst, lambda_, omega, a, n, x1_0=None, x2_0=None, t=None, seed=None, dtype=None),
+  params: (hurst: f64, lambda_: f64, omega: f64, a: f64, n: usize, x1_0: Option<f64>, x2_0: Option<f64>, t: Option<f64>),
   device
 );
 

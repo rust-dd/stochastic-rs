@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 pub mod business_day;
 pub mod date_math;
@@ -35,14 +35,14 @@ pub use schedule::ScheduleBuilder;
 /// [`SharedCalendar`] crosses threads and the structs holding one stay `Debug`.
 pub trait CalendarExt: Send + Sync + std::fmt::Debug {
   /// True if the date is a business day.
-  fn is_business_day(&self, date: NaiveDate) -> bool;
+  fn is_business_day(&self, date: Date) -> bool;
 }
 
 /// How schedules, the named indices and the swap rate helper hold a calendar.
 pub type SharedCalendar = Arc<dyn CalendarExt>;
 
 impl CalendarExt for Calendar {
-  fn is_business_day(&self, date: NaiveDate) -> bool {
+  fn is_business_day(&self, date: Date) -> bool {
     Calendar::is_business_day(self, date)
   }
 }

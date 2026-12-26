@@ -4,9 +4,9 @@
 
 # stochastic-rs-stochastic
 
-**Stochastic process simulation — 130 processes**
+**Stochastic process simulation — 131 processes**
 
-The simulation engine: 130 processes behind one `ProcessExt<T>` trait,
+The simulation engine: 131 processes behind one `ProcessExt<T>` trait,
 generic over `f32` / `f64`, each of which samples on CUDA, Metal or Apple
 Accelerate as well as on the CPU.
 
@@ -54,6 +54,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-stochastic` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-stochastic](https://docs.rs/stochastic-rs-stochastic)
 

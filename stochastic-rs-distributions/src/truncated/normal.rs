@@ -36,7 +36,7 @@ mod located;
 mod mgf;
 mod sampler;
 
-/// Truncated normal law $\mathcal{N}(\mu, \sigma^2)$ on $[\text{lower}, \text{upper}]$: parameters
+/// Truncated normal law $\mathcal{N}(\mu, \sigma^2)$ on $\[\text{lower}, \text{upper}\]$: parameters
 /// and the interval's cdf constants; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone)]
 pub struct SimdTruncatedNormal<T> {
@@ -123,8 +123,8 @@ impl<T: SimdFloatExt, G: Rng + ?Sized> TruncatedNormalSource<T> for AnyRng<'_, G
 }
 
 impl<T: SimdFloatExt> SimdTruncatedNormal<T> {
-  /// The parent [`SimdNormal`] `N(mu, sigma²)`, `sigma > 0`, renormalised on `[lower, upper]`,
-  /// `lower < upper`.
+  /// Conditional normal law. Panics unless μ and σ are finite, σ is positive and `lower < upper`.
+  /// Infinite endpoints are allowed.
   pub fn new(mu: T, sigma: T, lower: T, upper: T) -> Self {
     assert!(
       mu.is_finite(),

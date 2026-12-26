@@ -5,15 +5,42 @@ use ndarray::ArrayView1;
 use super::params::SsviParams;
 use super::params::SsviSlice;
 use crate::LossMetric;
+use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::LmOptions;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::PRICER_ACCURACY;
+use crate::calibration::least_squares::solve;
+use crate::calibration::quote::check_finite_start;
 use crate::traits::RealExt;
 
-/// SSVI's global $(\rho, \eta, \gamma)$ fitted to every slice at once by Levenberg–Marquardt; the
-/// loss is in total variance, and a parameter the projection moves stops the fit at its bound.
+/// Fit SSVI in total variance by Levenberg–Marquardt. Projection stops the fit at a bound.
+/// Reject unequal counts within a slice and non-finite starting parameters before fitting.
 pub fn calibrate_ssvi<T: RealExt>(
+  slices: &[SsviSlice<T>],
+  initial: Option<SsviParams<T>>,
+) -> Result<Calibrated<SsviParams<T>>, QuantError> {
+  for slice in slices {
+    if slice.total_variance.len() != slice.log_moneyness.len() {
+      return Err(QuantError::DimensionMismatch {
+        what: "total variances in an SSVI slice",
+        expected: slice.log_moneyness.len(),
+        got: slice.total_variance.len(),
+      });
+    }
+  }
+  if let Some(start) = initial.map(SsviParams::as_f64) {
+    check_finite_start(&[
+      ("rho", start.rho),
+      ("eta", start.eta),
+      ("gamma", start.gamma),
+    ])?;
+  }
+  Ok(fit_paired_slices(slices, initial))
+}
+
+/// Both the checked input and the smiles built by `ImpliedVolSurface` pair every quote.
+pub(in crate::vol_surface) fn fit_paired_slices<T: RealExt>(
   slices: &[SsviSlice<T>],
   initial: Option<SsviParams<T>>,
 ) -> Calibrated<SsviParams<T>> {
@@ -51,7 +78,7 @@ pub fn calibrate_ssvi<T: RealExt>(
     params: init_f64.into_dvector(),
   };
 
-  let (result, report) = minimize(
+  let mut solution = solve(
     problem,
     LmOptions {
       tolerance: Some(1e-12),
@@ -61,6 +88,7 @@ pub fn calibrate_ssvi<T: RealExt>(
     },
   );
 
+  let result = solution.problem();
   let mut p64 = SsviParams::<f64>::from_dvector(result.params.view());
   let unprojected = p64.into_dvector();
   // Gatheral–Jacquier (2014) power-law calendar admissibility (eq. 4.4) over the observed θ range;
@@ -87,9 +115,11 @@ pub fn calibrate_ssvi<T: RealExt>(
     gamma: T::from_f64_fast(p64.gamma),
   };
   let (before, after) = (unprojected.to_vec(), p64.into_dvector().to_vec());
+  let rmse = crate::loss::rmse(&market, &model);
+  let (_, report) = solution.settled(rmse, &market, PRICER_ACCURACY);
   report
-    .fit(params, &market, &model, &LossMetric::ALL, Vec::new())
-    .projected(&["rho", "eta", "gamma"], &before, &after)
+    .fit(params, &market, &model, LossMetric::ALL, Vec::new())
+    .projected(&["rho", "eta", "gamma"], (&before, &after), &market)
 }
 
 #[derive(Clone, Debug)]
@@ -116,6 +146,10 @@ impl LeastSquaresProblem for SsviLmProblem {
   fn residuals(&mut self) -> Option<Array1<f64>> {
     let p = SsviParams::<f64>::from_dvector(self.params.view());
     let n: usize = self.slices.iter().map(|s| s.log_moneyness.len()).sum();
+    // At γ = −∞ the power law can give φ = 0 and a spurious exact fit to a flat slice.
+    if !p.parameters_are_finite() {
+      return Some(Array1::from_elem(n, f64::NAN));
+    }
     let mut r = Array1::zeros(n);
     let mut idx = 0;
     for slice in &self.slices {
@@ -132,9 +166,9 @@ impl LeastSquaresProblem for SsviLmProblem {
   ///
   /// $$
   /// \begin{aligned}
-  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\
-  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\
-  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\
+  /// \partial_{\rho} w &= \tfrac{\theta}{2}\left(\phi k + \tfrac{\phi k}{r}\right) \\\\
+  /// \partial_{\phi} w &= \tfrac{\theta k}{2}\left(\rho + \tfrac{\phi k + \rho}{r}\right) \\\\
+  /// \partial_{\eta} w &= \partial_{\phi} w \cdot \phi / \eta \\\\
   /// \partial_{\gamma} w &= -\partial_{\phi} w \cdot \phi \ln\frac{\theta}{1+\theta}.
   /// \end{aligned}
   /// $$
@@ -158,8 +192,7 @@ impl LeastSquaresProblem for SsviLmProblem {
       let phi = p.phi(theta);
       let log_ratio = (theta / (1.0 + theta)).ln();
 
-      for i in 0..slice.log_moneyness.len() {
-        let k = slice.log_moneyness[i];
+      for &k in &slice.log_moneyness {
         let pk_plus_rho = phi * k + p.rho;
         let r2 = pk_plus_rho * pk_plus_rho + 1.0 - p.rho * p.rho;
         let r = r2.max(1e-30).sqrt();

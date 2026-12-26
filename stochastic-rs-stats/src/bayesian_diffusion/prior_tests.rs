@@ -1,4 +1,5 @@
 use ndarray::Array1;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::*;
 use crate::qmle::fit_diffusion_qmle;
@@ -20,7 +21,16 @@ fn the_posterior_speed_is_identified_on_a_thousand_points() {
   let path = simulate_ou(2.0, 0.5, 0.3, 0.5, DT, 1000, 5);
   let qmle = fit_diffusion_qmle(path.view(), DT, OU).unwrap();
   for chain in [1, 2, 3] {
-    let fit = fit_diffusion_bayesian(path.view(), DT, OU, STEP, 6000, 2000, chain).unwrap();
+    let fit = fit_diffusion_bayesian(
+      path.view(),
+      DT,
+      OU,
+      STEP,
+      6000,
+      2000,
+      &Deterministic::new(chain),
+    )
+    .unwrap();
     assert!(
       fit.theta_mean > 0.4 * qmle.theta,
       "chain {chain}: speed {} for the QMLE's {}",
@@ -44,7 +54,16 @@ fn the_posterior_cir_level_stays_by_the_path() {
   let mean = path.sum() / path.len() as f64;
   for chain in [1, 2, 3] {
     let cir = DiffusionKind::Cir;
-    let fit = fit_diffusion_bayesian(path.view(), DT, cir, STEP, 6000, 2000, chain).unwrap();
+    let fit = fit_diffusion_bayesian(
+      path.view(),
+      DT,
+      cir,
+      STEP,
+      6000,
+      2000,
+      &Deterministic::new(chain),
+    )
+    .unwrap();
     assert!(
       0.5 * mean < fit.mu_mean && fit.mu_mean < 2.0 * mean,
       "chain {chain}: level {} for a path mean of {mean}",
@@ -65,7 +84,16 @@ fn the_speeds_interval_covers_the_truth_on_short_paths() {
         } else {
           cir_path([2.0, 0.04, 0.2], 60, 7000 + seed)
         };
-        let fit = fit_diffusion_bayesian(path.view(), DT, kind, STEP, 12_000, 3_000, 1).unwrap();
+        let fit = fit_diffusion_bayesian(
+          path.view(),
+          DT,
+          kind,
+          STEP,
+          12_000,
+          3_000,
+          &Deterministic::new(1),
+        )
+        .unwrap();
         fit.theta_ci.0 <= 2.0 && 2.0 <= fit.theta_ci.1
       })
       .count();
@@ -82,8 +110,26 @@ fn a_step_in_days_gives_the_same_posterior_in_days() {
     (DiffusionKind::Cir, cir_path([2.0, 0.04, 0.2], 500, 5)),
   ];
   for (kind, path) in paths {
-    let years = fit_diffusion_bayesian(path.view(), DT, kind, STEP, 3000, 1000, 1).unwrap();
-    let days = fit_diffusion_bayesian(path.view(), 1.0, kind, STEP, 3000, 1000, 1).unwrap();
+    let years = fit_diffusion_bayesian(
+      path.view(),
+      DT,
+      kind,
+      STEP,
+      3000,
+      1000,
+      &Deterministic::new(1),
+    )
+    .unwrap();
+    let days = fit_diffusion_bayesian(
+      path.view(),
+      1.0,
+      kind,
+      STEP,
+      3000,
+      1000,
+      &Deterministic::new(1),
+    )
+    .unwrap();
     let pairs = [
       (days.theta_mean * 252.0, years.theta_mean),
       (days.theta_ci.1 * 252.0, years.theta_ci.1),

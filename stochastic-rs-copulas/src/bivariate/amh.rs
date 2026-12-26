@@ -3,7 +3,7 @@
 //!
 //! $$
 //! C_\theta(u,v) = \frac{uv}{1 - \theta (1-u)(1-v)},
-//! \qquad \theta \in [-1, 1].
+//! \qquad \theta \in \[-1, 1\].
 //! $$
 //!
 //! Reference: Ali et al. (1978), J. Multivar. Anal. 8, 405-412, DOI 10.1016/0047-259X(78)90063-5.
@@ -30,6 +30,7 @@ use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::invert_tau;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Ali–Mikhail–Haq dependence with independence at θ = 0.
 #[derive(Debug, Clone, Default)]
 pub struct Amh {
   theta: Option<f64>,

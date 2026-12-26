@@ -173,7 +173,7 @@ fn valuation_pieces_are_consistent() {
 }
 
 #[test]
-#[should_panic(expected = "need 0 ≤ A < D ≤ 1")]
+#[should_panic(expected = "got attachment = 0.1, detachment = 0.05")]
 fn rejects_an_inverted_tranche() {
   let _ = CdoTranche::new(0.1, 0.05, 0.0, annual(5), 1.0, 0.2);
 }

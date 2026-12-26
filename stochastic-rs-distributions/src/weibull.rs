@@ -256,7 +256,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdWeibull<T> {
   }
 }
 
-py_distribution!(PyWeibull, SimdWeibull,
+py_distribution!(PyWeibull, "Weibull", SimdWeibull,
   sig: (lambda_, k, seed=None, dtype=None),
   params: (lambda_: f64, k: f64)
 );

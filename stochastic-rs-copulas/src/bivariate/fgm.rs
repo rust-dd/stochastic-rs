@@ -2,7 +2,7 @@
 //! dependence; `|τ| ≤ 2/9`, so it suits weakly dependent margins only.
 //!
 //! $$
-//! C_\theta(u,v) = uv + \theta\, u(1-u)\, v(1-v), \qquad \theta \in [-1, 1].
+//! C_\theta(u,v) = uv + \theta\\, u(1-u)\\, v(1-v), \qquad \theta \in \[-1, 1\].
 //! $$
 //!
 //! Reference: Farlie, D.J.G. (1960), Biometrika 47, 307-323, DOI 10.1093/biomet/47.3-4.307.
@@ -25,6 +25,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Farlie–Gumbel–Morgenstern perturbation of independence.
 #[derive(Debug, Clone, Default)]
 pub struct Fgm {
   theta: Option<f64>,
@@ -164,7 +165,7 @@ impl BivariateExt for Fgm {
   }
 
   /// FGM is a bounded perturbation of independence — no tail dependence
-  /// in either tail, for any $\theta \in [-1, 1]$.
+  /// in either tail, for any $\theta \in \[-1, 1\]$.
   /// Reference: Nelsen, R.B. (2006), Table 5.1, DOI 10.1007/0-387-28678-0.
   fn tail_dependence(&self) -> Result<TailDependence<f64>, CopulaError> {
     self.check_theta()?;

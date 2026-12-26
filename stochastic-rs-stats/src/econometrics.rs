@@ -3,7 +3,7 @@
 //! $$
 //! \Delta y_t = \Pi y_{t-1} + \sum_{i=1}^{p-1} \Gamma_i \Delta y_{t-i} + \mu + \varepsilon_t,
 //! \qquad
-//! \mathrm{rank}(\Pi) = r \in \{0, 1, \ldots, K\}.
+//! \mathrm{rank}(\Pi) = r \in \\{0, 1, \ldots, K\\}.
 //! $$
 //!
 //! Reference: Engle & Granger (1987), Econometrica 55(2), 251-276, DOI: 10.2307/1913236

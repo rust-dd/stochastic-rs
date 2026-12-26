@@ -1,7 +1,7 @@
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -28,8 +28,8 @@ fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
 }
 
 fn bench_fixed_leg(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
     .build();
@@ -39,7 +39,7 @@ fn bench_fixed_leg(c: &mut Criterion) {
     0.0425,
     DayCountConvention::Thirty360,
   )
-  .with_redemption(NaiveDate::from_ymd_opt(2054, 1, 15).unwrap(), 1_000_000.0);
+  .with_redemption(Date::constant(2054, 1, 15), 1_000_000.0);
   let curve = flat_curve(0.035, 30.5);
   let pricer = CashflowPricer::new(valuation, DayCountConvention::Actual365Fixed);
 
@@ -49,8 +49,8 @@ fn bench_fixed_leg(c: &mut Criterion) {
 }
 
 fn bench_floating_leg(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2034, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let schedule = ScheduleBuilder::new(valuation, Date::constant(2034, 1, 15))
     .frequency(Frequency::Quarterly)
     .rule(DateGenerationRule::Forward)
     .build();

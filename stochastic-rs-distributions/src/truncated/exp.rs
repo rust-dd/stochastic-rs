@@ -88,7 +88,7 @@ impl Kernel for ExpKernel {
   }
 }
 
-/// Truncated exponential law $\mathrm{Exp}(\lambda)$ on $[\text{lower}, \text{upper}]$,
+/// Truncated exponential law $\mathrm{Exp}(\lambda)$ on $\[\text{lower}, \text{upper}\]$,
 /// $\text{lower} \ge 0$: parameters only; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SimdTruncatedExp<T> {
@@ -108,8 +108,8 @@ pub struct TruncatedExpState<R: SimdRngExt> {
 }
 
 impl<T: SimdFloatExt> SimdTruncatedExp<T> {
-  /// The base `Exp(lambda)`, `lambda > 0`, renormalised on `[lower, upper]`, `0 ≤ lower < upper`
-  /// (`upper` may be infinite).
+  /// Conditional exponential law. Panics unless the rate is finite and positive and `0 ≤ lower <
+  /// upper`. The upper endpoint may be infinite.
   pub fn new(lambda: T, lower: T, upper: T) -> Self {
     assert!(
       lambda.is_finite(),

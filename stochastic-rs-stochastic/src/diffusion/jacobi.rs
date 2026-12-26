@@ -1,7 +1,7 @@
 //! Jacobi diffusion: mean-reverting on [0, 1], its diffusion vanishing at both ends.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t(1-X_t)}\,dW_t
+//! dX_t=\kappa(\theta-X_t)dt+\sigma\sqrt{X_t(1-X_t)}\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Mean-reverting diffusion whose volatility vanishes at both ends of the unit interval.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Jacobi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept `alpha = κθ` in `alpha - beta·X`, i.e. `κ(θ-X)`; it must be less than
   /// `beta` so that θ = alpha/beta stays in (0, 1), the Jacobi boundary requirement.
@@ -249,7 +251,7 @@ impl<T: FloatExt> PathSampler<T> for JacobiSampler<T> {
   }
 }
 
-py_process_1d!(PyJacobi, Jacobi,
+py_process_1d!(PyJacobi, Jacobi, "Jacobi",
   sig: (alpha, beta, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (alpha: f64, beta: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

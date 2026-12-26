@@ -51,6 +51,7 @@ impl McBarrierPricer {
 }
 
 impl<S: SeedExt> McBarrierPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McBarrierPricer<S2> {
     McBarrierPricer {
       sigma: self.sigma,
@@ -86,11 +87,7 @@ impl<S: SeedExt> McBarrierPricer<S> {
       || (pays_payoff && strike_off)
       || (pays_rebate && rebate.is_nan())
     {
-      return McEstimate {
-        mean: f64::NAN,
-        std_err: f64::NAN,
-        n_samples: 0,
-      };
+      return McEstimate::new(f64::NAN, f64::NAN, 0);
     }
     let dt = tau / self.n_steps as f64;
     let drift = (r - q - 0.5 * self.sigma * self.sigma) * dt;

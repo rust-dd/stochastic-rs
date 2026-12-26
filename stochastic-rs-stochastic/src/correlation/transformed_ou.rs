@@ -59,9 +59,10 @@ impl Transformation {
   }
 }
 
-/// Transformed OU correlation (Section 2.1): the OU $dX_t = \kappa(\mu - X_t)\,dt + \sigma\,dW_t$
+/// Transformed OU correlation (Section 2.1): the OU $dX_t = \kappa(\mu - X_t)\\,dt + \sigma\\,dW_t$
 /// runs in X-space and $\rho_t = f(X_t)$ for a [`Transformation`] $f$, tanh or arctan.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TransformedOu<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ of the underlying (unbounded) X-space Ou.
   pub kappa: T,
@@ -302,6 +303,13 @@ impl<T: FloatExt> PathSampler<T> for TransformedOuSampler<T> {
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyTransformedOu;
 
 #[cfg(test)]
 mod tests {

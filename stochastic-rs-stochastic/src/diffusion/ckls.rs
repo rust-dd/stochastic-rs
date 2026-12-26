@@ -1,7 +1,7 @@
 //! Chan–Karolyi–Longstaff–Sanders: a linear drift and a free diffusion exponent `theta4`.
 //!
 //! $$
-//! dX_t=(\theta_1+\theta_2 X_t)\,dt+\theta_3 X_t^{\theta_4}\,dW_t
+//! dX_t=(\theta_1+\theta_2 X_t)\\,dt+\theta_3 X_t^{\theta_4}\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Mean-reverting short rate with a free diffusion exponent.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ckls<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift intercept parameter.
   pub theta1: T,
@@ -242,7 +244,7 @@ impl<T: FloatExt> PathSampler<T> for CklsSampler<T> {
   }
 }
 
-py_process_1d!(PyCkls, Ckls,
+py_process_1d!(PyCkls, Ckls, "Ckls",
   sig: (theta1, theta2, theta3, theta4, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta1: f64, theta2: f64, theta3: f64, theta4: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

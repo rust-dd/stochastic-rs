@@ -4,13 +4,19 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::params::Drift;
-use crate::params::HoLeeDrift;
 use crate::params::Horizon;
 use crate::params::VarianceBoundary;
-use crate::traits::Fn1D;
 
 /// `"full_truncation"`, `"absorption"` or `"reflect"`; any other value is a `ValueError`.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct PyVarianceBoundary(pub VarianceBoundary);
+
+impl From<VarianceBoundary> for PyVarianceBoundary {
+  fn from(boundary: VarianceBoundary) -> Self {
+    Self(boundary)
+  }
+}
 
 impl<'a, 'py> FromPyObject<'a, 'py> for PyVarianceBoundary {
   type Error = PyErr;
@@ -64,20 +70,6 @@ pub fn horizon_from_kwargs(n: Option<usize>, t_max: Option<f64>) -> PyResult<Hor
   }
 }
 
-/// Exactly one of `theta` and the `forward_curve`.
-pub fn ho_lee_drift_from_kwargs(
-  theta: Option<f64>,
-  forward_curve: Option<Py<PyAny>>,
-) -> PyResult<HoLeeDrift<f64>> {
-  match (theta, forward_curve) {
-    (Some(theta), None) => Ok(HoLeeDrift::Constant(theta)),
-    (None, Some(f)) => Ok(HoLeeDrift::ForwardCurve(Fn1D::Py(f))),
-    _ => Err(PyValueError::new_err(
-      "give exactly one drift: theta or forward_curve",
-    )),
-  }
-}
-
 /// Each rate rounded to `f32` on its own, as the scalar kwargs are.
 pub fn drift_f32(drift: Drift<f64>) -> Drift<f32> {
   match drift {
@@ -95,5 +87,34 @@ pub fn horizon_f32(horizon: Horizon<f64>) -> Horizon<f32> {
   match horizon {
     Horizon::Events(n) => Horizon::Events(n),
     Horizon::Until(t) => Horizon::Until(t as f32),
+  }
+}
+
+/// A Python function or any other callable object, checked before sampling can start.
+pub(crate) struct Callable(pub Py<PyAny>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Callable {
+  type Error = PyErr;
+  fn extract(ob: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+    if !ob.is_callable() {
+      return Err(pyo3::exceptions::PyTypeError::new_err(
+        "expected a callable",
+      ));
+    }
+    Ok(Self(ob.to_owned().unbind()))
+  }
+}
+
+pub(crate) fn kernel<T: crate::traits::FloatExt>(
+  kernel: &str,
+  param: f64,
+) -> crate::volterra::VolterraKernelSpec<T> {
+  use crate::volterra::VolterraKernelSpec;
+  let value = T::from_f64_fast(param);
+  match kernel.to_ascii_lowercase().as_str() {
+    "fbm" | "fractional_bm" | "fractionalbm" => VolterraKernelSpec::FractionalBM { h: value },
+    "power_law" | "powerlaw" => VolterraKernelSpec::PowerLaw { gamma: value },
+    "exponential" | "exp" => VolterraKernelSpec::Exponential { beta: value },
+    other => panic!("unknown kernel '{other}', expected fbm, power_law or exponential"),
   }
 }

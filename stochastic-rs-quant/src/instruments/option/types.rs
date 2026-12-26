@@ -44,6 +44,7 @@ impl Display for SwaptionDirection {
 
 /// Family a volatility quote belongs to.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum VolatilityQuoteKind {
   /// Lognormal (Black-76) volatility.
   #[default]
@@ -63,10 +64,11 @@ impl Display for VolatilityQuoteKind {
 
 /// Cap / Floor valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CapFloorValuation<T: RealExt> {
   /// Total dirty present value.
   pub npv: T,
-  /// Discounted cap/floor annuity $\sum_i P(t,t_i)\,\alpha_i\,N_i$.
+  /// Discounted cap/floor annuity $\sum_i P(t,t_i)\\,\alpha_i\\,N_i$.
   pub annuity: T,
   /// Per-caplet / per-floorlet prices in chronological order.
   pub caplet_prices: Vec<T>,
@@ -78,6 +80,7 @@ pub struct CapFloorValuation<T: RealExt> {
 
 /// Collar valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CollarValuation<T: RealExt> {
   /// Total net present value (long cap minus long floor, or vice versa).
   pub npv: T,
@@ -89,12 +92,13 @@ pub struct CollarValuation<T: RealExt> {
 
 /// European swaption valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SwaptionValuation<T: RealExt> {
   /// Present value at the valuation date.
   pub npv: T,
   /// Forward swap rate implied by the current curves.
   pub forward_swap_rate: T,
-  /// Fixed-leg annuity $\sum_j D(t_j)\,\delta_j\,N_j$.
+  /// Fixed-leg annuity $\sum_j D(t_j)\\,\delta_j\\,N_j$.
   pub annuity: T,
   /// Year fraction from valuation date to exercise.
   pub tau: T,
@@ -106,6 +110,7 @@ pub struct SwaptionValuation<T: RealExt> {
 
 /// Bermudan swaption valuation summary.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanSwaptionValuation<T: RealExt> {
   /// Present value at the tree root.
   pub npv: T,
@@ -113,19 +118,40 @@ pub struct BermudanSwaptionValuation<T: RealExt> {
   pub exercise_count: usize,
 }
 
+impl<T: RealExt> BermudanSwaptionValuation<T> {
+  /// Report the root value and number of exercise dates evaluated by the tree.
+  pub const fn new(npv: T, exercise_count: usize) -> Self {
+    Self {
+      npv,
+      exercise_count,
+    }
+  }
+}
+
 /// Exercise schedule for a Bermudan swaption expressed as tree levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ExerciseSchedule {
-  /// Sorted, unique tree levels at which the holder may exercise.
-  pub levels: Vec<usize>,
+  levels: Vec<usize>,
 }
 
 impl ExerciseSchedule {
-  /// Build an exercise schedule from tree levels.
+  /// Sorts the exercise levels and keeps one occurrence of each level.
   pub fn new(mut levels: Vec<usize>) -> Self {
     levels.sort_unstable();
     levels.dedup();
     Self { levels }
+  }
+
+  /// Sorted, unique tree levels at which the holder may exercise.
+  pub fn levels(&self) -> &[usize] {
+    &self.levels
+  }
+
+  /// Replace the exercise levels, sorting them and dropping duplicates.
+  #[must_use]
+  pub fn with_levels(self, levels: Vec<usize>) -> Self {
+    Self::new(levels)
   }
 
   /// True when the schedule contains the given level.
@@ -136,24 +162,33 @@ impl ExerciseSchedule {
 
 /// Fixed coupon schedule for a tree-priced swaption expressed as tree levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TreeCouponSchedule<T: RealExt> {
-  /// Tree levels at which fixed-leg coupons are paid.
-  pub levels: Vec<usize>,
-  /// Accrual factors $\delta_j$ in the same order as the levels.
-  pub accrual_factors: Vec<T>,
+  pub(crate) levels: Vec<usize>,
+  pub(crate) accrual_factors: Vec<T>,
 }
 
 impl<T: RealExt> TreeCouponSchedule<T> {
-  /// Build a coupon schedule; levels are kept in input order.
+  /// Preserves input order. Panics unless the number of coupon levels equals the number of accrual
+  /// factors.
   pub fn new(levels: Vec<usize>, accrual_factors: Vec<T>) -> Self {
-    assert_eq!(
+    assert!(
+      levels.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `levels.len() == accrual_factors.len()`, got \
+       levels.len() = {}, accrual_factors.len() = {}",
       levels.len(),
-      accrual_factors.len(),
-      "coupon levels and accrual factors must have the same length"
+      accrual_factors.len()
     );
     Self {
       levels,
       accrual_factors,
     }
+  }
+
+  checked_inputs! {
+    /// Tree levels at which fixed-leg coupons are paid.
+    levels: Vec<usize> => with_levels as [usize],
+    /// Accrual factors $\delta_j$ in the same order as the levels.
+    accrual_factors: Vec<T> => with_accrual_factors as [T],
   }
 }

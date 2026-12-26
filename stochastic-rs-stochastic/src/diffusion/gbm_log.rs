@@ -1,7 +1,7 @@
 //! GBM stepped by its exact log-increment, which keeps `S_t > 0`.
 //!
 //! $$
-//! \ln(S_{t+dt}/S_t) = (\mu - \tfrac12\sigma^2)\,dt + \sigma\sqrt{dt}\,Z,
+//! \ln(S_{t+dt}/S_t) = (\mu - \tfrac12\sigma^2)\\,dt + \sigma\sqrt{dt}\\,Z,
 //! \quad Z\sim\mathcal{N}(0,1)
 //! $$
 //!
@@ -21,7 +21,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Geometric Brownian motion stepped in log space to preserve positivity.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GbmLog<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// The price's drift: `μ`, a cost of carry, or the rate pair.
   pub drift: Drift<T>,

@@ -63,6 +63,7 @@ impl<T: SimdFloatExt> SimdDirichlet<T> {
     &self.alpha
   }
 
+  /// Dimension of one multivariate draw.
   pub fn dim(&self) -> usize {
     self.alpha.len()
   }
@@ -307,7 +308,7 @@ mod tests {
     }
   }
 
-  /// Marginal expectations match $E[X_k] = \alpha_k / \sum_j \alpha_j$.
+  /// Marginal expectations match $E\[X_k\] = \alpha_k / \sum_j \alpha_j$.
   #[test]
   fn dirichlet_marginal_means() {
     let alpha = vec![1.0, 2.0, 3.0];

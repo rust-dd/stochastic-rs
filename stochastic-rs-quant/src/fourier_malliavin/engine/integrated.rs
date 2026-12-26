@@ -10,7 +10,7 @@ use crate::traits::RealExt;
 impl<T: RealExt> FmVol<T> {
   /// Integrated variance.
   ///
-  /// $$\widehat{IV}=\frac{T^2}{2N+1}\sum_{|k|\le N}c_k(dx)\,c_{-k}(dx)$$
+  /// $$\widehat{IV}=\frac{T^2}{2N+1}\sum_{|k|\le N}c_k(dx)\\,c_{-k}(dx)$$
   pub fn integrated_variance(&self) -> T {
     let c = self.center();
     let big_n = self.n_freq;

@@ -1,5 +1,5 @@
-//! Pair-copula families: the bivariate kernels of the conditional cdf the vines propagate (`h`) and
-//! sample (`h_inverse`) through, all closed-form but BB1's and BB7's Brent `h_inverse`.
+//! Scalar bivariate kernels for vine edges. The conditional quantile is closed form except for
+//! BB1 and BB7, whose `percent_point` solves for it with Brent's method.
 //!
 //! $$
 //! h(u \mid v) = \frac{\partial C(u, v)}{\partial v}, \qquad
@@ -38,7 +38,7 @@ pub enum PairCopula {
     theta: f64,
   },
   /// Frank, any real $\theta$, symmetric tail-independent:
-  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
+  /// $$C(u, v) = -\tfrac{1}{\theta}\ln\\!\bigl(1 + \frac{(e^{-\theta u}-1)(e^{-\theta v}-1)}{e^{-\theta}-1}\bigr)$$
   Frank {
     /// Generator parameter $\theta$; $\theta = 0$ is the independence copula.
     theta: f64,
@@ -48,20 +48,30 @@ pub enum PairCopula {
   StudentT {
     /// Correlation $\rho \in (-1, 1)$.
     rho: f64,
-    /// Degrees of freedom, finite with $\nu / 2 > 0$; `h`, `h_inverse` and `log_density` panic
-    /// otherwise, which the vine constructors rule out.
+    /// Pair methods panic unless the degrees of freedom are finite with $\nu / 2 > 0$.
+    /// The vine constructors check this condition.
     nu: f64,
   },
   /// BB1 (Clayton–Gumbel) copula — see [`crate::bivariate::bb1::Bb1`].
-  Bb1 { theta: f64, delta: f64 },
+  Bb1 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
   /// BB7 (Joe–Clayton) copula — see [`crate::bivariate::bb7::Bb7`].
-  Bb7 { theta: f64, delta: f64 },
+  Bb7 {
+    /// First generator parameter for the pair.
+    theta: f64,
+    /// Second generator parameter for the pair.
+    delta: f64,
+  },
 }
 
 impl PairCopula {
   /// `h(u | v) = ∂C/∂v`, the conditional cdf of `U` given `V = v`: the bivariate family's own, an
   /// exact 0 or 1 moved one ulp inside so the vine recursions meet no edge they did not start from.
-  pub fn h(&self, u: f64, v: f64) -> f64 {
+  pub fn partial_derivative(&self, u: f64, v: f64) -> f64 {
     let h = match *self {
       PairCopula::Independence => u,
       PairCopula::Gaussian { rho } => GaussianCopula::h(rho)(u, v),
@@ -76,7 +86,7 @@ impl PairCopula {
 
   /// The `u` with `h(u | v) = p`, the vine samplers' step (Aas et al. 2009, Algorithms 1 and 2):
   /// the bivariate family's inverse under its quantile rule, BB1's and BB7's by Brent on `ln h`.
-  pub fn h_inverse(&self, p: f64, v: f64) -> f64 {
+  pub fn percent_point(&self, p: f64, v: f64) -> f64 {
     let u = match *self {
       PairCopula::Independence => p,
       PairCopula::Gaussian { rho: 0.0 } => p,
@@ -94,9 +104,9 @@ impl PairCopula {
     confine(u)
   }
 
-  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\,\partial v}$, an
+  /// Log copula density $\log c(u, v) = \log \frac{\partial^2 C(u,v)}{\partial u\\,\partial v}$, an
   /// edge's term of the vine likelihood: the bivariate family's own.
-  pub fn log_density(&self, u: f64, v: f64) -> f64 {
+  pub fn log_pdf(&self, u: f64, v: f64) -> f64 {
     match *self {
       PairCopula::Independence => 0.0,
       PairCopula::Gaussian { rho } => GaussianCopula::ln_density(rho, u, v),
@@ -109,8 +119,8 @@ impl PairCopula {
   }
 
   /// Copula density $c(u, v)$ (exponentiated log density).
-  pub fn density(&self, u: f64, v: f64) -> f64 {
-    self.log_density(u, v).exp()
+  pub fn pdf(&self, u: f64, v: f64) -> f64 {
+    self.log_pdf(u, v).exp()
   }
 }
 
@@ -143,8 +153,8 @@ mod tests {
     let p = PairCopula::Independence;
     for u in [0.1, 0.3, 0.5, 0.7, 0.9] {
       for v in [0.1, 0.5, 0.9] {
-        assert!((p.h(u, v) - u).abs() < 1e-12);
-        assert!((p.h_inverse(u, v) - u).abs() < 1e-12);
+        assert!((p.partial_derivative(u, v) - u).abs() < 1e-12);
+        assert!((p.percent_point(u, v) - u).abs() < 1e-12);
       }
     }
   }
@@ -166,8 +176,8 @@ mod tests {
     for (cop, tol) in cases {
       for u in [0.1, 0.25, 0.5, 0.75, 0.9] {
         for v in [0.1, 0.5, 0.9] {
-          let p = cop.h(u, v);
-          let u_back = cop.h_inverse(p, v);
+          let p = cop.partial_derivative(u, v);
+          let u_back = cop.percent_point(p, v);
           assert!(
             (u_back - u).abs() < tol,
             "{cop:?}: u={u}, v={v}, h(u|v)={p}, h⁻¹(p|v)={u_back}, err={}",
@@ -185,9 +195,9 @@ mod tests {
     let p = PairCopula::Gaussian { rho: 0.0 };
     for u in [0.1, 0.5, 0.9] {
       assert!(
-        (p.h(u, 0.4) - u).abs() < 1e-6,
+        (p.partial_derivative(u, 0.4) - u).abs() < 1e-6,
         "h(u={u}, v=0.4, ρ=0) = {} should ≈ {u}",
-        p.h(u, 0.4)
+        p.partial_derivative(u, 0.4)
       );
     }
   }
@@ -202,7 +212,7 @@ mod tests {
     let v = 0.5_f64;
     let s = u.powf(-theta) + v.powf(-theta) - 1.0;
     let expected = (1.0 + theta) * (u * v).powf(-theta - 1.0) * s.powf(-1.0 / theta - 2.0);
-    let got = p.density(u, v);
+    let got = p.pdf(u, v);
     assert!(
       (got - expected).abs() / expected < 1e-10,
       "Clayton(θ=2) density at (0.5, 0.5): got {got}, expected {expected}"
@@ -220,8 +230,8 @@ mod tests {
     };
     for u in [0.2, 0.5, 0.8] {
       for v in [0.2, 0.5, 0.8] {
-        let hg = g.h(u, v);
-        let ht = t.h(u, v);
+        let hg = g.partial_derivative(u, v);
+        let ht = t.partial_derivative(u, v);
         assert!(
           (ht - hg).abs() < 0.01,
           "ν=200 t-h({u},{v})={ht} vs Gaussian-h={hg}"
@@ -242,17 +252,17 @@ mod tests {
     };
     for pair in [bb1, bb7] {
       for (u, v) in [(0.2, 0.7), (0.55, 0.35), (0.9, 0.1)] {
-        let p = pair.h(u, v);
+        let p = pair.partial_derivative(u, v);
         assert!(p > 0.0 && p < 1.0);
-        let back = pair.h_inverse(p, v);
+        let back = pair.percent_point(p, v);
         assert!((back - u).abs() < 1e-9, "{pair:?} u {u} back {back}");
-        assert!(pair.density(u, v).is_finite() && pair.density(u, v) > 0.0);
+        assert!(pair.pdf(u, v).is_finite() && pair.pdf(u, v) > 0.0);
       }
     }
     let bb1_struct = Bb1::new(0.8, 1.6);
     let x = ndarray::array![[0.2, 0.7]];
     let reference = bb1_struct.pdf(x.view()).unwrap()[0];
-    assert!((bb1.density(0.2, 0.7) - reference).abs() < 1e-12);
+    assert!((bb1.pdf(0.2, 0.7) - reference).abs() < 1e-12);
   }
 
   /// Against 50-digit mpmath where f64 fails: Frank's denominator cancels near (1, 1), Clayton's
@@ -284,7 +294,7 @@ mod tests {
       .into_iter()
       .chain(clayton.map(|(theta, u, v, want)| (PairCopula::Clayton { theta }, u, v, want)));
     for (pair, u, v, want) in pins {
-      let got = pair.log_density(u, v);
+      let got = pair.log_pdf(u, v);
       assert!(
         (got - want).abs() <= 1e-13 * want.abs(),
         "{pair:?} at ({u}, {v}): {got} vs {want}"
@@ -301,7 +311,7 @@ mod tests {
       (0.999, 0.999, 0.9712939262423305),
       (0.529, 0.99, 9.856146466724287e-7),
     ] {
-      let got = frank.h(u, v);
+      let got = frank.partial_derivative(u, v);
       assert!(
         (got - want).abs() <= 1e-14 * want,
         "h({u} | {v}) = {got}, want {want}"
@@ -311,13 +321,13 @@ mod tests {
       (0.99, 0.999, 0.9996548388390495),
       (1e-6, 0.99, 0.52948299425107),
     ] {
-      let got = frank.h_inverse(y, v);
+      let got = frank.percent_point(y, v);
       assert!(
         (got - want).abs() <= 1e-14 * want,
         "h⁻¹({y} | {v}) = {got}, want {want}"
       );
     }
-    let reflected = PairCopula::Frank { theta: -3.0 }.h_inverse(1e-6, 0.99);
+    let reflected = PairCopula::Frank { theta: -3.0 }.percent_point(1e-6, 0.99);
     assert!(
       (reflected - 3.2638389105694917e-7).abs() <= 1e-14 * 3.2638389105694917e-7,
       "θ = −3: {reflected}"
@@ -325,8 +335,8 @@ mod tests {
     let (rho, nu) = (-0.5, 8.0);
     let t = PairCopula::StudentT { rho, nu };
     for (u, v) in [(0.1, 0.5), (0.25, 0.9), (0.75, 0.1)] {
-      assert_eq!(t.h(u, v), TCopula::h(rho, nu)(u, v));
-      assert_eq!(t.h_inverse(u, v), TCopula::inverse(rho, nu)(u, v));
+      assert_eq!(t.partial_derivative(u, v), TCopula::h(rho, nu)(u, v));
+      assert_eq!(t.percent_point(u, v), TCopula::inverse(rho, nu)(u, v));
     }
   }
 
@@ -442,7 +452,7 @@ mod tests {
   #[test]
   #[should_panic(expected = "nu must satisfy")]
   fn a_student_t_pair_outside_the_nu_rule_panics_with_the_laws_message() {
-    PairCopula::StudentT { rho: 0.5, nu: -1.0 }.h(0.3, 0.6);
+    PairCopula::StudentT { rho: 0.5, nu: -1.0 }.partial_derivative(0.3, 0.6);
   }
 
   /// The match has no wildcard arm, so a new family does not compile until it joins this
@@ -479,7 +489,7 @@ mod tests {
       }
       for u in grid {
         for v in grid {
-          let gap = (pair.log_density(u, v) - pair.log_density(v, u)).abs();
+          let gap = (pair.log_pdf(u, v) - pair.log_pdf(v, u)).abs();
           assert!(gap <= 1e-12, "{pair:?} at ({u}, {v}): gap {gap:e}");
         }
       }

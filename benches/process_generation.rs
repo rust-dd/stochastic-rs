@@ -207,20 +207,20 @@ fn seeded_heston_hull_white_2f<T: FloatExt>() -> HestonHullWhite2F<T, Euler, Det
   let d = HestonHullWhite2F::<T>::default();
   let rho = d.rho().clone();
   HestonHullWhite2F::new(
-    d.s0,
-    d.v0,
-    d.kappa,
-    d.theta,
-    d.sigma,
-    d.theta_r,
-    d.a,
-    d.sigma1,
-    d.sigma2,
-    d.b,
+    d.s0(),
+    d.v0(),
+    d.kappa(),
+    d.theta(),
+    d.sigma(),
+    d.theta_r().clone(),
+    d.a(),
+    d.sigma1(),
+    d.sigma2(),
+    d.b(),
     rho,
-    d.r0,
-    d.n,
-    d.t,
+    d.r0(),
+    d.n(),
+    d.t(),
     Deterministic::new(42),
   )
 }

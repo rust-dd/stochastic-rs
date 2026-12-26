@@ -175,3 +175,11 @@ fn deflated_bonds_are_martingales_under_correlated_factors() {
     );
   }
 }
+
+#[test]
+#[should_panic(expected = "sigma[1] must satisfy `sigma[i].is_finite()`, got sigma[1] = inf")]
+fn lmm_sample_rechecks_non_finite_entries() {
+  let mut lmm = three_libors();
+  lmm.sigma[1] = f64::INFINITY;
+  let _ = lmm.sample();
+}

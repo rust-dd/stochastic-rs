@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -9,14 +9,14 @@ use crate::credit::index::IndexName;
 use crate::credit::tranche::CdoTranche;
 use crate::credit::tranche::PoolName;
 
-fn parse_date(s: &str) -> PyResult<NaiveDate> {
-  NaiveDate::parse_from_str(s, "%Y-%m-%d")
+fn parse_date(s: &str) -> PyResult<Date> {
+  Date::strptime("%Y-%m-%d", s)
     .map_err(|e| PyValueError::new_err(format!("date '{s}' must be YYYY-MM-DD: {e}")))
 }
 
 /// Untranched CDS index on a running coupon; each name carries a flat hazard
 /// rate or a `SurvivalCurve`.
-#[pyclass(name = "CdsIndex", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "CdsIndex")]
 pub struct PyCdsIndex {
   inner: CdsIndex,
 }
@@ -60,12 +60,12 @@ impl PyCdsIndex {
   /// `(protection_leg, premium_leg, risky_annuity, fair_spread, net_npv)` from the buyer's side.
   fn valuation(
     &self,
+    py: Python<'_>,
     valuation_date: &str,
     discount: &PyDiscountCurve,
   ) -> PyResult<(f64, f64, f64, f64, f64)> {
-    let v = self
-      .inner
-      .valuation(parse_date(valuation_date)?, &discount.inner);
+    let date = parse_date(valuation_date)?;
+    let v = super::query::detached(py, || self.inner.valuation(date, &discount.inner))?;
     Ok((
       v.protection_leg_npv,
       v.premium_leg_npv,
@@ -75,35 +75,38 @@ impl PyCdsIndex {
     ))
   }
 
-  fn fair_spread(&self, valuation_date: &str, discount: &PyDiscountCurve) -> PyResult<f64> {
-    Ok(
-      self
-        .inner
-        .fair_spread(parse_date(valuation_date)?, &discount.inner),
-    )
+  fn fair_spread(
+    &self,
+    py: Python<'_>,
+    valuation_date: &str,
+    discount: &PyDiscountCurve,
+  ) -> PyResult<f64> {
+    let date = parse_date(valuation_date)?;
+    super::query::detached(py, || self.inner.fair_spread(date, &discount.inner))
   }
 
   /// ISDA standard-model upfront for a quoted spread (recovery 40 % by default).
   #[pyo3(signature = (valuation_date, discount, quoted_spread, recovery=0.4))]
   fn isda_upfront(
     &self,
+    py: Python<'_>,
     valuation_date: &str,
     discount: &PyDiscountCurve,
     quoted_spread: f64,
     recovery: f64,
   ) -> PyResult<f64> {
-    Ok(self.inner.isda_upfront(
-      parse_date(valuation_date)?,
-      &discount.inner,
-      quoted_spread,
-      recovery,
-    ))
+    let date = parse_date(valuation_date)?;
+    super::query::detached(py, || {
+      self
+        .inner
+        .isda_upfront(date, &discount.inner, quoted_spread, recovery)
+    })
   }
 }
 
 /// Synthetic CDO tranche under the one-factor Gaussian copula; each pool
 /// name carries a flat hazard rate or a `SurvivalCurve`.
-#[pyclass(name = "CdoTranche", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "CdoTranche")]
 pub struct PyCdoTranche {
   inner: CdoTranche,
   pool: Vec<PoolName>,
@@ -115,7 +118,6 @@ impl PyCdoTranche {
   /// a `SurvivalCurve`; `payment_times` in years.
   #[new]
   #[pyo3(signature = (pool, attachment, detachment, spread, payment_times, correlation, accrual=1.0, quadrature_nodes=40, loss_buckets=400))]
-  #[allow(clippy::too_many_arguments)]
   fn new(
     pool: Vec<(f64, f64, Bound<'_, PyAny>)>,
     attachment: f64,
@@ -154,31 +156,35 @@ impl PyCdoTranche {
   }
 
   /// Expected tranche loss at `t` per unit of pool notional.
-  fn expected_tranche_loss(&self, t: f64) -> f64 {
-    self.inner.expected_tranche_loss(&self.pool, t)
+  fn expected_tranche_loss(&self, py: Python<'_>, t: f64) -> PyResult<f64> {
+    super::query::detached(py, || self.inner.expected_tranche_loss(&self.pool, t))
   }
 
   /// Pool loss distribution on the grid `k / loss_buckets` at `t`.
-  fn loss_distribution(&self, t: f64) -> Vec<f64> {
-    self.inner.loss_distribution(&self.pool, t)
+  fn loss_distribution(&self, py: Python<'_>, t: f64) -> PyResult<Vec<f64>> {
+    super::query::detached(py, || self.inner.loss_distribution(&self.pool, t))
   }
 
   /// `(protection_leg, risky_annuity, premium_leg, fair_spread, upfront)` per unit of pool
   /// notional.
-  fn valuation(&self, discount: &PyDiscountCurve) -> (f64, f64, f64, f64, f64) {
-    let v = self.inner.valuation(&self.pool, &discount.inner);
-    (
+  fn valuation(
+    &self,
+    py: Python<'_>,
+    discount: &PyDiscountCurve,
+  ) -> PyResult<(f64, f64, f64, f64, f64)> {
+    let v = super::query::detached(py, || self.inner.valuation(&self.pool, &discount.inner))?;
+    Ok((
       v.protection_leg,
       v.risky_annuity,
       v.premium_leg,
       v.fair_spread,
       v.upfront,
-    )
+    ))
   }
 
   /// Vasicek large-pool expected tranche loss for a homogeneous pool with
   /// default probability `p` and loss-given-default `lgd`.
-  fn large_pool_expected_tranche_loss(&self, p: f64, lgd: f64) -> f64 {
-    self.inner.large_pool_expected_tranche_loss(p, lgd)
+  fn large_pool_expected_tranche_loss(&self, py: Python<'_>, p: f64, lgd: f64) -> PyResult<f64> {
+    super::query::detached(py, || self.inner.large_pool_expected_tranche_loss(p, lgd))
   }
 }

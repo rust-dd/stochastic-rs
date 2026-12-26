@@ -37,7 +37,8 @@ pub const LIFT_SLOTS: usize = 176;
 /// What a device needs to run a rough kernel's Markov lift: the per-node constants and the two
 /// boundary terms `VolterraLift` steps with. The frame hands the family the lifted value as `lv`.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LiftSpec<'a, T> {
   /// `exp(-x_l dt)` per node.
   pub decay: &'a [T],
@@ -89,7 +90,8 @@ pub const PROGRAM_SLOTS: usize = 2 + 4 * Program::MAX_OPS;
 /// The one or two compiled `Expr` programs a launch interprets. Before every step the kernel
 /// evaluates each at the first curve `ct` and the first state slot and passes `pv` and `pv2`.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ProgramSpec<'a> {
   /// The first program, read as `pv`.
   pub first: &'a Program,
@@ -194,6 +196,7 @@ pub const TABLE_SLOTS: usize = 512;
 /// `points` values over `[0, u_max]` (non-positive means the horizon), doubled until it reaches it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[doc(hidden)]
+#[non_exhaustive]
 pub struct TableSpec<T> {
   pub points: u32,
   pub u_max: T,
@@ -246,7 +249,8 @@ pub(crate) const PARAM_SLOTS: usize = 20;
 /// What a device needs to run the fGN pipeline for a process with fractional increments: the
 /// precomputed circulant eigenvalues and the grid they were built for.
 #[doc(hidden)]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FgnSpec<'a, T> {
   /// Square roots of the circulant embedding's eigenvalues.
   pub sqrt_eigenvalues: &'a [T],

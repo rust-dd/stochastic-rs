@@ -2,7 +2,7 @@
 //! inflation swaps; Jarrow–Yildirim read `I(t)` as an FX spot, the real rate as the foreign one.
 //!
 //! $$
-//! \frac{dI(t)}{I(t)} = (r_n(t) - r_r(t))\,dt + \sigma_I(t)\,dW^Q_I(t)
+//! \frac{dI(t)}{I(t)} = (r_n(t) - r_r(t))\\,dt + \sigma_I(t)\\,dW^Q_I(t)
 //! $$
 //!
 //! Reference: Jarrow & Yildirim (2003), J. Financ. Quant. Anal. 38, DOI 10.2307/4126763

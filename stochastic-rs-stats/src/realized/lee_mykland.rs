@@ -2,14 +2,14 @@
 //!
 //! $$
 //! \mathcal L(i) = \frac{r_i}{\hat\sigma(t_i)},\qquad
-//! \hat\sigma(t_i)^2 = \frac{1}{K-2}\sum_{j=i-K+2}^{i-1} |r_j|\,|r_{j-1}|,\qquad
+//! \hat\sigma(t_i)^2 = \frac{1}{K-2}\sum_{j=i-K+2}^{i-1} |r_j|\\,|r_{j-1}|,\qquad
 //! \mathcal L(i) \approx \frac{U_i}{c},\quad c = \mathbb E|U_i| = \sqrt{2/\pi}
 //! $$
 //!
 //! $$
-//! \frac{|\mathcal L(i)| - C_n}{S_n} > \beta^*,\qquad
-//! C_n = \frac{\sqrt{2\log n}}{c} - \frac{\log\pi + \log\log n}{2c\sqrt{2\log n}},\qquad
-//! S_n = \frac{1}{c\sqrt{2\log n}},\qquad \beta^* = -\log(-\log(1-\alpha))
+//! \frac{|\mathcal L(i)| - C\_n}{S\_n} > \beta^\*,\qquad
+//! C\_n = \frac{\sqrt{2\log n}}{c} - \frac{\log\pi + \log\log n}{2c\sqrt{2\log n}},\qquad
+//! S\_n = \frac{1}{c\sqrt{2\log n}},\qquad \beta^\* = -\log(-\log(1-\alpha))
 //! $$
 //!
 //! The window `K` grows like `Δt^γ`, `−1 < γ < −1/2`; [`lee_mykland_window`] is the paper's rule.
@@ -24,6 +24,7 @@ use crate::input::as_slice_or_copy;
 use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate_view;
+use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
 
 /// $c = \mathbb E|U| = \sqrt{2/\pi}$ for a standard normal $U$: the scale of
@@ -32,6 +33,7 @@ pub const LEE_MYKLAND_C: f64 = std::f64::consts::FRAC_2_SQRT_PI / std::f64::cons
 
 /// Result of the Lee–Mykland jump test over a return series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LeeMyklandTest {
   /// Statistics $\mathcal L(i)$ aligned with the input; the first `window - 1` are NaN, their
   /// volatility window being incomplete.
@@ -41,13 +43,13 @@ pub struct LeeMyklandTest {
   pub local_volatility: Array1<f64>,
   /// Indices of the returns declared jumps, ascending.
   pub jump_indices: Vec<usize>,
-  /// Rejection threshold on $|\mathcal L(i)|$: $C_n + \beta^* S_n$.
+  /// Rejection threshold on $|\mathcal L(i)|$: $C_n + \beta^\* S_n$.
   pub threshold: f64,
   /// Gumbel centring $C_n$.
   pub c_n: f64,
   /// Gumbel scaling $S_n$.
   pub s_n: f64,
-  /// $\beta^* = -\log(-\log(1-\alpha))$.
+  /// $\beta^\* = -\log(-\log(1-\alpha))$.
   pub beta_star: f64,
   /// Window size $K$.
   pub window: usize,
@@ -73,7 +75,7 @@ pub fn lee_mykland_test<T: FloatExt>(
   reject_constant(&as_slice_or_copy(returns), "constant series")?;
   let n = returns.len();
 
-  let r: Vec<f64> = returns.iter().map(|x| x.to_f64().unwrap()).collect();
+  let (r, unit) = unit_scaled(returns.iter().map(|x| x.to_f64().unwrap()).collect());
   let mut statistics = Array1::<f64>::from_elem(n, f64::NAN);
   let mut local_volatility = Array1::<f64>::from_elem(n, f64::NAN);
   let scale = 1.0 / (window - 2) as f64;
@@ -83,7 +85,7 @@ pub fn lee_mykland_test<T: FloatExt>(
       sum += r[j].abs() * r[j - 1].abs();
     }
     let sigma = (scale * sum).sqrt();
-    local_volatility[i] = sigma;
+    local_volatility[i] = sigma / unit;
     statistics[i] = r[i] / sigma;
   }
 
@@ -166,7 +168,7 @@ mod tests {
   }
 
   /// Lemma 1's constants, and the paper's quoted 1% threshold
-  /// $\beta^* = -\log(-\log 0.99) = 4.6001$.
+  /// $\beta^\* = -\log(-\log 0.99) = 4.6001$.
   #[test]
   fn threshold_follows_lemma_one() {
     let out = lee_mykland_test(iid_normal(3, 300, 0.01).view(), 16, 0.01).unwrap();

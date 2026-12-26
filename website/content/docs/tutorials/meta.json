@@ -3,6 +3,8 @@
   "pages": [
     "index",
     "heston",
+    "rough-heston",
+    "malliavin-greeks",
     "hurst-exponent",
     "svi-volatility-surface",
     "gpu-paths-on-colab"

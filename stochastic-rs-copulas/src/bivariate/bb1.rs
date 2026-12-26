@@ -2,7 +2,7 @@
 //! `θ → 0`.
 //!
 //! $$
-//! C_{\theta,\delta}(u,v)=\Bigl(1+\bigl[(u^{-\theta}-1)^\delta+(v^{-\theta}-1)^\delta\bigr]^{1/\delta}\Bigr)^{-1/\theta},\qquad \theta>0,\ \delta\ge1
+//! C_{\theta,\delta}(u,v)=\Bigl(1+\bigl\[(u^{-\theta}-1)^\delta+(v^{-\theta}-1)^\delta\bigr\]^{1/\delta}\Bigr)^{-1/\theta},\qquad \theta>0,\ \delta\ge1
 //! $$
 //!
 //! $$
@@ -15,7 +15,7 @@
 //!
 //! $$
 //! c=(1+w)^{-1/\theta-2}s^{1/\delta-2}(xy)^{\delta-1}(uv)^{-\theta-1}
-//! \bigl[\theta(\delta-1)+(\theta\delta+1)w\bigr].
+//! \bigl\[\theta(\delta-1)+(\theta\delta+1)w\bigr\].
 //! $$
 //!
 //! Reference: Joe, H. (1997), Chapman & Hall, §5.2, DOI 10.1201/b13150.
@@ -56,6 +56,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// magnitude their rounding stays under `2⁻⁴²` relative.
 const EXPANDED_LIMIT: f64 = 128.0;
 
+/// Two-parameter Archimedean family with the Clayton limit at δ = 1.
 #[derive(Debug, Clone)]
 pub struct Bb1 {
   theta: Option<f64>,
@@ -86,6 +87,7 @@ impl Bb1 {
     Self::try_new(unfitted.theta_from_tau(tau)?, delta)
   }
 
+  /// Second generator parameter controlling tail dependence.
   pub fn delta(&self) -> f64 {
     self.delta
   }

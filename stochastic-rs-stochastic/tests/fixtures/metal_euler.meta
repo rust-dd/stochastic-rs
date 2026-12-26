@@ -1,5 +1,5 @@
-revision=edd32b4ed; metal-oxide=0.1.0-alpha.1; artifact=kernels.metallib sha256 252b61cbbf4e; GPU=Apple M4 Max; OS=macOS27.2.1(26B131); Xcode=27.2(27B52); SDK=27.2; math=Fast; Euler=metal-oxide
+revision=7e61e9033569227e33b8e4994b72a2705a13e81d; metal-oxide=0.1.0-alpha.1; artifact=kernels.metallib sha256 c680650fb4a3; GPU=Apple Paravirtual device; OS=macOS27.0.1(26A434); Xcode=Xcode 27.1 Build version 27A9275; SDK=27.0; math=Fast; Euler=metal-oxide
 format=STOEULR1
-families=134
-cases=1748
-bytes=2476012
+families=135
+cases=1761
+bytes=2497635

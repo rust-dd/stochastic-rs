@@ -32,7 +32,7 @@ One workspace, one umbrella crate (`stochastic-rs`) that re-exports the sub-crat
 |---|---|
 | `stochastic-rs-core` | the SIMD RNG and seed sources (`Deterministic`, `Unseeded`) |
 | `stochastic-rs-distributions` | SIMD samplers with closed-form pdf / cdf / characteristic function / moments, special functions |
-| `stochastic-rs-stochastic` | 130 processes behind one `ProcessExt` trait: diffusion, jump, stochastic and rough volatility, short rate, HJM / LMM, fractional noise, Volterra |
+| `stochastic-rs-stochastic` | 131 processes behind one `ProcessExt` trait: diffusion, jump, stochastic and rough volatility, short rate, HJM / LMM, fractional noise, Volterra |
 | `stochastic-rs-copulas` | 15 bivariate and 6 multivariate copulas, vine fitting, goodness of fit |
 | `stochastic-rs-stats` | Hurst and diffusion estimators, unit-root and cointegration tests, realised volatility, filters, extreme values, risk measures |
 | `stochastic-rs-quant` | closed-form, Fourier, PDE, lattice and Monte Carlo pricers, calibrators, vol surfaces, curves, credit, XVA, market microstructure |
@@ -41,7 +41,7 @@ One workspace, one umbrella crate (`stochastic-rs`) that re-exports the sub-crat
 
 ## Installation
 
-The Rust crates require Rust 1.89 or newer; on Apple Silicon the `ai` feature needs Rust 1.94 or newer.
+The Rust crates require Rust 1.89 or newer. On x86-64, building `stochastic-rs-ai` or enabling the `ai` feature requires Rust 1.94 or newer.
 
 ```toml
 [dependencies]
@@ -58,9 +58,13 @@ pip install stochastic-rs
 
 The wheels (Linux, macOS, Windows) are CPU-only and carry everything except the `ai` surrogates. A source build with a device back-end: `maturin develop --release --features metal` (or `cuda`) in a checkout.
 
+## API stability
+
+The [stability policy](https://stochastic.rust-dd.com/docs/stability) covers the public Rust and Python APIs, toolchain support and numerical changes. For an exact replay of built-in process paths, use `Deterministic` on `Cpu` with the same build, target, floating-point type, inputs, seed state, call order and path count. Any callbacks must also be deterministic. A compatible upgrade can change a seeded path or the last digits of a fit.
+
 ### Public dependencies
 
-The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `chrono` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
+The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
 
 ```rust
 use stochastic_rs::ndarray::Array1;
@@ -94,7 +98,7 @@ fn main() {
     // Heston (1993) European option, closed form. The model holds only its own
     // parameters; the pricing query is passed to the call, so one model can
     // price a whole strike/maturity grid.
-    let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.5 };
+    let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5);
     let pricer = HestonPricer::new(params);
     // price_call/price_put args: s, k, r, q, tau
     let call = pricer.price_call(100.0, 100.0, 0.03, 0.0, 1.0);
@@ -106,19 +110,17 @@ fn main() {
 ```python
 import stochastic_rs as srs
 
-# PyOu(theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None, device=None): a mean-reverting
-# OU path, here a numpy.ndarray of shape (1000,).
-path = srs.PyOu(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
+# One mean-reverting Ornstein–Uhlenbeck path.
+path = srs.Ou(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
+assert path.shape == (1000,)
 
-# Heston European option, closed form
-pricer = srs.HestonPricer(
-    s=100, v0=0.04, k=100, r=0.03, kappa=2.0, theta=0.04, sigma=0.3,
-    rho=-0.5, tau=1.0, q=0.0,
-)
-call, put = pricer.call_put()
+# Reuse the Heston model across European option contracts.
+pricer = srs.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
+call, put = pricer.call_put(s=100, k=100, r=0.03, q=0.0, tau=1.0)
+print(f"call={call:.4f}, put={put:.4f}")
 ```
 
-A process samples on a device by re-typing it: `Gbm::new(...).on::<Metal>()` (`Cuda`, `Accelerate`), with `handle.probe()` to check the device first; from Python, `device="metal"` on the device-capable classes. The [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) page has the support matrix, and [`notebooks/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) a Colab notebook that runs the CUDA back-end on a free T4.
+In Rust, check the device with `handle.probe()`, then select a backend with `Gbm::new(...).on::<Metal>()` (or `Cuda`, `Accelerate`). In a Python build with the Metal feature, pass `device="metal", dtype="f32"` to a supported process. The [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) page has the support matrix, and [`notebooks/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) a Colab notebook that runs the CUDA back-end on a free T4.
 
 ## Benchmarks
 

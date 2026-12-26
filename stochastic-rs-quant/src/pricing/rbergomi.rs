@@ -2,8 +2,8 @@
 //! antithetic pairs optional.
 //!
 //! $$
-//! dS_t = rS_t\,dt + S_t\sqrt{V_t}\bigl(\rho\,dW_t + \sqrt{1-\rho^2}\,dW_t^\perp\bigr),
-//! \quad V_t = \xi_0(t)\exp\!\bigl(\eta\,\hat I_t - \tfrac{\eta^2}{2}t^{2H}\bigr)
+//! dS_t = rS_t\\,dt + S_t\sqrt{V_t}\bigl(\rho\\,dW_t + \sqrt{1-\rho^2}\\,dW_t^\perp\bigr),
+//! \quad V_t = \xi_0(t)\exp\\!\bigl(\eta\\,\hat I_t - \tfrac{\eta^2}{2}t^{2H}\bigr)
 //! $$
 //!
 //! Reference: Bayer, Friz & Gatheral (2016), Quant. Finance 16(6), 887–904
@@ -28,6 +28,7 @@ use crate::traits::VanillaEuropeanCall;
 /// Monte Carlo [`ModelPricer`] of calibrated [`RBergomiParams`], so the model reaches the
 /// vol-surface pipeline.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RBergomiPricer<S: SeedExt = Unseeded> {
   /// Calibrated rBergomi parameters (H, rho, eta, xi0).
   pub params: RBergomiParams,
@@ -44,6 +45,7 @@ pub struct RBergomiPricer<S: SeedExt = Unseeded> {
 }
 
 impl RBergomiPricer {
+  /// Uses the supplied forward variance curve and the default simulation settings.
   pub fn new(params: RBergomiParams) -> Self {
     Self {
       params,
@@ -57,21 +59,25 @@ impl RBergomiPricer {
 }
 
 impl<S: SeedExt> RBergomiPricer<S> {
+  /// Sets the number of simulated paths per price estimate.
   pub fn with_paths(mut self, n_paths: usize) -> Self {
     self.n_paths = n_paths;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps: usize) -> Self {
     self.steps_per_year = steps;
     self
   }
 
+  /// Sets the number of exponentials used to approximate the rough kernel.
   pub fn with_msoe_terms(mut self, terms: usize) -> Self {
     self.msoe_terms = terms;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> RBergomiPricer<S2> {
     RBergomiPricer {
       params: self.params,
@@ -83,6 +89,7 @@ impl<S: SeedExt> RBergomiPricer<S> {
     }
   }
 
+  /// Enables or disables pairing each innovation with its negative.
   pub fn with_antithetic(mut self, antithetic: bool) -> Self {
     self.antithetic = antithetic;
     self
@@ -121,11 +128,11 @@ impl<S: SeedExt> RBergomiPricer<S> {
         simulate_rbergomi_terminal_samples(&self.params, s, r, q, tau, paths, steps, terms, &seed);
       samples.iter().for_each(|&st| add(call(st)));
     }
-    McEstimate {
-      mean: discount * (sum / paths as f64),
-      std_err: discount * std_err_from_sums(sum, sum_sq, paths),
-      n_samples: paths,
-    }
+    McEstimate::new(
+      discount * (sum / paths as f64),
+      discount * std_err_from_sums(sum, sum_sq, paths),
+      paths,
+    )
   }
 }
 

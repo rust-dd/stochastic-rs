@@ -12,13 +12,13 @@ use crate::traits::RealExt;
 /// Coupon bond with optional call and put schedules; times are year
 /// fractions from the valuation date.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CallableBondSpec<T: RealExt> {
   /// Face value redeemed at maturity.
   pub face: T,
   /// Annual coupon rate; the coupon paid at `t_i` is `face · rate · (t_i − t_{i−1})`.
   pub coupon_rate: T,
-  /// Increasing coupon payment times, the last one being the maturity.
-  pub coupon_times: Vec<T>,
+  coupon_times: Vec<T>,
   /// `(time, clean price)` pairs at which the issuer may call.
   pub call_schedule: Vec<(T, T)>,
   /// `(time, clean price)` pairs at which the holder may put.
@@ -26,16 +26,23 @@ pub struct CallableBondSpec<T: RealExt> {
 }
 
 impl<T: RealExt> CallableBondSpec<T> {
-  /// Straight coupon bond; add the embedded options with
-  /// [`with_calls`](Self::with_calls) and [`with_puts`](Self::with_puts).
+  /// Straight bond before adding exercise rights. Panics unless coupon times are nonempty,
+  /// positive and strictly increasing.
   pub fn new(face: T, coupon_rate: T, coupon_times: Vec<T>) -> Self {
     assert!(
       !coupon_times.is_empty(),
-      "a bond needs at least one coupon date"
+      "coupon_times must satisfy `!coupon_times.is_empty()`, got coupon_times.len() = 0"
     );
+    for w in coupon_times.windows(2) {
+      assert!(
+        w[0] < w[1],
+        "coupon_times must satisfy `w[0] < w[1]`, got adjacent times = {w:?}"
+      );
+    }
     assert!(
-      coupon_times.windows(2).all(|w| w[0] < w[1]) && coupon_times[0] > T::zero(),
-      "coupon times must be positive and increasing"
+      coupon_times[0] > T::zero(),
+      "coupon_times must satisfy `coupon_times[0] > T::zero()`, got coupon_times[0] = {:?}",
+      coupon_times[0]
     );
     Self {
       face,
@@ -44,6 +51,16 @@ impl<T: RealExt> CallableBondSpec<T> {
       call_schedule: Vec::new(),
       put_schedule: Vec::new(),
     }
+  }
+
+  checked_inputs! {
+    |p| Self {
+      call_schedule: p.call_schedule,
+      put_schedule: p.put_schedule,
+      ..Self::new(p.face, p.coupon_rate, p.coupon_times)
+    };
+    /// Increasing coupon payment times, the last one being the maturity.
+    coupon_times: Vec<T> => with_coupon_times as [T],
   }
 
   /// Adds the issuer's call schedule.
@@ -67,10 +84,15 @@ impl<T: RealExt> CallableBondSpec<T> {
 /// Prices with and without the options: `call_value` is straight minus calls-only, `put_value`
 /// puts-only minus straight, and `price` carries both schedules.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CallableBondPrice<T> {
+  /// Bond price after accounting for the embedded exercise rights.
   pub price: T,
+  /// Value of the same bond without embedded exercise rights.
   pub straight_price: T,
+  /// Value of the issuer's right to redeem early.
   pub call_value: T,
+  /// Value of the holder's right to redeem early.
   pub put_value: T,
 }
 
@@ -197,7 +219,7 @@ mod tests {
   #[test]
   fn straight_bond_is_the_sum_of_tree_zero_coupon_bonds() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
-    let priced = price_callable_bond(&tree.tree, &tree.model, &annual_bond(3, 0.05));
+    let priced = price_callable_bond(tree.tree(), tree.model(), &annual_bond(3, 0.05));
     let zcb =
       |years: usize| HullWhiteTree::new(model(), years as f64, 12 * years).zero_coupon_bond_price();
     let want = 5.0 * (zcb(1) + zcb(2) + zcb(3)) + 100.0 * zcb(3);
@@ -216,7 +238,8 @@ mod tests {
   #[test]
   fn straight_bond_converges_to_the_vasicek_closed_form() {
     let tree = HullWhiteTree::new(model(), 3.0, 360);
-    let price = price_callable_bond(&tree.tree, &tree.model, &annual_bond(3, 0.05)).straight_price;
+    let price =
+      price_callable_bond(tree.tree(), tree.model(), &annual_bond(3, 0.05)).straight_price;
     let vasicek = Vasicek {
       theta: 0.3,
       mu: 0.04,
@@ -233,7 +256,7 @@ mod tests {
   fn embedded_options_move_the_price_in_the_expected_direction() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
     let straight = annual_bond(3, 0.06);
-    let price = |spec: &CallableBondSpec<f64>| price_callable_bond(&tree.tree, &tree.model, spec);
+    let price = |spec: &CallableBondSpec<f64>| price_callable_bond(tree.tree(), tree.model(), spec);
     let s = price(&straight).price;
     let callable = price(
       &straight
@@ -267,7 +290,7 @@ mod tests {
     });
     let tree = HullWhiteTree::new(model.clone(), 3.0, 36);
     let spec = annual_bond(3, 0.05).with_calls(vec![(1.0, 100.0), (2.0, 100.0)]);
-    let priced = price_callable_bond(&tree.tree, &model, &spec);
+    let priced = price_callable_bond(tree.tree(), &model, &spec);
     let want = 105.0 * (-0.02_f64).exp();
     assert!(
       (priced.price - want).abs() < 1e-12,
@@ -281,6 +304,6 @@ mod tests {
   #[should_panic(expected = "maturity must sit on the tree horizon")]
   fn rejects_a_maturity_off_the_horizon() {
     let tree = HullWhiteTree::new(model(), 3.0, 36);
-    let _ = price_callable_bond(&tree.tree, &tree.model, &annual_bond(2, 0.05));
+    let _ = price_callable_bond(tree.tree(), tree.model(), &annual_bond(2, 0.05));
   }
 }

@@ -30,11 +30,16 @@ pub use error::DeviceError;
 pub use error::DeviceInfo;
 pub use fgn_backend::FgnBackend;
 #[cfg(accelerate_backend)]
+#[cfg_attr(docsrs, doc(cfg(all(feature = "accelerate", target_os = "macos"))))]
 pub use handles::Accelerate;
 pub use handles::Cpu;
 #[cfg(feature = "cuda")]
 pub use handles::Cuda;
 #[cfg(metal_backend)]
+#[cfg_attr(
+  docsrs,
+  doc(cfg(all(feature = "metal", target_os = "macos", target_arch = "aarch64")))
+)]
 pub use handles::Metal;
 pub use sheet_backend::SheetBackend;
 

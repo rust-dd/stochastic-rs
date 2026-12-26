@@ -10,8 +10,10 @@ use plotly::common::Title;
 use plotly::layout::Axis;
 #[cfg(feature = "viz")]
 use plotly::layout::Layout;
+use stochastic_rs_core::simd_rng::SeedExt;
 #[cfg(feature = "viz")]
 use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::objective::NU_BOUNDS;
 use super::objective::NVARS;
@@ -20,9 +22,11 @@ use super::objective::SabrSmileProblem;
 use super::objective::basin_hopping_opt;
 use super::types::SabrSmileCalibrator;
 use super::types::SabrSmileQuotes;
+use super::types::SmileFit;
 use super::types::SmileStrikes;
 use crate::CalibrationLossScore;
 use crate::LossMetric;
+use crate::OptionType;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::pricing::sabr::SabrParams;
@@ -32,13 +36,13 @@ use crate::pricing::sabr::fx_delta_from_forward;
 use crate::pricing::sabr::hagan_implied_vol;
 use crate::traits::Calibrator;
 
-impl Calibrator for SabrSmileCalibrator {
+impl<S: SeedExt> Calibrator for SabrSmileCalibrator<S> {
   type Params = SabrParams;
-  type Output = Calibrated<SabrParams, SmileStrikes>;
+  type Output = Calibrated<SabrParams, SmileFit>;
   type Error = QuantError;
 
   /// `start` seeds `(ν, ρ)` inside the search box and `α` follows from the ATM vol; `loss` is the
-  /// ATM, RR and BF errors in vol, and `message` holds the six-term objective the fit minimises.
+  /// ATM, RR and BF errors in vol, and `message` says why a fit over `success_tol` is no root.
   fn calibrate(&self, start: Option<SabrParams>) -> Result<Self::Output, QuantError> {
     self.quotes.validate()?;
     if let Some(p) = start {
@@ -102,7 +106,7 @@ impl Calibrator for SabrSmileCalibrator {
       bounds_hi: hi.to_vec(),
     };
 
-    let (x_best, f_best) = basin_hopping_opt(x0, niter, 0.0005, &problem);
+    let (x_best, f_best) = basin_hopping_opt(x0, niter, 0.0005, &problem, self.hopping_rng());
 
     let rho = x_best[5];
     let nu = x_best[4];
@@ -130,10 +134,17 @@ impl Calibrator for SabrSmileCalibrator {
     let loss =
       CalibrationLossScore::compute_selected(&market, &model, &[LossMetric::Mse, LossMetric::Rmse]);
     let converged = f_best.is_finite() && f_best < self.success_tol;
+    let message = match converged {
+      true => SolverStop::Converged.words().to_owned(),
+      false => problem.unconverged(&x_best),
+    };
     Ok(
       Calibrated::new(params, loss, converged)
-        .with_message(format!("objective {f_best:e}"))
-        .with_diagnostics(strikes),
+        .with_message(message)
+        .with_diagnostics(SmileFit {
+          strikes,
+          objective: f_best,
+        }),
     )
   }
 }
@@ -146,22 +157,24 @@ impl SabrSmileCalibrator {
     r_f: f64,
     beta: f64,
     cases: &[(&str, SabrSmileQuotes)],
-  ) -> Result<Vec<Calibrated<SabrParams, SmileStrikes>>, QuantError> {
+  ) -> Result<Vec<Calibrated<SabrParams, SmileFit>>, QuantError> {
     cases
       .iter()
       .map(|(_, quotes)| SabrSmileCalibrator::new(s, r_d, r_f, beta, *quotes).calibrate(None))
       .collect()
   }
+}
 
+#[cfg(feature = "viz")]
+impl<S: SeedExt> SabrSmileCalibrator<S> {
   /// Writes the fitted smile across its strikes to `path` as a standalone plotly HTML page.
-  #[cfg(feature = "viz")]
   pub fn plot(
     &self,
     path: impl AsRef<std::path::Path>,
-    result: &Calibrated<SabrParams, SmileStrikes>,
+    result: &Calibrated<SabrParams, SmileFit>,
   ) -> std::io::Result<()> {
     let tau = self.quotes.tau;
-    let k = &result.diagnostics;
+    let k = &result.diagnostics.strikes;
     let (k_min, k_max) = (
       k.k_rr_put.min_or_nan(k.k_bf_put).min_or_nan(k.k_atm) * 0.95,
       k.k_rr_call.max_or_nan(k.k_bf_call).max_or_nan(k.k_atm) * 1.05,
@@ -189,10 +202,12 @@ impl SabrSmileCalibrator {
     );
     std::fs::write(path, plot.to_html())
   }
+}
 
+#[cfg(feature = "viz")]
+impl SabrSmileCalibrator {
   /// Writes every case's smile and its five strikes to `path` as one plotly HTML page; panics
   /// unless `results` holds one fit per case.
-  #[cfg(feature = "viz")]
   pub fn plot_many(
     path: impl AsRef<std::path::Path>,
     s: f64,
@@ -200,7 +215,7 @@ impl SabrSmileCalibrator {
     r_f: f64,
     beta: f64,
     cases: &[(&str, SabrSmileQuotes)],
-    results: &[Calibrated<SabrParams, SmileStrikes>],
+    results: &[Calibrated<SabrParams, SmileFit>],
   ) -> std::io::Result<()> {
     assert!(
       results.len() == cases.len(),
@@ -216,7 +231,7 @@ impl SabrSmileCalibrator {
 
     // Each tenor gets its own x-range: Hagan's expansion can blow up far outside its strikes.
     for (i, ((label, q), res)) in cases.iter().zip(results).enumerate() {
-      let k = &res.diagnostics;
+      let k = &res.diagnostics.strikes;
       let fwd = forward_fx(s, q.tau, r_d, r_f);
 
       let lo = k.k_rr_put.min_or_nan(k.k_bf_put).min_or_nan(k.k_atm);
@@ -281,14 +296,14 @@ pub fn strike_for_delta(
   tau: f64,
   params: SabrParams,
   target_delta: f64,
-  phi: f64,
+  option_type: OptionType,
 ) -> f64 {
   let fwd = forward_fx(s, tau, r_d, r_f);
   let mut a = s * 0.1;
   let mut b = s * 10.0;
   let fa = |k: f64| -> f64 {
     let sig = hagan_implied_vol(k, fwd, tau, &params);
-    let d = fx_delta_from_forward(k, fwd, sig, tau, r_f, phi);
+    let d = fx_delta_from_forward(k, fwd, sig, tau, r_f, option_type);
     (d - target_delta).powi(2)
   };
 

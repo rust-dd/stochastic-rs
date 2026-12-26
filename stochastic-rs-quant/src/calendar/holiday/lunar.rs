@@ -6,10 +6,9 @@
 //! Reference: Singapore Holidays Act 1998, ss 4(2) and 5(2); MOM and SGX CDP settlement lists
 //! Reference: Office of the Mufti, Singapore (2024), "Determining the Beginning of Ramadan 1445H"
 
-use chrono::Datelike;
-use chrono::Duration;
-use chrono::NaiveDate;
-use chrono::Weekday;
+use jiff::ToSpan;
+use jiff::civil::Date;
+use jiff::civil::Weekday;
 
 use super::easter_sunday;
 
@@ -52,7 +51,7 @@ pub const LUNAR_TABLE_YEARS: std::ops::RangeInclusive<i32> = 2020..=2030;
 
 /// Weekday closures `(year, month, day, holiday)` for [`LUNAR_TABLE_YEARS`]. Saturday holidays have
 /// no row; Sunday ones sit on their substitute day (Cap. 149 s 6(2), Holidays Act s 4(2)).
-static LUNAR_TABLE: &[(i32, u32, u32, LunarHoliday)] = &[
+static LUNAR_TABLE: &[(i32, i8, i8, LunarHoliday)] = &[
   // 2020 HKEX — gov.hk general holidays 2020, HKEX holiday schedule 2020
   (2020, 1, 27, LunarHoliday::LunarNewYear),
   (2020, 1, 28, LunarHoliday::LunarNewYear),
@@ -215,56 +214,54 @@ static LUNAR_TABLE: &[(i32, u32, u32, LunarHoliday)] = &[
   (2030, 5, 16, LunarHoliday::Vesak),
 ];
 
-fn lunar_holiday_on(date: NaiveDate, tag: LunarHoliday) -> bool {
+fn lunar_holiday_on(date: Date, tag: LunarHoliday) -> bool {
   let (y, m, d) = (date.year(), date.month(), date.day());
   LUNAR_TABLE
     .iter()
-    .any(|&(yr, mo, da, t)| yr == y && mo == m && da == d && t == tag)
+    .any(|&(yr, mo, da, t)| yr == i32::from(y) && mo == m && da == d && t == tag)
 }
 
 /// HKEX (Hong Kong Stock Exchange) calendar: the rule-based general holidays plus the closures in
 /// [`LUNAR_TABLE`], which cover only [`LUNAR_TABLE_YEARS`].
-pub(super) fn is_hkex_holiday(date: NaiveDate) -> bool {
+pub(super) fn is_hkex_holiday(date: Date) -> bool {
   let (y, m, d) = (date.year(), date.month(), date.day());
   let w = date.weekday();
   use Weekday::*;
 
   // The first day of January, or the next day when it is a Sunday; a Saturday
   // is not substituted (Cap. 149 Schedule (b)).
-  if (m == 1 && d == 1 && w != Sat && w != Sun) || (m == 1 && d == 2 && w == Mon) {
+  if (m == 1 && d == 1 && w != Saturday && w != Sunday) || (m == 1 && d == 2 && w == Monday) {
     return true;
   }
 
-  let easter = easter_sunday(y);
+  let easter = easter_sunday(i32::from(y));
 
   // Good Friday, the day following it and Easter Monday (Cap. 149 Schedule
   // (g)-(i)).
-  if date == easter - Duration::days(2)
-    || date == easter - Duration::days(1)
-    || date == easter + Duration::days(1)
-  {
+  if date == easter - 2.days() || date == easter - 1.day() || date == easter + 1.day() {
     return true;
   }
 
   // Labour Day (May 1, observed Mon if Sun).
-  if (m == 5 && d == 1 && w != Sat && w != Sun) || (m == 5 && d == 2 && w == Mon) {
+  if (m == 5 && d == 1 && w != Saturday && w != Sunday) || (m == 5 && d == 2 && w == Monday) {
     return true;
   }
 
   // HKSAR Establishment Day (Jul 1, observed Mon if Sun).
-  if (m == 7 && d == 1 && w != Sat && w != Sun) || (m == 7 && d == 2 && w == Mon) {
+  if (m == 7 && d == 1 && w != Saturday && w != Sunday) || (m == 7 && d == 2 && w == Monday) {
     return true;
   }
 
   // National Day (Oct 1, observed Mon if Sun).
-  if (m == 10 && d == 1 && w != Sat && w != Sun) || (m == 10 && d == 2 && w == Mon) {
+  if (m == 10 && d == 1 && w != Saturday && w != Sunday) || (m == 10 && d == 2 && w == Monday) {
     return true;
   }
 
   // Christmas Day (the second weekday after it when a Sunday) and the first weekday after it, with
   // Saturday a weekday (Cap. 149 Schedule (q), (r)), so 27 December closes only on Mon or Tue.
   if m == 12
-    && ((matches!(d, 25 | 26) && w != Sat && w != Sun) || (d == 27 && matches!(w, Mon | Tue)))
+    && ((matches!(d, 25 | 26) && w != Saturday && w != Sunday)
+      || (d == 27 && matches!(w, Monday | Tuesday)))
   {
     return true;
   }
@@ -288,35 +285,35 @@ pub(super) fn is_hkex_holiday(date: NaiveDate) -> bool {
 
 /// SGX (Singapore Exchange) calendar: the rule-based public holidays (a Sunday one on the Monday)
 /// plus the closures in [`LUNAR_TABLE`], which cover only [`LUNAR_TABLE_YEARS`].
-pub(super) fn is_sgx_holiday(date: NaiveDate) -> bool {
+pub(super) fn is_sgx_holiday(date: Date) -> bool {
   let (_y, m, d) = (date.year(), date.month(), date.day());
   let w = date.weekday();
   use Weekday::*;
 
   // New Year's Day (observed Mon if Sun; Sat stays).
-  if (m == 1 && d == 1 && w != Sat && w != Sun) || (m == 1 && d == 2 && w == Mon) {
+  if (m == 1 && d == 1 && w != Saturday && w != Sunday) || (m == 1 && d == 2 && w == Monday) {
     return true;
   }
 
-  let easter = easter_sunday(date.year());
+  let easter = easter_sunday(i32::from(date.year()));
 
   // Good Friday.
-  if date == easter - Duration::days(2) {
+  if date == easter - 2.days() {
     return true;
   }
 
   // Labour Day (observed Mon if Sun).
-  if (m == 5 && d == 1 && w != Sat && w != Sun) || (m == 5 && d == 2 && w == Mon) {
+  if (m == 5 && d == 1 && w != Saturday && w != Sunday) || (m == 5 && d == 2 && w == Monday) {
     return true;
   }
 
   // National Day (Aug 9, observed Mon if Sun).
-  if (m == 8 && d == 9 && w != Sat && w != Sun) || (m == 8 && d == 10 && w == Mon) {
+  if (m == 8 && d == 9 && w != Saturday && w != Sunday) || (m == 8 && d == 10 && w == Monday) {
     return true;
   }
 
   // Christmas Day (observed Mon if Sun).
-  if (m == 12 && d == 25 && w != Sat && w != Sun) || (m == 12 && d == 26 && w == Mon) {
+  if (m == 12 && d == 25 && w != Saturday && w != Sunday) || (m == 12 && d == 26 && w == Monday) {
     return true;
   }
 
@@ -337,7 +334,7 @@ pub(super) fn is_sgx_holiday(date: NaiveDate) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use chrono::NaiveDate;
+  use jiff::civil::Date;
 
   use super::super::Calendar;
   use super::super::HolidayCalendar;
@@ -347,8 +344,8 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::Hkex);
     let dates = [
       (2024, 1, 1),   // New Year
-      (2024, 2, 12),  // third day of Lunar New Year (Day 1 = Sat Feb 10)
-      (2024, 2, 13),  // fourth day, for the second day on Sun Feb 11
+      (2024, 2, 12),  // third day of Lunar New Year (Day 1 = Saturday Feb 10)
+      (2024, 2, 13),  // fourth day, for the second day on Sunday Feb 11
       (2024, 3, 29),  // Good Friday
       (2024, 4, 1),   // Easter Monday
       (2024, 4, 4),   // Ching Ming
@@ -363,7 +360,7 @@ mod tests {
       (2024, 12, 26), // Boxing Day
     ];
     for (y, m, d) in dates {
-      let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+      let date = Date::new(y, m, d).unwrap();
       assert!(cal.is_holiday(date), "HKEX missed: {date}");
     }
   }
@@ -373,7 +370,7 @@ mod tests {
     let cal = Calendar::new(HolidayCalendar::Sgx);
     let dates = [
       (2024, 1, 1),   // New Year
-      (2024, 2, 12),  // Chinese New Year, for the second day on Sun Feb 11
+      (2024, 2, 12),  // Chinese New Year, for the second day on Sunday Feb 11
       (2024, 3, 29),  // Good Friday
       (2024, 4, 10),  // Eid al-Fitr
       (2024, 5, 1),   // Labour Day
@@ -384,7 +381,7 @@ mod tests {
       (2024, 12, 25), // Christmas
     ];
     for (y, m, d) in dates {
-      let date = NaiveDate::from_ymd_opt(y, m, d).unwrap();
+      let date = Date::new(y, m, d).unwrap();
       assert!(cal.is_holiday(date), "SGX missed: {date}");
     }
   }
@@ -392,13 +389,9 @@ mod tests {
 
 #[cfg(test)]
 mod lunar_coverage {
-  use chrono::NaiveDate;
+  use jiff::civil::date as d;
 
   use super::*;
-
-  fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).unwrap()
-  }
 
   #[test]
   fn hkex_closes_for_lunar_new_year_2026() {
@@ -468,13 +461,13 @@ mod lunar_coverage {
   #[test]
   fn every_row_is_a_weekday_inside_the_window() {
     for &(y, m, day, tag) in LUNAR_TABLE {
-      let date = d(y, m, day);
+      let date = d(y.try_into().unwrap(), m, day);
       assert!(
         LUNAR_TABLE_YEARS.contains(&y),
         "{date} {tag:?} lies outside the window"
       );
       assert!(
-        !matches!(date.weekday(), Weekday::Sat | Weekday::Sun),
+        !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday),
         "{date} {tag:?} falls on a weekend"
       );
     }

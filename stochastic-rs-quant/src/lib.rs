@@ -1,20 +1,19 @@
-//! Pricing, calibration, vol surfaces, curves, instruments, risk, credit and microstructure.
-//! The [module map](https://stochastic.rust-dd.com/docs/quant#sub-areas) is on the website.
+//! [Pricing, calibration and markets](https://stochastic.rust-dd.com/docs/quant#sub-areas).
+//! [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability).
 
-// A broken intra-doc link fails the build instead of warning.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(rustdoc::broken_intra_doc_links)]
-#![allow(non_snake_case)]
-#![allow(clippy::type_complexity)]
-#![allow(clippy::too_many_arguments)]
-#![allow(clippy::needless_range_loop)]
+#![deny(clippy::exhaustive_structs)]
+#![warn(missing_docs)]
 
+#[macro_use]
+mod checked_inputs;
 #[cfg(doctest)]
 mod doctest_fields;
 #[cfg(doctest)]
 mod doctest_names;
 mod error;
 mod linalg;
-mod total_order;
 
 pub mod traits;
 

@@ -21,10 +21,12 @@ use super::to_f64_vec;
 use super::weighted_linreg;
 use crate::StatsError;
 use crate::input::reject_constant;
+use crate::stationarity::common::about_mean;
 use crate::traits::FloatExt;
 
 /// Detrended fluctuation analysis Hurst estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Dfa {
   /// Polynomial detrending order (1 = linear, 2 = quadratic, …).
   pub order: usize,
@@ -56,12 +58,55 @@ impl Default for Dfa {
 }
 
 impl Dfa {
+  /// Fits a polynomial of the given order to remove the trend in each window.
   #[must_use]
   pub fn new(order: usize) -> Self {
     Self {
       order,
       ..Self::default()
     }
+  }
+
+  /// Sets the polynomial degree for detrending within each window.
+  #[must_use]
+  pub fn with_order(mut self, order: usize) -> Self {
+    self.order = order;
+    self
+  }
+
+  /// Sets the smallest window in the log-log regression.
+  #[must_use]
+  pub fn with_min_window(mut self, min_window: usize) -> Self {
+    self.min_window = min_window;
+    self
+  }
+
+  /// Caps the regression window. Pass `None` to choose it from the sample length.
+  #[must_use]
+  pub fn with_max_window(mut self, max_window: Option<usize>) -> Self {
+    self.max_window = max_window;
+    self
+  }
+
+  /// Sets the number of log-spaced window sizes to try.
+  #[must_use]
+  pub fn with_n_windows(mut self, n_windows: usize) -> Self {
+    self.n_windows = n_windows;
+    self
+  }
+
+  /// Sets the fraction shared by adjacent windows, from zero up to but excluding one.
+  #[must_use]
+  pub fn with_overlap_pct(mut self, overlap_pct: f64) -> Self {
+    self.overlap_pct = overlap_pct;
+    self
+  }
+
+  /// Skips cumulative summation when the input is already a walk.
+  #[must_use]
+  pub fn with_assume_integrated(mut self, assume_integrated: bool) -> Self {
+    self.assume_integrated = assume_integrated;
+    self
   }
 }
 
@@ -118,6 +163,8 @@ impl<T: FloatExt> HurstEstimator<T> for Dfa {
 
     let xs = to_f64_vec::<T>(x);
     reject_constant(&xs, "constant series")?;
+    let (xs, units) = about_mean(xs);
+    let in_units = units[0].ln() + units[1].ln();
     let mean: f64 = xs.iter().sum::<f64>() / xs.len() as f64;
 
     // Integrate (or skip integration when the caller already did so).
@@ -199,10 +246,13 @@ impl<T: FloatExt> HurstEstimator<T> for Dfa {
       nobs: n,
       diagnostic: HurstDiagnostic::LogLogRegression {
         slope: T::from_f64_fast(alpha),
-        intercept: T::from_f64_fast(intercept),
+        intercept: T::from_f64_fast(intercept - in_units),
         r_squared: T::from_f64_fast(r_squared),
         log_scales: log_s.into_iter().map(T::from_f64_fast).collect(),
-        log_stats: log_f.into_iter().map(T::from_f64_fast).collect(),
+        log_stats: log_f
+          .iter()
+          .map(|f| T::from_f64_fast(f - in_units))
+          .collect(),
       },
     })
   }

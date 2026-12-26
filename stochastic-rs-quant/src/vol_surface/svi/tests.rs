@@ -196,3 +196,21 @@ fn a_fit_the_projection_moves_stops_at_that_parameters_bound() {
     "{fit:?}"
   );
 }
+
+/// A truth with `b = −1e-10`: the projection sets `b` to 0 and the fit still reprices its quotes,
+/// at an rmse of `2.2e-11` against a bar of `6e-10`, `1e-8` of their size: exactness comes first.
+#[test]
+fn a_fit_still_exact_once_projected_onto_its_bound_is_converged() {
+  let truth = SviRawParams::<f64>::new(0.06, -1e-10, 0.2, 0.0, 0.1);
+  let ks = (-6..=6).map(|i| i as f64 * 0.05).collect::<Vec<_>>();
+  let ws = ks
+    .iter()
+    .map(|&k| truth.total_variance(k))
+    .collect::<Vec<_>>();
+  let fit = calibrate_svi(&ks, &ws, Some(truth));
+  assert_eq!(fit.params.b, 0.0);
+  assert!(
+    fit.converged && fit.message.as_deref() == Some("converged"),
+    "{fit:?}"
+  );
+}

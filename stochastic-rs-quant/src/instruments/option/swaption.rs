@@ -2,13 +2,13 @@
 //! annuity `A = Σ_j D(t_j) δ_j N_j` come from the underlying swap's valuation.
 //!
 //! $$
-//! V_{\mathrm{payer}} = A\,\bigl[s\,\Phi(d_1) - K\,\Phi(d_2)\bigr],\qquad
-//! V_{\mathrm{receiver}} = A\,\bigl[K\,\Phi(-d_2) - s\,\Phi(-d_1)\bigr]
+//! V_{\mathrm{payer}} = A\\,\bigl\[s\\,\Phi(d_1) - K\\,\Phi(d_2)\bigr\],\qquad
+//! V_{\mathrm{receiver}} = A\\,\bigl\[K\\,\Phi(-d_2) - s\\,\Phi(-d_1)\bigr\]
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2006), "Interest Rate Models", 2nd ed., §6.7
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::caplet::bachelier_forward_caplet;
 use super::caplet::bachelier_forward_floorlet;
@@ -25,13 +25,14 @@ use crate::traits::RealExt;
 
 /// European swaption struck at `strike` on the forward swap rate of `swap`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EuropeanSwaption<T: RealExt, V: VolatilityModel<T>> {
   /// Payoff direction (Payer = call, Receiver = put).
   pub direction: SwaptionDirection,
   /// Fixed strike $K$.
   pub strike: T,
   /// Exercise date.
-  pub expiry: NaiveDate,
+  pub expiry: Date,
   /// Underlying forward-starting swap.
   pub swap: VanillaInterestRateSwap<T>,
   /// Volatility model supplying $\sigma(s,K,\tau)$.
@@ -43,7 +44,7 @@ impl<T: RealExt, V: VolatilityModel<T>> EuropeanSwaption<T, V> {
   pub fn new(
     direction: SwaptionDirection,
     strike: T,
-    expiry: NaiveDate,
+    expiry: Date,
     swap: VanillaInterestRateSwap<T>,
     vol: V,
   ) -> Self {
@@ -59,7 +60,7 @@ impl<T: RealExt, V: VolatilityModel<T>> EuropeanSwaption<T, V> {
   /// Valuation summary.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -97,7 +98,7 @@ impl<T: RealExt, V: VolatilityModel<T>> EuropeanSwaption<T, V> {
   /// Present value of the swaption.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -135,6 +136,7 @@ fn compute_forward_value<T: RealExt>(
 
 #[cfg(test)]
 mod tests {
+  use jiff::civil::date as d;
   use ndarray::array;
 
   use super::*;
@@ -147,10 +149,6 @@ mod tests {
   use crate::curves::InterpolationMethod;
   use crate::curves::MultiCurve;
   use crate::instruments::option::volatility::ShiftedSabrVolatility;
-
-  fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).unwrap()
-  }
 
   /// A 1y × 2y swaption on flat 3 % curves: Black-76 on the forward and strike displaced by `d`,
   /// the forward values by mpmath with Hagan's A.69a written out.
@@ -188,8 +186,8 @@ mod tests {
     );
     let vol = ShiftedSabrVolatility::new(0.03_f64, 0.5, -0.2, 0.4, 0.03);
     for (direction, want) in [
-      (SwaptionDirection::Payer, 0.00332035121800069),
-      (SwaptionDirection::Receiver, 0.00267471982503446),
+      (SwaptionDirection::Payer, 0.0030874084210704613),
+      (SwaptionDirection::Receiver, 0.002863156417450957),
     ] {
       let swaption = EuropeanSwaption::new(direction, 0.03, d(2025, 1, 15), swap.clone(), vol);
       let v = swaption.valuation(

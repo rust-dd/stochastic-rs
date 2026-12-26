@@ -2,13 +2,13 @@
 //!
 //! $$
 //! VR(q) = \frac{\widehat{\mathrm{Var}}(r_t(q))}{q \cdot \widehat{\mathrm{Var}}(r_t)} \to 1,\qquad
-//! Z_1(q) = \frac{\sqrt{nq}\,(VR(q)-1)}{\sqrt{\phi(q)}},\quad \phi(q) = \frac{2(2q-1)(q-1)}{3q}
+//! Z_1(q) = \frac{\sqrt{nq}\\,(VR(q)-1)}{\sqrt{\phi(q)}},\quad \phi(q) = \frac{2(2q-1)(q-1)}{3q}
 //! $$
 //!
 //! $$
-//! Z_2(q) = \frac{\sqrt{nq}\,(VR(q)-1)}{\sqrt{\phi^*(q)}},\quad
-//! \phi^*(q) = \sum_{j=1}^{q-1} \Bigl[\frac{2(q-j)}{q}\Bigr]^2 \delta(j),\quad
-//! \delta(j) = \frac{\sum_t (r_t-\bar r)^2 (r_{t-j}-\bar r)^2}{[\sum_t (r_t-\bar r)^2]^2}
+//! Z\_2(q) = \frac{\sqrt{nq}\\,(VR(q)-1)}{\sqrt{\phi^\*(q)}},\quad
+//! \phi^\*(q) = \sum\_{j=1}^{q-1} \Bigl\[\frac{2(q-j)}{q}\Bigr\]^2 \delta(j),\quad
+//! \delta(j) = \frac{\sum\_t (r\_t-\bar r)^2 (r\_{t-j}-\bar r)^2}{\[\sum\_t (r\_t-\bar r)^2\]^2}
 //! $$
 //!
 //! `Z₁` assumes IID innovations, `Z₂` allows heteroskedasticity; both are two-sided `N(0, 1)`.
@@ -24,9 +24,11 @@ use crate::input::as_slice_or_copy;
 use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate;
+use crate::stationarity::common::about_mean;
 
 /// Configuration for the Lo-MacKinlay variance-ratio test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct LoMacKinlayConfig {
   /// Aggregation horizon $q \ge 2$. Typical choices: 2, 4, 8, 16.
   pub q: usize,
@@ -47,13 +49,40 @@ impl Default for LoMacKinlayConfig {
   }
 }
 
+impl LoMacKinlayConfig {
+  /// Sets the aggregation horizon for the variance ratio. Panics unless `q >= 2`.
+  #[must_use]
+  pub fn with_q(mut self, q: usize) -> Self {
+    assert_q(q);
+    self.q = q;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  /// Differences log prices once. Use `false` when supplying returns.
+  #[must_use]
+  pub fn with_input_is_log_prices(mut self, input_is_log_prices: bool) -> Self {
+    self.input_is_log_prices = input_is_log_prices;
+    self
+  }
+}
+
 /// Lo–MacKinlay variance-ratio test (null: a random walk), decided by the two-sided normal p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LoMacKinlayTest {
-  /// Lo-MacKinlay M2 statistic — heteroskedasticity-robust; NaN when $\phi^*(q)$ is zero.
+  /// Lo-MacKinlay M2 statistic — heteroskedasticity-robust; NaN when $\phi^\*(q)$ is zero.
   pub statistic: f64,
   /// Two-sided p-value $2\Phi(-|M_2|)$.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the random-walk null is rejected at `alpha` by the robust statistic.
   pub rejects_null: bool,
@@ -85,7 +114,7 @@ pub fn lo_mackinlay_test(
   series: ArrayView1<f64>,
   cfg: LoMacKinlayConfig,
 ) -> Result<LoMacKinlayTest, StatsError> {
-  assert!(cfg.q >= 2, "q must satisfy `q >= 2`, got q = {:?}", cfg.q);
+  assert_q(cfg.q);
   assert_alpha(cfg.alpha);
   let raw = as_slice_or_copy(series);
   let returns: Vec<f64> = if cfg.input_is_log_prices {
@@ -97,6 +126,7 @@ pub fn lo_mackinlay_test(
     raw.to_vec()
   };
   reject_constant(&returns, "zero-variance increments")?;
+  let (returns, _) = about_mean(returns);
 
   let nq = returns.len();
   let nq_f = nq as f64;
@@ -112,9 +142,6 @@ pub fn lo_mackinlay_test(
     var1 += d * d;
   }
   var1 /= nq_f - 1.0;
-  if var1 <= 0.0 {
-    return Err(StatsError::DegenerateData("zero-variance increments"));
-  }
 
   // Overlapping `q`-period variance (Lo-Mac eq.7) with the unbiased denominator `m`, whose `q`
   // puts it on the one-period scale: `VR = σ_c²(q) / σ_a²(1)` with no further factor.
@@ -143,16 +170,14 @@ pub fn lo_mackinlay_test(
     .sum::<f64>()
     .powi(2);
   let mut phi_robust = 0.0_f64;
-  if denom_delta_squared > 0.0 {
-    for j in 1..q {
-      let mut delta_j = 0.0_f64;
-      for t in (j + 1)..=nq {
-        delta_j += (returns[t - 1] - mean).powi(2) * (returns[t - 1 - j] - mean).powi(2);
-      }
-      delta_j /= denom_delta_squared;
-      let weight = 2.0 * (q_f - j as f64) / q_f;
-      phi_robust += weight * weight * delta_j;
+  for j in 1..q {
+    let mut delta_j = 0.0_f64;
+    for t in (j + 1)..=nq {
+      delta_j += (returns[t - 1] - mean).powi(2) * (returns[t - 1 - j] - mean).powi(2);
     }
+    delta_j /= denom_delta_squared;
+    let weight = 2.0 * (q_f - j as f64) / q_f;
+    phi_robust += weight * weight * delta_j;
   }
   // `δ(j)` is normalised by the squared sum of all returns, not the sample variance (Lo-Mac eq.17
   // vs eq.18), so `φ*` takes a factor `nq` to stand on `φ`'s scale.
@@ -177,6 +202,10 @@ pub fn lo_mackinlay_test(
     p_value_iid,
     rejects_null_iid: p_value_iid < cfg.alpha,
   })
+}
+
+fn assert_q(q: usize) {
+  assert!(q >= 2, "q must satisfy `q >= 2`, got q = {:?}", q);
 }
 
 #[cfg(test)]

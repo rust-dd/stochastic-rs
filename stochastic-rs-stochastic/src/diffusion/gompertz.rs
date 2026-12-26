@@ -1,7 +1,7 @@
 //! Gompertz growth diffusion: a logarithmic pull toward an asymptotic level, multiplicative noise.
 //!
 //! $$
-//! dX_t=aX_t\ln\!\left(\frac{K}{X_t}\right)dt+\sigma X_t dW_t
+//! dX_t=aX_t\ln\\!\left(\frac{K}{X_t}\right)dt+\sigma X_t dW_t
 //! $$
 //!
 
@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Gompertz diffusion
 /// dX_t = (a - b ln X_t) X_t dt + sigma X_t dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Gompertz<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Growth-rate coefficient a in the drift `X_t(a - b·ln X_t)dt` — together
   /// with `b`, sets the asymptotic level `exp(a/b)`.
@@ -236,7 +237,7 @@ impl<T: FloatExt> PathSampler<T> for GompertzSampler<T> {
   }
 }
 
-py_process_1d!(PyGompertz, Gompertz,
+py_process_1d!(PyGompertz, Gompertz, "Gompertz",
   sig: (a, b, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, b: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

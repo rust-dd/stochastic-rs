@@ -537,3 +537,47 @@ fn a_start_maps_to_its_share_and_back() {
   assert!((capped.sigma - want.sigma).abs() < 1e-15, "{capped:?}");
   assert!(capped.sigma * capped.sigma <= 2.0 * capped.kappa * capped.theta);
 }
+
+/// Each value at NaN or ±∞ projects to NaN, the reflection turning ±∞ into NaN first, and
+/// `violation` names it.
+#[test]
+fn a_nan_or_infinite_value_projects_to_nan_and_violation_names_it() {
+  let names = [
+    "v0", "kappa", "theta", "sigma", "rho", "lambda", "p_up", "eta1", "eta2",
+  ];
+  for (j, name) in names.into_iter().enumerate() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = ndarray::Array1::from(START);
+      x[j] = value;
+      let projected = HkdeParams::from(x).projected();
+      let reason = projected.violation().unwrap_or_default();
+      let named = reason.starts_with(&format!("{name} must satisfy"));
+      let at = ndarray::Array1::from(projected)[j];
+      assert!(
+        at.is_nan() && named,
+        "{name} at {value} gives {projected:?}"
+      );
+    }
+  }
+}
+
+/// A NaN or infinite raw coordinate, σ's share among them, is no model: each row is NaN, a step
+/// the solver rejects.
+#[test]
+fn a_nan_or_infinite_raw_coordinate_prices_nan_rows() {
+  use super::loss::HkdeProblem;
+  use crate::calibration::least_squares::LeastSquaresProblem;
+  let calibrator = HkdeCalibrator::new(100.0, 0.05, 0.0, heston_ref_quotes());
+  let mut problem = HkdeProblem::new(&calibrator, START).unwrap();
+  let start = problem.params();
+  for j in 0..9 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = start.clone();
+      x[j] = value;
+      problem.set_params(x.view());
+      let rows = problem.residuals().unwrap();
+      let nan = rows.len() == STRIKES.len() && rows.iter().all(|r| r.is_nan());
+      assert!(nan, "{j} at {value}: {rows}");
+    }
+  }
+}

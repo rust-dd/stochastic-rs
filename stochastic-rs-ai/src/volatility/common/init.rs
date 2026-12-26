@@ -6,14 +6,14 @@ use anyhow::bail;
 use candle_core::Device;
 use candle_core::Tensor;
 use candle_nn::VarMap;
-use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::uniform::SimdUniform;
 
 /// candle-nn's `linear` laws from the crate's own streams: weights `N(0, 2/in)`, biases
 /// `U(±1/√in)`, in name order.
-pub(super) fn seed_weights(varmap: &VarMap, device: &Device, seed: u64) -> Result<()> {
+pub(super) fn seed_weights(varmap: &VarMap, device: &Device, seed: &impl SeedExt) -> Result<()> {
   let mut layout = {
     let vars = varmap
       .data()
@@ -31,9 +31,8 @@ pub(super) fn seed_weights(varmap: &VarMap, device: &Device, seed: u64) -> Resul
     .map(|(name, dims)| (name.clone(), dims[1]))
     .collect::<HashMap<String, usize>>();
 
-  let source = Deterministic::new(seed);
-  let mut normal = SimdNormal::<f32>::new(0.0, 1.0).seeded(&source);
-  let mut uniform = SimdUniform::<f32>::new(-1.0, 1.0).seeded(&source);
+  let mut normal = SimdNormal::<f32>::new(0.0, 1.0).seeded(seed);
+  let mut uniform = SimdUniform::<f32>::new(-1.0, 1.0).seeded(seed);
   let mut values = Vec::with_capacity(layout.len());
   for (name, dims) in &layout {
     let count = dims.iter().product::<usize>();
@@ -73,6 +72,7 @@ pub(super) fn seed_weights(varmap: &VarMap, device: &Device, seed: u64) -> Resul
 mod tests {
   use candle_core::DType;
   use candle_nn::VarBuilder;
+  use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::super::network::FeedForwardNet;
   use super::*;
@@ -83,7 +83,12 @@ mod tests {
     let varmap = VarMap::new();
     let vs = VarBuilder::from_varmap(&varmap, DType::F32, &Device::Cpu);
     FeedForwardNet::new(vs, 5, WIDTH, 8).unwrap();
-    seed_weights(&varmap, &Device::Cpu, seed).unwrap();
+    let source = Deterministic::new(seed);
+    seed_weights(&varmap, &Device::Cpu, &source).unwrap();
+    let expected = Deterministic::new(seed);
+    expected.next_seed();
+    expected.next_seed();
+    assert_eq!(source.current(), expected.current());
     varmap
   }
 

@@ -2,6 +2,7 @@
 name = "stochastic-rs-copulas"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -34,3 +35,10 @@ stochastic-rs-distributions = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[package.metadata.docs.rs]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

@@ -57,6 +57,7 @@ fn samples_are_bit_identical_to_the_python_generator() {
 fn gpd_fit_matches_scipy() {
   let fit = fit_gpd(gpd_sample().view()).unwrap();
   assert!(fit.converged);
+  assert_eq!(fit.message, "converged");
   assert_eq!(fit.nobs, 2_000);
   assert_close(fit.sigma, 1.944_730_724_656_302_8, 1e-4, "sigma");
   assert_close(fit.xi, 0.275_986_903_122_822_65, 1e-4, "xi");
@@ -121,9 +122,40 @@ fn pot_var_and_es_match_the_qrm_formulas() {
 }
 
 #[test]
+fn pot_from_gpd_matches_the_full_sample() {
+  let losses = array![-1., 0., 2., 2.25, 2.5, 3., 3.5, 4., 4.5, 5., 6., 8., 10.];
+  let excesses = array![0.25, 0.5, 1., 1.5, 2., 2.5, 3., 4., 6., 8.];
+  let pot = PotFit::from_gpd(2.0, fit_gpd(excesses.view()).unwrap(), losses.len());
+  let fitted = fit_pot(losses.view(), 2.0).unwrap();
+  assert_eq!((pot.n_exceedances, pot.nobs), (10, 13));
+  assert_eq!(pot.exceedance_rate, 10.0 / 13.0);
+  assert_eq!(pot.quantile(0.99), fitted.quantile(0.99));
+  assert_eq!(
+    pot.expected_shortfall(0.99),
+    fitted.expected_shortfall(0.99)
+  );
+}
+
+#[test]
+#[should_panic(expected = "gpd.nobs must satisfy `gpd.nobs > 0`")]
+fn pot_from_gpd_rejects_an_empty_fit() {
+  let mut gpd = fit_gpd(gpd_sample().view()).unwrap();
+  gpd.nobs = 0;
+  let _ = PotFit::from_gpd(1.0, gpd, 2_000);
+}
+
+#[test]
+#[should_panic(expected = "nobs must satisfy `nobs >= gpd.nobs`")]
+fn pot_from_gpd_rejects_more_exceedances_than_observations() {
+  let gpd = fit_gpd(gpd_sample().view()).unwrap();
+  let _ = PotFit::from_gpd(1.0, gpd, 1_999);
+}
+
+#[test]
 fn gev_fit_matches_scipy() {
   let fit = fit_gev(gev_sample().view()).unwrap();
   assert!(fit.converged);
+  assert_eq!(fit.message, "converged");
   assert_eq!(fit.nobs, 500);
   assert_close(fit.mu, 1.051_093_874_083_600_7, 1e-4, "mu");
   assert_close(fit.sigma, 0.545_236_613_390_745_7, 1e-4, "sigma");
@@ -336,4 +368,13 @@ fn a_nan_observation_makes_its_block_maximum_nan() {
   let maxima = block_maxima(array![1.0_f64, 2.0, f64::NAN, 0.5, 3.0, 1.0].view(), 3);
   assert!(maxima[0].is_nan());
   assert_eq!(maxima[1], 3.0);
+}
+
+/// Uniform excesses end at `1`: past `ξ = -1` the likelihood tends to `∞` as the support's end
+/// meets the largest one, and has no maximum (Drees et al. 2004, arXiv:math/0407062 p. 3).
+#[test]
+fn a_gpd_fit_of_a_bounded_sample_stops_at_the_edge_of_the_support() {
+  let fit = fit_gpd(Array1::from(lcg(7, 500)).view()).unwrap();
+  assert!(!fit.converged);
+  assert_eq!(fit.message, "stopped at the edge of the law's support");
 }

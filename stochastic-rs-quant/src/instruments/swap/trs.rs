@@ -2,13 +2,13 @@
 //! is `e^{rΔt}` whatever the dividend yield, and pays `funding_rate + spread`.
 //!
 //! $$
-//! F_{\mathrm{TR}}(t) = S_0\,e^{r\,t},\qquad
-//! R_i = \frac{F_{\mathrm{TR}}(t_i)}{F_{\mathrm{TR}}(t_{i-1})} - 1 = e^{r\,\alpha_i} - 1
+//! F_{\mathrm{TR}}(t) = S_0\\,e^{r\\,t},\qquad
+//! R_i = \frac{F_{\mathrm{TR}}(t_i)}{F_{\mathrm{TR}}(t_{i-1})} - 1 = e^{r\\,\alpha_i} - 1
 //! $$
 //!
 //! $$
-//! \mathrm{PV}_{\mathrm{eq}} = N \sum_i D(t_i)\, R_i,\qquad
-//! \mathrm{PV}_{\mathrm{fnd}} = N \sum_i D(t_i)\,\alpha_i\,(r_i + s)
+//! \mathrm{PV}\_{\mathrm{eq}} = N \sum\_i D(t\_i)\\, R\_i,\qquad
+//! \mathrm{PV}\_{\mathrm{fnd}} = N \sum\_i D(t\_i)\\,\alpha\_i\\,(r\_i + s)
 //! $$
 //!
 //! Reference: Hull (2021), "Options, Futures, and Other Derivatives", 11th ed., §35.8
@@ -28,16 +28,33 @@ pub enum TrsDirection {
 
 /// Schedule entry: accrual end time (in years) and day-count fraction.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct TrsPeriod<T: RealExt> {
+  /// End of the financing period in years.
   pub end_time: T,
+  /// Year fraction used to convert a quoted rate to a cash amount.
   pub accrual: T,
+  /// Annualized financing rate applied to the notional.
   pub funding_rate: T,
+}
+
+impl<T: RealExt> TrsPeriod<T> {
+  /// The end time is measured from valuation and the accrual covers this period alone.
+  pub const fn new(end_time: T, accrual: T, funding_rate: T) -> Self {
+    Self {
+      end_time,
+      accrual,
+      funding_rate,
+    }
+  }
 }
 
 /// Total return swap on one equity reference or a basket NAV. The reference's total wealth
 /// grows at `equity_drift_rate` in expectation, so the dividend yield is not an input.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TotalReturnSwap<T: RealExt> {
+  /// Principal used to scale the cash flows.
   pub notional: T,
   /// Spot price of the reference asset.
   pub s: T,
@@ -48,11 +65,13 @@ pub struct TotalReturnSwap<T: RealExt> {
   pub schedule: Vec<TrsPeriod<T>>,
   /// Spread paid on top of the funding rate.
   pub spread: T,
+  /// Determines which leg the position receives.
   pub direction: TrsDirection,
 }
 
 /// Valuation summary for a TRS.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TrsValuation<T: RealExt> {
   /// PV of the equity total-return leg (positive value to the receiver).
   pub equity_leg_pv: T,
@@ -64,7 +83,7 @@ pub struct TrsValuation<T: RealExt> {
   /// Fair spread (added to funding rate) that makes `net_pv = 0` for the
   /// prevailing equity-drift / dividend / discount inputs.
   pub fair_spread: T,
-  /// Annuity = $\sum_i D(t_i)\,\alpha_i$ — basis-point value of the spread.
+  /// Annuity = $\sum_i D(t_i)\\,\alpha_i$ — basis-point value of the spread.
   pub spread_annuity: T,
   /// Per-period equity cash flows (forward returns × notional).
   pub equity_cashflows: Vec<T>,
@@ -73,14 +92,33 @@ pub struct TrsValuation<T: RealExt> {
 }
 
 impl<T: RealExt> TotalReturnSwap<T> {
-  /// Total-return forward $F_{\mathrm{TR}}(t) = S_0\,e^{r\,t}$ — the
+  /// Each period supplies its own funding rate. The spread applies to every period.
+  pub const fn new(
+    notional: T,
+    s: T,
+    equity_drift_rate: T,
+    schedule: Vec<TrsPeriod<T>>,
+    spread: T,
+    direction: TrsDirection,
+  ) -> Self {
+    Self {
+      notional,
+      s,
+      equity_drift_rate,
+      schedule,
+      spread,
+      direction,
+    }
+  }
+
+  /// Total-return forward $F_{\mathrm{TR}}(t) = S_0\\,e^{r\\,t}$ — the
   /// reference for per-period total-return calculations.
   pub fn total_return_forward(&self, t: T) -> T {
     self.s * (self.equity_drift_rate * t).exp()
   }
 
   /// Value the swap given a discount-factor function `df(t)`.
-  pub fn value<F: Fn(T) -> T>(&self, df: F) -> TrsValuation<T> {
+  pub fn valuation<F: Fn(T) -> T>(&self, df: F) -> TrsValuation<T> {
     let one = T::one();
     let zero = T::zero();
     let n = self.schedule.len();
@@ -131,9 +169,19 @@ impl<T: RealExt> TotalReturnSwap<T> {
     }
   }
 
-  /// Convenience: value at flat continuously-compounded discount rate.
-  pub fn value_flat(&self, discount_rate: T) -> TrsValuation<T> {
-    self.value(|t| (-discount_rate * t).exp())
+  /// Net present value given a discount-factor function.
+  pub fn npv<F: Fn(T) -> T>(&self, df: F) -> T {
+    self.valuation(df).net_pv
+  }
+
+  /// Net present value at a flat continuously compounded discount rate.
+  pub fn npv_flat(&self, discount_rate: T) -> T {
+    self.valuation_flat(discount_rate).net_pv
+  }
+
+  /// Value both legs at a flat continuously compounded discount rate.
+  pub fn valuation_flat(&self, discount_rate: T) -> TrsValuation<T> {
+    self.valuation(|t| (-discount_rate * t).exp())
   }
 }
 
@@ -165,7 +213,9 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.04);
+    let v = trs.valuation_flat(0.04);
+    assert_eq!(v.net_pv, trs.npv_flat(0.04));
+    assert_eq!(v.net_pv, trs.npv(|t| (-0.04_f64 * t).exp()));
     // For r=4%, quarterly: per-period gap ≈ 0.5·0.04²·0.25 = 2e-4.
     assert!(v.fair_spread.abs() < 5e-4, "fair_spread={}", v.fair_spread);
     assert!(
@@ -186,7 +236,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.05);
+    let v = trs.valuation_flat(0.05);
     assert!(v.equity_leg_pv > 0.0);
   }
 
@@ -200,9 +250,9 @@ mod tests {
       spread: 0.005,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v_recv = trs.value_flat(0.04);
+    let v_recv = trs.valuation_flat(0.04);
     trs.direction = TrsDirection::PayEquity;
-    let v_pay = trs.value_flat(0.04);
+    let v_pay = trs.valuation_flat(0.04);
     assert!((v_recv.net_pv + v_pay.net_pv).abs() < 1e-9);
   }
 
@@ -216,9 +266,9 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v0 = trs.value_flat(0.04);
+    let v0 = trs.valuation_flat(0.04);
     trs.spread = v0.fair_spread;
-    let v1 = trs.value_flat(0.04);
+    let v1 = trs.valuation_flat(0.04);
     assert!(
       v1.net_pv.abs() < 1e-7,
       "net_pv at fair spread = {}",
@@ -236,7 +286,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(0.05);
+    let v = trs.valuation_flat(0.05);
     assert_eq!(v.equity_cashflows.len(), 4);
     assert_eq!(v.funding_cashflows.len(), 4);
   }
@@ -259,7 +309,7 @@ mod tests {
       spread: 0.0,
       direction: TrsDirection::ReceiveEquity,
     };
-    let v = trs.value_flat(r);
+    let v = trs.valuation_flat(r);
     let expected_eq_cf = (r * t).exp() - 1.0;
     let expected_fund_cf = r * t;
     assert!((v.equity_cashflows[0] - expected_eq_cf).abs() < 1e-12);

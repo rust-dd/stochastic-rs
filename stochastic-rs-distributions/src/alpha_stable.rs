@@ -1,7 +1,7 @@
 //! Alpha-stable law, drawn by Chambers–Mallows–Stuck with Weron's scale, location and `α = 1` case.
 //!
 //! $$
-//! \varphi_X(u)=\exp\!\left(i\delta u-\gamma^\alpha |u|^\alpha\left[1-i\beta\operatorname{sgn}(u)\omega(u,\alpha)\right]\right)
+//! \varphi_X(u)=\exp\\!\left(i\delta u-\gamma^\alpha |u|^\alpha\left\[1-i\beta\operatorname{sgn}(u)\omega(u,\alpha)\right\]\right)
 //! $$
 //!
 //! Reference: Chambers et al. (1976), 71(354), 340-344, DOI 10.1080/01621459.1976.10480344.
@@ -171,7 +171,7 @@ impl<T: SimdFloatExt> SimdAlphaStable<T> {
     let v = T::pi() * (u - T::from(0.5).unwrap());
     let w = -e.ln();
     let phi = alpha * (v + self.cms_b);
-    let denom = v.cos().max(T::epsilon()).powf(T::one() / alpha);
+    let denom = v.cos().max(T::machine_epsilon()).powf(T::one() / alpha);
     let ratio = ((v - phi).cos() / w).max(T::min_positive_val());
     let tail = ratio.powf((T::one() - alpha) / alpha);
     self.location + self.scale * self.cms_s * (phi.sin() / denom) * tail
@@ -227,7 +227,7 @@ impl<T: SimdFloatExt> SimdAlphaStable<T> {
     let inv_alpha = T::one() / alpha;
     let exp_term = (T::one() - alpha) / alpha;
     let min_pos = T::splat(T::min_positive_val());
-    let cos_floor = T::splat(T::epsilon());
+    let cos_floor = T::splat(T::machine_epsilon());
 
     let mut u = [T::zero(); 8];
     let mut e = [T::zero(); 8];
@@ -446,7 +446,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdAlphaStable<T> {
   }
 }
 
-py_distribution!(PyAlphaStable, SimdAlphaStable,
+py_distribution!(PyAlphaStable, "AlphaStable", SimdAlphaStable,
   sig: (alpha, beta, scale, location, seed=None, dtype=None),
   params: (alpha: f64, beta: f64, scale: f64, location: f64)
 );

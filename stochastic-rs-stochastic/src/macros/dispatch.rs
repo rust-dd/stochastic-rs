@@ -14,34 +14,6 @@ macro_rules! py_arg {
 }
 
 #[cfg(feature = "python")]
-macro_rules! py_dispatch_f64 {
-  ($self:expr, |$inner:ident| $body:expr) => {
-    if let Some(ref $inner) = $self.inner {
-      $body
-    } else if let Some(ref $inner) = $self.seeded {
-      $body
-    } else {
-      unreachable!()
-    }
-  };
-}
-
-/// `py_dispatch_f64!` on the class's device. A class with a Python callable has no `float32` slot,
-/// so only the double-precision devices appear here, the set `py_on_device_f64!` handles.
-#[cfg(feature = "python")]
-macro_rules! py_device_dispatch_f64 {
-  ($self:expr, |$p:ident| $body:expr) => {
-    if let Some(ref inner) = $self.inner {
-      py_on_device_f64!($self.device, inner, |$p| $body)
-    } else if let Some(ref inner) = $self.seeded {
-      py_on_device_f64!($self.device, inner, |$p| $body)
-    } else {
-      unreachable!()
-    }
-  };
-}
-
-#[cfg(feature = "python")]
 macro_rules! py_dispatch {
   ($self:expr, |$inner:ident| $body:expr) => {
     if let Some(ref $inner) = $self.inner_f64 {
@@ -143,4 +115,44 @@ macro_rules! py_device_dispatch {
       unreachable!()
     }
   };
+}
+
+/// Build exactly one process, matching both the requested precision and seed source.
+#[cfg(feature = "python")]
+macro_rules! py_build {
+  ($dtype:expr, $seed:expr, $($device:ident,)? |$float:ident, $source:ident| $make:expr) => {{
+    use stochastic_rs_core::python::Dtype;
+    let mut result = Self {
+      inner_f32: None,
+      inner_f64: None,
+      seeded_f32: None,
+      seeded_f64: None,
+      $($device,)?
+    };
+    match ($dtype.unwrap_or_default(), $seed) {
+      (Dtype::F32, None) => {
+        type $float = f32;
+        let $source = stochastic_rs_core::simd_rng::Unseeded;
+        result.inner_f32 = Some($make);
+      }
+      (Dtype::F64, None) => {
+        type $float = f64;
+        let $source = stochastic_rs_core::simd_rng::Unseeded;
+        result.inner_f64 = Some($make);
+      }
+      (Dtype::F32, Some(seed)) => {
+        type $float = f32;
+        let $source = py_build!(@source seed $(, $device)?);
+        result.seeded_f32 = Some($make);
+      }
+      (Dtype::F64, Some(seed)) => {
+        type $float = f64;
+        let $source = py_build!(@source seed $(, $device)?);
+        result.seeded_f64 = Some($make);
+      }
+    }
+    result
+  }};
+  (@source $seed:ident) => { stochastic_rs_core::simd_rng::Deterministic::new($seed) };
+  (@source $seed:ident, $device:ident) => { $crate::python_device::SharedSeed::new($seed) };
 }

@@ -3163,6 +3163,17 @@
         "requires": []
       },
       {
+        "name": "euler_134_0_0",
+        "signature": 5,
+        "required_block": null,
+        "gate_binding": 9,
+        "fallible": false,
+        "lengths": false,
+        "one_dimensional": false,
+        "safe": false,
+        "requires": []
+      },
+      {
         "name": "fft_columns_1",
         "signature": 6,
         "required_block": null,
@@ -3298,14 +3309,14 @@
   },
   "checks": [],
   "files": {
-    "msl": "026b5f56328d0cae7992bdfdf0ab421346a335df340ff392ec45acc335939bf3",
-    "oxide_ir": "9e9ba93bc1249c7a51a5069ac4f3cb88df3d4bdcac2f33c4eb9de65ae7d469ef",
-    "rustc_args": "dd837fb110ad8eadcfc706d0a13476e61b9f817eee79489adfb5439cf71970b6",
-    "ir": "d32c8a0f40292587e5ae46a82c2cdf81555481117d4838f7b02171d1b4ce29bf",
-    "metallib": "252b61cbbf4e5b0af26e36e12b6f4157c6442e9acdc0364923dd5464cd3737e7"
+    "msl": "74432bcb1f40e0735f0efb5f9334f5357c165c85f3ae82042c86b48cfcafe262",
+    "oxide_ir": "4373eef83c9bcb0f77e9f03b52a3ba709e3cdf2af38e5e3bbf711a72eac6bb18",
+    "rustc_args": "0bff28c06142c5b4a1e47b0c6a18cfbfd9b96aeb4fa8b7d30ac82a74f2f39393",
+    "ir": "ea82cbf947f6299d84a836437b821d1ca159dc52b102fd3f7fb3c8d007caa0f4",
+    "metallib": "64799ce4009220124e583aa09846803ffdd6376e5a6aaad108270c061a8c4cd7"
   },
   "build": {
-    "fingerprint": "33d7c17fc952dfa78ed6189b20eeff98f0b1ddde7b529e1e3d9357387a924af1",
+    "fingerprint": "57800e3aaf7253185f923252fddd168fa1acb1c69ff7c2443d46aa8d2b325103",
     "compiler": "4348fd85b672f6cc5b45c86eeb28c80f52d83bbdd7f1e64fddd34ef6a808762d",
     "rustc": "rustc 1.101.0-nightly (db8f076d2 2026-10-03)\nbinary: rustc\ncommit-hash: db8f076d2619ce2585b0380dda06e8da25a40da4\ncommit-date: 2026-10-03\nhost: aarch64-apple-darwin\nrelease: 1.101.0-nightly\nLLVM version: 23.1.1",
     "metal": "Apple metal version 32023.922 (metalfe-32023.922.4)",

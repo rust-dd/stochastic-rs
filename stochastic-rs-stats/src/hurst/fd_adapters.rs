@@ -13,7 +13,7 @@
 //! let hurst = 0.7_f64;
 //! let signal = Fbm::new(hurst, 256, Some(1.0), Deterministic::new(7)).sample();
 //!
-//! let est = Higuchi { kmax: 32 };
+//! let est = Higuchi::new(32);
 //! let d_result = FractalDimEstimator::estimate(&est, signal.view())?; // → FdFit
 //! let h_result = HurstEstimator::estimate(&est, signal.view())?;      // → HurstFit
 //! assert!((1.0..2.0).contains(&d_result.d));

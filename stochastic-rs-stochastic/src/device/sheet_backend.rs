@@ -14,8 +14,8 @@ use super::handles::Metal;
 use crate::sheet::fbs::Fbs;
 use crate::traits::FloatExt;
 
-/// The sheet capability of a [`Backend`], the 2-D circulant embedding behind [`Fbs`]. A GPU needs
-/// embedding sides `2(m − 1)` and `2(n − 1)` that are powers of two; other grids stay on the host.
+/// The 2-D circulant embedding behind [`Fbs`]. Output dimensions one above powers of two
+/// use radix-two FFTs even when padded. Other grids stay on the host.
 pub trait SheetBackend<T: FloatExt>: Backend {
   /// One sheet, or why the device could not produce it.
   fn try_sheet<S: SeedExt>(&self, fbs: &Fbs<T, S, Self>) -> Result<Array2<T>, DeviceError>;

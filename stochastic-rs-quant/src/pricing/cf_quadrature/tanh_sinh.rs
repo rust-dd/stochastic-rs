@@ -4,18 +4,28 @@
 
 use std::f64::consts::PI;
 
+use super::PanelKind;
 use super::nodes::LEVELS;
 
-/// `(∫_lo^hi f, |last level difference|, levels, ∫|f|)`, stopping at the first level from the
-/// third whose difference is under a quarter of `target`; a non-finite sample counts as zero.
-pub(super) fn integrate<F>(f: &F, lo: f64, hi: f64, target: f64) -> (f64, f64, usize, f64)
+/// `(∫_lo^hi f, |last level difference|, levels, ∫|f|)`. Stop within 1/4 of the target, or
+/// 1/400 on level three of a probability panel. A non-finite sample counts as zero.
+pub(super) fn integrate<F>(
+  f: &F,
+  lo: f64,
+  hi: f64,
+  target: f64,
+  kind: PanelKind,
+) -> (f64, f64, usize, f64)
 where
   F: Fn(f64) -> f64,
 {
   let level_target = 0.25 * target / (0.5 * (hi - lo));
-  // Two differences `δ → δ²` do not show convergence: an unresolved oscillation gives them too.
-  sum(f, lo, hi, |level, difference| {
-    level >= 2 && difference <= level_target
+  // On oscillatory share-probability panels the coarse rules can agree before resolving
+  // the integrand. Require two extra digits for the first opportunity to stop.
+  sum(f, lo, hi, |level, difference| match level {
+    0 | 1 => false,
+    2 if matches!(kind, PanelKind::Probability) => difference <= 0.01 * level_target,
+    _ => difference <= level_target,
   })
 }
 
@@ -67,7 +77,8 @@ mod tests {
 
   #[test]
   fn a_smooth_panel_meets_its_target() {
-    let (got, difference, _, size) = integrate(&|x: f64| (-x).exp(), 0.0, 8.0, 1e-10);
+    let (got, difference, _, size) =
+      integrate(&|x: f64| (-x).exp(), 0.0, 8.0, 1e-10, PanelKind::Standard);
     assert!((size - got).abs() < 1e-12, "{size}");
     assert!((got - (1.0 - (-8.0_f64).exp())).abs() < 1e-12, "{got}");
     assert!(difference <= 0.25e-10, "{difference:e}");
@@ -82,7 +93,7 @@ mod tests {
       (-a * x).exp() * (w * (w * x + phase).sin() - a * (w * x + phase).cos()) / (a * a + w * w)
     };
     let f = |x: f64| (w * x + phase).cos() * (-a * x).exp();
-    let (got, difference, levels, _) = integrate(&f, 24.0, 56.0, 1e-10);
+    let (got, difference, levels, _) = integrate(&f, 24.0, 56.0, 1e-10, PanelKind::Standard);
     assert_eq!(integrate_levels(&f, 24.0, 56.0, levels), got);
     let want = primitive(56.0) - primitive(24.0);
     assert!((got - want).abs() < 1e-13, "{got} vs {want}");

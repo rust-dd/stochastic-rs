@@ -28,15 +28,12 @@ mod greeks;
 /// assert!(atm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Merton1976Pricer {
-  /// Volatility
-  pub sigma: f64,
-  /// Expected number of jumps
-  pub lambda: f64,
-  /// Percentage of the volatility due to jumps
-  pub gamma: f64,
-  /// Iteration limit
-  pub m: usize,
+  sigma: f64,
+  lambda: f64,
+  jump_fraction: f64,
+  m: usize,
   /// Cost of carry
   pub b: BsmCoc,
 }
@@ -76,10 +73,22 @@ impl Merton1976Pricer {
     Self {
       sigma,
       lambda,
-      gamma,
+      jump_fraction: gamma,
       m,
       b,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.sigma, p.lambda, p.jump_fraction, p.m, p.b);
+    /// Volatility
+    sigma: f64 => with_sigma,
+    /// Expected number of jumps
+    lambda: f64 => with_lambda,
+    /// Fraction of total variance attributable to jumps.
+    jump_fraction: f64 => with_jump_fraction,
+    /// Iteration limit
+    m: usize => with_m,
   }
 
   /// Poisson-weighted series $\sum_{n=0}^{m-1} w_n \cdot V_{BS}(\sigma_n)$ with running-product
@@ -107,7 +116,7 @@ impl Merton1976Pricer {
     if self.lambda == 0.0 {
       return 0.0;
     }
-    (self.sigma.powi(2) * self.gamma / self.lambda).sqrt()
+    (self.sigma.powi(2) * self.jump_fraction / self.lambda).sqrt()
   }
 
   /// `√(σ² − λz²)` with `λz² = σ²γ` taken directly, as squaring `jump_size_std` back rounds below 0
@@ -118,7 +127,7 @@ impl Merton1976Pricer {
     } else if self.jump_size_std().is_nan() {
       f64::NAN
     } else {
-      self.sigma.powi(2) * self.gamma
+      self.sigma.powi(2) * self.jump_fraction
     };
     (self.sigma.powi(2) - jump_variance_rate).sqrt()
   }
@@ -155,7 +164,7 @@ impl Merton1976Pricer {
   /// Classifies a term's query ([`TermRegime`]); a query failing `0 < tau < ∞`, `s > 0` or `k > 0`
   /// (a NaN fails, `+∞` passes) stays `Ordinary`, so the closed form answers it, not a limit.
   fn term_regime(term: &BsmPricer, s: f64, k: f64, r: f64, q: f64, tau: f64) -> TermRegime {
-    if term.sigma != 0.0 || !(tau.is_finite() && tau > 0.0 && s > 0.0 && k > 0.0) {
+    if term.sigma() != 0.0 || !(tau.is_finite() && tau > 0.0 && s > 0.0 && k > 0.0) {
       return TermRegime::Ordinary;
     }
     if term.d1_d2(s, k, r, q, tau).0.is_nan() {

@@ -16,7 +16,7 @@ use crate::traits::VanillaEuropeanCall;
 /// use stochastic_rs_quant::pricing::sabr::SabrPricer;
 /// use stochastic_rs_quant::traits::ModelPricer;
 ///
-/// let model = SabrPricer::new(SabrParams { alpha: 0.2, beta: 1.0, rho: -0.3, nu: 0.4 });
+/// let model = SabrPricer::new(SabrParams::new(0.2, 1.0, -0.3, 0.4));
 /// let atm = model.price_call(100.0, 100.0, 0.05, 0.0, 1.0);
 /// let otm = model.price_call(100.0, 130.0, 0.05, 0.0, 1.0);
 /// assert!(atm > otm);
@@ -41,6 +41,7 @@ impl SabrPricer {
     }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> SabrParams {
     self.params
   }
@@ -59,19 +60,28 @@ impl SabrPricer {
 
   /// Forward-based (premium-included) FX delta, with the foreign rate read
   /// off the query's `q` slot.
-  pub fn sabr_fx_forward_delta(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, phi: f64) -> f64 {
+  pub fn sabr_fx_forward_delta(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    option_type: OptionType,
+  ) -> f64 {
     fx_delta_from_forward(
       k,
       self.forward(s, r, q, tau),
       self.sigma(s, k, r, q, tau),
       tau,
       q,
-      phi,
+      option_type,
     )
   }
 
   /// The price at the query's forward `f`, for a fit that prices each quote at many parameter
   /// sets and computes its forward once; NaN as [`price_call`](Self::price_call) is.
+  // One argument per term of the query, the forward computed once.
   #[allow(clippy::too_many_arguments)]
   pub(crate) fn price_at_forward(
     &self,
@@ -92,6 +102,8 @@ impl SabrPricer {
 
   /// Black volatility implied by `c_price` under the carry `b = r - q`, whatever the SABR
   /// parameters; NaN for a price outside the no-arbitrage bounds.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,
     c_price: f64,

@@ -228,7 +228,7 @@ macro_rules! sheet_precision {
       m: usize,
       n: usize,
       sheets: usize,
-      key: (u64, u64),
+      key: super::SheetKey,
     }
 
     impl Drop for $sized {
@@ -255,8 +255,7 @@ macro_rules! sheet_precision {
       ordinal: usize,
     ) -> Result<Vec<$t>> {
       let (m, n) = (sheet.m, sheet.n);
-      let big_m = 2 * (m - 1);
-      let big_n = 2 * (n - 1);
+      let (big_m, big_n) = sheet.key.fft;
       let cells = big_m * big_n;
       let total = sheets * cells;
       let out_len = sheets * m * n;
@@ -456,7 +455,7 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     device: &crate::device::Cuda,
   ) -> Result<Vec<Array2<T>>> {
     let (m, n) = (self.rows, self.cols);
-    let cells = self.cells();
+    let cells = self.embedding.roots.len();
     let seed = self.seed.next_seed();
     // A sheet is `cells` complex values of work buffer, which the kernels
     // index as `data[2 * tid + 1]` in `int`.
@@ -469,37 +468,46 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       2 * cells,
       i32::MAX as usize,
     );
-    let key = self.launch_key();
+    if sheets == 0 {
+      return Ok(Vec::new());
+    }
     let mut out = Vec::with_capacity(sheets);
-    let mut first = 0;
-    while first < sheets {
-      let len = rows.min(sheets - first);
-      if TypeId::of::<T>() == TypeId::of::<f32>() {
-        let lam: Vec<f32> = self.lam.iter().map(|x| x.to_f32().unwrap()).collect();
-        let launch = SheetLaunch {
-          lam: &lam,
-          m,
-          n,
-          r: self.r.to_f32().unwrap(),
-          corr: self.correction().to_f32().unwrap(),
-          key,
-        };
-        let flat = sample_chunk_f32(&launch, len, first, seed, device.ordinal)?;
-        out.extend(self.sheets_from_flat(&flat));
-      } else {
-        let lam: Vec<f64> = self.lam.iter().map(|x| x.to_f64().unwrap()).collect();
-        let launch = SheetLaunch {
-          lam: &lam,
-          m,
-          n,
-          r: self.r.to_f64().unwrap(),
-          corr: self.correction().to_f64().unwrap(),
-          key,
-        };
-        let flat = sample_chunk_f64(&launch, len, first, seed, device.ordinal)?;
+    if TypeId::of::<T>() == TypeId::of::<f32>() {
+      let lam: Vec<f32> = self
+        .embedding
+        .roots
+        .iter()
+        .map(|x| x.to_f32().unwrap())
+        .collect();
+      let launch = self.launch(&lam);
+      for first in (0..sheets).step_by(rows) {
+        let flat = sample_chunk_f32(
+          &launch,
+          rows.min(sheets - first),
+          first,
+          seed,
+          device.ordinal,
+        )?;
         out.extend(self.sheets_from_flat(&flat));
       }
-      first += len;
+    } else {
+      let lam: Vec<f64> = self
+        .embedding
+        .roots
+        .iter()
+        .map(|x| x.to_f64().unwrap())
+        .collect();
+      let launch = self.launch(&lam);
+      for first in (0..sheets).step_by(rows) {
+        let flat = sample_chunk_f64(
+          &launch,
+          rows.min(sheets - first),
+          first,
+          seed,
+          device.ordinal,
+        )?;
+        out.extend(self.sheets_from_flat(&flat));
+      }
     }
     Ok(out)
   }

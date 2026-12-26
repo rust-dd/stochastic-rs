@@ -2,9 +2,9 @@
 //! copula on `S_i` with `θ_i ≥ θ₀` (sufficient nesting); Clayton needs `θ > 0`, Gumbel `θ ≥ 1`.
 //!
 //! $$
-//! C(u_1, \dots, u_d) = \varphi_{0}^{-1}\!\bigg(
-//! \sum_{j \in L_0} \varphi_0(u_j) \;+\;
-//! \sum_{i=1}^{m} \varphi_0\!\big(C_i(u_{S_i})\big)
+//! C(u_1, \dots, u_d) = \varphi_{0}^{-1}\\!\bigg(
+//! \sum_{j \in L_0} \varphi_0(u_j) \\;+\\;
+//! \sum_{i=1}^{m} \varphi_0\\!\big(C_i(u_{S_i})\big)
 //! \bigg),
 //! $$
 //!
@@ -32,8 +32,8 @@ use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::ln_1p_over;
 
 use super::MultivariateFamily;
+use super::check_cube;
 use crate::bivariate::BivariateFamily;
-use crate::bivariate::conditional::check_unit;
 use crate::error::CopulaError;
 use crate::traits::MultivariateExt;
 
@@ -123,6 +123,7 @@ impl Generator {
 /// A node of the NAC tree: a generator parameter, its direct leaf indices and its nested sub-trees;
 /// `NestedArchimedean::new` checks that every child's `theta` is at least its parent's.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NacNode {
   /// Generator parameter $\theta$ of this node: $0 < 1/\theta < \infty$ for Clayton, $\theta \ge 1$
   /// for Gumbel.
@@ -137,10 +138,16 @@ pub struct NacNode {
 impl NacNode {
   /// Convenience constructor for a leaf-only node (no nested sub-trees).
   pub fn leaf_group(theta: f64, leaves: Vec<usize>) -> Self {
+    Self::branch(theta, leaves, vec![])
+  }
+
+  /// Combine direct leaves and subtrees in order. [`NestedArchimedean::new`] checks the
+  /// generator parameters and nesting constraints for the selected family.
+  pub fn branch(theta: f64, leaves: Vec<usize>, children: Vec<Self>) -> Self {
     Self {
       theta,
       leaves,
-      children: vec![],
+      children,
     }
   }
 
@@ -159,7 +166,7 @@ pub struct NestedArchimedean {
   generator: Generator,
   root: Option<NacNode>,
   dim: usize,
-  index_order: Vec<usize>,
+  order: Vec<usize>,
 }
 
 impl NestedArchimedean {
@@ -169,7 +176,7 @@ impl NestedArchimedean {
       generator: Generator::from_family(family)?,
       root: None,
       dim: 0,
-      index_order: vec![],
+      order: vec![],
     })
   }
 
@@ -178,16 +185,16 @@ impl NestedArchimedean {
   pub fn new(family: BivariateFamily, root: NacNode, dim: usize) -> Result<Self, CopulaError> {
     let generator = Generator::from_family(family)?;
     Self::validate_node(generator, &root, root.theta.min(f64::INFINITY), true)?;
-    let mut index_order = Vec::with_capacity(dim);
-    root.collect_leaves(&mut index_order);
-    if index_order.len() != dim {
+    let mut order = Vec::with_capacity(dim);
+    root.collect_leaves(&mut order);
+    if order.len() != dim {
       return Err(CopulaError::InvalidStructure(format!(
         "the NAC tree has {} leaves but dim = {dim}",
-        index_order.len()
+        order.len()
       )));
     }
     let mut seen = vec![false; dim];
-    for &j in &index_order {
+    for &j in &order {
       if j >= dim {
         return Err(CopulaError::InvalidStructure(format!(
           "leaf index {j} >= dim {dim}"
@@ -209,7 +216,7 @@ impl NestedArchimedean {
       generator,
       root: Some(root),
       dim,
-      index_order,
+      order,
     })
   }
 
@@ -264,8 +271,8 @@ impl NestedArchimedean {
   }
 
   /// The leaf indices left to right, to map tree-positional output back to marginal indices.
-  pub fn index_order(&self) -> &[usize] {
-    &self.index_order
+  pub fn order(&self) -> &[usize] {
+    &self.order
   }
 
   /// `−ln C` of the node's subtree at `u`.
@@ -296,15 +303,13 @@ impl MultivariateExt for NestedArchimedean {
     Ok(())
   }
 
-  fn check_fit(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
-    self.fitted_root()?;
-    if x.ncols() != self.dim {
-      return Err(CopulaError::DimensionMismatch {
-        expected: self.dim,
-        got: x.ncols(),
-      });
-    }
-    check_unit(x)
+  fn check_fit(&self) -> Result<(), CopulaError> {
+    self.fitted_root().map(|_| ())
+  }
+
+  fn check_input(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
+    self.check_fit()?;
+    check_cube(x, self.dim)
   }
 
   fn pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
@@ -314,12 +319,12 @@ impl MultivariateExt for NestedArchimedean {
   /// Hofert & Pham (2013)'s recursion in logs, re-centred per node on exact gaps, valid at every
   /// admitted `θ`; NaN on a 0 or 1 coordinate.
   fn log_pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(x)?;
+    self.check_input(x)?;
     Ok(density::Density::new(self.generator, self.fitted_root()?).log_pdf(x))
   }
 
   fn cdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(x)?;
+    self.check_input(x)?;
     let root = self.fitted_root()?;
     let mut out = Array1::<f64>::zeros(x.nrows());
     for (i, row) in x.rows().into_iter().enumerate() {

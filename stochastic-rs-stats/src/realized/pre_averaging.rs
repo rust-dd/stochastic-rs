@@ -1,8 +1,8 @@
 //! Pre-averaging estimator of integrated variance under microstructure noise.
 //!
 //! $$
-//! \widehat{IV}^{PA} = \frac{12}{k_n}\sum_{i=0}^{n-k_n}\bar Y_i^{\,2} - \frac{6\,RV}{k_n^2},\qquad
-//! \bar Y_i = \sum_{j=1}^{k_n-1} g(j/k_n)\,(Y_{i+j}-Y_{i+j-1}),\qquad g(x) = \min(x, 1-x)
+//! \widehat{IV}^{PA} = \frac{12}{k_n}\sum_{i=0}^{n-k_n}\bar Y_i^{\\,2} - \frac{6\\,RV}{k_n^2},\qquad
+//! \bar Y_i = \sum_{j=1}^{k_n-1} g(j/k_n)\\,(Y_{i+j}-Y_{i+j-1}),\qquad g(x) = \min(x, 1-x)
 //! $$
 //!
 //! $$

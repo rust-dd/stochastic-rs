@@ -9,6 +9,8 @@ use ndarray::Array1;
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Malliavin<T, O> {
+  /// Simulated states on the time grid.
   pub paths: O,
+  /// Pathwise response to a perturbation of the driving noise.
   pub derivative: Array1<T>,
 }

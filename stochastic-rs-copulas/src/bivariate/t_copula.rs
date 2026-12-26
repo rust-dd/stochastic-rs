@@ -2,7 +2,7 @@
 //! quantile; `ν → ∞` gives the Gaussian copula, and `cdf.rs` evaluates `T_{ρ,ν}`.
 //!
 //! $$
-//! C_{\rho,\nu}(u,v) = T_{\rho,\nu}\!\big(t_\nu^{-1}(u),\, t_\nu^{-1}(v)\big),
+//! C_{\rho,\nu}(u,v) = T_{\rho,\nu}\\!\big(t_\nu^{-1}(u),\\, t_\nu^{-1}(v)\big),
 //! $$
 //!
 //! Reference: Embrechts et al. (2003), ch. 8, DOI 10.1016/B978-044450896-6.50010-8.
@@ -40,6 +40,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// take logarithms.
 const LARGE: f64 = 1e150;
 
+/// Student copula with a common scale mixture for both margins.
 #[derive(Debug, Clone)]
 pub struct TCopula {
   theta: Option<f64>,
@@ -78,11 +79,12 @@ impl TCopula {
     Self::try_new(Self::default().theta_from_tau(tau)?, nu)
   }
 
+  /// Degrees of freedom of the underlying Student distribution.
   pub fn nu(&self) -> f64 {
     self.nu
   }
 
-  /// Panics under the rule of `check_nu`: unless `0 < nu < ∞` and `nu / 2 > 0`.
+  /// Panics unless ν is finite and strictly positive and `nu / 2` remains positive.
   pub fn set_nu(&mut self, nu: f64) {
     student_t::check_nu(nu).unwrap_or_else(|e| panic!("{e}"));
     self.nu = nu;
@@ -399,7 +401,7 @@ impl BivariateExt for TCopula {
   }
 
   /// $$
-  /// \lambda_L = \lambda_U = 2\,t_{\nu+1}\!\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big)
+  /// \lambda_L = \lambda_U = 2\\,t_{\nu+1}\\!\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big)
   /// $$
   /// Symmetric and positive for finite $\nu$; the Gaussian copula's are zero.
   /// Reference: Embrechts, Lindskog, McNeil (2003), §3.2, DOI 10.1016/B978-044450896-6.50010-8.

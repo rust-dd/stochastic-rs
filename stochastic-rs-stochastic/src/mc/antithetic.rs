@@ -1,8 +1,8 @@
 //! Antithetic variates: each standard normal draw is paired with its negation and averaged.
 //!
 //! $$
-//! \hat{\mu}_{\mathrm{AV}} = \frac{1}{N}\sum_{i=1}^{N}
-//! \frac{f(Z_i)+f(-Z_i)}{2}
+//! \hat{\mu}\_{\mathrm{AV}} = \frac{1}{N}\sum\_{i=1}^{N}
+//! \frac{f(Z\_i)+f(-Z\_i)}{2}
 //! $$
 //!
 //! Reference: Glasserman (2003), Springer, §4.2, DOI 10.1007/978-0-387-21617-1

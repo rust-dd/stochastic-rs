@@ -1,4 +1,3 @@
-use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -7,29 +6,32 @@ use crate::garch::GarchKind;
 use crate::garch::GarchSpec;
 use crate::garch::MeanSpec;
 
-#[pyclass(name = "GarchFit", unsendable)]
+/// Gaussian quasi-maximum likelihood fit of GARCH, GJR-GARCH or EGARCH returns.
+#[pyclass(name = "GarchFit", module = "stochastic_rs", dict)]
 pub struct PyGarchFit {
   inner: crate::garch::GarchFit,
 }
 
 #[pymethods]
 impl PyGarchFit {
-  /// Gaussian QMLE of a GARCH-family model. `kind` is one of "garch",
-  /// "gjr" or "egarch"; `mean` is "constant" (estimated jointly) or "zero".
+  /// Gaussian QMLE; `kind` is "garch", "gjr" or "egarch" (fitted on `alpha >= |gamma|` and
+  /// non-increasing `beta >= 0` summing under one); `mean` is "constant" or "zero".
   #[new]
   #[pyo3(signature = (returns, kind="garch", p=1, q=1, mean="constant"))]
   fn new<'py>(
-    returns: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    returns: super::Series<'py>,
     kind: &str,
     p: usize,
     q: usize,
     mean: &str,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let kind = match kind.to_ascii_lowercase().as_str() {
-        "garch" => GarchKind::Garch,
-        "gjr" | "gjr-garch" | "gjrgarch" => GarchKind::GjrGarch,
-        "egarch" => GarchKind::Egarch,
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
+      let spec = match kind.to_ascii_lowercase().as_str() {
+        "garch" => GarchSpec::garch(p, q),
+        "gjr" | "gjr-garch" | "gjrgarch" => GarchSpec::gjr(p, q),
+        "egarch" => GarchSpec::egarch(p, q),
         other => {
           return Err(PyValueError::new_err(format!(
             "kind must be one of garch/gjr/egarch, got '{other}'"
@@ -45,11 +47,11 @@ impl PyGarchFit {
           )));
         }
       };
-      let spec = GarchSpec { kind, p, q, mean };
+      let spec = spec.with_mean(mean);
       Ok(Self {
-        inner: crate::garch::fit_garch(returns.as_array(), spec).map_err(stats_error)?,
+        inner: crate::garch::fit_garch(returns.view(), spec).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Parameter names in the order of `params()`.
@@ -186,6 +188,11 @@ impl PyGarchFit {
   #[getter]
   fn converged(&self) -> bool {
     self.inner.converged
+  }
+
+  #[getter]
+  fn message(&self) -> &str {
+    &self.inner.message
   }
 
   #[getter]

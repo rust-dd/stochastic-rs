@@ -2,8 +2,8 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\, dW^i_t \\
-//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\, dt + \sigma_i \sqrt{v^i_t}\, dZ^i_t, \quad i=1,2
+//! dx^i_t &= \left(\mu_i - \tfrac{1}{2} v^i_t\right) dt + \sqrt{v^i_t}\\, dW^i_t \\\\
+//! dv^i_t &= \kappa_i(\theta_i - v^i_t)\\, dt + \sigma_i \sqrt{v^i_t}\\, dZ^i_t, \quad i=1,2
 //! \end{aligned}
 //! $$
 //!
@@ -25,48 +25,41 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Two correlated Heston SDEs under a 4×4 correlation of `(Z_1, Z_2, W_1, W_2)`, given as MATLAB's
 /// six-element `rho`; sampling gives the [`Heston2DPaths`] of the two log-prices and variances.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Heston2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial log-prices `[x_1(0), x_2(0)]`.
-  pub x0: [T; 2],
-  /// Initial variances `[v_1(0), v_2(0)]`, strictly positive as in the MATLAB source.
-  pub v0: [T; 2],
-  /// Drifts `[μ_1, μ_2]` of the log-price processes.
-  pub mu: [T; 2],
-  /// Long-run variances `[θ_1, θ_2]`.
-  pub theta: [T; 2],
-  /// Mean-reversion speeds `[κ_1, κ_2]`.
-  pub kappa: [T; 2],
-  /// Volatility-of-volatilities `[σ_1, σ_2]`.
-  pub sigma: [T; 2],
-  /// Correlation vector in MATLAB `Heston2D.m` order: `[ρ(Z_1,Z_2), ρ(Z_1,W_1), ρ(Z_1,W_2),
-  /// ρ(Z_2,W_1), ρ(Z_2,W_2), ρ(W_1,W_2)]`.
-  pub rho: [T; 6],
-  /// Number of points (so `n - 1` time steps).
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// Seed strategy.
-  pub seed: S,
+  x0: [T; 2],
+  v0: [T; 2],
+  mu: [T; 2],
+  theta: [T; 2],
+  kappa: [T; 2],
+  sigma: [T; 2],
+  rho: [T; 6],
+  n: usize,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   /// Cholesky factor `L` of the 4×4 correlation matrix, stored as
   /// `[L_11, L_21, L_22, L_31, L_32, L_33, L_41, L_42, L_43, L_44]`.
   chol: [T; 10],
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Log-prices and variances of the two assets.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Heston2DPaths<T> {
+  /// Simulated state of the first asset.
   pub x1: Array1<T>,
+  /// Variance path of the first factor.
   pub v1: Array1<T>,
+  /// Simulated state of the second asset.
   pub x2: Array1<T>,
+  /// Variance path of the second factor.
   pub v2: Array1<T>,
 }
 
@@ -80,10 +73,13 @@ impl<T> From<[Array1<T>; 4]> for Heston2DPaths<T> {
 /// panics unless the matrix is positive semidefinite.
 fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
   // A valid rank-deficient correlation matrix can produce a tiny negative pivot after rounding.
-  let tol = T::from_f64_fast(1e-10).max(T::from_f64_fast(100.0) * T::epsilon());
-  let nonneg = |x: T, pivot: usize| {
-    assert!(x >= -tol, "correlation matrix not PSD at pivot {}", pivot);
-    x.max(T::zero())
+  let tol = T::from_f64_fast(1e-10).max(T::from_f64_fast(100.0) * T::machine_epsilon());
+  let nonneg = |pivot: T, index: usize| {
+    assert!(
+      pivot >= -tol,
+      "rho must satisfy `pivot >= -tol`, got pivot {index} = {pivot:?}, tol = {tol:?}"
+    );
+    pivot.max(T::zero())
   };
   let divide_or_zero = |residual: T, diagonal: T, pivot: usize| {
     if diagonal > T::zero() {
@@ -91,8 +87,7 @@ fn cholesky_4x4<T: FloatExt>(rho: [T; 6]) -> [T; 10] {
     } else {
       assert!(
         residual.abs() <= tol,
-        "correlation matrix not PSD at pivot {}",
-        pivot
+        "rho must satisfy `residual.abs() <= tol`, got residual at pivot {pivot} = {residual:?}, tol = {tol:?}"
       );
       T::zero()
     }
@@ -260,7 +255,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let [l11, l21, l22, l31, l32, l33, l41, l42, l43, l44] = self.chol;
     match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::TwoAssetHestonFullTruncation([
+      VarianceBoundary::FullTruncation => crate::euler::HestonSpec::TwoAssetHestonFullTruncation([
         self.mu[0],
         self.mu[1],
         self.kappa[0],
@@ -279,8 +274,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::TwoAssetHeston {
+      ])
+      .into(),
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::TwoAssetHeston {
         mu1: self.mu[0],
         mu2: self.mu[1],
         kappa1: self.kappa[0],
@@ -299,8 +295,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::TwoAssetHestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::TwoAssetHestonReflected {
         mu1: self.mu[0],
         mu2: self.mu[1],
         kappa1: self.kappa[0],
@@ -319,7 +316,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         l42,
         l43,
         l44,
-      },
+      }
+      .into(),
     }
   }
 
@@ -508,6 +506,13 @@ impl<T: FloatExt> PathSampler<T> for Heston2DSampler<T> {
     Heston2DPaths { x1, v1, x2, v2 }
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyHeston2D;
 
 #[cfg(test)]
 mod tests;

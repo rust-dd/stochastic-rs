@@ -1,26 +1,26 @@
 //! Rough Bergomi, flat `ξ_0(t) = v_0²`, by the hybrid scheme at `κ = 1`: exact first term, `O(n²)`.
 //!
 //! $$
-//! dS_t = r S_t\,dt + S_t\sqrt{v_t}\,dW^1_t,\qquad
-//! v_t = v_0^2\exp\!\Bigl(\nu W^H_t - \tfrac12\nu^2 t^{2H}\Bigr),\qquad
-//! W^H_t = \sqrt{2H}\int_0^t (t-s)^{H-1/2}\,dW^2_s
+//! dS_t = r S_t\\,dt + S_t\sqrt{v_t}\\,dW^1_t,\qquad
+//! v_t = v_0^2\exp\\!\Bigl(\nu W^H_t - \tfrac12\nu^2 t^{2H}\Bigr),\qquad
+//! W^H_t = \sqrt{2H}\int_0^t (t-s)^{H-1/2}\\,dW^2_s
 //! $$
 //!
-//! At the optimal $b_k^*$ (Proposition 2.8) the scheme's covariance error is second order in `Δ`.
+//! At the optimal $b_k^\*$ (Proposition 2.8) the scheme's covariance error is second order in `Δ`.
 //!
 //! $$
-//! X_{t_i} = \int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s
-//!         + \sum_{k=2}^{i} \bigl(b_k^*\Delta\bigr)^{\alpha}\,
-//!           \bigl(W^2_{t_{i-k+1}} - W^2_{t_{i-k}}\bigr),\qquad
+//! X\_{t\_i} = \int\_{t\_{i-1}}^{t\_i} (t\_i-s)^{\alpha}\\,dW^2\_s
+//!         + \sum\_{k=2}^{i} \bigl(b\_k^\*\Delta\bigr)^{\alpha}\\,
+//!           \bigl(W^2\_{t\_{i-k+1}} - W^2\_{t\_{i-k}}\bigr),\qquad
 //! \alpha = H - \tfrac12,\quad
-//! b_k^* = \Bigl(\frac{k^{\alpha+1}-(k-1)^{\alpha+1}}{\alpha+1}\Bigr)^{1/\alpha},
+//! b\_k^\* = \Bigl(\frac{k^{\alpha+1}-(k-1)^{\alpha+1}}{\alpha+1}\Bigr)^{1/\alpha},
 //! $$
 //!
 //! $$
-//! W^H_{t_i} = \sqrt{2H}\,X_{t_i},\qquad
-//! \operatorname{Cov}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s,\ \Delta W^2_i\Bigr)
+//! W^H_{t_i} = \sqrt{2H}\\,X_{t_i},\qquad
+//! \operatorname{Cov}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\\,dW^2_s,\ \Delta W^2_i\Bigr)
 //! = \frac{\Delta^{\alpha+1}}{\alpha+1},\qquad
-//! \operatorname{Var}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\,dW^2_s\Bigr)
+//! \operatorname{Var}\Bigl(\int_{t_{i-1}}^{t_i} (t_i-s)^{\alpha}\\,dW^2_s\Bigr)
 //! = \frac{\Delta^{2\alpha+1}}{2\alpha+1}
 //! $$
 //!
@@ -41,33 +41,21 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Rough forward variance coupled to the asset through leverage.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RoughBergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent `H ∈ (0, ½]` of the Volterra fractional Brownian driver, simulated by the
-  /// hybrid scheme; `H = ½` is the Brownian case.
-  pub hurst: T,
-  /// Vol-of-vol ν scaling the log-variance driver's dispersion.
-  pub nu: T,
-  /// Initial volatility; the variance starts at `v0²`.
-  pub v0: T,
-  /// Initial spot.
-  pub s0: T,
-  /// Constant proportional drift rate of the asset (a GBM-style drift, not
-  /// a correlation — that role belongs to `rho`).
-  pub r: T,
-  /// Correlation ρ between the asset's Brownian shock and the
-  /// log-variance driver's innovations.
-  pub rho: T,
-  /// Number of points sampled along the rBergomi path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  hurst: T,
+  nu: T,
+  v0: T,
+  s0: T,
+  r: T,
+  rho: T,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -101,6 +89,35 @@ impl<T: FloatExt, S: SeedExt> RoughBergomi<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> RoughBergomi<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent `H ∈ (0, ½]` of the Volterra driver. `H = ½` is the Brownian case.
+    hurst: T,
+
+    /// Vol-of-vol ν scaling the log-variance driver's dispersion.
+    nu: T,
+
+    /// Initial volatility. The variance starts at `v0²`.
+    v0: T,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Constant proportional drift rate of the asset.
+    r: T,
+
+    /// Correlation ρ between the asset's Brownian shock and the log-variance driver's innovations.
+    rho: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_hurst(hurst: T) {
     require!(hurst.is_finite(), hurst);
   }
@@ -187,7 +204,7 @@ impl<T: FloatExt, S: SeedExt, B> RoughBergomi<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the hybrid scheme without changing the Hurst exponent or the time grid.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -220,13 +237,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let (_, _, residual_sd) =
       RoughBergomiSampler::<T, S>::hybrid_weights(self.hurst, self.cgns.dt(), self.n);
-    crate::euler::EulerSpec::RoughBergomiMemory {
+    crate::euler::VolatilitySpec::RoughBergomiMemory {
       r: self.r,
       a: self.nu * (T::from_usize_(2) * self.hurst).sqrt(),
       v0sq: self.v0.powi(2),
       residual_sd,
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {

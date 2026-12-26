@@ -16,9 +16,12 @@ use crate::input::as_slice_or_copy;
 use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate;
+use crate::stationarity::common::about_mean;
+use crate::traits::RealExt;
 
 /// Configuration for the Anderson-Darling normality test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AndersonDarlingConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -30,13 +33,25 @@ impl Default for AndersonDarlingConfig {
   }
 }
 
+impl AndersonDarlingConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// Anderson–Darling test (null: normality), decided by Stephens' (1986) p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AndersonDarlingTest {
   /// Raw A^2 statistic, the sample standardised by its `n − 1` deviation, as nortest's `sd`.
   pub statistic: f64,
   /// Stephens' (1986) p-value of `adjusted_statistic`, `3.7e-24` from 10 on.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether normality is rejected at `alpha`.
   pub rejects_null: bool,
@@ -96,11 +111,11 @@ pub fn anderson_darling_normal_test(
   let sample = as_slice_or_copy(sample);
   validate(&sample, 8)?;
 
-  let mut sorted = sample.to_vec();
-  sorted.sort_by(f64::total_cmp);
+  reject_constant(&sample, "constant sample")?;
+  let (mut sorted, _) = about_mean(sample.into_owned());
+  sorted.sort_by(f64::nan_last);
   let n = sorted.len();
   let n_f = n as f64;
-  reject_constant(&sorted, "constant sample")?;
 
   let (mean, sd) = mean_sd(&sorted);
   // `ln Φ` and `ln Φ(−z)` keep the far tails, where `Φ` itself rounds to 0 or 1.

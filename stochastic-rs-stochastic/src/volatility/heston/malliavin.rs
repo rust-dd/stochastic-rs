@@ -7,7 +7,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> Heston<T, Euler,
   /// $$
   /// D_{t_i} v_T = \sigma v_T^{p} \exp\Bigl(\sum_{k=i}^{n-2} r(v_{t_k}) \Delta t\Bigr), \quad
   /// r(v) = \begin{cases}
-  /// -\frac{\kappa}{2} - \frac{\kappa\theta/2 - \sigma^2/8}{v} & p = \frac12 \\
+  /// -\frac{\kappa}{2} - \frac{\kappa\theta/2 - \sigma^2/8}{v} & p = \frac12 \\\\
   /// \frac{\kappa}{2} - \frac{3\kappa\theta}{2v} - \frac{3\sigma^2 v}{8} & p = \frac32
   /// \end{cases}
   /// $$

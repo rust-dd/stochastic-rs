@@ -2,9 +2,9 @@
 //! convexity correction, with the bond-math `G` linearised at the forward swap rate.
 //!
 //! $$
-//! G(S)=\frac{S}{(1+S/q)^{\Delta}}\,\frac{1}{1-(1+S/q)^{-n}},\qquad
+//! G(S)=\frac{S}{(1+S/q)^{\Delta}}\\,\frac{1}{1-(1+S/q)^{-n}},\qquad
 //! \frac{V_{\mathrm{cap}}}{D(t_p)}=\frac{C(K)}{L_0}
-//!   +\frac{G'(S_0)}{G(S_0)}\,\mathbb{E}\bigl[(S-S_0)(S-K)^+\bigr]
+//!   +\frac{G\'(S_0)}{G(S_0)}\\,\mathbb{E}\bigl\[(S-S_0)(S-K)^+\bigr\]
 //! $$
 //!
 //! Reference: Hagan (2003), Wilmott 2003(2), 38–45, DOI: 10.1002/wilm.42820030211
@@ -20,7 +20,7 @@ use super::volatility::VolatilityModel;
 use crate::calendar::Frequency;
 use crate::traits::RealExt;
 
-/// $G'(S)/G(S)$ of Hagan's (2.13a), `n` periods of `delta` years paid `lag` periods on; by its
+/// $G\'(S)/G(S)$ of Hagan's (2.13a), `n` periods of `delta` years paid `lag` periods on; by its
 /// series below $|nS\delta| = 10^{-3}$, where the closed form cancels; NaN unless $n, 1+S\delta>0$.
 fn log_slope<T: RealExt>(s: T, n: T, delta: T, lag: T) -> T {
   let c = T::from_f64_fast;
@@ -51,7 +51,7 @@ fn periods<T: RealExt>(swap_years: T, fixed_freq: Frequency, payment_delay: T) -
   )
 }
 
-/// Hagan's convexity factor $S_0G'(S_0)/G(S_0)$ of (2.13a), `payment_delay` years from the fixing,
+/// Hagan's convexity factor $S_0G\'(S_0)/G(S_0)$ of (2.13a), `payment_delay` years from the fixing,
 /// the swap's start here, to the payment; NaN unless `swap_years` and $1+S_0/q$ are positive.
 pub fn hagan_linear_tsr_convexity_factor<T: RealExt>(
   s0: T,
@@ -79,18 +79,21 @@ pub fn hagan_linear_tsr_convexity_adjustment<T: RealExt>(
 
 /// A CMS caplet's or floorlet's value with the rate it is priced on.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct CmsValuation<T: RealExt> {
   /// Forward swap rate before the adjustment.
   pub forward_swap_rate: T,
   /// What a CMS swaplet adds to the forward, (3.5b) or (3.6b) at the at-the-money vol; zero once
   /// the rate has fixed.
   pub convexity_adjustment: T,
+  /// Discounted value of the instrument at the valuation date.
   pub npv: T,
 }
 
 /// CMS caplet: Hagan's (3.5c), or (3.6c) under a normal vol, at the strike's vol; in the money,
 /// the swaplet at the at-the-money vol plus the floorlet, by (2.21b).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CmsCaplet<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$.
   pub strike: T,
@@ -115,6 +118,34 @@ pub struct CmsCaplet<T: RealExt, V: VolatilityModel<T>> {
 }
 
 impl<T: RealExt, V: VolatilityModel<T>> CmsCaplet<T, V> {
+  /// The swap tenor and payment delay are in years from fixing.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    strike: T,
+    notional: T,
+    accrual_factor: T,
+    discount_factor: T,
+    forward_cms: T,
+    t_fix: T,
+    swap_years: T,
+    fixed_freq: Frequency,
+    payment_delay: T,
+    vol: V,
+  ) -> Self {
+    Self {
+      strike,
+      notional,
+      accrual_factor,
+      discount_factor,
+      forward_cms,
+      t_fix,
+      swap_years,
+      fixed_freq,
+      payment_delay,
+      vol,
+    }
+  }
+
   /// Present value; NaN under a lognormal vol whose displacement leaves the forward at or below 0.
   pub fn npv(&self) -> T {
     self.valuation().npv
@@ -140,6 +171,7 @@ impl<T: RealExt, V: VolatilityModel<T>> CmsCaplet<T, V> {
 
 /// CMS floorlet: Hagan's (3.5d), or (3.6d) under a normal vol, with [`CmsCaplet`]'s parity rule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CmsFloorlet<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$.
   pub strike: T,
@@ -164,6 +196,34 @@ pub struct CmsFloorlet<T: RealExt, V: VolatilityModel<T>> {
 }
 
 impl<T: RealExt, V: VolatilityModel<T>> CmsFloorlet<T, V> {
+  /// The swap tenor and payment delay are in years from fixing.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    strike: T,
+    notional: T,
+    accrual_factor: T,
+    discount_factor: T,
+    forward_cms: T,
+    t_fix: T,
+    swap_years: T,
+    fixed_freq: Frequency,
+    payment_delay: T,
+    vol: V,
+  ) -> Self {
+    Self {
+      strike,
+      notional,
+      accrual_factor,
+      discount_factor,
+      forward_cms,
+      t_fix,
+      swap_years,
+      fixed_freq,
+      payment_delay,
+      vol,
+    }
+  }
+
   /// Present value; NaN under a lognormal vol whose displacement leaves the forward at or below 0.
   pub fn npv(&self) -> T {
     self.valuation().npv
@@ -187,7 +247,7 @@ impl<T: RealExt, V: VolatilityModel<T>> CmsFloorlet<T, V> {
   }
 }
 
-/// Hagan's first-order formulas over $D(t_p)$ at one forward, fixing time and $G'(S_0)/G(S_0)$.
+/// Hagan's first-order formulas over $D(t_p)$ at one forward, fixing time and $G\'(S_0)/G(S_0)$.
 struct FirstOrder {
   kind: VolatilityQuoteKind,
   s: f64,
@@ -214,8 +274,8 @@ impl FirstOrder {
     }
   }
 
-  /// $E[(S-S_0)(S-K)^+]$ for `sign = 1` and $E[(S_0-S)(K-S)^+]$ for `sign = -1`: the brackets of
-  /// (3.5c) and (3.5d), or $a^2\tau\,N(\pm(S_0-K)/a\sqrt\tau)$ of (3.6c) and (3.6d).
+  /// $E\[(S-S_0)(S-K)^+\]$ for `sign = 1` and $E\[(S_0-S)(K-S)^+\]$ for `sign = -1`: the brackets of
+  /// (3.5c) and (3.5d), or $a^2\tau\\,N(\pm(S_0-K)/a\sqrt\tau)$ of (3.6c) and (3.6d).
   fn quadratic_payoff(&self, k: f64, sigma: f64, sign: f64) -> f64 {
     let (s, v) = (self.s, self.variance(sigma));
     if v == 0.0 {
@@ -253,6 +313,7 @@ impl FirstOrder {
 
 /// A fixing at `t_fix <= 0` is known, so it pays its intrinsic value on `s0` without a vol or
 /// a convexity adjustment.
+// One argument per term of the coupon and the volatility read for it.
 #[allow(clippy::too_many_arguments)]
 fn cms_valuation<T: RealExt, V: VolatilityModel<T> + ?Sized>(
   strike: T,

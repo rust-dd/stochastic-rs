@@ -1,3 +1,5 @@
+use ndarray::Array1;
+
 use super::HestonCalibrator;
 use super::HestonJacobianMethod;
 use crate::LossMetric;
@@ -98,4 +100,39 @@ fn exact_non_feller_surface_is_representable_by_the_calibrator() {
   assert!(result.converged);
   assert!(!result.params.satisfies_feller_condition());
   assert!(result.loss.get(LossMetric::Rmse) < 1e-8);
+}
+
+/// Each value at NaN or ±∞ projects to NaN through every projection, the reflection turning ±∞
+/// into NaN first, and `violation` names it.
+#[test]
+fn a_nan_or_infinite_value_projects_to_nan_and_violation_names_it() {
+  let every_projection = |p: HestonParams| {
+    let (mut in_place, mut feller_in_place) = (p, p);
+    in_place.project_in_place();
+    feller_in_place.project_feller_in_place();
+    [
+      ("projected", p.projected()),
+      ("project_in_place", in_place),
+      (
+        "projected_with_feller_condition",
+        p.projected_with_feller_condition(),
+      ),
+      ("project_feller_in_place", feller_in_place),
+    ]
+  };
+  let names = ["v0", "kappa", "theta", "sigma", "rho"];
+  for (j, name) in names.into_iter().enumerate() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = Array1::from(non_feller_params());
+      x[j] = value;
+      for (label, projected) in every_projection(HestonParams::from(x)) {
+        let reason = projected.violation().unwrap_or_default();
+        let named = reason.starts_with(&format!("{name} must satisfy"));
+        assert!(
+          Array1::from(projected)[j].is_nan() && named,
+          "{label}: {name} at {value} gives {projected:?}"
+        );
+      }
+    }
+  }
 }

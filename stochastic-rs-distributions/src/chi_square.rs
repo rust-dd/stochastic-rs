@@ -187,7 +187,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdChiSquared<T> {
   }
 }
 
-py_distribution!(PyChiSquared, SimdChiSquared,
+py_distribution!(PyChiSquared, "ChiSquared", SimdChiSquared,
   sig: (k, seed=None, dtype=None),
   params: (k: f64)
 );

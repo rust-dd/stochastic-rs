@@ -1,7 +1,7 @@
 //! Stochastic logistic growth: the drift `X(1 − aX)` under the multiplicative noise `bX`.
 //!
 //! $$
-//! dX_t=X_t(1-aX_t)\,dt+bX_t\,dW_t
+//! dX_t=X_t(1-aX_t)\\,dt+bX_t\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Logistic growth with multiplicative Brownian noise.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Logistic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inverse carrying-capacity a (equilibrium level is 1/a) in the drift
   /// `X_t(1-aX_t)`.
@@ -216,7 +218,7 @@ impl<T: FloatExt> PathSampler<T> for LogisticSampler<T> {
   }
 }
 
-py_process_1d!(PyLogistic, Logistic,
+py_process_1d!(PyLogistic, Logistic, "Logistic",
   sig: (a, b, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, b: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

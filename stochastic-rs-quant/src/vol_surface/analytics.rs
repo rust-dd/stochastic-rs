@@ -9,6 +9,7 @@ use crate::traits::RealExt;
 
 /// Smile analytics for a single maturity slice.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct SmileAnalytics<T: RealExt> {
   /// ATM implied volatility $\sigma(k=0)$
   pub atm_vol: T,

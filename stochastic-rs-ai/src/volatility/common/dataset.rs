@@ -10,6 +10,7 @@ use ndarray_npy::ReadNpyExt;
 use rand::seq::SliceRandom;
 use stochastic_rs_core::simd_rng::SimdRng;
 
+/// Reads the compressed NumPy training matrix into memory.
 pub fn load_trainset_gzip_npy<P: AsRef<Path>>(
   path: P,
   input_dim: usize,
@@ -48,6 +49,7 @@ pub fn load_trainset_gzip_npy<P: AsRef<Path>>(
   Ok((params, surfaces))
 }
 
+/// Root mean squared difference across matching positions in two vectors.
 pub fn rmse_1d(actual: &[f32], predicted: &[f32]) -> Result<f32> {
   if actual.len() != predicted.len() {
     bail!(
@@ -74,10 +76,9 @@ pub fn rmse_1d(actual: &[f32], predicted: &[f32]) -> Result<f32> {
 pub(super) fn train_test_split_indices(
   n: usize,
   test_ratio: f32,
-  seed: u64,
+  mut rng: SimdRng,
 ) -> (Vec<usize>, Vec<usize>) {
   let mut idx = (0..n).collect::<Vec<usize>>();
-  let mut rng = SimdRng::from_seed(seed);
   idx.shuffle(&mut rng);
 
   let mut n_test = ((n as f32) * test_ratio).round() as usize;

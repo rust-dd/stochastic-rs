@@ -1,7 +1,7 @@
 //! A volatility that is a polynomial of a Gaussian Volterra process; the price leg is not included.
 //!
 //! $$
-//! X_t = \int_0^t K(t-s)\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
+//! X_t = \int_0^t K(t-s)\\,dW_s, \qquad \sigma_t = p(X_t) = \sum_{k=0}^{d} c_k X_t^k
 //! $$
 //!
 //! An `ExponentialKernel` makes $X$ the quintic model's exact OU process.
@@ -27,27 +27,20 @@ use crate::volterra::lift::VolterraLift;
 
 /// Volatility as a polynomial of a Gaussian Volterra process.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct GaussianPolynomialVolatility<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// Kernel $K$ of the driving Gaussian Volterra process.
-  pub kernel: K,
-  /// Polynomial coefficients $c_0,\dots,c_d$ in ascending order, so
-  /// `coefficients[k]` multiplies $X^k$.
-  pub coefficients: Array1<T>,
-  /// Number of points sampled along the path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  kernel: K,
+  coefficients: Array1<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   /// The Markov lift of `kernel` at the grid spacing, which the host steps and a device replays
-  /// node by node. The grid setters rebuild it; a direct write to `n` or `t` leaves it stale.
-  pub(crate) lift: VolterraLift<T, K>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  /// node by node. Changing the grid or kernel rebuilds it.
+  lift: VolterraLift<T, K>,
+  backend: B,
 }
 
 impl<T: FloatExt, K, S: SeedExt> GaussianPolynomialVolatility<T, K, S>
@@ -97,6 +90,32 @@ impl<T: FloatExt, K, S: SeedExt, B> GaussianPolynomialVolatility<T, K, S, B>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// Kernel $K$ of the driving Gaussian Volterra process.
+    kernel: &K,
+
+    /// Polynomial coefficients $c_0,\dots,c_d$ in ascending order, so
+    /// `coefficients[k]` multiplies $X^k$.
+    coefficients: &Array1<T>,
+
+    /// Number of points sampled along the path.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  /// Rebuilds the lift for this kernel at the existing grid spacing.
+  #[must_use]
+  pub fn with_kernel(mut self, kernel: K) -> Self {
+    self.lift = VolterraLift::new(kernel.clone(), grid_spacing(self.n, self.t));
+    self.kernel = kernel;
+    self
+  }
+
   fn check_coefficients(coefficients: &Array1<T>) {
     assert_entries(
       "coefficients",
@@ -136,7 +155,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the driving Gaussian process while keeping the volatility polynomial.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
@@ -169,22 +188,18 @@ impl<T: FloatExt, K, S: SeedExt, B: crate::euler::EulerBackend<T>>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// The coefficients in rising order, zero-padded to the kernels' slots. [`ProcessExt::sample`]
-  /// keeps a longer polynomial on the host, so a launch that asks here bypassed that guard.
+  /// Coefficients in rising order, zero-padded to the device slots.
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    assert!(
-      self.device_ready(),
-      "GaussianPolynomialVolatility: a device evaluates at most {DEVICE_COEFFICIENTS} \
-       coefficients; sample through `ProcessExt`, which keeps a longer polynomial on the host"
-    );
+    if let Some(reason) = self.device_fallback() {
+      panic!(
+        "GaussianPolynomialVolatility: {reason}. Sample through `ProcessExt` for host fallback"
+      );
+    }
     let mut coefficients = [T::zero(); DEVICE_COEFFICIENTS];
-    coefficients[..self.coefficients.len()].copy_from_slice(
-      self
-        .coefficients
-        .as_slice()
-        .expect("coefficients must be contiguous"),
-    );
-    crate::euler::EulerSpec::GaussianPolynomialVolatility { coefficients }
+    for (slot, &coefficient) in coefficients.iter_mut().zip(&self.coefficients) {
+      *slot = coefficient;
+    }
+    crate::euler::VolatilitySpec::GaussianPolynomialVolatility { coefficients }.into()
   }
 
   /// The reported path starts at the polynomial of a zero Gaussian, its
@@ -265,67 +280,14 @@ where
     }
   }
 
-  /// Through the Euler engine when the polynomial fits the kernels' coefficient slots; anything
-  /// else stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_sample(&self.backend, self)
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
+  volterra_sampling!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths_map_view(&self.backend, self, m, f)
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, |path| f(path.view()))
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::euler_paths(&self.backend, self, m)
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_sample(&self.backend, self)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      crate::euler::EulerBackend::try_euler_paths(&self.backend, self, m)
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
-
-  /// What a device runs here: the polynomial fits the kernels'
-  /// coefficient slots.
   fn device_fallback(&self) -> Option<&'static str> {
-    (!(self.coefficients.len() <= DEVICE_COEFFICIENTS))
-      .then_some("more coefficients than a launch carries")
+    if self.coefficients.len() > DEVICE_COEFFICIENTS {
+      Some("more coefficients than a launch carries")
+    } else {
+      self.lift.device_fallback()
+    }
   }
 }
 
@@ -395,6 +357,13 @@ where
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyGaussianPolynomialVolatility;
 
 #[cfg(test)]
 mod tests;

@@ -24,9 +24,9 @@ use crate::traits::VanillaEuropeanCall;
 /// use stochastic_rs_quant::pricing::fourier::BsmFourier;
 /// use stochastic_rs_quant::vol_surface::ModelSurface;
 ///
-/// let model = BsmFourier { sigma: 0.35 };
+/// let model = BsmFourier::new(0.35);
 /// let surface = model.vol_surface(100.0, 0.05, 0.0, &[100.0], &[1.0]);
-/// assert!((surface.ivs[[0, 0]] - 0.35).abs() < 1e-6);
+/// assert!((surface.ivs()[[0, 0]] - 0.35).abs() < 1e-6);
 /// ```
 pub trait ModelSurface: VanillaEuropeanCall {
   /// The surface inverted against [`VanillaEuropeanCall::vanilla_call_forward`], not an assumed
@@ -86,6 +86,8 @@ pub fn fourier_model_surface_fft(
 
 /// [`fourier_model_surface_fft`] on `2^n_pow2` log-strikes (12 or 13 typical), damped by `alpha`
 /// `> 0`: 0.75 (Lord–Kahl 2010) for equity smiles, 0.25–0.5 for low vol, 1.0–1.5 for rough skew.
+// The model, the query, its grid and the FFT's size and damping.
+#[allow(clippy::too_many_arguments)]
 pub fn fourier_model_surface_fft_with(
   model: &impl FourierModelExt,
   s: f64,
@@ -127,6 +129,8 @@ pub fn fourier_model_surface_fft_with(
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_distributions::RealExt;
+
   use super::*;
   use crate::OptionStyle;
   use crate::pricing::bsm::BsmCoc;
@@ -142,7 +146,6 @@ mod tests {
   use crate::pricing::heston_stoch_corr::HestonStochCorrPricer;
   use crate::pricing::sabr::SabrParams;
   use crate::pricing::sabr::SabrPricer;
-  use crate::total_order::ascending;
 
   const GRID_K: [f64; 5] = [90.0, 95.0, 100.0, 105.0, 110.0];
   const GRID_T: [f64; 2] = [0.25, 1.0];
@@ -161,28 +164,26 @@ mod tests {
     let maturities = vec![0.25, 0.5, 1.0];
     let surface = model.vol_surface(100.0, 0.05, 0.0, &strikes, &maturities);
 
-    for j in 0..maturities.len() {
-      for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+    for (j, tau) in maturities.iter().enumerate() {
+      for (i, k) in strikes.iter().enumerate() {
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0 && iv < 2.0,
-          "Heston IV should be reasonable: iv={iv} at T={}, K={}",
-          maturities[j],
-          strikes[i]
+          "Heston IV should be reasonable: iv={iv} at T={tau}, K={k}"
         );
       }
     }
 
     let slice = surface.smile_slice(2);
     let atm_idx = slice
-      .log_moneyness
+      .log_moneyness()
       .iter()
       .enumerate()
-      .min_by(|(_, a), (_, b)| ascending(&a.abs(), &b.abs()))
+      .min_by(|(_, a), (_, b)| a.abs().nan_last(&b.abs()))
       .map(|(i, _)| i)
       .unwrap();
     assert!(
-      slice.implied_vols[0] > slice.implied_vols[atm_idx],
+      slice.implied_vols()[0] > slice.implied_vols()[atm_idx],
       "OTM put IV should be > ATM IV with rho=-0.7"
     );
   }
@@ -199,9 +200,9 @@ mod tests {
     let fft = fourier_model_surface_fft(&model, 100.0, 0.05, 0.0, &GRID_K, &GRID_T);
     let quadrature = model.vol_surface(100.0, 0.05, 0.0, &GRID_K, &GRID_T);
     let worst = fft
-      .ivs
+      .ivs()
       .iter()
-      .zip(quadrature.ivs.iter())
+      .zip(quadrature.ivs().iter())
       .map(|(a, b)| (a - b).abs())
       .fold(0.0, f64::max);
     assert!(worst < 1e-3, "FFT and quadrature vols differ by {worst}");
@@ -222,7 +223,7 @@ mod tests {
 
     for j in 0..maturities.len() {
       for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0,
           "Sabr IV should be positive: iv={iv}"
@@ -243,14 +244,12 @@ mod tests {
     let maturities = vec![0.25, 0.5, 1.0];
     let surface = model.vol_surface(100.0, 0.05, 0.0, &strikes, &maturities);
 
-    for j in 0..maturities.len() {
-      for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+    for (j, tau) in maturities.iter().enumerate() {
+      for (i, k) in strikes.iter().enumerate() {
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0,
-          "Vg IV should be positive: iv={iv} at T={}, K={}",
-          maturities[j],
-          strikes[i]
+          "Vg IV should be positive: iv={iv} at T={tau}, K={k}"
         );
       }
     }
@@ -279,28 +278,26 @@ mod tests {
     let maturities = vec![0.25, 0.5, 1.0];
     let surface = model.vol_surface(100.0, 0.05, 0.0, &strikes, &maturities);
 
-    for j in 0..maturities.len() {
-      for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+    for (j, tau) in maturities.iter().enumerate() {
+      for (i, k) in strikes.iter().enumerate() {
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0 && iv < 2.0,
-          "Double Heston IV should be reasonable: iv={iv} at T={}, K={}",
-          maturities[j],
-          strikes[i]
+          "Double Heston IV should be reasonable: iv={iv} at T={tau}, K={k}"
         );
       }
     }
 
     let slice = surface.smile_slice(2);
     let atm_idx = slice
-      .log_moneyness
+      .log_moneyness()
       .iter()
       .enumerate()
-      .min_by(|(_, a), (_, b)| ascending(&a.abs(), &b.abs()))
+      .min_by(|(_, a), (_, b)| a.abs().nan_last(&b.abs()))
       .map(|(i, _)| i)
       .unwrap();
     assert!(
-      slice.implied_vols[0] > slice.implied_vols[atm_idx],
+      slice.implied_vols()[0] > slice.implied_vols()[atm_idx],
       "Double Heston OTM put IV should be > ATM IV with negative rho1/rho2"
     );
   }
@@ -324,7 +321,7 @@ mod tests {
 
     for j in 0..maturities.len() {
       for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0 && iv < 2.0,
           "Bates IV should be reasonable: iv={iv}"
@@ -353,7 +350,7 @@ mod tests {
 
     for j in 0..maturities.len() {
       for i in 0..strikes.len() {
-        let iv = surface.ivs[[j, i]];
+        let iv = surface.ivs()[[j, i]];
         assert!(
           iv.is_finite() && iv > 0.0 && iv < 2.0,
           "HSCM IV should be reasonable: iv={iv}"
@@ -380,8 +377,8 @@ mod tests {
     let ks: Vec<f64> = (-3..=3).map(|i| i as f64 * 0.5).collect();
     assert!(ssvi.is_calendar_spread_free(&ks));
 
-    let iv_model = surface.ivs[[1, 10]];
-    let iv_ssvi = ssvi.implied_vol(surface.log_moneyness[[1, 10]], maturities[1]);
+    let iv_model = surface.ivs()[[1, 10]];
+    let iv_ssvi = ssvi.implied_vol(surface.log_moneyness()[[1, 10]], maturities[1]);
     let err = (iv_model - iv_ssvi).abs();
     assert!(
       err < 0.01,
@@ -438,9 +435,9 @@ mod tests {
       let surface = model.vol_surface(100.0, 0.05, 0.0, &GRID_K, &GRID_T);
 
       for (j, &t) in GRID_T.iter().enumerate() {
-        assert_eq!(surface.forwards[j], 100.0, "{coc:?} forward at T={t}");
+        assert_eq!(surface.forwards()[j], 100.0, "{coc:?} forward at T={t}");
         for (i, &k) in GRID_K.iter().enumerate() {
-          let iv = surface.ivs[[j, i]];
+          let iv = surface.ivs()[[j, i]];
           assert!(
             (iv - 0.20).abs() < 1e-6,
             "{coc:?} should invert flat: iv={iv} at T={t}, K={k}"
@@ -459,7 +456,7 @@ mod tests {
 
     for (j, &t) in GRID_T.iter().enumerate() {
       for (i, &k) in GRID_K.iter().enumerate() {
-        let iv = surface.ivs[[j, i]];
+        let iv = surface.ivs()[[j, i]];
         assert!(
           (iv - 0.20).abs() < 1e-6,
           "Bsm1973 at q=0.03 should invert flat: iv={iv} at T={t}, K={k}"
@@ -482,15 +479,21 @@ mod tests {
     let surface = model.vol_surface(100.0, 0.05, 0.06, &GRID_K, &GRID_T);
 
     for (j, &t) in GRID_T.iter().enumerate() {
-      assert!(surface.forwards[j].is_nan(), "forward at T={t}");
+      assert!(surface.forwards()[j].is_nan(), "forward at T={t}");
       for (i, &k) in GRID_K.iter().enumerate() {
         assert!(
-          surface.ivs[[j, i]].is_nan(),
+          surface.ivs()[[j, i]].is_nan(),
           "iv at T={t}, K={k} is {}",
-          surface.ivs[[j, i]]
+          surface.ivs()[[j, i]]
         );
-        assert!(surface.total_variance[[j, i]].is_nan(), "w at T={t}, K={k}");
-        assert!(surface.log_moneyness[[j, i]].is_nan(), "k at T={t}, K={k}");
+        assert!(
+          surface.total_variance()[[j, i]].is_nan(),
+          "w at T={t}, K={k}"
+        );
+        assert!(
+          surface.log_moneyness()[[j, i]].is_nan(),
+          "k at T={t}, K={k}"
+        );
       }
     }
   }
@@ -508,9 +511,9 @@ mod tests {
     let surface = model.vol_surface(100.0, 0.05, 0.06, &GRID_K, &GRID_T);
 
     for (j, &t) in GRID_T.iter().enumerate() {
-      assert_eq!(surface.forwards[j], 100.0 * ((0.05 - 0.06) * t).exp());
+      assert_eq!(surface.forwards()[j], 100.0 * ((0.05 - 0.06) * t).exp());
       for (i, &k) in GRID_K.iter().enumerate() {
-        let iv = surface.ivs[[j, i]];
+        let iv = surface.ivs()[[j, i]];
         assert!(
           (iv - 0.25).abs() < 5e-3,
           "European FD should recover its own sigma: iv={iv} at T={t}, K={k}"

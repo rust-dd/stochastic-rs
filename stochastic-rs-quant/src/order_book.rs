@@ -1,7 +1,7 @@
 //! Limit-order book (`Side`, `Order`, `Trade`, `OrderBook`) with price-time matching and cancels.
 //!
 //! $$
-//! \text{mid}_t=\frac{best\_bid_t+best\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
+//! \text{mid}_t=\frac{best\\_bid_t+best\\_ask_t}{2},\quad \Delta q_t=\text{arrivals}-\text{cancellations}
 //! $$
 //!
 use std::collections::BTreeMap;
@@ -22,12 +22,15 @@ pub type Price = OrderedFloat<f64>;
 /// Order side; also the direction of an Almgren–Chriss parent order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
+  /// Bids for the requested quantity.
   Buy,
+  /// Offers the requested quantity for sale.
   Sell,
 }
 
 /// A single limit order resting in the order book.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Order {
   /// Unique order identifier.
   pub id: u64,
@@ -37,11 +40,26 @@ pub struct Order {
   pub price: f64,
   /// Order/trade size.
   pub size: f64,
-  pub timestamp: u128, // µs since Unix epoch – used for *time* priority
+  /// Arrival time in microseconds since the Unix epoch.
+  pub timestamp: u128,
+}
+
+impl Order {
+  /// The timestamp records arrival. Orders at a given price fill in insertion order.
+  pub const fn new(id: u64, side: Side, price: f64, size: f64, timestamp: u128) -> Self {
+    Self {
+      id,
+      side,
+      price,
+      size,
+      timestamp,
+    }
+  }
 }
 
 /// Executed trade (taker × maker).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Trade {
   /// Aggressing side of the trade.
   pub taker_side: Side,
@@ -57,30 +75,50 @@ pub struct Trade {
 
 /// One price level: the price and the total size resting at it.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Level {
+  /// Limit or execution price per unit of the asset.
   pub price: f64,
+  /// Total quantity still resting at this price across all orders.
   pub size: f64,
+}
+
+impl Level {
+  /// The size is aggregated across orders at this price.
+  pub const fn new(price: f64, size: f64) -> Self {
+    Self { price, size }
+  }
 }
 
 /// What a limit order did on arrival: its id and the trades it crossed into.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Placement {
+  /// Identifier assigned to the incoming order.
   pub order_id: u64,
+  /// Fills against resting orders, in matching order.
   pub trades: Vec<Trade>,
 }
 
 /// What a market order did: its id, its trades and the size the book could not fill.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Execution {
+  /// Identifier assigned to the incoming order.
   pub order_id: u64,
+  /// Fills against resting orders, in matching order.
   pub trades: Vec<Trade>,
+  /// Remaining quantity after matching against resting liquidity.
   pub unfilled: f64,
 }
 
 /// Both sides of the book, each from its best price outwards.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Depth {
+  /// Resting buy orders by price level.
   pub bids: Vec<Level>,
+  /// Resting sell orders by price level.
   pub asks: Vec<Level>,
 }
 
@@ -91,6 +129,7 @@ fn level((&price, queue): (&Price, &VecDeque<Order>)) -> Level {
   }
 }
 
+/// Limit orders matched by price and then by time within a price level.
 #[derive(Debug, Clone, Default)]
 pub struct OrderBook {
   bids: BTreeMap<Price, VecDeque<Order>>, // best bid = last key
@@ -103,6 +142,47 @@ impl OrderBook {
   /// New empty book.
   pub fn new() -> Self {
     Self::default()
+  }
+
+  #[cfg(feature = "python")]
+  pub(crate) fn snapshot(&self) -> (u64, impl Iterator<Item = &Order>) {
+    (
+      self.next_id,
+      self.bids.values().chain(self.asks.values()).flatten(),
+    )
+  }
+
+  #[cfg(feature = "python")]
+  pub(crate) fn from_snapshot(next_id: u64, orders: Vec<Order>) -> Option<Self> {
+    let mut book = Self {
+      next_id,
+      ..Self::default()
+    };
+    for order in orders {
+      if order.id == 0
+        || order.id > next_id
+        || !order.price.is_finite()
+        || !order.size.is_finite()
+        || order.size <= 0.0
+      {
+        return None;
+      }
+      let price = Price::from(order.price);
+      if book.index.insert(order.id, (order.side, price)).is_some() {
+        return None;
+      }
+      let levels = match order.side {
+        Side::Buy => &mut book.bids,
+        Side::Sell => &mut book.asks,
+      };
+      levels.entry(price).or_default().push_back(order);
+    }
+    if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask())
+      && bid.price >= ask.price
+    {
+      return None;
+    }
+    Some(book)
   }
 
   /// A market order consuming liquidity until `size` fills or the contra side runs out; it never
@@ -355,10 +435,12 @@ impl OrderBook {
     true
   }
 
+  /// Highest price among resting buy orders, if any.
   pub fn best_bid(&self) -> Option<Level> {
     self.bids.iter().next_back().map(level)
   }
 
+  /// Lowest price among resting sell orders, if any.
   pub fn best_ask(&self) -> Option<Level> {
     self.asks.iter().next().map(level)
   }
@@ -373,6 +455,7 @@ impl OrderBook {
     Some(self.best_ask()?.price - self.best_bid()?.price)
   }
 
+  /// Resting liquidity grouped by price on both sides of the book.
   pub fn depth(&self) -> Depth {
     Depth {
       bids: self.bids.iter().rev().map(level).collect(),

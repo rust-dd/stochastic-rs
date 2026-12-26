@@ -85,11 +85,11 @@ macro_rules! euler_memory {
     history { push (sigma * dz / sqrt($dt)) weights ($ct) },
 
   /// A tempered-stable process by its shot-noise series (Rosiński 2007): each term is sized
-  /// `min((Γ_j rate)^{-1/α}, e_scale E^{e_pow} U^{1/α} / λ_side)` and filed in its time's cell.
-  110 => TemperedStableSeries { b_t, rate, inv_alpha, e_scale, e_pow, w_plus, lambda_plus, lambda_minus }
+  /// `min((Γ_j rate)^{-1/α}, e_scale E^{e_pow} U^{1/α} / λ_side)`; `rem_sd dz`: the dropped terms.
+  110 => TemperedStableSeries { b_t, rate, inv_alpha, e_scale, e_pow, w_plus, lambda_plus, lambda_minus, rem_sd }
     state (x)
     noise (dz)
-    step { x + b_t * $dt + $sj }
+    step { x + b_t * $dt + rem_sd * dz + $sj }
     report { x }
     series {
       size (
@@ -185,15 +185,139 @@ macro_rules! euler_memory {
       )
     },
 
-  /// CGMY under a CIR variance (Kim 2021): the variance takes the exact square-root step, and
-  /// each series term is sized in its own step against the variance. Records `y + ρ v` and `v`.
-  115 => StochasticVolatilityCgmy { rate0, inv_alpha, lambda_plus, lambda_minus, bcoef, twoc, ek, rho }
+  /// CGMY under a CIR variance (Kim 2021): each term sized in its step, none past the arrival
+  /// `gcut`; the rest enter by their drift and variance at `v`, a series to `x = 1`, a fraction on.
+  115 => StochasticVolatilityCgmy { rate0, inv_alpha, lambda_plus, lambda_minus, bcoef, twoc, ek, rho, gcut, cnorm, gamma2, kappa1 }
     state (y, v)
-    noise (dz)
+    noise (dz, dq)
     step {
       bind zn = dz / sqrt($dt);
       bind root = zn + sqrt(twoc * v * ek);
-      y + bcoef * v * $dt + $sj,
+      bind al = recip(inv_alpha);
+      bind a1 = al + lit(1.0);
+      bind a2 = al + lit(2.0);
+      bind da = negate(al - lit(1.0));
+      bind sc = gcut * rate0 / max(v, lit(1.0e-12));
+      bind ls = ln(max(sc, lit(1.0e-30)));
+      bind rk2 = recip(negate(al - lit(2.0)));
+      bind rk3 = recip(negate(al - lit(3.0)));
+      bind rk4 = recip(negate(al - lit(4.0)));
+      bind rk5 = recip(negate(al - lit(5.0)));
+      bind rk6 = recip(negate(al - lit(6.0)));
+      bind rk7 = recip(negate(al - lit(7.0)));
+      bind rk8 = recip(negate(al - lit(8.0)));
+      bind rk9 = recip(negate(al - lit(9.0)));
+      bind rk10 = recip(negate(al - lit(10.0)));
+      bind rk11 = recip(negate(al - lit(11.0)));
+      bind rk12 = recip(negate(al - lit(12.0)));
+      bind av0 = rk2;
+      bind av1 = rk3 - recip(a2) * lit(2.0) / lit(3.0);
+      bind av2 = (rk4 - recip(a2) * lit(2.0) / lit(4.0) - al * rk2 / a2) / lit(2.0);
+      bind av3 = (rk5 - recip(a2) * lit(2.0) / lit(5.0) - al * rk3 / a2) / lit(6.0);
+      bind av4 = (rk6 - recip(a2) * lit(2.0) / lit(6.0) - al * rk4 / a2) / lit(24.0);
+      bind av5 = (rk7 - recip(a2) * lit(2.0) / lit(7.0) - al * rk5 / a2) / lit(120.0);
+      bind av6 = (rk8 - recip(a2) * lit(2.0) / lit(8.0) - al * rk6 / a2) / lit(720.0);
+      bind av7 = (rk9 - recip(a2) * lit(2.0) / lit(9.0) - al * rk7 / a2) / lit(5040.0);
+      bind av8 = (rk10 - recip(a2) * lit(2.0) / lit(10.0) - al * rk8 / a2) / lit(40320.0);
+      bind av9 = (rk11 - recip(a2) * lit(2.0) / lit(11.0) - al * rk9 / a2) / lit(362880.0);
+      bind av10 = (rk12 - recip(a2) * lit(2.0) / lit(12.0) - al * rk10 / a2) / lit(3628800.0);
+      bind am1 = rk2 - recip(a1) * lit(0.5);
+      bind am2 = (rk3 - recip(a1) / lit(3.0) - al * rk2 / a1) / lit(2.0);
+      bind am3 = (rk4 - recip(a1) / lit(4.0) - al * rk3 / a1) / lit(6.0);
+      bind am4 = (rk5 - recip(a1) / lit(5.0) - al * rk4 / a1) / lit(24.0);
+      bind am5 = (rk6 - recip(a1) / lit(6.0) - al * rk5 / a1) / lit(120.0);
+      bind am6 = (rk7 - recip(a1) / lit(7.0) - al * rk6 / a1) / lit(720.0);
+      bind am7 = (rk8 - recip(a1) / lit(8.0) - al * rk7 / a1) / lit(5040.0);
+      bind am8 = (rk9 - recip(a1) / lit(9.0) - al * rk8 / a1) / lit(40320.0);
+      bind am9 = (rk10 - recip(a1) / lit(10.0) - al * rk9 / a1) / lit(362880.0);
+      bind am10 = (rk11 - recip(a1) / lit(11.0) - al * rk10 / a1) / lit(3628800.0);
+      bind lx_p = min(max(ln(lambda_plus) - inv_alpha * ls, lit(-69.0)), lit(41.0));
+      bind x_p = exp(lx_p);
+      bind z_p = da * lx_p;
+      bind nz_p = less(abs(z_p), lit(0.05));
+      bind h_p = pick(nz_p, (((z_p / lit(5.0) + lit(1.0)) * z_p / lit(4.0) + lit(1.0)) * z_p / lit(3.0) + lit(1.0)) * z_p / lit(2.0) + lit(1.0), (exp(z_p) - lit(1.0)) / pick(nz_p, lit(1.0), z_p));
+      bind e_p = lx_p * h_p;
+      bind b_p = al * e_p + kappa1;
+      bind xs_p = min(x_p, lit(1.0));
+      bind xl_p = max(x_p, lit(1.0));
+      bind ys_p = negate(xs_p);
+      bind sv_p = (((((((((av10 * ys_p + av9) * ys_p + av8) * ys_p + av7) * ys_p + av6) * ys_p + av5) * ys_p + av4) * ys_p + av3) * ys_p + av2) * ys_p + av1) * ys_p + av0;
+      bind sm_p = ((((((((am10 * ys_p + am9) * ys_p + am8) * ys_p + am7) * ys_p + am6) * ys_p + am5) * ys_p + am4) * ys_p + am3) * ys_p + am2) * ys_p + am1;
+      bind d_p = pow(xs_p, negate(al - lit(2.0)));
+      bind f_p = recip(xl_p + a1 - a1
+        / (xl_p + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0)
+        / (xl_p + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0)
+        / (xl_p + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0)
+        / (xl_p + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0)
+        / (xl_p + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0)
+        / (xl_p + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0)
+        / (xl_p + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0)
+        / (xl_p + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0)
+        / (xl_p + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0)
+        / (xl_p + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0)
+        / (xl_p + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0)
+        / (xl_p + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0)
+        / (xl_p + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0)
+        / (xl_p + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0)
+        / (xl_p + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0)
+        / (xl_p + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0)
+        / (xl_p + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0)
+        / (xl_p + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0)
+        / (xl_p + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0)
+        / (xl_p + a1 + lit(40.0))))))))))))))))))))));
+      bind q_p = sc * pow(lambda_plus, negate(al));
+      bind g_p = q_p * exp(negate(xl_p));
+      bind in_p = leq(x_p, lit(1.0));
+      bind fv_p = pick(in_p, d_p * sv_p + xs_p * xs_p * b_p / a2, gamma2 - q_p * lit(2.0) / a2 + g_p * ((al * f_p - lit(1.0)) * da - xl_p + (xl_p + lit(1.0)) * lit(2.0) / a2 + al * xl_p * xl_p * f_p / a2));
+      bind ps_p = q_p / a1 + g_p * (negate(al * f_p - lit(1.0)) - recip(a1) - al * xl_p * f_p / a1);
+      bind fm_p = pick(in_p, d_p * sm_p - xs_p * b_p / a1, e_p + kappa1 + lit(1.0) + ps_p);
+      bind lx_m = min(max(ln(lambda_minus) - inv_alpha * ls, lit(-69.0)), lit(41.0));
+      bind x_m = exp(lx_m);
+      bind z_m = da * lx_m;
+      bind nz_m = less(abs(z_m), lit(0.05));
+      bind h_m = pick(nz_m, (((z_m / lit(5.0) + lit(1.0)) * z_m / lit(4.0) + lit(1.0)) * z_m / lit(3.0) + lit(1.0)) * z_m / lit(2.0) + lit(1.0), (exp(z_m) - lit(1.0)) / pick(nz_m, lit(1.0), z_m));
+      bind e_m = lx_m * h_m;
+      bind b_m = al * e_m + kappa1;
+      bind xs_m = min(x_m, lit(1.0));
+      bind xl_m = max(x_m, lit(1.0));
+      bind ys_m = negate(xs_m);
+      bind sv_m = (((((((((av10 * ys_m + av9) * ys_m + av8) * ys_m + av7) * ys_m + av6) * ys_m + av5) * ys_m + av4) * ys_m + av3) * ys_m + av2) * ys_m + av1) * ys_m + av0;
+      bind sm_m = ((((((((am10 * ys_m + am9) * ys_m + am8) * ys_m + am7) * ys_m + am6) * ys_m + am5) * ys_m + am4) * ys_m + am3) * ys_m + am2) * ys_m + am1;
+      bind d_m = pow(xs_m, negate(al - lit(2.0)));
+      bind f_m = recip(xl_m + a1 - a1
+        / (xl_m + a1 + lit(2.0) - (a1 + lit(1.0)) * lit(2.0)
+        / (xl_m + a1 + lit(4.0) - (a1 + lit(2.0)) * lit(3.0)
+        / (xl_m + a1 + lit(6.0) - (a1 + lit(3.0)) * lit(4.0)
+        / (xl_m + a1 + lit(8.0) - (a1 + lit(4.0)) * lit(5.0)
+        / (xl_m + a1 + lit(10.0) - (a1 + lit(5.0)) * lit(6.0)
+        / (xl_m + a1 + lit(12.0) - (a1 + lit(6.0)) * lit(7.0)
+        / (xl_m + a1 + lit(14.0) - (a1 + lit(7.0)) * lit(8.0)
+        / (xl_m + a1 + lit(16.0) - (a1 + lit(8.0)) * lit(9.0)
+        / (xl_m + a1 + lit(18.0) - (a1 + lit(9.0)) * lit(10.0)
+        / (xl_m + a1 + lit(20.0) - (a1 + lit(10.0)) * lit(11.0)
+        / (xl_m + a1 + lit(22.0) - (a1 + lit(11.0)) * lit(12.0)
+        / (xl_m + a1 + lit(24.0) - (a1 + lit(12.0)) * lit(13.0)
+        / (xl_m + a1 + lit(26.0) - (a1 + lit(13.0)) * lit(14.0)
+        / (xl_m + a1 + lit(28.0) - (a1 + lit(14.0)) * lit(15.0)
+        / (xl_m + a1 + lit(30.0) - (a1 + lit(15.0)) * lit(16.0)
+        / (xl_m + a1 + lit(32.0) - (a1 + lit(16.0)) * lit(17.0)
+        / (xl_m + a1 + lit(34.0) - (a1 + lit(17.0)) * lit(18.0)
+        / (xl_m + a1 + lit(36.0) - (a1 + lit(18.0)) * lit(19.0)
+        / (xl_m + a1 + lit(38.0) - (a1 + lit(19.0)) * lit(20.0)
+        / (xl_m + a1 + lit(40.0))))))))))))))))))))));
+      bind q_m = sc * pow(lambda_minus, negate(al));
+      bind g_m = q_m * exp(negate(xl_m));
+      bind in_m = leq(x_m, lit(1.0));
+      bind fv_m = pick(in_m, d_m * sv_m + xs_m * xs_m * b_m / a2, gamma2 - q_m * lit(2.0) / a2 + g_m * ((al * f_m - lit(1.0)) * da - xl_m + (xl_m + lit(1.0)) * lit(2.0) / a2 + al * xl_m * xl_m * f_m / a2));
+      bind ps_m = q_m / a1 + g_m * (negate(al * f_m - lit(1.0)) - recip(a1) - al * xl_m * f_m / a1);
+      bind fm_m = pick(in_m, d_m * sm_m - xs_m * b_m / a1, e_m + kappa1 + lit(1.0) + ps_m);
+      bind both = negate(in_p - lit(1.0)) * negate(in_m - lit(1.0));
+      bind w_p = cnorm * pow(lambda_plus, al - lit(2.0));
+      bind w_m = cnorm * pow(lambda_minus, al - lit(2.0));
+      bind rvar = v * (w_p * fv_p + w_m * fv_m);
+      bind mu_in = bcoef * v - v * (w_p * lambda_plus * fm_p - w_m * lambda_minus * fm_m);
+      bind mu_out = negate(v * (w_p * lambda_plus * ps_p - w_m * lambda_minus * ps_m));
+      y + pick(both, mu_out, mu_in) * $dt + sqrt(max(rvar, lit(0.0))) * dq + $sj,
       (root * root + $gm) / twoc
     }
     report { y + rho * v, v }
@@ -204,7 +328,7 @@ macro_rules! euler_memory {
         bind cap = pow($gj * rate0 / max(v, lit(1.0e-12)), negate(inv_alpha));
         bind draw = $ej * pow($uj, inv_alpha) / side;
         bind mag = min(cap, draw);
-        pick(up, mag, negate(mag))
+        pick(leq($gj, gcut), pick(up, mag, negate(mag)), lit(0.0))
       )
     },
     }

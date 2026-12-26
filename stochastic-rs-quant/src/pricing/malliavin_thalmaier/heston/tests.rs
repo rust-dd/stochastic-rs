@@ -9,7 +9,7 @@ fn two_asset_params() -> MultiHestonParams<f64> {
     v0: 0.04,
     kappa: 2.0,
     theta: 0.04,
-    xi: 0.3,
+    sigma: 0.3,
     rho: 0.0,
   };
   let mut cross_corr = Array2::<f64>::eye(2);

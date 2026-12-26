@@ -18,6 +18,9 @@ pub(crate) fn expm<T: RealExt>(a: &Array2<T>) -> Array2<T> {
   // θ₁₃ from Higham (2005), Table 2.3.
   let theta13 = T::from_f64_fast(5.371920351148152);
   let norm_a = one_norm(a);
+  if !norm_a.is_finite() {
+    return Array2::from_elem(a.dim(), T::nan());
+  }
   if norm_a <= theta13 {
     return pade13(a);
   }
@@ -93,12 +96,18 @@ fn pade13<T: RealExt>(a: &Array2<T>) -> Array2<T> {
 
   let numer = &v + &u;
   let denom = &v - &u;
-  invert_matrix(&denom).dot(&numer)
+  try_invert_matrix(&denom)
+    .map(|inv| inv.dot(&numer))
+    .unwrap_or_else(|| Array2::from_elem(a.dim(), T::nan()))
 }
 
 /// Gauss–Jordan inverse with partial pivoting; O(n³) dense is right for the handful of assets
 /// or factors these matrices hold.
 pub(crate) fn invert_matrix<T: RealExt>(a: &Array2<T>) -> Array2<T> {
+  try_invert_matrix(a).expect("singular matrix")
+}
+
+fn try_invert_matrix<T: RealExt>(a: &Array2<T>) -> Option<Array2<T>> {
   let n = a.nrows();
   assert_eq!(n, a.ncols(), "matrix must be square for inversion");
   let mut aug = Array2::<T>::zeros((n, 2 * n));
@@ -118,7 +127,9 @@ pub(crate) fn invert_matrix<T: RealExt>(a: &Array2<T>) -> Array2<T> {
         pivot_row = row;
       }
     }
-    assert!(pivot_val > T::min_positive_val(), "singular matrix");
+    if !pivot_val.is_finite() || pivot_val <= T::min_positive_val() {
+      return None;
+    }
     if pivot_row != col {
       for j in 0..(2 * n) {
         let tmp = aug[[col, j]];
@@ -150,7 +161,7 @@ pub(crate) fn invert_matrix<T: RealExt>(a: &Array2<T>) -> Array2<T> {
       inv[[i, j]] = aug[[i, n + j]];
     }
   }
-  inv
+  Some(inv)
 }
 
 #[cfg(test)]

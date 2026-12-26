@@ -19,6 +19,7 @@ pub enum ReturnKind {
 
 /// OHLCV price history for a single symbol; timestamps are Unix-epoch seconds.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct PriceHistory {
   /// Ticker symbol.
   pub symbol: String,
@@ -39,6 +40,30 @@ pub struct PriceHistory {
 }
 
 impl PriceHistory {
+  /// Supply all columns in the same order as the timestamps.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    symbol: String,
+    timestamps: Vec<f64>,
+    open: Vec<f64>,
+    high: Vec<f64>,
+    low: Vec<f64>,
+    close: Vec<f64>,
+    adj_close: Vec<f64>,
+    volume: Vec<u64>,
+  ) -> Self {
+    Self {
+      symbol,
+      timestamps,
+      open,
+      high,
+      low,
+      close,
+      adj_close,
+      volume,
+    }
+  }
+
   /// Number of bars.
   pub fn len(&self) -> usize {
     self.close.len()
@@ -68,6 +93,7 @@ impl PriceHistory {
 
 /// A single option-chain quote as delivered by a market-data provider.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ChainQuote {
   /// Strike price.
   pub strike: f64,
@@ -81,10 +107,32 @@ pub struct ChainQuote {
   pub ask: f64,
   /// Provider-supplied implied volatility (when available).
   pub implied_vol: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
 }
 
 impl ChainQuote {
+  /// The expiry is in years. Bid, ask and last are prices in the same currency.
+  pub const fn new(
+    strike: f64,
+    tau: f64,
+    last: f64,
+    bid: f64,
+    ask: f64,
+    implied_vol: f64,
+    option_type: OptionType,
+  ) -> Self {
+    Self {
+      strike,
+      tau,
+      last,
+      bid,
+      ask,
+      implied_vol,
+      option_type,
+    }
+  }
+
   /// Mid price `(bid + ask) / 2`, falling back to `last` when the spread
   /// is degenerate (zero or crossed).
   pub fn mid(&self) -> f64 {
@@ -99,6 +147,7 @@ impl ChainQuote {
 /// Option-chain snapshot: spot plus call / put quotes across strikes and
 /// expirations.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct OptionChain {
   /// Underlying ticker.
   pub symbol: String,
@@ -109,6 +158,11 @@ pub struct OptionChain {
 }
 
 impl OptionChain {
+  /// The spot and the quotes belong to a single observation of the underlying.
+  pub const fn new(symbol: String, s: f64, quotes: Vec<ChainQuote>) -> Self {
+    Self { symbol, s, quotes }
+  }
+
   /// The chain as [`OptionQuote`]s at mid prices, a non-positive mid dropped, with per-maturity
   /// forwards `F = Se^{(r−q)τ}`, the inputs of `ImpliedVolSurface::try_from_quotes`.
   pub fn to_surface_inputs(&self, r: f64, q: f64) -> (Vec<OptionQuote>, Vec<(f64, f64)>) {

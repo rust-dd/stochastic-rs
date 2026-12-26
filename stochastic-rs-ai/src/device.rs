@@ -27,6 +27,8 @@ pub fn describe(device: &Device) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
   use super::*;
   use crate::volatility::common::TrainConfig;
   use crate::volatility::common::synthetic_surface_dataset;
@@ -53,7 +55,7 @@ mod tests {
       heston::OUTPUT_DIM,
       4,
     );
-    let mut model = HestonNn::new(&device, 7).unwrap();
+    let mut model = HestonNn::new(&device, &Deterministic::new(7)).unwrap();
     let cfg = TrainConfig {
       epochs: 2,
       ..TrainConfig::default()

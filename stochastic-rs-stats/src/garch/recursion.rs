@@ -68,18 +68,34 @@ pub(super) fn variance_path(
     *e = r - p.mu;
   }
   match spec.kind {
-    GarchKind::Garch | GarchKind::GjrGarch => level_recursion(
-      spec.kind == GarchKind::GjrGarch,
-      &p,
-      resid,
-      backcast,
-      sigma2,
-    ),
+    GarchKind::Garch | GarchKind::GjrGarch => level_recursion(&p, resid, backcast, sigma2),
     GarchKind::Egarch => log_recursion(&p, resid, backcast, sigma2),
   }
 }
 
-fn level_recursion(gjr: bool, p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
+fn level_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
+  // With one shock and one or two variance lags, seed the history once.
+  if let ([a], [b, rest @ ..]) = (p.alpha, p.beta)
+    && rest.len() <= 1
+  {
+    let (mut last, mut before) = (backcast, backcast);
+    let (mut square, mut downside) = (backcast, 0.5 * backcast);
+    for (&e, variance) in resid.iter().zip(sigma2) {
+      let mut v = p.omega + a * square;
+      if let [gamma] = p.gamma {
+        v += gamma * downside;
+      }
+      v += b * last;
+      if let [second] = rest {
+        v += second * before;
+      }
+      *variance = v;
+      (before, last) = (last, v);
+      square = e * e;
+      downside = if e < 0.0 { square } else { 0.0 };
+    }
+    return;
+  }
   for t in 0..resid.len() {
     let mut v = p.omega;
     for (i, a) in p.alpha.iter().enumerate() {
@@ -91,18 +107,16 @@ fn level_recursion(gjr: bool, p: &Params, resid: &[f64], backcast: f64, sigma2: 
           backcast
         };
     }
-    if gjr {
-      for (i, g) in p.gamma.iter().enumerate() {
-        let lag = i + 1;
-        v += g
-          * if t < lag {
-            0.5 * backcast
-          } else if resid[t - lag] < 0.0 {
-            resid[t - lag] * resid[t - lag]
-          } else {
-            0.0
-          };
-      }
+    for (i, g) in p.gamma.iter().enumerate() {
+      let lag = i + 1;
+      v += g
+        * if t < lag {
+          0.5 * backcast
+        } else if resid[t - lag] < 0.0 {
+          resid[t - lag] * resid[t - lag]
+        } else {
+          0.0
+        };
     }
     for (j, b) in p.beta.iter().enumerate() {
       let lag = j + 1;
@@ -115,6 +129,25 @@ fn level_recursion(gjr: bool, p: &Params, resid: &[f64], backcast: f64, sigma2: 
 fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
   let n = resid.len();
   let log_backcast = backcast.ln();
+  // For two news lags the second contribution uses the same standardized
+  // innovation one step later. Keep it alongside the last log variance.
+  if let ([a, a2], [g, g2], [b]) = (p.alpha, p.gamma, p.beta)
+    && let Some((head, tail)) = sigma2.split_first_mut()
+  {
+    let mut log = p.omega + b * log_backcast;
+    *head = log.exp();
+    let mut last = *head;
+    let mut older = 0.0;
+    for (&e, variance) in resid.iter().zip(tail) {
+      let z = e / last.sqrt();
+      let centred = z.abs() - EXPECTED_ABS_NORMAL;
+      log = p.omega + (a * centred + g * z) + older + b * log;
+      older = a2 * centred + g2 * z;
+      last = log.exp();
+      *variance = last;
+    }
+    return;
+  }
   let mut log_sigma2 = vec![0.0; n];
   for t in 0..n {
     let mut v = p.omega;
@@ -139,7 +172,7 @@ fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
   }
 }
 
-/// Per-observation $\ell_t = -\tfrac12[\log 2\pi + \log\sigma_t^2 + \varepsilon_t^2/\sigma_t^2]$
+/// Per-observation $\ell_t = -\tfrac12\[\log 2\pi + \log\sigma_t^2 + \varepsilon_t^2/\sigma_t^2\]$
 /// and their sum, which is `-inf` when some variance is not positive and finite.
 pub(super) fn log_likelihood_terms(
   spec: &GarchSpec,

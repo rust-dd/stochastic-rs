@@ -33,12 +33,10 @@ pub use markers::VariableDimensional;
 ///
 /// let a = Ou::<f64, _>::new(0.5, 0.02, 0.1, 32, Some(0.03), Some(1.0), Deterministic::new(42));
 /// let b = a.clone();
-/// // `b` snapshots `a`'s seed exactly as it stood at `.clone()`, so sampled
-/// // immediately afterward — before either side draws anything else — the
-/// // two agree bit-for-bit.
 /// assert_eq!(a.sample(), b.sample());
 /// ```
 pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
+  /// Shape and scalar type of a single simulated path.
   type Output: Send;
 
   /// Reusable sampling state. Implementation detail of the `sample*` methods,
@@ -103,6 +101,7 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
     sample_map_chunked(self, m, f)
   }
 
+  /// Generates m paths in parallel using the process's sampling backend.
   fn sample_par(&self, m: usize) -> Vec<Self::Output> {
     sample_par_chunked(self, m)
   }

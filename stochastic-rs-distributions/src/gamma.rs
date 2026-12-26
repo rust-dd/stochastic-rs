@@ -339,7 +339,7 @@ impl<T: SimdFloatExt> Distribution<T> for SimdGamma<T> {
   }
 }
 
-py_distribution!(PyGamma, SimdGamma,
+py_distribution!(PyGamma, "Gamma", SimdGamma,
   sig: (alpha, scale, seed=None, dtype=None),
   params: (alpha: f64, scale: f64)
 );

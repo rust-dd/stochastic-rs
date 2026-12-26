@@ -1,11 +1,11 @@
 //! Shifted lognormal for negative rates: the price plus the shift `beta` is a GBM.
 //!
 //! $$
-//! dS_t=\mu(S_t+\beta)\,dt+\sigma(S_t+\beta)\,dW_t
+//! dS_t=\mu(S_t+\beta)\\,dt+\sigma(S_t+\beta)\\,dW_t
 //! $$
 //!
 //! $$
-//! S_t+\beta=(S_0+\beta)\exp\!\left(\left(\mu-\tfrac{\sigma^2}{2}\right)t+\sigma W_t\right)
+//! S_t+\beta=(S_0+\beta)\exp\\!\left(\left(\mu-\tfrac{\sigma^2}{2}\right)t+\sigma W_t\right)
 //! $$
 //!
 //! It steps `diffusion::gbm::Gbm`'s recursion on `S + beta`, so `beta = 0` is `Gbm` bit for bit.
@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Displaced (shifted-lognormal) diffusion; the module doc has the closed form and the
 /// bit-for-bit relationship to [`Gbm`](crate::diffusion::gbm::Gbm) at `beta = 0`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DisplacedDiffusion<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant proportional drift rate μ of the shifted variable `S_t + beta`; no mean reversion,
   /// as [`Gbm::mu`](crate::diffusion::gbm::Gbm::mu).
@@ -310,7 +311,7 @@ impl<T: FloatExt> PathSampler<T> for DisplacedDiffusionSampler<T> {
   }
 }
 
-py_process_1d!(PyDisplacedDiffusion, DisplacedDiffusion,
+py_process_1d!(PyDisplacedDiffusion, DisplacedDiffusion, "DisplacedDiffusion",
   sig: (mu, sigma, beta, n, x0, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, beta: f64, n: usize, x0: f64, t: Option<f64>),
   device

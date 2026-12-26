@@ -1,7 +1,8 @@
 //! Cross-currency swaps, one floating leg per currency.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
+use super::shared::check_floating_leg;
 use super::shared::floating_leg_spread_annuity;
 use super::types::CrossCurrencyBasisSwapValuation;
 use super::types::CrossCurrencySwapDirection;
@@ -17,6 +18,7 @@ use crate::traits::RealExt;
 
 /// One floating leg of a cross-currency swap, in its own currency.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CurrencyLeg<T: RealExt> {
   /// Currency the leg pays in.
   pub currency: Currency,
@@ -32,28 +34,154 @@ pub struct CurrencyLeg<T: RealExt> {
   pub schedule: Schedule,
 }
 
+impl<T: RealExt> CurrencyLeg<T> {
+  /// The schedule belongs to this currency and can differ from the other leg’s.
+  pub const fn new(
+    currency: Currency,
+    notional: T,
+    index: FloatingIndex<T>,
+    spread: T,
+    day_count: DayCountConvention,
+    schedule: Schedule,
+  ) -> Self {
+    Self {
+      currency,
+      notional,
+      index,
+      spread,
+      day_count,
+      schedule,
+    }
+  }
+}
+
 /// Constant-notional cross-currency basis swap with domestic reporting currency.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CrossCurrencyBasisSwap<T: RealExt> {
   /// Receive/pay orientation in domestic currency terms.
-  pub direction: CrossCurrencySwapDirection,
+  direction: CrossCurrencySwapDirection,
   /// Currency the swap's value is reported in.
-  pub domestic_currency: Currency,
+  domestic_currency: Currency,
   /// Currency of the foreign leg, converted at `fx_spot_domestic_per_foreign`.
-  pub foreign_currency: Currency,
+  foreign_currency: Currency,
   /// Spot FX rate expressed as domestic-currency units per one foreign-currency unit.
-  pub fx_spot_domestic_per_foreign: T,
+  fx_spot_domestic_per_foreign: T,
   /// Domestic-leg spread.
-  pub domestic_spread: T,
+  domestic_spread: T,
   /// Foreign-leg spread.
-  pub foreign_spread: T,
+  foreign_spread: T,
   /// Domestic floating leg.
-  pub domestic_leg: Leg<T>,
+  domestic_leg: Leg<T>,
   /// Foreign floating leg.
-  pub foreign_leg: Leg<T>,
+  foreign_leg: Leg<T>,
 }
 
 impl<T: RealExt> CrossCurrencyBasisSwap<T> {
+  /// Receive/pay orientation in domestic currency terms.
+  pub fn direction(&self) -> CrossCurrencySwapDirection {
+    self.direction
+  }
+
+  /// Currency the swap's value is reported in.
+  pub fn domestic_currency(&self) -> Currency {
+    self.domestic_currency
+  }
+
+  /// Currency of the foreign leg, converted at `fx_spot_domestic_per_foreign`.
+  pub fn foreign_currency(&self) -> Currency {
+    self.foreign_currency
+  }
+
+  /// Spot FX rate expressed as domestic-currency units per one foreign-currency unit.
+  pub fn fx_spot_domestic_per_foreign(&self) -> T {
+    self.fx_spot_domestic_per_foreign
+  }
+
+  /// Domestic-leg spread.
+  pub fn domestic_spread(&self) -> T {
+    self.domestic_spread
+  }
+
+  /// Foreign-leg spread.
+  pub fn foreign_spread(&self) -> T {
+    self.foreign_spread
+  }
+
+  /// Domestic floating leg.
+  pub fn domestic_leg(&self) -> &Leg<T> {
+    &self.domestic_leg
+  }
+
+  /// Foreign floating leg.
+  pub fn foreign_leg(&self) -> &Leg<T> {
+    &self.foreign_leg
+  }
+
+  /// Set the direction of the two cash flow streams.
+  #[must_use]
+  pub fn with_direction(mut self, direction: CrossCurrencySwapDirection) -> Self {
+    self.direction = direction;
+    self
+  }
+
+  /// Set the currency label of the domestic leg.
+  #[must_use]
+  pub fn with_domestic_currency(mut self, domestic_currency: Currency) -> Self {
+    self.domestic_currency = domestic_currency;
+    self
+  }
+
+  /// Set the currency label of the foreign leg.
+  #[must_use]
+  pub fn with_foreign_currency(mut self, foreign_currency: Currency) -> Self {
+    self.foreign_currency = foreign_currency;
+    self
+  }
+
+  /// Set the spot rate used to convert the foreign leg.
+  #[must_use]
+  pub fn with_fx_spot_domestic_per_foreign(mut self, fx_spot_domestic_per_foreign: T) -> Self {
+    self.fx_spot_domestic_per_foreign = fx_spot_domestic_per_foreign;
+    self
+  }
+
+  /// Apply the new spread to the domestic leg, retaining observed fixings.
+  #[must_use]
+  pub fn with_domestic_spread(mut self, domestic_spread: T) -> Self {
+    self.domestic_leg.set_spread(domestic_spread);
+    self.domestic_spread = domestic_spread;
+    self
+  }
+
+  /// Replace the domestic leg and apply its current spread to the new coupons.
+  /// Requires at least one floating coupon and allows an optional final redemption.
+  #[must_use]
+  pub fn with_domestic_leg(mut self, mut domestic_leg: Leg<T>) -> Self {
+    check_floating_leg(&domestic_leg, true);
+    domestic_leg.set_spread(self.domestic_spread);
+    self.domestic_leg = domestic_leg;
+    self
+  }
+
+  /// Apply the new spread to the foreign leg, retaining observed fixings.
+  #[must_use]
+  pub fn with_foreign_spread(mut self, foreign_spread: T) -> Self {
+    self.foreign_leg.set_spread(foreign_spread);
+    self.foreign_spread = foreign_spread;
+    self
+  }
+
+  /// Replace the foreign leg and apply its current spread to the new coupons.
+  /// Requires at least one floating coupon and allows an optional final redemption.
+  #[must_use]
+  pub fn with_foreign_leg(mut self, mut foreign_leg: Leg<T>) -> Self {
+    check_floating_leg(&foreign_leg, true);
+    foreign_leg.set_spread(self.foreign_spread);
+    self.foreign_leg = foreign_leg;
+    self
+  }
+
   /// A swap whose initial notional exchange is settled or neutral at spot; panics unless both
   /// schedules hold at least two dates.
   pub fn new(
@@ -88,7 +216,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   /// Cross-currency valuation summary in domestic currency terms.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     domestic_discount_day_count: DayCountConvention,
     domestic_curves: &(impl CurveProvider<T> + ?Sized),
     foreign_discount_day_count: DayCountConvention,
@@ -162,7 +290,7 @@ impl<T: RealExt> CrossCurrencyBasisSwap<T> {
   /// Net present value in domestic currency.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     domestic_discount_day_count: DayCountConvention,
     domestic_curves: &(impl CurveProvider<T> + ?Sized),
     foreign_discount_day_count: DayCountConvention,

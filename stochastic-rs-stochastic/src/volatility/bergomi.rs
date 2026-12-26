@@ -1,7 +1,7 @@
 //! Single-factor log-normal Bergomi; `rough_bergomi::RoughBergomi` is the rough model.
 //!
 //! $$
-//! dS_t=S_t\sqrt{v_t}\,dW_t^1,\quad v_t = v_0^2\,\exp\!\bigl(\nu\,W_t^2 - \tfrac12\nu^2 t\bigr)
+//! dS_t=S_t\sqrt{v_t}\\,dW_t^1,\quad v_t = v_0^2\\,\exp\\!\bigl(\nu\\,W_t^2 - \tfrac12\nu^2 t\bigr)
 //! $$
 //!
 //! Not Bergomi's (2009) one-factor model: `H = ½`, no mean reversion (`κ = 0`), flat `ξ_0 ≡ v_0²`.
@@ -26,30 +26,20 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Single-factor lognormal forward variance model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bergomi<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Vol-of-vol ν scaling the log-variance driver's dispersion.
-  pub nu: T,
-  /// Initial volatility; the variance starts at `v0²`.
-  pub v0: T,
-  /// Initial spot.
-  pub s0: T,
-  /// Constant proportional drift rate of the asset (a GBM-style drift, not
-  /// a correlation — that role belongs to `rho`).
-  pub r: T,
-  /// Correlation ρ between the asset's Brownian shock and the
-  /// log-variance driver's innovations.
-  pub rho: T,
-  /// Number of points sampled along the Bergomi path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  nu: T,
+  v0: T,
+  s0: T,
+  r: T,
+  rho: T,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -81,6 +71,32 @@ impl<T: FloatExt, S: SeedExt> Bergomi<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Bergomi<T, S, B> {
+  parameter_getters! {
+    /// Vol-of-vol ν scaling the log-variance driver's dispersion.
+    nu: T,
+
+    /// Initial volatility. The variance starts at `v0²`.
+    v0: T,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Constant proportional drift rate of the asset.
+    r: T,
+
+    /// Correlation ρ between the asset's Brownian shock and the log-variance driver's innovations.
+    rho: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_nu(nu: T) {
     require!(nu.is_finite(), nu);
   }
@@ -156,7 +172,7 @@ impl<T: FloatExt, S: SeedExt, B> Bergomi<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the spot and volatility draws without changing the variance curve.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -186,13 +202,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for Bergomi<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::Bergomi {
+    crate::euler::VolatilitySpec::Bergomi {
       r: self.r,
       nu: self.nu,
       half_nu_sq: T::from_f64_fast(0.5) * self.nu * self.nu,
       v0_sq: self.v0 * self.v0,
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -337,8 +354,9 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for BergomiSampler<T, S> {
 }
 
 #[cfg(feature = "python")]
+/// Sample Bergomi paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Bergomi", module = "stochastic_rs", dict)]
 pub struct PyBergomi {
   inner_f32: Option<Bergomi<f32>>,
   inner_f64: Option<Bergomi<f64>>,
@@ -349,8 +367,7 @@ pub struct PyBergomi {
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyBergomi {
+py_process_methods!(PyBergomi, pair, py_device_dispatch, {
   #[new]
   #[pyo3(signature = (nu, r, rho, n, v0, s0, t=None, seed=None, dtype=None, device=None))]
   fn new(
@@ -362,11 +379,11 @@ impl PyBergomi {
     s0: f64,
     t: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
-      let device = crate::python_device::Device::parse(device, dtype.unwrap_or("f64"))?;
+      let device = crate::python_device::Device::parse(device, dtype.unwrap_or_default().as_str())?;
       let mut s = Self {
         inner_f32: None,
         inner_f64: None,
@@ -374,7 +391,7 @@ impl PyBergomi {
         seeded_f64: None,
         device,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           s.seeded_f32 = Some(Bergomi::new(
             nu as f32,
@@ -418,64 +435,4 @@ impl PyBergomi {
       Ok(s)
     })?
   }
-
-  /// Why a device kernel cannot carry this configuration, if it cannot; the answer depends on
-  /// the configuration alone, whatever `device=` was passed.
-  fn device_fallback(&self) -> Option<&'static str> {
-    use crate::traits::ProcessExt;
-    py_dispatch!(self, |inner| inner.device_fallback())
-  }
-
-  /// Whether this configuration runs on a device kernel: the absence of a
-  /// [`device_fallback`](Self::device_fallback) reason.
-  fn device_ready(&self) -> bool {
-    self.device_fallback().is_none()
-  }
-
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch!(self, |inner| {
-        let [a, b] = inner.sample();
-        (
-          a.into_pyarray(py).into_py_any(py).unwrap(),
-          b.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch!(self, |inner| {
-        let samples = inner.sample_par(m);
-        let n = samples[0][0].len();
-        let mut r0 = Array2::zeros((m, n));
-        let mut r1 = Array2::zeros((m, n));
-        for (i, [a, b]) in samples.iter().enumerate() {
-          r0.row_mut(i).assign(a);
-          r1.row_mut(i).assign(b);
-        }
-        (
-          r0.into_pyarray(py).into_py_any(py).unwrap(),
-          r1.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-}
+});

@@ -40,7 +40,12 @@ fn checked(times: &[f64], values: &[f64], what: &str) -> PyResult<()> {
 
 /// Survival curve, piecewise-constant hazard or linear survival between pillars, flat hazard past
 /// the last; a `(0, 1)` anchor adds one entry unless a `t = 0` pillar was given.
-#[pyclass(module = "stochastic_rs", name = "SurvivalCurve", skip_from_py_object)]
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "SurvivalCurve",
+  skip_from_py_object
+)]
 #[derive(Clone)]
 pub struct PySurvivalCurve {
   pub(crate) inner: SurvivalCurve<f64>,

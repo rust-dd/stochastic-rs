@@ -3,6 +3,43 @@ use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::*;
 
+/// The CPU sampler rebuilds the model. Euler reads the stored driver directly.
+#[test]
+fn the_stored_driver_tracks_correlation_and_grid_changes() {
+  use crate::euler::EulerSpec;
+  use crate::euler::EulerSystem;
+
+  let make = |rho, n, t| {
+    MultiGbm::new(
+      array![0.05_f64, 0.02],
+      array![0.2, 0.3],
+      array![[1.0, rho], [rho, 1.0]],
+      n,
+      array![100.0, 50.0],
+      t,
+      Unseeded,
+    )
+  };
+  let base = make(0.3, 8, None);
+  for (changed, fresh) in [
+    (
+      base.clone().with_rho(array![[1.0, -0.6], [-0.6, 1.0]]),
+      make(-0.6, 8, None),
+    ),
+    (base.clone().with_points(17), make(0.3, 17, None)),
+    (base.with_horizon(Some(2.5)), make(0.3, 8, Some(2.5))),
+  ] {
+    assert_eq!(changed.driver.cholesky(), fresh.driver.cholesky());
+    assert_eq!(changed.driver.rho(), fresh.driver.rho());
+    assert_eq!(changed.driver.n(), fresh.driver.n());
+    assert_eq!(changed.driver.t(), fresh.driver.t());
+    let EulerSpec::CorrelatedGeometric4 { l, .. } = MultiGbmLaunch(&changed).euler_spec() else {
+      panic!("expected the correlated geometric Euler specification");
+    };
+    assert_eq!(l, crate::euler::pack_cholesky(fresh.driver.cholesky()));
+  }
+}
+
 /// Terminal log-returns carry the exact mean $(\mu - \sigma^2/2)t$, the
 /// variance $\sigma^2 t$ and the cross-correlation ρ.
 #[test]

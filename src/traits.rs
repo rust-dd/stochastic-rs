@@ -1,5 +1,5 @@
 //! Umbrella re-export hub: every documented trait each sub-crate exports, prelude-excluded ones
-//! included. The quant half is derivable, and `tests/prelude_completeness.rs` fails on a drop:
+//! included. The quant half is derivable, and `tests/it/prelude_completeness.rs` fails on a drop:
 //!
 //! ```text
 //! diff <(grep '^pub use \(calibration\|instrument\|pricing\|short_rate\|time\)::' \

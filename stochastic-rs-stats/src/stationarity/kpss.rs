@@ -20,6 +20,7 @@ use crate::input::assert_alpha;
 
 /// Configuration for the KPSS stationarity test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct KpssConfig {
   /// Deterministic component under the null: `Constant` (level) or `ConstantTrend`.
   pub trend: Trend,
@@ -39,13 +40,40 @@ impl Default for KpssConfig {
   }
 }
 
+impl KpssConfig {
+  /// Selects a level or a linear trend. Panics on [`Trend::None`].
+  #[must_use]
+  pub fn with_trend(mut self, trend: Trend) -> Self {
+    super::common::assert_trend(trend);
+    self.trend = trend;
+    self
+  }
+
+  /// Sets the Newey–West lag length. Pass `None` to select it from the sample size.
+  #[must_use]
+  pub fn with_lags(mut self, lags: Option<usize>) -> Self {
+    self.lags = lags;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// KPSS test (null: stationarity); the table holds the upper-tail 1 %, 2.5 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct KpssTest {
   /// KPSS LM statistic.
   pub statistic: f64,
   /// No p-value table is shipped; the decision is taken against `critical_values`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null (stationarity) is rejected at `alpha`.
   pub rejects_null: bool,
@@ -74,11 +102,7 @@ fn kpss_critical_values(include_trend: bool) -> CriticalValues {
 /// KPSS test at any scale; `Err` below 20 points, on non-finite, constant or exactly fitted data or
 /// a zero long-run variance; panics unless `trend != Trend::None` and `0.01 <= alpha < 1`.
 pub fn kpss_test(y: ArrayView1<f64>, cfg: KpssConfig) -> Result<KpssTest, StatsError> {
-  assert!(
-    cfg.trend != Trend::None,
-    "trend must satisfy `trend != Trend::None`, got trend = {:?}",
-    cfg.trend
-  );
+  super::common::assert_trend(cfg.trend);
   assert_alpha(cfg.alpha);
   let include_trend = cfg.trend == Trend::ConstantTrend;
   let critical_values = kpss_critical_values(include_trend);

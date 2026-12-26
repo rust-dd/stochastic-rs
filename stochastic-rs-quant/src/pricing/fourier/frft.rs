@@ -2,8 +2,8 @@
 //! it: `γ = ηλ/2π` frees the strike step from `λη = 2π/N`, so the grid centres on `ln F_T + c₁`.
 //!
 //! $$
-//! G_k = \sum_{j=0}^{N-1} x_j\,e^{-2\pi i \gamma j k}
-//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\,e^{-i\pi\gamma j^2}\bigr)\,e^{i\pi\gamma (k-j)^2},
+//! G_k = \sum_{j=0}^{N-1} x_j\\,e^{-2\pi i \gamma j k}
+//!     = e^{-i\pi\gamma k^2}\sum_{j} \bigl(x_j\\,e^{-i\pi\gamma j^2}\bigr)\\,e^{i\pi\gamma (k-j)^2},
 //! \qquad k = 0,\dots,N-1
 //! $$
 //!
@@ -24,6 +24,7 @@ use super::FourierModelExt;
 use super::pricer::parity_put;
 use super::pricer::settled_call;
 use super::pricer::settled_surface;
+use crate::error::check_positive;
 use crate::traits::RealExt;
 
 /// $G_k = \sum_j x_j e^{-2\pi i \gamma jk}$ by Bailey–Swarztrauber's three FFTs of length `2n`, the
@@ -71,17 +72,13 @@ pub(crate) fn frft(x: ArrayView1<Complex64>, gamma: f64) -> Array1<Complex64> {
 /// Carr–Madan on the fractional FFT, its grid centred on the model's log-asset mean, with `eta`
 /// and the log-strike step `lambda` independent, unlike [`super::pricer::CarrMadanPricer`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FrftCarrMadanPricer {
-  /// Number of FFT points (must be a power of two).
-  pub n: usize,
+  n: usize,
   /// Carr-Madan damping parameter (typically 0.75 for calls).
   pub alpha: f64,
-  /// Integration step $\eta$ — controls the frequency-domain resolution
-  /// and the truncation range $N\eta$.
-  pub eta: f64,
-  /// Log-strike step $\lambda$ — controls the strike-grid resolution,
-  /// chosen independently of `eta`.
-  pub lambda: f64,
+  eta: f64,
+  lambda: f64,
 }
 
 impl Default for FrftCarrMadanPricer {
@@ -98,10 +95,15 @@ impl Default for FrftCarrMadanPricer {
 }
 
 impl FrftCarrMadanPricer {
-  /// Construct with explicit integration / strike steps.
+  /// Panics unless the grid size is a power of two and both the integration step and the strike
+  /// step are finite and positive.
   pub fn new(n: usize, alpha: f64, eta: f64, lambda: f64) -> Self {
-    assert!(n.is_power_of_two(), "n must be a power of two");
-    assert!(eta > 0.0 && lambda > 0.0, "eta, lambda must be positive");
+    assert!(
+      n.is_power_of_two(),
+      "n must satisfy `n.is_power_of_two()`, got n = {n}"
+    );
+    check_positive("eta", eta);
+    check_positive("lambda", lambda);
     Self {
       n,
       alpha,
@@ -110,8 +112,21 @@ impl FrftCarrMadanPricer {
     }
   }
 
+  checked_inputs! {
+    |p| Self::new(p.n, p.alpha, p.eta, p.lambda);
+    /// Number of FFT points (must be a power of two).
+    n: usize => with_n,
+    /// Integration step $\eta$ — controls the frequency-domain resolution
+    /// and the truncation range $N\eta$.
+    eta: f64 => with_eta,
+    /// Log-strike step $\lambda$ — controls the strike-grid resolution,
+    /// chosen independently of `eta`.
+    lambda: f64 => with_lambda,
+  }
+
   /// Lord–Kahl (2010) grid of half-width `Cumulants::truncation_half_width(l_factor)` about
   /// `ln F_T + c1`; panics unless `l_factor` and the model's `c2` are finite and positive.
+  /// The resulting strike spacing must also be finite and positive after rounding.
   pub fn cumulant_sized(model: &impl FourierModelExt, t: f64, l_factor: f64) -> Self {
     assert!(
       l_factor.is_finite() && l_factor > 0.0,
@@ -129,12 +144,14 @@ impl FrftCarrMadanPricer {
     // strike step is free of `η`, so a finer `η` than reciprocity tightens the rule near the money.
     let v_max = 2.0 * (80.0 / c2).sqrt();
     let eta = (v_max / n as f64).clamp(0.005, 0.25);
-    Self {
-      n,
-      alpha: 0.75,
-      eta,
-      lambda: 2.0 * half_width / n as f64,
-    }
+    // A representable step can span a grid wider than f64::MAX.
+    let half_grid = (n / 2) as f64;
+    let lambda = if half_width.is_infinite() {
+      cumulants.truncation_half_width(l_factor / half_grid)
+    } else {
+      half_width / half_grid
+    };
+    Self::new(n, 0.75, eta, lambda)
   }
 
   /// `(log_strikes, call_prices)` on the grid centred on `ln F_T + c₁`, on `ln F_T` from expiry on;
@@ -365,6 +382,28 @@ mod tests {
   }
 
   #[test]
+  fn a_representable_strike_step_survives_a_wide_grid() {
+    for sigma in [1.0, 2.0] {
+      let model = BsmFourier::new(sigma);
+      let grid = FrftCarrMadanPricer::cumulant_sized(&model, 1.0, f64::MAX);
+      assert_eq!(grid.lambda(), (f64::MAX / 2048.0) * sigma);
+    }
+    assert!(
+      std::panic::catch_unwind(|| FrftCarrMadanPricer::new(4, 1.5, 0.1, f64::INFINITY)).is_err()
+    );
+    assert!(
+      std::panic::catch_unwind(|| FrftCarrMadanPricer::new(4, 1.5, f64::INFINITY, 0.1)).is_err()
+    );
+  }
+
+  #[test]
+  #[should_panic(expected = "lambda must satisfy")]
+  fn cumulant_sizing_rejects_a_step_that_rounds_to_zero() {
+    let model = BsmFourier::new(1.0);
+    let _ = FrftCarrMadanPricer::cumulant_sized(&model, 1.0, f64::from_bits(1));
+  }
+
+  #[test]
   #[should_panic(
     expected = "l_factor must satisfy `l_factor.is_finite() && l_factor > 0.0`, got l_factor = NaN"
   )]
@@ -378,5 +417,19 @@ mod tests {
   fn cumulant_sizing_rejects_a_vanishing_second_cumulant() {
     let model = BsmFourier { sigma: 0.2 };
     let _ = FrftCarrMadanPricer::cumulant_sized(&model, 0.0, 12.0);
+  }
+
+  #[test]
+  #[should_panic(expected = "n must satisfy `n.is_power_of_two()`, got n = 3")]
+  fn rejects_a_non_radix_two_grid() {
+    let _ = FrftCarrMadanPricer::new(3, 1.5, 0.1, 0.1);
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "lambda must satisfy `lambda.is_finite() && lambda > 0.0`, got lambda = NaN"
+  )]
+  fn rejects_an_invalid_strike_step() {
+    let _ = FrftCarrMadanPricer::new(4, 1.5, 0.1, f64::NAN);
   }
 }

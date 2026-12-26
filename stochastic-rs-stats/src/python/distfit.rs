@@ -1,25 +1,25 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
 macro_rules! fit_class {
   ($py:ident, $name:literal, $inner:path, $fit:path, $doc:literal, [$(($getter:ident, $field:ident)),+]) => {
-    #[pyclass(name = $name, unsendable)]
+    #[doc = $doc]
+    #[pyclass(name = $name, module = "stochastic_rs", dict)]
     pub struct $py {
       inner: $inner,
     }
 
     #[pymethods]
     impl $py {
-      #[doc = $doc]
       #[new]
-      fn new<'py>(data: PyReadonlyArray1<'py, f64>) -> PyResult<Self> {
-        stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+      fn new<'py>(py: Python<'py>, data: super::Series<'py>) -> PyResult<Self> {
+        let data = data.as_array().to_owned();
+        super::compute(py, || {
           Ok(Self {
-            inner: $fit(data.as_array()).map_err(stats_error)?,
+            inner: $fit(data.view()).map_err(stats_error)?,
           })
-        })?
+        })
       }
 
       /// Standard errors in the parameter order of the getters.
@@ -63,9 +63,17 @@ macro_rules! fit_class {
         self.inner.iterations
       }
 
+      /// Whether no step along a parameter gains in the likelihood and no limit law fits as well.
       #[getter]
       fn converged(&self) -> bool {
         self.inner.converged
+      }
+
+      /// `converged`, or why not: `not stationary`, `stopped at the bound of <name>`,
+      /// `<name> is not identified` (a limit law fits as well) or `iteration cap reached`.
+      #[getter]
+      fn message(&self) -> &str {
+        &self.inner.message
       }
     }
   };
@@ -85,7 +93,7 @@ fit_class!(
   "SkewTFit",
   crate::distfit::SkewTFit,
   crate::distfit::fit_skew_t,
-  "Hansen skew-t maximum-likelihood fit with location and scale; parameters `mu`, `sigma`, `eta`, `lambda_`.",
+  "Hansen skew-t maximum-likelihood fit for `mu`, `sigma`, `eta` and `lambda_`.",
   [(mu, mu), (sigma, sigma), (eta, eta), (lambda_, lambda)]
 );
 
@@ -98,21 +106,22 @@ fit_class!(
   [(sigma, sigma), (nu, nu), (theta, theta), (mu, mu)]
 );
 
-#[pyclass(name = "GpdPwm", unsendable)]
+/// Hosking-Wallis probability-weighted-moment GPD estimate on excesses.
+#[pyclass(name = "GpdPwm", module = "stochastic_rs", dict)]
 pub struct PyGpdPwm {
   inner: crate::evt::GpdPwmFit,
 }
 
 #[pymethods]
 impl PyGpdPwm {
-  /// Hosking-Wallis probability-weighted-moment GPD estimate on excesses.
   #[new]
-  fn new<'py>(exceedances: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let exceedances = exceedances.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_gpd_pwm(exceedances.as_array()).map_err(stats_error)?,
+        inner: crate::evt::fit_gpd_pwm(exceedances.view()).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]

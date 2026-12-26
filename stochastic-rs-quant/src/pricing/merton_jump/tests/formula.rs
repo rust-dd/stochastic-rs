@@ -95,13 +95,13 @@ fn merton_matches_haugs_published_examples() {
 }
 
 /// The series against a Merton (1976) reference sharing no code with the pricer: its own Poisson
-/// weights, `σ_n` from the public fields, and a hand-written Black-Scholes call per term.
+/// weights, `σ_n` from the model inputs, and a hand-written Black-Scholes call per term.
 #[test]
 fn merton_matches_a_hand_written_haug_series() {
   use stochastic_rs_distributions::special::norm_cdf;
 
   let m = merton(0.5, 0.4, 10);
-  let jump_var = m.sigma * m.sigma * m.gamma / m.lambda;
+  let jump_var = m.sigma * m.sigma * m.jump_fraction() / m.lambda;
   let diffusive_var = m.sigma * m.sigma - m.lambda * jump_var;
   let lt = m.lambda * TAU;
   let disc = (-R * TAU).exp();

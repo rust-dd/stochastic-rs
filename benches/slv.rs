@@ -15,16 +15,7 @@ use stochastic_rs::traits::Grid2D;
 use stochastic_rs::traits::ModelPricer;
 
 fn params() -> HestonSlvParams {
-  HestonSlvParams {
-    heston: HestonParams {
-      v0: 0.04,
-      kappa: 2.0,
-      theta: 0.04,
-      sigma: 0.3,
-      rho: -0.7,
-    },
-    eta: 1.0,
-  }
+  HestonSlvParams::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7), 1.0)
 }
 
 fn flat_local_vol() -> Grid2D<f64> {

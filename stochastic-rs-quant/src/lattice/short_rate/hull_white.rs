@@ -16,15 +16,12 @@ use crate::traits::RealExt;
 
 /// One-factor Hull-White / Vasicek tree model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhiteTreeModel<T: RealExt> {
-  /// Initial short rate.
-  pub initial_rate: T,
-  /// Mean reversion speed.
-  pub mean_reversion: T,
-  /// Long-run level in the short-rate SDE.
-  pub theta: T,
-  /// Absolute (normal) volatility σ of the short rate.
-  pub sigma: T,
+  pub(crate) initial_rate: T,
+  pub(crate) mean_reversion: T,
+  pub(crate) theta: T,
+  pub(crate) sigma: T,
 }
 
 impl<T: RealExt> HullWhiteTreeModel<T> {
@@ -38,6 +35,18 @@ impl<T: RealExt> HullWhiteTreeModel<T> {
     };
     model.check();
     model
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Initial short rate.
+    initial_rate: T => with_initial_rate,
+    /// Mean reversion speed.
+    mean_reversion: T => with_mean_reversion,
+    /// Long-run level in the short-rate SDE.
+    theta: T => with_theta,
+    /// Absolute (normal) volatility σ of the short rate.
+    sigma: T => with_sigma,
   }
 
   fn check(&self) {
@@ -56,18 +65,16 @@ impl<T: RealExt> OneFactorShortRateModel<T> for HullWhiteTreeModel<T> {
 
 /// Hull-White tree engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhiteTree<T: RealExt> {
-  /// Underlying model.
-  pub model: HullWhiteTreeModel<T>,
-  /// Trinomial lattice.
-  pub tree: TrinomialTree<T>,
-  /// Maturity horizon.
-  pub horizon: T,
+  model: HullWhiteTreeModel<T>,
+  tree: TrinomialTree<T>,
+  horizon: T,
 }
 
 impl<T: RealExt> HullWhiteTree<T> {
   /// `steps` levels up to `horizon`; panics unless `horizon` is finite and positive, `steps > 0`
-  /// and the model passes the checks of [`HullWhiteTreeModel::new`], which a struct literal skips.
+  /// and the model passes the checks of [`HullWhiteTreeModel::new`].
   pub fn new(model: HullWhiteTreeModel<T>, horizon: T, steps: usize) -> Self {
     model.check();
     let factor = OrnsteinUhlenbeckFactor {
@@ -82,6 +89,50 @@ impl<T: RealExt> HullWhiteTree<T> {
       tree,
       horizon,
     }
+  }
+
+  /// Underlying model.
+  pub fn model(&self) -> &HullWhiteTreeModel<T> {
+    &self.model
+  }
+
+  /// Trinomial lattice.
+  pub fn tree(&self) -> &TrinomialTree<T> {
+    &self.tree
+  }
+
+  /// Maturity horizon.
+  pub fn horizon(&self) -> T {
+    self.horizon
+  }
+
+  /// Take the lattice without cloning its levels.
+  pub fn into_tree(self) -> TrinomialTree<T> {
+    self.tree
+  }
+
+  /// Number of transitions between time zero and maturity.
+  pub fn steps(&self) -> usize {
+    self.tree.branches.len()
+  }
+
+  /// Rebuild the lattice with the new dynamics on the same time grid.
+  #[must_use]
+  pub fn with_model(self, model: HullWhiteTreeModel<T>) -> Self {
+    Self::new(model, self.horizon, self.steps())
+  }
+
+  /// Keep the number of steps and rescale the time grid.
+  #[must_use]
+  pub fn with_horizon(self, horizon: T) -> Self {
+    let steps = self.steps();
+    Self::new(self.model, horizon, steps)
+  }
+
+  /// Rediscretize the model up to the same maturity.
+  #[must_use]
+  pub fn with_steps(self, steps: usize) -> Self {
+    Self::new(self.model, self.horizon, steps)
   }
 
   /// Price a zero-coupon bond maturing at the tree horizon.

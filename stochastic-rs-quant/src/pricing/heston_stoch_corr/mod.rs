@@ -1,10 +1,10 @@
 //! Heston with an Ornstein–Uhlenbeck correlation `ρ_t`, priced from its characteristic function.
 //!
 //! $$
-//! dS = rS\,dt + \sqrt{v}\,S\,dW^S, \quad
-//! dv = \kappa_v(\theta_v - v)\,dt + \sigma_v\sqrt{v}\,dW^v, \quad
-//! d\rho = \kappa_\rho(\mu_\rho - \rho)\,dt + \sigma_\rho\,dW^\rho,
-//! \quad dW^S dW^v = \rho_t\,dt,\ dW^v dW^\rho = \rho_2\,dt
+//! dS = rS\\,dt + \sqrt{v}\\,S\\,dW^S, \quad
+//! dv = \kappa_v(\theta_v - v)\\,dt + \sigma_v\sqrt{v}\\,dW^v, \quad
+//! d\rho = \kappa_\rho(\mu_\rho - \rho)\\,dt + \sigma_\rho\\,dW^\rho,
+//! \quad dW^S dW^v = \rho_t\\,dt,\ dW^v dW^\rho = \rho_2\\,dt
 //! $$
 //!
 //! Carr–Madan's damped transform by double-exponential quadrature, as each chf costs an RK4 solve.

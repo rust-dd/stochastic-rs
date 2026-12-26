@@ -2,7 +2,6 @@ use super::*;
 use crate::calendar::Maturity;
 use crate::instruments::equity::EuropeanOption;
 use crate::pricing::engines::AnalyticHestonEngine;
-use crate::traits::Greeks;
 use crate::traits::PricingEngine;
 use crate::traits::PricingResult;
 
@@ -18,6 +17,55 @@ fn price(v0: f64, k: f64, sigma: f64, tau: f64) -> f64 {
   // Long-run variance θ = v0 for these references.
   HestonPricer::new(HestonParams::new(v0, 1.5, v0, sigma, -0.7))
     .price_call(100.0, k, 0.05, 0.0, tau)
+}
+
+/// On [9, 25] the first two refinements of the share integral nearly agree by chance.
+/// Reference values from 30-digit inversion of the two Heston probabilities.
+#[test]
+fn long_dated_calls_resolve_a_misleading_early_panel() {
+  use crate::pricing::fourier::GilPelaezPricer;
+  use crate::pricing::fourier::HestonFourier;
+
+  for (params, k, r, q, t, expected) in [
+    (
+      [
+        0.09669899524803054,
+        1.7127467392819913,
+        0.24150243904478286,
+        1.594816277867473,
+        -0.34573129684803194,
+      ],
+      137.90728600530312,
+      0.04907133689392838,
+      0.049520694714014345,
+      6.681936390144466,
+      22.18183980331456,
+    ),
+    (
+      [
+        0.30443538535424275,
+        0.8074851218574459,
+        0.27576212854238025,
+        1.1995857339820308,
+        -0.3511250604548267,
+      ],
+      199.72166504559692,
+      0.010018038427080577,
+      0.013938282208071888,
+      7.611885483689128,
+      21.784024239362555,
+    ),
+  ] {
+    let p = HestonParams::from_array(params);
+    let price = HestonPricer::new(p).price_call(100.0, k, r, q, t);
+    let gp = GilPelaezPricer::price_call(&HestonFourier::new(p), 100.0, k, r, q, t);
+    for actual in [price, gp] {
+      assert!(
+        (actual - expected).abs() < 1e-11,
+        "{k}: {actual} vs {expected}"
+      );
+    }
+  }
 }
 
 /// 30-digit mpmath inversions of the same integrand to `∞`; the tail only decays past
@@ -186,7 +234,7 @@ fn heston_greeks_match_engine_bumps() {
 fn heston_greeks_all_finite() {
   let (s, k, r, q, tau) = ATM_QUERY;
   let g = atm_pricer().greeks(s, k, r, q, tau, OptionType::Call);
-  for (name, v) in Greeks::COMPONENT_NAMES.iter().zip(g.as_array()) {
+  for (name, v) in g.components() {
     assert!(v.is_finite(), "{name} is not finite: {v}");
   }
   assert!(g.gamma > 0.0, "gamma should be positive: {}", g.gamma);
@@ -370,14 +418,13 @@ fn heston_model_pricer_matches_pre_refactor_goldens() {
   ];
   // Finite-difference stencils amplify the price's last bits past `TOL`, and an independent
   // reference moves as much, so every Greek but the analytic `vega` gets the wider band.
-  let got = m.greeks(s, k, r, q, tau, ot).as_array();
-  for (i, name) in Greeks::COMPONENT_NAMES.iter().enumerate() {
-    let tol = if *name == "vega" { TOL } else { 1e-7 };
+  let got = m.greeks(s, k, r, q, tau, ot).components();
+  assert_eq!(got.len(), want.len());
+  for ((name, value), expected) in got.zip(want) {
+    let tol = if name == "vega" { TOL } else { 1e-7 };
     assert!(
-      (got[i] - want[i]).abs() < tol,
-      "{name}: got {}, want {}",
-      got[i],
-      want[i]
+      (value - expected).abs() < tol,
+      "{name}: got {value}, want {expected}"
     );
   }
 }

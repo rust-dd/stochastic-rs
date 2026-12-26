@@ -266,7 +266,7 @@ mod tests {
 ```
 
 Test (4) is what the deterministic-parallelism wave exists to protect;
-`stochastic-rs-stochastic/tests/reproducibility_all_processes.rs` is the
+`stochastic-rs-stochastic/tests/it/reproducibility_all_processes.rs` is the
 crate-wide guard and a new process must appear in it. See
 `integration-test-writing`.
 

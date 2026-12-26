@@ -1,8 +1,8 @@
 //! CIR2++: two independent CIR factors summed and shifted by a deterministic `φ(t)`.
 //!
 //! $$
-//! r_t=x_t+y_t+\varphi(t),\ dx_t=\kappa_1(\theta_1-x_t)dt+\sigma_1\sqrt{x_t}dW_t^1,\
-//! dy_t=\kappa_2(\theta_2-y_t)dt+\sigma_2\sqrt{y_t}dW_t^2
+//! r\_t=x\_t+y\_t+\varphi(t),\ dx\_t=\kappa\_1(\theta\_1-x\_t)dt+\sigma\_1\sqrt{x\_t}dW\_t^1,\quad
+//! dy\_t=\kappa\_2(\theta\_2-y\_t)dt+\sigma\_2\sqrt{y\_t}dW\_t^2
 //! $$
 //!
 //! The two-factor [`CirPlusPlus`](crate::interest::cir_pp::CirPlusPlus); `φ(t)` fits today's curve.
@@ -154,11 +154,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let ft = VarianceBoundary::FullTruncation;
     if self.x.boundary == ft || self.y.boundary == ft {
-      let scheme = |boundary| match boundary {
-        VarianceBoundary::FullTruncation => T::zero(),
-        VarianceBoundary::Absorption => T::one(),
-        VarianceBoundary::Reflect => T::from_usize_(2),
-      };
       return crate::euler::EulerSpec::TwoFactorSquareRootSchemes([
         self.x.theta,
         self.x.mu,
@@ -166,8 +161,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         self.y.theta,
         self.y.mu,
         self.y.sigma,
-        scheme(self.x.boundary),
-        scheme(self.y.boundary),
+        self.x.boundary.device_code(),
+        self.y.boundary.device_code(),
       ]);
     }
     let flag = |boundary| T::from_usize_(usize::from(boundary == VarianceBoundary::Reflect));
@@ -318,6 +313,13 @@ impl<T: FloatExt> PathSampler<T> for Cir2FSampler<T> {
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyCir2F;
 
 #[cfg(test)]
 mod tests {

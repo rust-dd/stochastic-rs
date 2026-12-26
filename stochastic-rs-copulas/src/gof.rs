@@ -60,6 +60,7 @@ fn finite(statistic: f64, what: &str) -> Result<f64, CopulaError> {
 
 /// Settings of the parametric-bootstrap test.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GofConfig {
   /// Bootstrap replications behind the p-value, which is at least `1/(replications + 1)`: a
   /// rejection at `alpha` needs `replications ≥ ⌊1/alpha⌋`.
@@ -77,8 +78,41 @@ impl Default for GofConfig {
   }
 }
 
+impl GofConfig {
+  /// Sets the bootstrap sample count. Panics for zero replications.
+  #[must_use]
+  pub fn with_replications(mut self, replications: usize) -> Self {
+    Self::check_replications(replications);
+    self.replications = replications;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    Self::check_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  fn check_replications(replications: usize) {
+    assert!(
+      replications > 0,
+      "replications must satisfy `replications > 0`, got replications = {replications:?}"
+    );
+  }
+
+  fn check_alpha(alpha: f64) {
+    assert!(
+      alpha > 0.0 && alpha < 1.0,
+      "alpha must satisfy `0.0 < alpha < 1.0`, got alpha = {alpha:?}"
+    );
+  }
+}
+
 /// Result of the bootstrap goodness-of-fit test.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct GofResult {
   /// Statistic on the data.
   pub statistic: f64,
@@ -112,16 +146,8 @@ pub fn gof_cramer_von_mises<C: BivariateExt + Clone, S: SeedExt>(
   seed: &S,
   refit: impl Fn(&mut C, ArrayView2<f64>) -> Result<(), CopulaError>,
 ) -> Result<GofResult, CopulaError> {
-  assert!(
-    config.replications > 0,
-    "replications must satisfy `replications > 0`, got replications = {:?}",
-    config.replications
-  );
-  assert!(
-    config.alpha > 0.0 && config.alpha < 1.0,
-    "alpha must satisfy `0.0 < alpha < 1.0`, got alpha = {:?}",
-    config.alpha
-  );
+  GofConfig::check_replications(config.replications);
+  GofConfig::check_alpha(config.alpha);
   check_pairs(x)?;
   check_open(x)?;
   let statistic = finite(
@@ -231,10 +257,7 @@ mod tests {
         gof_cramer_von_mises(
           &fitted,
           data.view(),
-          GofConfig {
-            replications: 60,
-            alpha: 0.05,
-          },
+          GofConfig::default().with_replications(60),
           &Deterministic::new(100),
           refit,
         )
@@ -252,10 +275,7 @@ mod tests {
     let right = gof_cramer_von_mises(
       &fitted,
       data.view(),
-      GofConfig {
-        replications: 1,
-        alpha: 0.05,
-      },
+      GofConfig::default().with_replications(1),
       &Deterministic::new(100),
       refit,
     )
@@ -265,10 +285,7 @@ mod tests {
     let wrong = gof_cramer_von_mises(
       &gaussian,
       data.view(),
-      GofConfig {
-        replications: 60,
-        alpha: 0.05,
-      },
+      GofConfig::default().with_replications(60),
       &Deterministic::new(100),
       |c: &mut GaussianCopula, x| c.fit(x),
     )
@@ -293,10 +310,7 @@ mod tests {
       let data = data_for(seed);
       let mut fitted = Clayton::default();
       fitted.fit(data.view()).unwrap();
-      let config = GofConfig {
-        replications: 60,
-        alpha,
-      };
+      let config = GofConfig::default().with_replications(60).with_alpha(alpha);
       gof_cramer_von_mises(
         &fitted,
         data.view(),
@@ -326,10 +340,9 @@ mod tests {
     let mut gaussian = GaussianCopula::default();
     gaussian.fit(data.view()).unwrap();
     let run = |replications: usize, alpha: f64| {
-      let config = GofConfig {
-        replications,
-        alpha,
-      };
+      let config = GofConfig::default()
+        .with_replications(replications)
+        .with_alpha(alpha);
       gof_cramer_von_mises(
         &gaussian,
         data.view(),
@@ -419,10 +432,7 @@ mod tests {
   #[test]
   fn a_non_finite_statistic_is_an_error_not_a_rejection() {
     let data = data_for(5);
-    let config = GofConfig {
-      replications: 3,
-      alpha: 0.05,
-    };
+    let config = GofConfig::default().with_replications(3);
     let seed = Deterministic::new(1);
     let fine = Poisonable { poisoned: false };
     let clean = gof_cramer_von_mises(&fine, data.view(), config, &seed, |_, _| Ok(())).unwrap();
@@ -453,10 +463,7 @@ mod tests {
   #[test]
   fn the_input_must_be_a_two_column_sample_in_the_unit_square() {
     let copula = Clayton::new(2.0);
-    let config = GofConfig {
-      replications: 2,
-      alpha: 0.05,
-    };
+    let config = GofConfig::default().with_replications(2);
     let err = |x: ArrayView2<f64>| {
       let refit = |c: &mut Clayton, x: ArrayView2<f64>| c.fit(x);
       gof_cramer_von_mises(&copula, x, config, &Deterministic::new(1), refit).unwrap_err()
@@ -470,7 +477,11 @@ mod tests {
     for outside in [1.5, -0.1, f64::NAN] {
       let mut bad = data.clone();
       bad[(3, 1)] = outside;
-      assert_eq!(err(bad.view()), CopulaError::MarginalOutOfRange);
+      assert!(matches!(
+        err(bad.view()),
+        CopulaError::MarginalOutOfRange { row: 3, column: 1, value }
+          if value.to_bits() == outside.to_bits()
+      ));
     }
   }
 

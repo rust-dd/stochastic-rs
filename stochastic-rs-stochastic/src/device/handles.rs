@@ -12,6 +12,7 @@ use super::sealed;
 
 /// CPU backend — the default `B` for every process.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct Cpu;
 
 #[cfg(feature = "cuda")]
@@ -32,6 +33,7 @@ device_handle!(
 /// Apple vDSP / AMX (FFI system framework, macOS).
 #[cfg(accelerate_backend)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[expect(clippy::exhaustive_structs, reason = "public unit marker")]
 pub struct Accelerate;
 
 impl sealed::Sealed for Cpu {}

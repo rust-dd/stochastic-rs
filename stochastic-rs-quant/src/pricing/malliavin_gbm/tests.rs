@@ -195,13 +195,78 @@ fn negative_bandwidth_is_rejected_by_the_cdf_too() {
   let _ = laplace_cdf(0.5, -1.0);
 }
 
-/// A spot of `1e20` puts every weight `w ∝ 1/S_t` under the denominator's `1e-14` floor, so no path
-/// has an estimate and the price is NaN, not the empty average's `0.0`.
+#[test]
+fn conditional_prices_scale_with_spot_and_strike() {
+  let model = GbmMalliavinPricer::new(0.1, 64, 16, 0.5).with_seed(Deterministic::new(SEEDS[0]));
+  for estimate in [
+    GbmMalliavinPricer::price_call_put,
+    GbmMalliavinPricer::price_call_put_localized,
+  ] {
+    let base = estimate(&model, 100.0, 100.0, R, 0.0, TAU);
+    assert!(base.call.is_finite() && base.call > 0.0 && base.put.is_finite());
+    for x in [1e-300, 1e-200, 1e-20, 1.0, 1e20, 1e200, 1e300, 1e308] {
+      let price = estimate(&model, x, x, R, 0.0, TAU);
+      assert!(
+        (price.call / x - base.call / 100.0).abs() < 1e-12,
+        "{x}: {price:?}"
+      );
+      assert!(
+        (price.put / x - base.put / 100.0).abs() < 1e-12,
+        "{x}: {price:?}"
+      );
+    }
+  }
+}
+
+#[test]
+fn the_estimator_averages_and_applies_parity_before_rescaling() {
+  let model = GbmMalliavinPricer::new(0.3, 64, 17, 0.5).with_seed(Deterministic::new(2718));
+  for estimate in [
+    GbmMalliavinPricer::price_call_put,
+    GbmMalliavinPricer::price_call_put_localized,
+  ] {
+    let spot = 1.79e308;
+    let base = estimate(&model, 1.0, 1.0, 0.0, 0.0, TAU);
+    let price = estimate(&model, spot, spot, 0.0, 0.0, TAU);
+    assert!(base.call.is_finite() && base.call > 0.0);
+    assert!((price.call / spot - base.call).abs() < 1e-12, "{price:?}");
+    assert!((price.put / spot - base.call).abs() < 1e-12, "{price:?}");
+    let far = estimate(&model, 1e-200, 1e200, 0.0, 0.0, TAU);
+    assert_eq!((far.call, far.put), (0.0, 1e200));
+  }
+}
+
+/// At a tied observation the density is λ/2 and H − F is 1/2. With zero
+/// Brownian increments the weight is 1/S_t, which is also the payoff rate.
+#[test]
+fn the_localized_estimator_uses_the_two_laplace_rates_at_a_tie() {
+  let model = GbmMalliavinPricer::new(0.4, 1, 4, 0.5);
+  let sample = ConditionalSample {
+    s_t: Array1::from_elem(1, 1.25),
+    payoff: Array1::from_elem(1, 0.4),
+    w_t: Array1::zeros(1),
+    w_final: Array1::zeros(1),
+  };
+  let price = model.localized(&sample, 1.5, 0.0, 0.07, 1.5)[0];
+  let unit_rate = 0.085_f64.exp() * 19.75_f64.sqrt() / 1.5;
+  let expected = 0.4 * (0.8 + 0.8) / (unit_rate + 0.8);
+  assert!((price - expected).abs() < 1e-14, "{price}");
+}
+
 #[test]
 fn no_finite_pathwise_estimate_prices_nan() {
   let p = GbmMalliavinPricer::new(0.1, 64, 16, 0.5).with_seed(Deterministic::new(SEEDS[0]));
-  let CallPut { call, put } = p.price_call_put(1e20, 1e20, R, 0.0, TAU);
+  let estimates = Array1::from_elem(p.n_paths, f64::NAN);
+  let CallPut { call, put } = p.price_call_put_from_conditional(S, K, R, 0.0, TAU, &estimates);
   assert!(call.is_nan() && put.is_nan(), "({call}, {put})");
+}
+
+#[test]
+fn the_conditional_average_keeps_zeroes_and_skips_undefined_estimates() {
+  let p = pricer(SEEDS[0]);
+  let estimates = Array1::from_vec(vec![0.0, f64::NAN, 2.0]);
+  let price = p.price_call_put_from_conditional(S, S, 0.0, 0.0, TAU, &estimates);
+  assert_eq!((price.call, price.put), (1.0, 1.0));
 }
 
 /// At `sigma = 0` the path `S e^{(r−q)t}` is certain, so both estimators price its discounted
@@ -238,18 +303,16 @@ fn a_zero_volatility_prices_the_certain_path() {
   assert!(inside.call.is_nan() && inside.put.is_nan(), "{inside:?}");
 }
 
-/// A spot of `1e300` overflows `payoff²`, so the localised bandwidth `lf = √(∞/∞)` is NaN: the
-/// price is NaN, as the plain estimator's is, and the kernel's assert is never reached.
+/// With an unrepresentable unit-payoff rate the kernel cannot be evaluated. Path
+/// observations still need to be returned in the caller's currency.
 #[test]
 fn a_bandwidth_that_is_not_finite_prices_nan() {
   let p = GbmMalliavinPricer::new(0.2, 64, 16, 0.5).with_seed(Deterministic::new(7));
-  let localized = p.price_call_put_localized(1e300, 100.0, 0.1, -5.0, 1.0);
-  assert!(
-    localized.call.is_nan() && localized.put.is_nan(),
-    "{localized:?}"
-  );
-  let plain = p.price_call_put(1e300, 100.0, 0.1, -5.0, 1.0);
-  assert!(plain.call.is_nan() && plain.put.is_nan(), "{plain:?}");
+  let (s_t, localized) = p.conditional_call_malliavin_localized(S, K, 0.1, 2000.0, 1.0);
+  let (plain, _) = p.conditional_call_malliavin(S, K, 0.1, 2000.0, 1.0);
+  assert_eq!(s_t, plain);
+  assert!(s_t.iter().all(|v| v.is_finite()));
+  assert!(localized.iter().all(|c| c.is_nan()));
 }
 
 /// A strike no path reaches zeroes `lf` and empties the localisation sum: the price is finite and

@@ -19,6 +19,7 @@ use crate::traits::SimdFloatExt;
 
 /// Result of a Metropolis-Hastings run.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MhResult {
   /// Sampled chain after burn-in (rows = iterations, cols = parameter dims).
   pub samples: Array2<f64>,
@@ -30,15 +31,15 @@ pub struct MhResult {
   pub log_targets: Array1<f64>,
 }
 
-/// `n_samples` random-walk Metropolis draws after `burn_in` of `log_target` (`-∞` off its support);
-/// `Err` on a non-finite start; panics unless the scales have `initial`'s length, `n_samples >= 1`.
+/// Metropolis chain from one root after `burn_in`, with `−∞` off support. Errors on a non-finite
+/// start. Panics if scales and `initial` differ in length or `n_samples == 0`.
 pub fn random_walk_metropolis<F>(
   initial: ArrayView1<f64>,
   log_target: F,
   proposal_scale: ArrayView1<f64>,
   n_samples: usize,
   burn_in: usize,
-  seed: u64,
+  seed: &impl SeedExt,
 ) -> Result<MhResult, StatsError>
 where
   F: Fn(ArrayView1<f64>) -> f64,
@@ -55,9 +56,6 @@ where
     n_samples >= 1,
     "n_samples must satisfy `n_samples >= 1`, got n_samples = {n_samples:?}"
   );
-  let mut rng = Deterministic::new(seed).rng();
-  let mut dist_unit =
-    SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(seed.wrapping_add(1)));
   let mut current = initial.to_owned();
   let mut current_logp = log_target(current.view());
   if !current_logp.is_finite() {
@@ -66,6 +64,11 @@ where
     ));
   }
 
+  // Keep the acceptance and proposal streams at offsets 0 and 1 from one root.
+  let seed = seed.reserve_seeds(1);
+  let mut rng = Deterministic::new(seed).rng();
+  let mut dist_unit =
+    SimdNormal::<f64>::new(0.0, 1.0).seeded(&Deterministic::new(seed.wrapping_add(1)));
   let mut burn_buf = Array2::<f64>::zeros((burn_in, dim));
   let mut samples = Array2::<f64>::zeros((n_samples, dim));
   let mut log_targets = Array1::<f64>::zeros(n_samples);
@@ -117,12 +120,45 @@ mod tests {
   use super::*;
 
   #[test]
+  fn a_valid_chain_draws_one_root_and_reseeding_replays_it() {
+    let seed = Deterministic::new(u64::MAX);
+    let initial = Array1::from(vec![0.0]);
+    let scale = Array1::from(vec![0.5]);
+    let run = |start: f64| {
+      random_walk_metropolis(
+        initial.view(),
+        |x| start - 0.5 * x[0] * x[0],
+        scale.view(),
+        16,
+        2,
+        &seed,
+      )
+    };
+    assert!(run(f64::NAN).is_err());
+    assert_eq!(seed.current(), u64::MAX);
+    let first = run(0.0).unwrap().samples;
+    let reference = Deterministic::new(u64::MAX);
+    reference.next_seed();
+    assert_eq!(seed.current(), reference.current());
+    assert_ne!(first, run(0.0).unwrap().samples);
+    seed.reseed(u64::MAX);
+    assert_eq!(first, run(0.0).unwrap().samples);
+  }
+
+  #[test]
   fn mh_recovers_standard_normal_moments() {
     let init = Array1::from(vec![0.0_f64]);
     let log_target = |x: ArrayView1<f64>| -0.5 * x[0] * x[0];
     let scale = Array1::from(vec![2.0_f64]);
-    let res =
-      random_walk_metropolis(init.view(), log_target, scale.view(), 20_000, 2_000, 17).unwrap();
+    let res = random_walk_metropolis(
+      init.view(),
+      log_target,
+      scale.view(),
+      20_000,
+      2_000,
+      &Deterministic::new(17),
+    )
+    .unwrap();
     let mean = res.samples.column(0).iter().sum::<f64>() / 20_000.0;
     let var = res
       .samples
@@ -147,8 +183,15 @@ mod tests {
       }
     };
     let scale = Array1::from(vec![0.3_f64]);
-    let res =
-      random_walk_metropolis(init.view(), log_target, scale.view(), 5_000, 500, 31).unwrap();
+    let res = random_walk_metropolis(
+      init.view(),
+      log_target,
+      scale.view(),
+      5_000,
+      500,
+      &Deterministic::new(31),
+    )
+    .unwrap();
     assert!(res.samples.column(0).iter().all(|&v| v >= 0.0));
   }
 
@@ -164,7 +207,15 @@ mod tests {
     };
     let scale = Array1::from(vec![0.3_f64]);
     assert_eq!(
-      random_walk_metropolis(init.view(), log_target, scale.view(), 100, 10, 31).unwrap_err(),
+      random_walk_metropolis(
+        init.view(),
+        log_target,
+        scale.view(),
+        100,
+        10,
+        &Deterministic::new(31)
+      )
+      .unwrap_err(),
       StatsError::DegenerateData("log target is not finite at the initial point")
     );
   }
@@ -176,6 +227,13 @@ mod tests {
   fn a_proposal_scale_of_another_length_panics() {
     let init = Array1::from(vec![0.0_f64]);
     let scale = Array1::from(vec![1.0_f64, 1.0]);
-    let _ = random_walk_metropolis(init.view(), |x| -x[0] * x[0], scale.view(), 10, 0, 1);
+    let _ = random_walk_metropolis(
+      init.view(),
+      |x| -x[0] * x[0],
+      scale.view(),
+      10,
+      0,
+      &Deterministic::new(1),
+    );
   }
 }

@@ -9,6 +9,7 @@
 //! Reference: Horvath et al. (2021), Quant. Finance 21(1), 11–27, DOI 10.1080/14697688.2020.1817974
 
 use std::cell::RefCell;
+use std::fmt;
 
 use anyhow::Result;
 use anyhow::bail;
@@ -17,7 +18,7 @@ use ndarray::Array2;
 use ndarray::ArrayView1;
 use stochastic_rs_quant::calibration::least_squares::LeastSquaresProblem;
 use stochastic_rs_quant::calibration::least_squares::LmOptions;
-use stochastic_rs_quant::calibration::least_squares::minimize;
+use stochastic_rs_quant::calibration::least_squares::solve;
 use stochastic_rs_quant::calibration::rbergomi::RBergomiParams;
 use stochastic_rs_quant::calibration::rbergomi::RBergomiXi0;
 use stochastic_rs_quant::pricing::fourier::HestonFourier;
@@ -52,6 +53,7 @@ impl SurrogateModel for StochVolNn {
 
 /// Result of a surrogate calibration in the network's own parameter order.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SurrogateCalibrationResult {
   /// Calibrated parameters, in the surrogate's input order and units.
   pub params: Vec<f64>,
@@ -59,11 +61,11 @@ pub struct SurrogateCalibrationResult {
   pub rmse: f64,
   /// Largest absolute implied-volatility error on the grid.
   pub max_error: f64,
-  /// Whether Levenberg–Marquardt reported a successful termination.
+  /// Whether the fitted surface is stationary or reprices the market within network accuracy.
   pub converged: bool,
   /// Whether every parameter lies inside the training box.
   pub in_bounds: bool,
-  /// Residual evaluations the optimiser consumed.
+  /// Residual evaluations for the solve and any final first-order check.
   pub evaluations: usize,
   /// The optimiser's termination reason.
   pub message: String,
@@ -106,6 +108,27 @@ pub struct SurrogateCalibrator<'m, M: SurrogateModel> {
   patience: usize,
 }
 
+impl<M: SurrogateModel> fmt::Debug for SurrogateCalibrator<'_, M> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("SurrogateCalibrator")
+      .field("grid_points", &self.market.len())
+      .field("tolerance", &self.tolerance)
+      .field("patience", &self.patience)
+      .finish_non_exhaustive()
+  }
+}
+
+impl<M: SurrogateModel> Clone for SurrogateCalibrator<'_, M> {
+  fn clone(&self) -> Self {
+    Self {
+      market: self.market.clone(),
+      weights: self.weights.clone(),
+      initial: self.initial.clone(),
+      ..*self
+    }
+  }
+}
+
 impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
   /// `market` flat in the network's order, maturity-major with columns in the spec's `strikes`
   /// order (descending for Heston), finite; [`Self::from_surface`] takes the ascending grid.
@@ -134,9 +157,9 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
   /// naming the axis, the index and both values unless each axis is the grid's to 1e-12 relative.
   pub fn from_surface(model: &'m M, surface: &ImpliedVolSurface, spot: f64) -> Result<Self> {
     let market = model.nn().spec().network_order(
-      &surface.strikes,
-      &surface.maturities,
-      surface.ivs.view(),
+      surface.strikes(),
+      surface.maturities(),
+      surface.ivs().view(),
       spot,
     )?;
     Self::new(model, market)
@@ -215,15 +238,12 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
       x: x0,
       cache: RefCell::new(None),
     };
-    let (problem, report) = minimize(
-      problem,
-      LmOptions {
-        tolerance: Some(self.tolerance),
-        patience: self.patience,
-        pivoted_qr: true,
-        ..LmOptions::default()
-      },
-    );
+    let mut options = LmOptions::default();
+    options.tolerance = Some(self.tolerance);
+    options.patience = self.patience;
+    options.pivoted_qr = true;
+    let mut solution = solve(problem, options);
+    let problem = solution.problem();
     let (surface, _) = problem
       .evaluate()
       .ok_or_else(|| anyhow::anyhow!("the surrogate could not be evaluated at the solution"))?;
@@ -237,7 +257,7 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
       .iter()
       .fold(0.0_f64, |acc, e| acc.max_or_nan(e.abs()));
     let in_bounds = problem.x.iter().all(|x| x.abs() <= 1.0 + 1e-9);
-    let report = report.settled(rmse, &self.market, SURROGATE_ACCURACY);
+    let (problem, report) = solution.settled(rmse, &self.market, SURROGATE_ACCURACY);
     Ok(SurrogateCalibrationResult {
       params: problem.theta().iter().map(|&t| t as f64).collect(),
       rmse,
@@ -331,29 +351,18 @@ impl<M: SurrogateModel> LeastSquaresProblem for Problem<'_, M> {
 /// The Heston surrogate's input order `[v0, ρ, σ, θ, κ]` as quant's
 /// [`HestonParams`].
 pub fn heston_params_from_surrogate(v: &[f64]) -> HestonParams {
-  HestonParams {
-    v0: v[0],
-    kappa: v[4],
-    theta: v[3],
-    sigma: v[2],
-    rho: v[1],
-  }
+  HestonParams::from_array([v[0], v[4], v[3], v[2], v[1]])
 }
 
 /// Quant's [`HestonParams`] in the Heston surrogate's input order.
 pub fn heston_params_to_surrogate(p: &HestonParams) -> Vec<f64> {
-  vec![p.v0, p.rho, p.sigma, p.theta, p.kappa]
+  vec![p.v0(), p.rho(), p.sigma(), p.theta(), p.kappa()]
 }
 
 /// Quant's [`RBergomiParams`] with a flat ξ₀ from the surrogate's input order `[ξ₀, η, ρ, H]`,
 /// which its training box shows: `[0.01, 0.16]`, `[0.3, 4]`, `[−0.95, −0.1]`, `[0.025, 0.5]`.
 pub fn rbergomi_params_from_surrogate(v: &[f64]) -> RBergomiParams {
-  RBergomiParams {
-    hurst: v[3],
-    rho: v[2],
-    eta: v[1],
-    xi0: RBergomiXi0::Constant(v[0]),
-  }
+  RBergomiParams::new(v[3], v[2], v[1], RBergomiXi0::Constant(v[0]))
 }
 
 /// Quant's [`RBergomiParams`] in the rough Bergomi surrogate's input order; a non-constant
@@ -368,14 +377,18 @@ pub fn rbergomi_params_to_surrogate(p: &RBergomiParams) -> Vec<f64> {
 
 /// Heston calibration on the [`HestonNn`] surrogate, producing
 /// [`HestonParams`] and a [`HestonFourier`] pricer.
+#[derive(Clone, Debug)]
 pub struct HestonSurrogateCalibrator<'m> {
   inner: SurrogateCalibrator<'m, HestonNn>,
 }
 
 /// [`HestonSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonSurrogateResult {
+  /// Heston parameters recovered from the fitted network inputs.
   pub params: HestonParams,
+  /// Fitted input vector, aggregate errors and solver diagnostics.
   pub fit: SurrogateCalibrationResult,
 }
 
@@ -387,22 +400,26 @@ impl<'m> HestonSurrogateCalibrator<'m> {
     })
   }
 
+  /// Matches the market surface to the network grid using spot. Mismatched grids return an error.
   pub fn from_surface(model: &'m HestonNn, surface: &ImpliedVolSurface, spot: f64) -> Result<Self> {
     Ok(Self {
       inner: SurrogateCalibrator::from_surface(model, surface, spot)?,
     })
   }
 
+  /// Supply weights by maturity and then by descending strike, including after `from_surface`.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Result<Self> {
     self.inner = self.inner.with_weights(weights)?;
     Ok(self)
   }
 
+  /// Sets the objective, step and gradient tolerances together.
   pub fn with_tolerance(mut self, tolerance: f64) -> Self {
     self.inner = self.inner.with_tolerance(tolerance);
     self
   }
 
+  /// Sets the residual evaluation budget for the fit.
   pub fn with_patience(mut self, patience: usize) -> Self {
     self.inner = self.inner.with_patience(patience);
     self
@@ -469,24 +486,30 @@ fn fitted_heston_params(fit: &SurrogateCalibrationResult) -> Result<HestonParams
 
 /// Rough Bergomi calibration on the [`RBergomiNn`] surrogate, producing
 /// [`RBergomiParams`] and an [`RBergomiPricer`].
+#[derive(Clone, Debug)]
 pub struct RBergomiSurrogateCalibrator<'m> {
   inner: SurrogateCalibrator<'m, RBergomiNn>,
 }
 
 /// [`RBergomiSurrogateCalibrator`]'s output.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RBergomiSurrogateResult {
+  /// Rough Bergomi parameters recovered from the fitted network inputs.
   pub params: RBergomiParams,
+  /// Fitted input vector, aggregate errors and solver diagnostics.
   pub fit: SurrogateCalibrationResult,
 }
 
 impl<'m> RBergomiSurrogateCalibrator<'m> {
+  /// Accepts a flattened market grid in the network’s strike and maturity order.
   pub fn new(model: &'m RBergomiNn, market: Vec<f64>) -> Result<Self> {
     Ok(Self {
       inner: SurrogateCalibrator::new(model, market)?,
     })
   }
 
+  /// Matches the market surface to the network grid using spot. Mismatched grids return an error.
   pub fn from_surface(
     model: &'m RBergomiNn,
     surface: &ImpliedVolSurface,
@@ -497,16 +520,19 @@ impl<'m> RBergomiSurrogateCalibrator<'m> {
     })
   }
 
+  /// Weights each residual in maturity-major network order, including after `from_surface`.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Result<Self> {
     self.inner = self.inner.with_weights(weights)?;
     Ok(self)
   }
 
+  /// Sets the objective, step and gradient tolerances together.
   pub fn with_tolerance(mut self, tolerance: f64) -> Self {
     self.inner = self.inner.with_tolerance(tolerance);
     self
   }
 
+  /// Sets the residual evaluation budget for the fit.
   pub fn with_patience(mut self, patience: usize) -> Self {
     self.inner = self.inner.with_patience(patience);
     self

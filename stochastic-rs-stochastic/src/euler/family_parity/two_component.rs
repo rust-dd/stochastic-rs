@@ -4,6 +4,21 @@ use super::*;
 pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
   let heston = |rho, pow_v| (0.03, 2.0, 0.04, 0.3, rho, pow_v);
   let (mu, kappa, theta, sigma, rho, pow_v) = heston(-0.7, 0.5);
+  let rough = crate::rough::RlHeston::new(
+    0.3_f32,
+    100.0,
+    0.04,
+    2.0,
+    0.04,
+    0.3,
+    -0.6,
+    0.03,
+    N,
+    None,
+    None,
+    Deterministic::new(1),
+  );
+  let lift = rough.lift_spec().unwrap();
   vec![
     SystemProbe {
       spec: EulerSpec::CheyetteLocalVol { kappa: 0.5 },
@@ -14,13 +29,15 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
     // The SLV spot under the probes' first program as its leverage, started
     // at one so the program stays a moderate coefficient.
     SystemProbe {
-      spec: EulerSpec::HestonSlv {
+      spec: HestonSpec::HestonSlv {
+        boundary: crate::params::VarianceBoundary::default(),
         mu,
         kappa,
         theta,
         sigma,
         rho,
-      },
+      }
+      .into(),
       x0: [1.0, 0.04],
       lift: None,
       program: Some(ProbePrograms::pair()),
@@ -36,38 +53,41 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::Heston {
+      spec: HestonSpec::Heston {
         mu,
         kappa,
         theta,
         sigma,
         rho,
         pow_v,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::HestonReflected {
+      spec: HestonSpec::HestonReflected {
         mu,
         kappa,
         theta,
         sigma,
         rho,
         pow_v,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::Sabr {
+      spec: VolatilitySpec::Sabr {
         beta: 0.5,
         rho: -0.4,
         nu: 0.4,
         half_nu_sq: 0.08,
-      },
+      }
+      .into(),
       x0: [100.0, 0.2],
       lift: None,
       program: None,
@@ -86,43 +106,46 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::LogHeston {
+      spec: HestonSpec::LogHeston {
         drift: 0.03,
         kappa: 2.0,
         theta: 0.04,
         xi: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::KouJumpHeston {
+      spec: HestonSpec::KouJumpHeston {
         drift_c: 0.02,
         kappa: 2.0,
         theta: 0.04,
         sigma_v: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::KouJumpHestonReflected {
+      spec: HestonSpec::KouJumpHestonReflected {
         drift_c: 0.02,
         kappa: 2.0,
         theta: 0.04,
         sigma_v: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::AndersenQe {
+      spec: HestonSpec::AndersenQe {
         theta: 0.04,
         e_kd: 0.9689,
         c1: 0.0436,
@@ -132,31 +155,34 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
         k2: 2.3323,
         k34: 0.001008,
         mu: 0.02,
-      },
+      }
+      .into(),
       x0: [(100.0_f32).ln(), 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::BatesJump {
+      spec: HestonSpec::BatesJump {
         drift_c: 0.02,
         alpha: 0.08,
         beta: 2.0,
         sigma: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::BatesJumpReflected {
+      spec: HestonSpec::BatesJumpReflected {
         drift_c: 0.02,
         alpha: 0.08,
         beta: 2.0,
         sigma: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
@@ -204,31 +230,45 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::RiemannLiouvilleHeston {
-        mu: 0.03,
-        kappa: 2.0,
-        theta: 0.04,
-        nu: 0.3,
-        rho: -0.6,
-      },
-      x0: [100.0, 0.04],
+      spec: HestonSpec::LiftedHeston {
+        mu,
+        kappa,
+        nu: sigma,
+        rho,
+      }
+      .into(),
+      x0: [1.0, 0.04],
       lift: Some(probe_lift(1.0 / (N - 1) as f32)),
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::Bates1996 {
+      spec: rough.euler_spec(),
+      x0: [rough.s0(), rough.v0()],
+      lift: Some(ProbeLift {
+        decay: lift.decay.to_vec(),
+        weight: lift.weight.to_vec(),
+        drift_scale: lift.drift_scale.to_vec(),
+        db: lift.drift_boundary,
+        fb: lift.diffusion_boundary,
+        x0: lift.x0,
+      }),
+      program: None,
+    },
+    SystemProbe {
+      spec: HestonSpec::Bates1996 {
         drift_c: 0.03,
         alpha: 0.08,
         beta: 2.0,
         sigma: 0.3,
         rho: -0.6,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::StochasticVolatilityCgmy {
+      spec: VolatilitySpec::StochasticVolatilityCgmy {
         rate0: 0.25,
         inv_alpha: 2.0,
         lambda_plus: 3.0,
@@ -237,25 +277,31 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
         twoc: 400.0,
         ek: 0.98,
         rho: 0.3,
-      },
+        gcut: 40.0,
+        cnorm: 0.4,
+        gamma2: 0.886_226_9,
+        kappa1: -0.772_453_8,
+      }
+      .into(),
       x0: [0.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::Bates1996Reflected {
+      spec: HestonSpec::Bates1996Reflected {
         drift_c: 0.03,
         alpha: 0.08,
         beta: 2.0,
         sigma: 0.3,
         rho: -0.6,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::RoughHestonMemory {
+      spec: HestonSpec::RoughHestonMemory {
         mu: 0.03,
         theta: 0.04,
         ek: 0.99,
@@ -264,32 +310,35 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
         c2: 1.0,
         inv_g: -0.17,
         rho: -0.6,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::FractionalBatesMemory {
+      spec: HestonSpec::FractionalBatesMemory {
         mu_c: 0.02,
         theta: 0.04,
         ek: 0.99,
         xi: 0.3,
         inv_g: -0.17,
         rho: -0.6,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::RoughBergomiMemory {
+      spec: VolatilitySpec::RoughBergomiMemory {
         r: 0.02,
         a: 0.9,
         v0sq: 0.04,
         residual_sd: 0.01,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
@@ -307,18 +356,20 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::DynamicSabr,
+      spec: VolatilitySpec::DynamicSabr.into(),
       x0: [0.04, 0.3],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::WuZhang {
+      spec: VolatilitySpec::WuZhang {
+        boundary: crate::params::VarianceBoundary::default(),
         alpha: 0.04,
         beta: 1.5,
         nu: 0.3,
         lambda: 0.8,
-      },
+      }
+      .into(),
       x0: [0.03, 0.04],
       lift: None,
       program: None,
@@ -429,44 +480,45 @@ pub(super) fn every_two_component_family() -> Vec<SystemProbe<2>> {
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::LogHestonReflected {
+      spec: HestonSpec::LogHestonReflected {
         drift: 0.03,
         kappa: 2.0,
         theta: 0.04,
         xi: 0.3,
         rho: -0.7,
-      },
+      }
+      .into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     // Sub-Feller, so the signed variance of the full-truncation families goes below zero.
     SystemProbe {
-      spec: EulerSpec::HestonFullTruncation([0.03, 0.5, 0.04, 1.0, -0.7, 0.5]),
+      spec: HestonSpec::HestonFullTruncation([0.03, 0.5, 0.04, 1.0, -0.7, 0.5]).into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::LogHestonFullTruncation([0.03, 0.5, 0.04, 1.0, -0.7]),
+      spec: HestonSpec::LogHestonFullTruncation([0.03, 0.5, 0.04, 1.0, -0.7]).into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::BatesJumpFullTruncation([0.02, 0.02, 0.5, 1.0, -0.7]),
+      spec: HestonSpec::BatesJumpFullTruncation([0.02, 0.02, 0.5, 1.0, -0.7]).into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::Bates1996FullTruncation([0.03, 0.02, 0.5, 1.0, -0.6]),
+      spec: HestonSpec::Bates1996FullTruncation([0.03, 0.02, 0.5, 1.0, -0.6]).into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,
     },
     SystemProbe {
-      spec: EulerSpec::KouJumpHestonFullTruncation([0.02, 0.5, 0.04, 1.0, -0.7]),
+      spec: HestonSpec::KouJumpHestonFullTruncation([0.02, 0.5, 0.04, 1.0, -0.7]).into(),
       x0: [100.0, 0.04],
       lift: None,
       program: None,

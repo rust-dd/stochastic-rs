@@ -1,13 +1,13 @@
 ---
 title: Stochastic processes
 seo_title: Stochastic processes in Rust and Python
-description: 130 stochastic processes — diffusion, jump, volatility, interest-rate, fractional / rough, and noise. Catalog organised by mathematical family.
+description: 131 stochastic processes — diffusion, jump, volatility, interest-rate, fractional / rough, and noise. Catalog organised by mathematical family.
 category: process
 since: 2.0.0
 status: stable
 ---
 
-The `stochastic-rs-stochastic` crate ships **130 processes** in eleven families (below). Every process implements [`ProcessExt<T>`](/docs/concepts/process-ext): `sample()` returns one path, `sample_map(m, f)` maps over `m` paths in parallel, and `sample_par(m)` returns `Vec<Output>` (one `ndarray::Array1<T>` per path for single-factor models).
+The `stochastic-rs-stochastic` crate ships **131 processes** in eleven families (below). Every process implements [`ProcessExt<T>`](/docs/concepts/process-ext): `sample()` returns one path, `sample_map(m, f)` maps over `m` paths in parallel, and `sample_par(m)` returns `Vec<Output>` (one `ndarray::Array1<T>` per path for single-factor models).
 
 ## Families
 
@@ -20,7 +20,7 @@ The `stochastic-rs-stochastic` crate ships **130 processes** in eleven families 
 | **Interest rate**               | 15    | Vasicek (+ fractional), CIR++, CIR 2-factor, ADG (affine/quadratic-Gaussian multi-factor), Hull-White (1F + 2F), Black-Karasinski, Ho-Lee, HJM, LMM, Wu-Zhang, Duffie-Kan (+ jump), Cheyette (quasi-Gaussian, local volatility) |
 | **Autoregressive / GARCH**     | 9     | AR(p), MA(q), ARIMA, SARIMA, ARCH, GARCH, EGARCH, GJR-GARCH, AGARCH |
 | **Noise**                       | 6     | Fractional Gaussian noise, Gaussian noise, white noise, correlated FGN / GN, k-dimensional correlated increments from a correlation matrix |
-| **Rough (Riemann–Liouville lift)** | 4  | RL Black-Scholes, RL fBM, RL Heston, RL fOU |
+| **Rough**                       | 5     | RL Black-Scholes, RL fBM, RL Heston, RL fOU, lifted Heston |
 | **Stochastic correlation**      | 4     | Van Emmerich / Jacobi-type, Teng-modified OU, general transformed-OU, Heston with stochastic correlation |
 | **Sheet**                       | 1     | Fractional Brownian sheet (`Fbs`) |
 | **Volterra**                    | 4     | See the Volterra section below |
@@ -34,7 +34,7 @@ Each row lists representative examples; [docs.rs](https://docs.rs/stochastic-rs-
 | A price path with constant volatility | `Gbm` (exact log-normal steps) | `GbmLog` for the log-price, `Cev` for a local-vol elasticity |
 | Mean reversion | `Ou` (Gaussian), `Cir` (positive, square-root), `Vasicek` / `HullWhite` for rates | `CirPlusPlus` to fit a term structure, `Cheyette` for a quasi-Gaussian HJM |
 | Stochastic volatility | `Heston` (Euler / QE schemes), `Sabr`, `Bergomi` | `DoubleHeston`, `MultifactorHeston`, `HestonStochCorr`, `HestonSlv` |
-| Rough volatility | `RoughBergomi` (hybrid scheme), `Fheston`, `RlHeston` (Markov lift) | the `volterra` module for a general kernel |
+| Rough volatility | `RoughBergomi` (hybrid scheme), `Fheston`, `RlHeston` (Markov lift), [`LiftedHeston`](#lifted-heston) | the `volterra` module for a general kernel |
 | Long memory / fractional noise | `Fgn` → `Fbm`, `Fou`, `Fcir`, `Fgbm` | all driven by the fGN FFT pipeline, on the host or a device |
 | Jumps | `Merton`, `Kou`, `Bates`, `CompoundPoisson`, `Hawkes` | `LevyDiffusion` with any `Distribution` for the jump size |
 | Several correlated assets | `Mcgns` (driver) → `MultiGbm`, `Wishart` (covariance) | `Cfgns` for correlated fractional noise |
@@ -49,13 +49,13 @@ The textbook log-normal diffusion $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_gbm.rs" />
+<RustExample path="tests/it/doctest_processes_gbm.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-p = srs.PyGbm(mu=0.05, sigma=0.2, n=1000, x0=100.0, t=1.0)
+p = srs.Gbm(mu=0.05, sigma=0.2, n=1000, x0=100.0, t=1.0)
 path = p.sample()                   # numpy.ndarray, shape (1000,)
 paths = p.sample_par(10_000)        # shape (10_000, 1000)
 ```
@@ -68,13 +68,13 @@ Two-factor model $dS_t = \mu S_t\,dt + \sqrt{V_t}\,S_t\,dW^1_t$, $dV_t = \kappa(
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston.rs" />
+<RustExample path="tests/it/doctest_processes_heston.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-p = srs.PyHeston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
+p = srs.Heston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
                n=1000, s0=100.0, v0=0.04, t=1.0)
 s, v = p.sample()                   # both numpy arrays
 ```
@@ -85,9 +85,65 @@ s, v = p.sample()                   # both numpy arrays
 
 `sample()` integrates the variance with the **Euler** full-truncation scheme by default. For large `κ`, high `|ρ|` or long maturities Euler carries a noticeable discretisation bias; switch to the Andersen (2008) **Quadratic-Exponential (QE)** scheme with `.qe()`:
 
-<RustExample path="tests/doctest_processes_heston_qe.rs" />
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_processes_heston_qe.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-The scheme is a zero-sized type parameter (`Heston<T, Sch, S, B>`), so the choice costs no per-step branch. QE is defined for the square-root (CIR) variance only, so keep `HestonPow::Sqrt`. Reference: Andersen, L. (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3). In Python, `PyHeston(..., scheme="qe")` selects it.
+model = srs.Heston(2.0, 0.04, 0.3, -0.7, 0.03, 1_000, 100.0, 0.04, scheme="qe", seed=7)
+spot, variance = model.sample()
+assert spot.shape == variance.shape == (1_000,)
+```
+</Tab>
+</Tabs>
+
+The scheme is a zero-sized type parameter (`Heston<T, Sch, S, B>`), so the choice costs no per-step branch. QE is defined for the square-root (CIR) variance only, so keep `HestonPow::Sqrt`. Reference: Andersen, L. (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3). In Python, `Heston(..., scheme="qe")` selects it.
+
+#### Euler variance boundaries
+
+`HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and Euler `HestonHullWhite2F` use full truncation by default. Choose a rule with `.with_boundary(VarianceBoundary::Absorption)` or `.with_boundary(VarianceBoundary::Reflect)`. All variance factors in a model share the rule.
+
+For example, start at variance 1 with unit time steps, mean reversion 2, long-run variance 1/8 and no diffusion. The first Euler proposal is −3/4.
+
+| Rule | State carried to the next step | First three reported variances |
+| --- | --- | --- |
+| `FullTruncation` | Keep the signed proposal and evaluate the coefficients at zero | 1, 0, 0 |
+| `Absorption` | Replace the proposal with zero | 1, 0, 1/4 |
+| `Reflect` | Take its absolute value | 1, 3/4, 1/2 |
+
+In Python, `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and Euler `HestonHullWhite2F` accept `boundary="full_truncation"`, `"absorption"` or `"reflect"`. Omit `boundary` for `scheme="qe"`.
+
+### Lifted Heston
+
+`rough::LiftedHeston` approximates the rough Heston kernel with a sum of exponentials. Its factors share a Brownian motion and revert at different speeds. The defaults use 20 factors and a geometric spacing ratio of 2.5. Choose a positive factor count and a ratio above one that keeps the grid representable in your chosen precision. At `hurst=0.5` a single constant kernel gives the classical Heston model.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/lifted_heston.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
+
+model = srs.LiftedHeston(
+    hurst=0.1, s0=100.0, v0=0.04, kappa=1.5, theta=0.04,
+    nu=0.3, rho=-0.7, mu=0.02, n=253, t=1.0, seed=7,
+)
+paths = model.sample_par(32)
+assert paths.shape == (32, 2, 253)
+spot, variance = paths.swapaxes(0, 1)
+```
+</Tab>
+</Tabs>
+
+Both arrays have shape `(32, 253)`. The second contains the raw variance, which can go negative in a discrete step. The drift of the factors uses this raw value. The log-price step and the square roots use its positive part.
+
+In Rust, read the number of grid points with `model.n()` and the optional horizon with `model.t()`. Use `let model = model.with_points(505).with_horizon(Some(2.0))` to change both. The setters update the factor weights and preserve the position in the random stream.
+
+See [Abi Jaber, *Lifting the Heston model*, Appendix C](https://arxiv.org/abs/1810.04868) for the time-stepping scheme.
 
 ### Heston stochastic-local volatility
 
@@ -95,7 +151,7 @@ The Heston model under a leverage function $L(t, S)$ and a mixing fraction $\eta
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston_slv.rs" />
+<RustExample path="tests/it/doctest_processes_heston_slv.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -103,7 +159,7 @@ import stochastic_rs as srs
 
 # leverage: a callable L(t, s), a (spots, times, values) triple of arrays, or
 # the LeverageSurface a HestonSlvCalibrator returns
-p = srs.PyHestonSlv(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03, eta=0.6,
+p = srs.HestonSlv(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03, eta=0.6,
                     leverage=lambda t, s: 1.2 - 0.003 * s, n=1000,
                     s0=100.0, v0=0.04, t=1.0)
 s, v = p.sample()                   # both numpy arrays
@@ -126,7 +182,7 @@ The model is simulated in full, not as the paper's affine approximation (which i
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_heston_hull_white_2f.rs" />
+<RustExample path="tests/it/doctest_processes_heston_hull_white_2f.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -135,17 +191,18 @@ import stochastic_rs as srs
 
 rho = np.array([[1.0, -0.3, 0.35, 0.08], [-0.3, 1.0, 0.0, 0.0],
                 [0.35, 0.0, 1.0, -0.4], [0.08, 0.0, -0.4, 1.0]])
-p = srs.PyHestonHullWhite2F(kappa=0.8, theta=0.2, sigma=0.2, theta_r=lambda t: 1.1 * 0.03,
+p = srs.HestonHullWhite2F(kappa=0.8, theta=0.2, sigma=0.2, theta_r=lambda t: 1.1 * 0.03,
                             a=1.1, sigma1=0.01, sigma2=0.015, b=0.8, rho=rho, n=253,
                             s0=1.0, v0=0.2, r0=0.03, t=1.0, seed=42, scheme="qe")
 s, v, r, u, integrated_rate = p.sample()                # five arrays of 253 points
-s, v, r, u, integrated_rate = p.sample_par(10_000)      # five (10_000, 253) arrays
+paths = p.sample_par(1_000)  # (paths, components, time)
+s, v, r, u, integrated_rate = paths.swapaxes(0, 1)
 discounted = s[:, -1] * np.exp(-integrated_rate[:, -1])
 ```
 </Tab>
 </Tabs>
 
-Reference: Grzelak, L. A., Oosterlee, C. W. and van Weeren, S. (2011), *The affine Heston model with correlated Gaussian interest rates for pricing hybrid derivatives*, Quantitative Finance 11(11), 1647-1663, doi:10.1080/14697688.2011.615216. `tests/heston_hull_white_2f_grzelak_tables.rs` holds the simulated implied volatilities to the paper's tables 3 and 4.
+Reference: Grzelak, L. A., Oosterlee, C. W. and van Weeren, S. (2011), *The affine Heston model with correlated Gaussian interest rates for pricing hybrid derivatives*, Quantitative Finance 11(11), 1647-1663, doi:10.1080/14697688.2011.615216. `tests/it/heston_hull_white_2f_grzelak_tables.rs` holds the simulated implied volatilities to the paper's tables 3 and 4.
 
 ### Fractional Brownian motion
 
@@ -153,14 +210,14 @@ Roughness controlled by the Hurst parameter $H \in (0, 1)$. $H = 0.5$ recovers s
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_fgn.rs" />
+<RustExample path="tests/it/doctest_processes_fgn.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 import numpy as np
 
-fgn = srs.PyFgn(hurst=0.3, n=4096, t=1.0, seed=42)
+fgn = srs.Fgn(hurst=0.3, n=4096, t=1.0, seed=42)
 increments = fgn.sample()
 fbm = np.cumsum(increments)
 ```
@@ -173,18 +230,18 @@ fbm = np.cumsum(increments)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_qmc.rs" />
+<RustExample path="tests/it/doctest_processes_qmc.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import numpy as np
 import stochastic_rs as srs
 
-qmc = srs.PyBrownianBridgeQmc(steps=64, horizon=1.0, seed=7)   # seed → scrambled
+qmc = srs.BrownianBridgeQmc(steps=64, horizon=1.0, seed=7)   # seed → scrambled
 w = qmc.paths(4096)                                            # (4096, 64) Brownian levels
 print(np.cov(w[:, -1], w[:, 31])[0, 1])                        # ≈ min(t, s) = 0.5
 
-sobol = srs.PySobolSeq(1000)                                   # 1000 dimensions, unscrambled
+sobol = srs.SobolSeq(1000)                                   # 1000 dimensions, unscrambled
 print(sobol.sample(8)[:, 999])
 ```
 </Tab>
@@ -196,7 +253,7 @@ print(sobol.sample(8)[:, 999])
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_multi_gbm.rs" />
+<RustExample path="tests/it/doctest_processes_multi_gbm.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -204,9 +261,9 @@ import numpy as np
 import stochastic_rs as srs
 
 rho = np.array([[1.0, 0.6, -0.2], [0.6, 1.0, 0.1], [-0.2, 0.1, 1.0]])
-model = srs.PyMultiGbm(mu=[0.05, 0.03, 0.01], sigma=[0.2, 0.3, 0.15], rho=rho, n=253, x0=[100.0, 50.0, 10.0], t=1.0, seed=7)
-paths = model.sample_par(10_000)          # list of (3, 253) arrays
-terminal = np.array([p[:, -1] for p in paths])
+model = srs.MultiGbm(mu=[0.05, 0.03, 0.01], sigma=[0.2, 0.3, 0.15], rho=rho, n=253, x0=[100.0, 50.0, 10.0], t=1.0, seed=7)
+paths = model.sample_par(10_000)          # shape (10_000, 3, 253)
+terminal = paths[:, :, -1]
 print(np.corrcoef(np.log(terminal).T))    # ≈ rho
 ```
 </Tab>
@@ -218,7 +275,7 @@ print(np.corrcoef(np.log(terminal).T))    # ≈ rho
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_wishart.rs" />
+<RustExample path="tests/it/doctest_processes_wishart.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -228,9 +285,9 @@ import stochastic_rs as srs
 b = np.array([[-0.5, 0.1], [0.05, -0.3]])
 a = np.array([[0.3, 0.1], [0.0, 0.2]])
 x0 = np.array([[1.0, 0.2], [0.2, 0.5]])
-process = srs.PyWishart(alpha=2.5, b=b, a=a, x0=x0, n=5, t=1.0, seed=7)
-paths = process.sample_par(10_000)                    # list of (5, 2, 2) arrays
-terminal = np.mean([p[-1] for p in paths], axis=0)
+process = srs.Wishart(alpha=2.5, b=b, a=a, x0=x0, n=5, t=1.0, seed=7)
+paths = process.sample_par(10_000)                    # shape (10_000, 5, 2, 2)
+terminal = paths[:, -1].mean(axis=0)
 print(np.abs(terminal - process.mean(1.0)).max())     # ≈ 0: the scheme is exact
 v = -0.4 * np.array([[1.0, 0.3], [0.3, 1.0]])
 print(process.laplace_transform(v, 1.0))              # E[exp(Tr(v X_1))], eq. (10)
@@ -244,16 +301,16 @@ print(process.laplace_transform(v, 1.0))              # E[exp(Tr(v X_1))], eq. (
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_processes_cheyette.rs" />
+<RustExample path="tests/it/doctest_processes_cheyette.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import numpy as np
 import stochastic_rs as srs
 
-model = srs.PyCheyette(f0=lambda t: 0.03, kappa=0.5, sigma=lambda t, x: 0.01 + 0.3 * x, n=101, t=1.0, seed=7)
+model = srs.Cheyette(f0=lambda t: 0.03, kappa=0.5, sigma=lambda t, x: 0.01 + 0.3 * x, n=101, t=1.0, seed=7)
 x, y = model.sample()                          # one state path (x_t, y_t), both length 101
-xs, ys = model.sample_par(2000)                # (2000, 101) each
+xs, ys = model.sample_par(256).swapaxes(0, 1)    # (256, 101) each
 print(model.short_rate(1.0, xs[:, -1].mean()))  # ≈ 0.03: x is centred
 print(model.zero_bond(1.0, 3.0, 0.0, 0.0))      # P_0(3) / P_0(1) at the zero state
 ```
@@ -266,37 +323,43 @@ print(model.zero_bond(1.0, 3.0, 0.0, 0.0))      # P_0(3) / P_0(1) at the zero st
 
 Every process follows the same `new(args…, seed)` pattern — the model parameters first, then `n`, `x0`, `t`, and the seed source **last**, a value implementing [`SeedExt`](/docs/concepts/seeding). `Gbm` stands in for any process below:
 
-```rust
-use stochastic_rs::simd_rng::Deterministic;
-use stochastic_rs::simd_rng::Unseeded;
-use stochastic_rs::stochastic::diffusion::gbm::Gbm;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_gbm.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
 
-// auto-seeded
-let p = Gbm::<f64, _>::new(0.05, 0.2, 1_000, 100.0, Some(1.0), Unseeded);
-
-// reproducible
-let p = Gbm::<f64, _>::new(
-  0.05,
-  0.2,
-  1_000,
-  100.0,
-  Some(1.0),
-  Deterministic::new(42),
-);
+fresh = srs.Gbm(0.05, 0.2, 1_000, 100.0)
+p = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+replay = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+np.testing.assert_array_equal(p.sample(), replay.sample())
 ```
+</Tab>
+</Tabs>
 
 Use `Deterministic` in tests so they replay bit-exactly, and give each process its own `Deterministic::new(seed)`: a clone of a `Deterministic` is a snapshot, so processes built from clones of one source draw identical paths. `SeedExt::reseed(u64)` resets a `Deterministic` source in place to sweep seeds without rebuilding the process.
 
 ### Sampling
 
-Continuing with `p` from above. `sample` / `sample_par` are `ProcessExt` methods, so the trait has to be in scope:
+`sample` / `sample_par` are `ProcessExt` methods, so the trait has to be in scope:
 
-```rust
-use stochastic_rs::traits::ProcessExt;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_processes_gbm.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-let path = p.sample(); // Array1<f64>, length n
-let paths = p.sample_par(64); // Vec<Array1<f64>>, 64 paths of length n
+model = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+assert model.sample().shape == (1_000,)
+assert model.sample_par(64).shape == (64, 1_000)
 ```
+</Tab>
+</Tabs>
 
 `sample_par(m)` runs on Rayon. With a `Deterministic` seed its output is bit-identical for any thread count (see [determinism](/docs/concepts/process-ext#parallel-sampling-and-determinism)).
 
@@ -304,21 +367,28 @@ let paths = p.sample_par(64); // Vec<Array1<f64>>, 64 paths of length n
 
 The CPU path uses SIMD (`f32x8` / `f64x8`). Every process also takes a sampling **backend** at compile time with `.on::<B>()`; `Cuda` only exists when the `cuda` feature is compiled:
 
-```rust
-use stochastic_rs::simd_rng::Unseeded;
-use stochastic_rs::stochastic::device::Cuda;
-use stochastic_rs::stochastic::noise::fgn::Fgn;
-use stochastic_rs::traits::ProcessExt;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/fgn_cuda.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import os
+import stochastic_rs as srs
 
-let fgn = Fgn::<f32, _>::new(0.7, 65_536, None, Unseeded);
-let path = fgn.on::<Cuda>().sample(); // FFT on the GPU
+# Set SRS_EXAMPLE_DEVICE=cuda with a matching wheel and device.
+device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
+fgn = srs.Fgn(0.7, 65_536, dtype="f32", device=device)
+assert fgn.sample().shape == (65_536,)
 ```
+</Tab>
+</Tabs>
 
 Backends: `Cpu` (default), `Cuda` (`cuda`), `Metal` (`metal`), `Accelerate` (`accelerate`); each handle exists only when its feature is compiled, so an unavailable backend is a compile error. See [Backends](/docs/concepts/backends) and the [Feature flags](/docs/concepts/feature-flags) matrix.
 
 ## Euler engine
 
-The sampling backend is a **type parameter of every process** (`Name<T, S, B = Cpu>`, switched with `.on::<B>()`), and the Euler engine is the device capability behind 128 of the 130: `gbm.on::<Metal>().sample_par(m)` samples through `ProcessExt` as usual. On `Cpu` (and `Accelerate`) that is the process's own sampler — GBM keeps its exact log-normal scheme, OU and CIR their SIMD steppers. The GPU back-ends run one device thread per path with the whole Euler–Maruyama recursion in the kernel and Philox Box–Muller normals (`sample_par` is one launch for all `m` paths):
+The sampling backend is a **type parameter of every process** (`Name<T, S, B = Cpu>`, switched with `.on::<B>()`), and the Euler engine is the device capability behind 129 of the 131: `gbm.on::<Metal>().sample_par(m)` samples through `ProcessExt` as usual. On `Cpu` (and `Accelerate`) that is the process's own sampler — GBM keeps its exact log-normal scheme, OU and CIR their SIMD steppers. The GPU back-ends run one device thread per path with the whole Euler–Maruyama recursion in the kernel and Philox Box–Muller normals (`sample_par` is one launch for all `m` paths):
 
 | Backend | Feature | Device | Precision |
 |---|---|---|---|
@@ -329,20 +399,19 @@ The device seed is drawn from the process's own seed source (the same `Determini
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stochastic_euler_engine.rs" />
+<RustExample path="tests/it/doctest_stochastic_euler_engine.rs" />
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
+import os
 import stochastic_rs as srs
 
-# PyGbm(mu, sigma, n, x0, t=None, seed=None, dtype=None, device=None)
-paths = srs.PyGbm(0.05, 0.2, 253, x0=100.0, t=1.0, seed=7).sample_par(20_000)
-print(paths.shape, paths[:, -1].mean())   # (20000, 253), ≈ 100·e^{0.05}
-ou = srs.PyOu(2.0, 1.0, 0.5, 501, x0=1.0, t=2.0).sample_par(10_000)
-# device= takes "cuda", "metal" or "accelerate" when the build has that feature;
-# the single-precision devices want dtype="f32" and return float32 arrays
-gpu = srs.PyGbm(0.05, 0.2, 253, x0=100.0, t=1.0, seed=7, dtype="f32", device="metal").sample_par(20_000)
+device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
+model = srs.Gbm(0.05, 0.2, 253, 100.0, seed=7, dtype="f32", device=device)
+paths = model.sample_par(2_000)
+print(paths.shape, paths[:, -1].mean())
+ou = srs.Ou(2.0, 1.0, 0.5, 501, x0=1.0, t=2.0, seed=42).sample_par(1_000)
+assert ou.shape == (1_000, 501)
 ```
 </Tab>
 </Tabs>
@@ -351,28 +420,17 @@ gpu = srs.PyGbm(0.05, 0.2, 253, x0=100.0, t=1.0, seed=7, dtype="f32", device="me
 
 `EulerBackend` is the capability a generic bound names — `B: EulerBackend<T>` says a process runs on the device `B` through this engine — and it is the one item of the `euler` module a caller writes. Everything else is the engine's own machinery: the family specification `EulerSpec`, the launch hooks `EulerCoefficients` and `EulerSystem`, the lift, table and program specifications, the slot caps and the kernel-implementor trait `EulerKernel`. Those items are public so the crate's sub-modules, tests and probes can reach them, hidden from the rendered documentation, and outside the stability promise. A process reaches a device by declaring a family in the crate's table and describing its coefficients as an `EulerSpec` through `EulerCoefficients`, not by implementing these traits from outside.
 
-The recursion is the Euler–Maruyama scheme of Kloeden, P. E. & Platen, E. (1992), *Numerical Solution of Stochastic Differential Equations*, Springer, §10.2. The square-root processes that take a `VarianceBoundary` (`Heston`, `HestonLog`, `DoubleHeston`, `Heston2D`, `Bates`, `Hkde`, `Cir`, `Fcir`, `CirPlusPlus`, `Cir2F`, `SquaredBessel`, `Bessel`, `FellerLogistic`) take it on the host and on a device: full truncation (the default), absorption or reflection, the three fixes of Lord, R., Koekkoek, R. & van Dijk, D. (2010), *A comparison of biased simulation schemes for stochastic volatility models*, Quantitative Finance 10(2), 177–194. `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and `HestonHullWhite2F` take none and always step full truncation. The generator is Philox-4x32-10: Salmon, J. K., Moraes, M. A., Dror, R. O. & Shaw, D. E. (2011), *Parallel random numbers: as easy as 1, 2, 3*, SC'11, DOI 10.1145/2063384.2063405.
+The recursion is the Euler–Maruyama scheme of Kloeden, P. E. & Platen, E. (1992), *Numerical Solution of Stochastic Differential Equations*, Springer, §10.2. The square-root processes that take a `VarianceBoundary` (`Heston`, `HestonLog`, `DoubleHeston`, `Heston2D`, `Bates`, `Hkde`, `Cir`, `Fcir`, `CirPlusPlus`, `Cir2F`, `SquaredBessel`, `Bessel`, `FellerLogistic`) take it on the host and on a device: full truncation (the default), absorption or reflection, the three fixes of Lord, R., Koekkoek, R. & van Dijk, D. (2010), *A comparison of biased simulation schemes for stochastic volatility models*, Quantitative Finance 10(2), 177–194. `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and `HestonHullWhite2F` also expose this choice for Euler paths. The generator is Philox-4x32-10: Salmon, J. K., Moraes, M. A., Dror, R. O. & Shaw, D. E. (2011), *Parallel random numbers: as easy as 1, 2, 3*, SC'11, DOI 10.1145/2063384.2063405.
 
 ## Generic SDE solver
 
 `Sde` integrates a user-supplied $d$-dimensional Itô SDE $dX_t = a(X_t, t)\,dt + b(X_t, t)\,dW_t$ from a drift closure and a diffusion-matrix closure, with Euler–Maruyama, Milstein, SRK2 or SRK4 (`SdeMethod`), under Brownian or fractional noise (`NoiseModel`). It is not a `ProcessExt` implementor: `solve` returns all paths as an `Array3<T>` of shape `[n_paths, steps + 1, dim]`. `.on::<B>()` re-types it; under `NoiseModel::Fractional` the fGN increments come from `Fgn::on::<B>()`, while the integration loop and Gaussian noise run on the host. It has no Python class.
 
-```rust
-use stochastic_rs::ndarray::{array, Array1, Array2};
-use stochastic_rs::simd_rng::Deterministic;
-use stochastic_rs::stochastic::sde::{NoiseModel, Sde, SdeMethod};
-
-// dS = mu S dt + sigma S dW
-let (mu, sigma) = (0.05_f64, 0.2_f64);
-let sde = Sde::new(
-  move |x: &Array1<f64>, _t: f64| array![mu * x[0]],
-  move |x: &Array1<f64>, _t: f64| Array2::from_elem((1, 1), sigma * x[0]),
-  NoiseModel::Gaussian,
-  None,
-);
-// paths: [n_paths, steps + 1, dim] = [100, 1001, 1]
-let paths = sde.solve(&array![100.0], 0.0, 1.0, 1000, 100, SdeMethod::Milstein, &Deterministic::new(42));
-```
+<Tabs items={['Rust']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/sde.rs" />
+</Tab>
+</Tabs>
 
 Reach for `Sde` when the equation is not one of the built-in processes, or to compare schemes on one equation; a built-in model has its own sampler and its place in the pricing stack. Every scheme takes one Brownian increment $\Delta W_n \sim \mathcal N(0, \Delta t)$ per step, and under `NoiseModel::Fractional` the field `hursts` holds one Hurst exponent $H \in (0, 1)$ per dimension.
 
@@ -439,6 +497,8 @@ Solved by Markovian lift at `O(n N')` rather than the naive `O(n^2)` convolution
 
 Kernels implementing `VolterraKernel`: `RlKernel` (Riemann–Liouville), `ExponentialKernel` (exact at one mode), `GammaKernel`, `SumOfExponentials`.
 
+In Rust, `ExponentialKernel::with_beta` updates the decay rate. For `GammaKernel`, use `with_hurst`, `with_lambda` or `with_degree` to rebuild the nodes and weights. Pass the new kernel to `process.with_kernel(kernel)` to refresh the solver’s tables. To change the step size on a `VolterraLift`, use `lift.with_dt(dt)`.
+
 A weakly singular kernel makes $X$ neither Markov nor a semimartingale, so every step of the direct convolution needs the whole path. Writing $K(t) \approx \sum_{l=1}^{N'} w_l e^{-x_l t}$ turns the equation into $N' \ll n$ coupled Ornstein–Uhlenbeck-like factors, each updated from its own previous value. A `VolterraKernel` supplies the nodes and weights and two closed forms the sum cannot give for the current step, which has no history yet: $K(\delta t)$ and $\int_0^{\delta t} K(u)\,du$. `VolterraLift` is the stepper, `VolterraSde` the process built on it, and `rough::MarkovLift` the same lift for `RlKernel` and coefficients of the state alone. `volterra::reference::reference_path` is the direct $O(n^2)$ discretisation with the exact kernel: the cross-implementation oracle of the lift, and the sampler `Volterra` uses for a kernel the lift cannot represent, such as an fBM kernel with $H \ge 1/2$.
 
 ### Convergence
@@ -468,7 +528,7 @@ Three constructions in the literature keep the law and are not implemented: the 
 
 ## Symbol glossary
 
-**Design principle.** This crate keeps literature-faithful, per-model parameter names instead of forcing one global naming convention across 130 processes. The same Greek letter legitimately plays different roles in different models: `theta` is a mean-reversion **speed** in `Ou` / `Cir` / `Vasicek`, but a long-run **variance level** in `Heston`; `alpha` alone has around seven unrelated meanings in this crate (see below). Renaming every colliding field to remove the ambiguity would break positional constructor calls, diverge from the paper each model transcribes, and erase the very naming convention practitioners expect to find.
+**Design principle.** This crate keeps literature-faithful, per-model parameter names instead of forcing one global naming convention across 131 processes. The same Greek letter legitimately plays different roles in different models: `theta` is a mean-reversion **speed** in `Ou` / `Cir` / `Vasicek`, but a long-run **variance level** in `Heston`; `alpha` alone has around seven unrelated meanings in this crate (see below). Renaming every colliding field to remove the ambiguity would break positional constructor calls, diverge from the paper each model transcribes, and erase the very naming convention practitioners expect to find.
 
 So instead: **every field's own `///` doc states its role in that specific model**, and this section is the cross-model index for the symbols that recur most. Read a field's own doc comment for the authoritative answer; this page is a map to help you find the right model, not a replacement for the field doc.
 
@@ -507,7 +567,7 @@ Mostly consistent: the diffusion scale of a Brownian driver. Two notes:
 - In most of the Heston family, `sigma` is the **vol-of-vol** — it scales the *variance* process's own noise, one level removed from the asset. Two members spell this same role `xi` instead (`HestonLog`, `FbatesSvj`; see the ξ section below), and `Hkde` spells it `sigma_v` — a third and fourth spelling of the same role, not a new meaning.
 - In jump models built as Brownian-subordinated Lévy processes (`Vg`, `Nig`), `sigma` scales only the Gaussian half of the model, not overall dispersion.
 
-`RlFou` and `RlHeston` name their vol-of-vol `nu`, as their own formulas do, and have no `sigma` field.
+`RlFou`, `RlHeston` and `LiftedHeston` name their vol-of-vol `nu`, as their own formulas do, and have no `sigma` field.
 
 `VolterraSde` and `VolterraLift` are the one place in this crate where the diffusion coefficient is **not** spelled `sigma` at all — deliberately, not a collision to resolve. Both are kernel-generic engines taking an arbitrary $(t,x)\mapsto T$ callable, not a fixed named model with a literature-pinned Greek letter for that slot, so the fields are spelled out in English (`drift`, `diffusion`) instead; `MarkovLift`, the same engine for `RlKernel` and $(x)$-only coefficients, takes its `f`/`g` closures the same way.
 
@@ -515,7 +575,7 @@ Mostly consistent: the diffusion scale of a Brownian driver. Two notes:
 
 | Role | Models (field) |
 |---|---|
-| Vol-of-vol (diffusion scale of a stochastic-volatility state) | `Sabr`, `MultifactorSabr`, `RlFou`, `RlHeston`, `Bergomi`, `RoughBergomi`, `Fheston` (`nu`) |
+| Vol-of-vol (diffusion scale of a stochastic-volatility state) | `Sabr`, `MultifactorSabr`, `RlFou`, `RlHeston`, `LiftedHeston`, `Bergomi`, `RoughBergomi`, `Fheston` (`nu`) |
 | Variance rate of a gamma time-change (kurtosis/tail-thickness control) — not a volatility at all | `Vg` (`nu`) |
 | Mean of a log-jump-size distribution (a **location**, not a scale) | `MjdLog`, `LogNormalJump`, `FbatesSvj` (`nu`) |
 | Jump (Poisson) intensity — an arrival rate, despite the letter this glossary's λ table otherwise reserves for that role | `Bns` (`nu`) |

@@ -206,7 +206,26 @@ fn a_nonconverged_multistart_fit_reports_converged_false_and_is_not_accepted() {
   assert!(!result.quality.accepted);
   assert!(!result.diagnostics.converged);
   assert_eq!(result.diagnostics.converged_starts, 0);
+  assert_eq!(result.message, "iteration cap reached");
   assert!(result.diagnostics.log_likelihood.is_finite());
+}
+
+/// Blocks of one variance have no latent innovation to estimate: `q` rests on its bound, which
+/// the fit names, whatever spread its simplex stops on.
+#[test]
+fn a_fit_on_a_bound_of_its_box_names_the_bound() {
+  let still = LogRealizedVarianceParameters {
+    mu: -3.0,
+    phi: 0.5,
+    q: 1e-14,
+  };
+  let observations = simulated_realized_variance(400, 20, 5, still, 23);
+  let config = LogRealizedVarianceQmlConfig::default();
+  let result = fit_log_realized_variance_qml(aview1(&observations), config).unwrap();
+  assert!(!result.diagnostics.converged, "{:?}", result.diagnostics);
+  assert!(!result.quality.accepted && !result.quality.parameters_interior);
+  assert_eq!(result.message, "stopped at the bound of q");
+  assert_eq!(result.diagnostics.converged_starts, 0);
 }
 
 #[test]
@@ -367,6 +386,7 @@ fn deterministic_synthetic_path_recovers_parameters_inside_bounds() {
   assert_eq!(result.diagnostics.starts_attempted, 7);
   assert!(result.diagnostics.converged_starts > 0);
   assert!(result.diagnostics.converged);
+  assert_eq!(result.message, "converged");
   let information = result.parameter_uncertainty.observed_information.unwrap();
   let score_outer_product = result.parameter_uncertainty.score_outer_product.unwrap();
   let information_covariance = result

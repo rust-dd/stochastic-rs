@@ -12,11 +12,7 @@ Processes, distribution samplers and Monte Carlo code are generic over `T: Float
 
 ## Paper-anchored implementations
 
-Every model and algorithm cites its paper in the source file:
-
-```rust
-//! Reference: Heston (1993). DOI: 10.1093/rfs/6.2.327
-```
+Rust module documentation cites the source paper. For example, the Heston model references Heston (1993), DOI `10.1093/rfs/6.2.327`.
 
 The implementation follows the paper's formulas, without simplifications; where a formula is numerically unstable, it follows a cited correction instead of an unpublished rewrite. Comparison tests check implementations against the papers' numerical examples.
 
@@ -35,7 +31,9 @@ One rule for every crate, from the distributions up to the calibrators:
 
 ## What is stable and what may grow
 
-Enums that catalogue an open set — copula families, day-count and holiday conventions, interpolation and finite-difference schemes, loss metrics, error kinds — are `#[non_exhaustive]`, so a new family or scheme is not a breaking change; match them with a wildcard arm. Enums that are closed by definition (`OptionType`, `OptionStyle`, `Moneyness`, the payer/receiver and up/down × in/out kinds) stay exhaustive. Processes and pricers with public fields are built through `new` and the `with_*` setters; a struct literal is not a supported construction (a public-field process also carries its backend handle, `backend: Cpu`), so adding a field is not a breaking change for code that uses the constructors.
+Match `#[non_exhaustive]` enums such as `BivariateFamily` and `OptionStyle` with a wildcard arm. Closed sets such as `OptionType` and `Moneyness` support exhaustive matches.
+
+Use model constructors and keep the values returned by `with_*` methods. On a model with cached state, these methods update the inputs and dependent values together. Include `..` when matching a `#[non_exhaustive]` struct. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching).
 
 ## Non-goals
 

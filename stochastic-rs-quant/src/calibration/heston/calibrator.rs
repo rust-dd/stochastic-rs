@@ -12,23 +12,79 @@ use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
-use crate::calibration::reseat::minimize_reseated;
+use crate::calibration::reseat::solve_reseated;
 use crate::pricing::heston::HestonParams;
 
 /// Spot and variance series whose NMLE, PMLE or NMLE-CEKF fit starts the calibration.
 /// Reference: Wang et al. (2018), Sci. China Inf. Sci. 61(4), 042202, DOI 10.1007/s11432-017-9215-8
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct HestonMleSeed {
+  /// Observed price series used to estimate the starting parameters.
   pub s: Array1<f64>,
   /// NMLE-CEKF filters its own variance and reads only a positive first value as `v0`.
   pub v: Array1<f64>,
   /// Drift of `s`; `None` reads the calibrator's `r`.
   pub r: Option<f64>,
+  /// Estimator used to infer the starting point from the observed series.
   pub method: HestonMleSeedMethod,
   /// Sampling step; `None` is `1 / (n − 1)`, one unit of time over the series.
   pub delta: Option<f64>,
   /// NMLE-CEKF settings, whose `r` and `delta` are the seed's; `None` is the default.
   pub nmle_cekf: Option<HestonNmleCekfConfig>,
+}
+
+impl HestonMleSeed {
+  /// Starts with NMLE, the calibrator's rate and a unit horizon over the observations.
+  /// NMLE-CEKF accepts an empty variance series.
+  pub fn new(s: Array1<f64>, v: Array1<f64>) -> Self {
+    Self {
+      s,
+      v,
+      ..Self::default()
+    }
+  }
+
+  /// Selects the estimator for the starting parameters.
+  pub fn with_method(mut self, method: HestonMleSeedMethod) -> Self {
+    self.method = method;
+    self
+  }
+
+  /// Overrides the calibrator's rate. Panics unless `r` is finite.
+  pub fn with_r(mut self, r: f64) -> Self {
+    Self::check_r(r);
+    self.r = Some(r);
+    self
+  }
+
+  /// Sets the sampling interval. Panics unless `delta` is finite and positive.
+  pub fn with_delta(mut self, delta: f64) -> Self {
+    Self::check_delta(delta);
+    self.delta = Some(delta);
+    self
+  }
+
+  /// Supplies filter settings for [`HestonMleSeedMethod::NmleCekf`] without switching estimators.
+  /// The seed determines the rate and sampling interval.
+  pub fn with_nmle_cekf_config(mut self, config: HestonNmleCekfConfig) -> Self {
+    self.nmle_cekf = Some(config);
+    self
+  }
+
+  fn check_r(r: f64) {
+    assert!(
+      r.is_finite(),
+      "seed.r must satisfy `seed.r.is_finite()`, got seed.r = {r:?}"
+    );
+  }
+
+  fn check_delta(delta: f64) {
+    assert!(
+      delta.is_finite() && delta > 0.0,
+      "seed.delta must satisfy `seed.delta.is_finite() && seed.delta > 0.0`, got seed.delta = {delta:?}"
+    );
+  }
 }
 
 /// Heston fit to vanilla quotes by Levenberg–Marquardt, Cui et al.'s analytic Jacobian by default.
@@ -39,6 +95,7 @@ pub struct HestonCalibrator {
   pub(super) s: f64,
   pub(super) r: f64,
   pub(super) q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None`: the MLE seed when `mle_seed` is set, else the fallback (0.04, 1.5, 0.04, 0.5, −0.5).
   pub start: Option<HestonParams>,
@@ -47,9 +104,11 @@ pub struct HestonCalibrator {
   /// Positive per-quote weights, `None` for unit ones; the builder scales them to unit root mean
   /// square, while a write to this field is used as it stands.
   pub residual_weights: Option<Array1<f64>>,
+  /// Rule used to compute derivatives of calibration residuals.
   pub jacobian_method: HestonJacobianMethod,
   /// Lower σ of the start and of every iterate to Feller's bound `σ² ≤ 2κθ` (off by default).
   pub feller_projection: bool,
+  /// Optional starting point derived from observed paths.
   pub mle_seed: Option<HestonMleSeed>,
 }
 
@@ -71,14 +130,17 @@ impl HestonCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -90,6 +152,7 @@ impl HestonCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -110,6 +173,7 @@ impl HestonCalibrator {
     self
   }
 
+  /// Selects how derivatives of the pricing residuals are computed.
   pub fn with_jacobian_method(mut self, method: HestonJacobianMethod) -> Self {
     self.jacobian_method = method;
     self
@@ -125,16 +189,10 @@ impl HestonCalibrator {
   /// Panics unless `seed.r` and `seed.delta`, where given, are finite and `delta` positive.
   pub fn with_mle_seed(mut self, seed: HestonMleSeed) -> Self {
     if let Some(r) = seed.r {
-      assert!(
-        r.is_finite(),
-        "seed.r must satisfy `seed.r.is_finite()`, got seed.r = {r:?}"
-      );
+      HestonMleSeed::check_r(r);
     }
     if let Some(delta) = seed.delta {
-      assert!(
-        delta.is_finite() && delta > 0.0,
-        "seed.delta must satisfy `seed.delta.is_finite() && seed.delta > 0.0`, got seed.delta = {delta:?}"
-      );
+      HestonMleSeed::check_delta(delta);
     }
     self.mle_seed = Some(seed);
     self
@@ -216,7 +274,7 @@ impl crate::traits::Calibrator for HestonCalibrator {
     if self.feller_projection {
       problem.feller_row_weight = Some(self.feller_row_weight_at(problem.effective_params()));
     }
-    let (fitted, report, iterations, stop) = minimize_reseated(
+    let (mut solution, iterations, stop) = solve_reseated(
       problem,
       &lm,
       |fitted| fitted.reseated(lm.regularization.as_ref()),
@@ -227,8 +285,10 @@ impl crate::traits::Calibrator for HestonCalibrator {
         problem
       },
     );
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let model = self.compute_model_prices_for(&params).to_vec();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     let fit = report.calibrated(
       params,
       &fitted.market,
@@ -238,7 +298,7 @@ impl crate::traits::Calibrator for HestonCalibrator {
     )?;
     let fit = fit.with_iterations(iterations);
     Ok(match stop {
-      Some(j) => fit.at_bound(NAMES[j]),
+      Some(j) => fit.at_bound(NAMES[j], &fitted.market),
       None => fit,
     })
   }

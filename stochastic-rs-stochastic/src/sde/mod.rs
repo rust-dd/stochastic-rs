@@ -1,7 +1,7 @@
 //! Solves a custom `d`-dimensional Itô SDE from closures; a built-in model has its own struct.
 //!
 //! $$
-//! dX_t^i = a^i(X_t, t)\,dt + \sum_{j=1}^{d} b^{ij}(X_t, t)\,dW_t^j, \quad i = 1, \ldots, d
+//! dX_t^i = a^i(X_t, t)\\,dt + \sum_{j=1}^{d} b^{ij}(X_t, t)\\,dW_t^j, \quad i = 1, \ldots, d
 //! $$
 //!
 //! The schemes: <https://stochastic.rust-dd.com/docs/processes#generic-sde-solver>.
@@ -55,7 +55,7 @@ use crate::traits::FloatExt;
 use crate::traits::ProcessExt;
 
 /// Selects the driving noise process for the SDE.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum NoiseModel {
   /// Standard Brownian motion with i.i.d. Gaussian increments.
@@ -66,7 +66,7 @@ pub enum NoiseModel {
 }
 
 /// Discretisation scheme of [`Sde::solve`]; every scheme takes one Brownian increment per step.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum SdeMethod {
   /// Euler–Maruyama scheme. Strong order 0.5, weak order 1.0.
@@ -83,6 +83,8 @@ pub enum SdeMethod {
 
 /// Solver for $d$-dimensional Itô SDEs: `F` is the drift `a(x, t) -> R^d` and `G` the diffusion
 /// `b(x, t) -> R^{d×d}`, whose entry `[i, j]` maps noise dimension `j` to state dimension `i`.
+#[derive(Clone)]
+#[non_exhaustive]
 pub struct Sde<T: FloatExt, F, G, B = Cpu>
 where
   F: Fn(&Array1<T>, T) -> Array1<T>,
@@ -97,6 +99,7 @@ where
   /// Hurst parameters for fractional noise, one per dimension.
   /// Required when `noise` is [`NoiseModel::Fractional`], ignored otherwise.
   pub hursts: Option<Array1<T>>,
+  /// Sampling device selected for this process.
   pub backend: B,
 }
 
@@ -217,7 +220,7 @@ where
   /// $\varepsilon = 10^{-7}$ and the commutative-noise approximation of the double Itô integrals:
   /// $$
   /// C^i = \sum_{j_1=1}^{d} \sum_{j_2=1}^{d}
-  ///   \biggl[\sum_{k=1}^{d} b^{k,j_1} \frac{\partial b^{i,j_2}}{\partial x_k}\biggr]
+  ///   \biggl\[\sum_{k=1}^{d} b^{k,j_1} \frac{\partial b^{i,j_2}}{\partial x_k}\biggr\]
   ///   \cdot I_{(j_1, j_2)}
   /// $$
   pub(super) fn milstein_correction(

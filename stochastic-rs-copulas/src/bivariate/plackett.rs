@@ -2,10 +2,10 @@
 //! `θ ≠ 1`; `θ = 1` is independence, `θ → 0⁺, ∞` the Fréchet bounds; no tail dependence.
 //!
 //! $$
-//! \frac{C(u,v)\,[1 - u - v + C(u,v)]}{[u - C(u,v)][v - C(u,v)]} = \theta,
+//! \frac{C(u,v)\\,\[1 - u - v + C(u,v)\]}{\[u - C(u,v)\]\[v - C(u,v)\]} = \theta,
 //! $$
 //! $$
-//! C(u,v) = \frac{1 + (\theta-1)(u+v) - \sqrt{[1 + (\theta-1)(u+v)]^2 - 4 u v \theta (\theta-1)}}{2(\theta-1)}.
+//! C(u,v) = \frac{1 + (\theta-1)(u+v) - \sqrt{\[1 + (\theta-1)(u+v)\]^2 - 4 u v \theta (\theta-1)}}{2(\theta-1)}.
 //! $$
 //!
 //! Reference: Plackett (1965), J. Am. Stat. Assoc. 60, 516-522, DOI 10.1080/01621459.1965.10480807.
@@ -33,6 +33,7 @@ use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::invert_tau;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Bivariate family with a constant cross-product ratio.
 #[derive(Debug, Clone, Default)]
 pub struct Plackett {
   theta: Option<f64>,
@@ -264,7 +265,7 @@ impl BivariateExt for Plackett {
     copula_cdf(x, |u, v| Self::cdf_interior(theta, u, v))
   }
 
-  /// $$\partial_v C(u,v) = \frac{1}{2}\left[1 - \frac{1 + (\theta-1)(u+v) - 2 u \theta}{\sqrt{\{\cdots\}}}\right]$$
+  /// $$\partial_v C(u,v) = \frac{1}{2}\left\[1 - \frac{1 + (\theta-1)(u+v) - 2 u \theta}{\sqrt{\\{\cdots\\}}}\right\]$$
   fn partial_derivative(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
     self.check_fit()?;
     conditional_cdf(x, Self::h(self.theta.unwrap()))

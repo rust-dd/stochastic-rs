@@ -24,6 +24,40 @@ fn negative_initial_variance_panics() {
 }
 
 #[test]
+fn square_root_euler_uses_the_same_volatility_for_both_shocks() {
+  let model = Heston::new(
+    100.0_f32,
+    0.04,
+    0.5,
+    0.06,
+    1.3,
+    0.45,
+    0.03,
+    257,
+    Some(1.0),
+    HestonPow::Sqrt,
+    VarianceBoundary::FullTruncation,
+    Deterministic::new(44),
+  );
+  let [spot, variance] = model.sample();
+  let [ds, dv] = model.cgns.sample_impl(&Deterministic::new(44).derive());
+  let dt = model.cgns.dt();
+  let (mut s, mut carried) = (model.s0, model.v0);
+  for i in 1..model.n {
+    let v = carried.max(0.0);
+    let volatility = v.sqrt();
+    s = s + model.mu * s * dt + s * volatility * ds[i - 1];
+    carried += model.kappa * (model.theta - v) * dt + model.sigma * volatility * dv[i - 1];
+    assert_eq!(
+      variance[i].to_bits(),
+      carried.max(0.0).to_bits(),
+      "variance at step {i}"
+    );
+    assert_eq!(spot[i].to_bits(), s.to_bits(), "spot at step {i}");
+  }
+}
+
+#[test]
 fn variance_path_stays_non_negative() {
   let p = Heston::new(
     100.0_f64,

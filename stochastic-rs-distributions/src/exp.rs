@@ -401,7 +401,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdExp<T> {
   }
 }
 
-py_distribution!(PyExp, SimdExp,
+py_distribution!(PyExp, "Exp", SimdExp,
   sig: (lambda_, seed=None, dtype=None),
   params: (lambda_: f64)
 );

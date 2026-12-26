@@ -23,7 +23,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Normal inverse Gaussian increments from an inverse Gaussian clock.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Nig<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift θ per unit of the clock `I_t`, which skews the law; NIG has no mean reversion.
   pub theta: T,
@@ -249,7 +251,7 @@ impl<T: FloatExt> PathSampler<T> for NigSampler<T> {
   }
 }
 
-py_process_1d!(PyNig, Nig,
+py_process_1d!(PyNig, Nig, "Nig",
   sig: (theta, sigma, kappa, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta: f64, sigma: f64, kappa: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

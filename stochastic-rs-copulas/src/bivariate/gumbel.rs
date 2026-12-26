@@ -1,7 +1,7 @@
 //! Gumbel copula, Archimedean and extreme-value, with upper-tail dependence only.
 //!
 //! $$
-//! C_\theta(u,v)=\exp\!\left(-\left(({-\ln u})^\theta+({-\ln v})^\theta\right)^{1/\theta}\right),\ \theta\ge1
+//! C_\theta(u,v)=\exp\\!\left(-\left(({-\ln u})^\theta+({-\ln v})^\theta\right)^{1/\theta}\right),\ \theta\ge1
 //! $$
 //!
 
@@ -27,6 +27,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Extreme-value family with upper-tail dependence for θ > 1.
 #[derive(Debug, Clone, Default)]
 pub struct Gumbel {
   theta: Option<f64>,

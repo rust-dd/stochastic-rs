@@ -28,6 +28,7 @@ use super::to_f64_vec;
 use super::weighted_linreg;
 use crate::StatsError;
 use crate::input::reject_constant;
+use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
 
 /// The Daubechies-4 scaling (low-pass) filter, `Σ hₖ = √2` and `Σ h²ₖ = 1`; not Brouste & Iacus's
@@ -45,13 +46,16 @@ fn daubechies4_scaling() -> Vec<f64> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum WaveletKind {
+  /// Four-coefficient Daubechies wavelet.
   Daubechies4,
 }
 
 /// Veitch–Abry wavelet Hurst estimator, defined on FGN-like input: `take_differences` (default
 /// `true`) differences a walk first, and the slope maps as `H = (slope + 1) / 2` either way.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct Wavelet {
+  /// Filter family used to decompose the observed path.
   pub wavelet: WaveletKind,
   /// First-difference the input before estimation (set `false` when
   /// the input is already a stationary FGN-like series).
@@ -74,9 +78,38 @@ impl Default for Wavelet {
 }
 
 impl Wavelet {
+  /// Uses the default wavelet filter for the scale regression.
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Selects the filter family for the dyadic decomposition.
+  #[must_use]
+  pub fn with_wavelet(mut self, wavelet: WaveletKind) -> Self {
+    self.wavelet = wavelet;
+    self
+  }
+
+  /// Differences a walk before estimation. Use `false` for stationary increments.
+  #[must_use]
+  pub fn with_take_differences(mut self, take_differences: bool) -> Self {
+    self.take_differences = take_differences;
+    self
+  }
+
+  /// Sets the first dyadic level included in the regression, counting from one.
+  #[must_use]
+  pub fn with_j_min(mut self, j_min: usize) -> Self {
+    self.j_min = j_min;
+    self
+  }
+
+  /// Caps the dyadic levels in the regression. Pass `None` for the data-dependent limit.
+  #[must_use]
+  pub fn with_j_max(mut self, j_max: Option<usize>) -> Self {
+    self.j_max = j_max;
+    self
   }
 }
 
@@ -114,6 +147,8 @@ impl<T: FloatExt> HurstEstimator<T> for Wavelet {
 
     let signal_raw = to_f64_vec::<T>(x);
     reject_constant(&signal_raw, "constant series")?;
+    let (signal_raw, unit) = unit_scaled(signal_raw);
+    let in_units = 2.0 * unit.log2();
     let signal: Vec<f64> = if self.take_differences {
       signal_raw.windows(2).map(|w| w[1] - w[0]).collect()
     } else {
@@ -188,10 +223,13 @@ impl<T: FloatExt> HurstEstimator<T> for Wavelet {
       nobs,
       diagnostic: HurstDiagnostic::LogLogRegression {
         slope: T::from_f64_fast(slope),
-        intercept: T::from_f64_fast(intercept),
+        intercept: T::from_f64_fast(intercept - in_units),
         r_squared: T::from_f64_fast(r_squared),
         log_scales: log_j.into_iter().map(T::from_f64_fast).collect(),
-        log_stats: log_mu_corr.into_iter().map(T::from_f64_fast).collect(),
+        log_stats: log_mu_corr
+          .iter()
+          .map(|m| T::from_f64_fast(m - in_units))
+          .collect(),
       },
     })
   }

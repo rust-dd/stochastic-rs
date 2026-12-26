@@ -2,7 +2,7 @@
 //! kernel `G`: on trade signs at `δ = 0`, on signed volume at `δ = 1` (Almgren et al. 2005).
 //!
 //! $$
-//! p_t - p_0 = \sum_{s\le t} G(t - s)\,\varepsilon_s\,|v_s|^\delta + \xi_t
+//! p_t - p_0 = \sum_{s\le t} G(t - s)\\,\varepsilon_s\\,|v_s|^\delta + \xi_t
 //! $$
 //!
 //! Reference: Bouchaud et al. (2004), Quant. Finance 4(2), 176–190, DOI 10.1080/14697680400000022
@@ -19,11 +19,11 @@ use crate::traits::RealExt;
 #[derive(Default, Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum ImpactKernel<T: RealExt> {
-  /// Pure power-law decay $G(\ell) = G_0\,(1 + \ell)^{-\beta}$ for
+  /// Pure power-law decay $G(\ell) = G_0\\,(1 + \ell)^{-\beta}$ for
   /// $\beta \in (0, 1)$ (Bouchaud et al. 2004).
   #[default]
   PowerLaw,
-  /// Exponential decay $G(\ell) = G_0\,e^{-\beta\,\ell}$ (Obizhaeva-Wang
+  /// Exponential decay $G(\ell) = G_0\\,e^{-\beta\\,\ell}$ (Obizhaeva-Wang
   /// resilience).
   Exponential,
   /// Custom user-supplied kernel function.
@@ -72,7 +72,7 @@ pub fn propagator_price_impact<T: RealExt>(
   acc
 }
 
-/// The impact-driven mid-price path $\{p_t\}_{t \ge 0}$, $p_0 = 0$: the signed-volume stream
+/// The impact-driven mid-price path $\\{p_t\\}_{t \ge 0}$, $p_0 = 0$: the signed-volume stream
 /// convolved with the propagator kernel.
 pub fn propagator_impact_path<T: RealExt>(
   signed_volumes: ArrayView1<T>,

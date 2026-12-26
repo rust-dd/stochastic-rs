@@ -20,8 +20,9 @@ sub-millisecond forward pass.
   strike-maturity grid.
 - **Training** — gzip-npy training set loading, a candle-backed network with
   its input and output scaling built in, and a train / save / load round trip.
-  The initial weights are drawn from a seed (`HestonNn::new(&device, seed)`), so a CPU training is
-  reproducible; on Metal or CUDA the seed fixes the start, not the run.
+  `HestonNn::new(&device, &Deterministic::new(7))` reproduces the initial weights.
+  `TrainConfig::default().with_random_seed(Deterministic::new(42))` also fixes the split and
+  shuffle for each run. GPU reductions can still vary across runs.
 - **Calibration** — with the `quant` feature, Levenberg–Marquardt on the
   network's exact Jacobian, behind quant's `Calibrator` trait.
 
@@ -43,10 +44,9 @@ repository, not in the crates.io package. The Heston set is indexed by inverse m
 
 ## Requirements
 
-Rust 1.89 or newer. On Apple Silicon (or any aarch64 target with the `fp16` target
-feature) Rust 1.94 or newer: candle 0.11.0 uses the NEON fp16 intrinsics that stabilised
-in 1.94. A candle release that carries
-[huggingface/candle#3845](https://github.com/huggingface/candle/pull/3845) lifts this.
+Use Rust 1.94 or newer on x86-64. Candle 0.11.1 calls `__cpuid_count` outside an
+`unsafe` block, which older compilers reject. The [upstream fix](https://github.com/huggingface/candle/pull/4097)
+is pending release. Other targets, including Apple Silicon, require Rust 1.89 or newer.
 
 ## Usage
 
@@ -71,6 +71,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-ai` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-ai](https://docs.rs/stochastic-rs-ai)
 

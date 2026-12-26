@@ -2,12 +2,12 @@
 //! rate indices with fixing history, and the rate helpers that feed [`crate::curves`].
 //!
 //! $$
-//! \text{PV}(t) = \sum_i N_i\,\alpha_i\,\tilde{L}_i(t)\,D(t, T_i),\qquad
-//! \tilde{L}_i(t) = \mathbb{E}^{Q^{T_i}}\!\!\big[L_i\,\big|\,\mathcal{F}_t\big]
+//! \text{PV}(t) = \sum_i N_i\\,\alpha_i\\,\tilde{L}_i(t)\\,D(t, T_i),\qquad
+//! \tilde{L}_i(t) = \mathbb{E}^{Q^{T_i}}\\!\\!\big\[L_i\\,\big|\\,\mathcal{F}_t\big\]
 //! $$
 //!
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548
-//! Reference: Henrard (2014), "Interest Rate Modelling in the Multi-Curve Framework", Palgrave
+//! Reference: Henrard (2014), Palgrave Macmillan, DOI 10.1057/9781137374660
 //! Reference: Gellert & Schlögl (2021), "Short Rate Dynamics", arXiv:2101.04308
 
 pub mod book;

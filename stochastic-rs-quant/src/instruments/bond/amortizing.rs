@@ -1,6 +1,6 @@
 //! Fixed-rate amortizing bonds on an explicit outstanding-notional schedule.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::shared::accrued_interest_for_deterministic_leg;
 use super::shared::bond_analytics_from_dirty_price;
@@ -12,8 +12,10 @@ use super::types::BondPrice;
 use crate::calendar::DayCountConvention;
 use crate::calendar::Frequency;
 use crate::calendar::Schedule;
+use crate::cashflows::AccrualPeriod;
 use crate::cashflows::Cashflow;
 use crate::cashflows::CurveProvider;
+use crate::cashflows::FixedRateCoupon;
 use crate::cashflows::Leg;
 use crate::cashflows::NotionalSchedule;
 use crate::cashflows::SimpleCashflow;
@@ -22,21 +24,86 @@ use crate::traits::RealExt;
 
 /// Fixed-rate amortizing bond with explicit outstanding-notional schedule.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AmortizingFixedRateBond<T: RealExt> {
-  /// Initial outstanding notional.
-  pub initial_notional: T,
   /// Annual coupon rate.
-  pub coupon_rate: T,
+  coupon_rate: T,
   /// Coupon frequency used for the standard market yield convention.
-  pub coupon_frequency: Frequency,
+  coupon_frequency: Frequency,
   /// Coupon accrual day-count convention.
-  pub coupon_day_count: DayCountConvention,
+  coupon_day_count: DayCountConvention,
   notionals: NotionalSchedule<T>,
   leg: Leg<T>,
 }
 
 impl<T: RealExt> AmortizingFixedRateBond<T> {
-  /// Build an amortizing fixed-rate bond from an outstanding-notional schedule.
+  /// Annual coupon rate.
+  pub fn coupon_rate(&self) -> T {
+    self.coupon_rate
+  }
+
+  /// Coupon frequency used for the standard market yield convention.
+  pub fn coupon_frequency(&self) -> Frequency {
+    self.coupon_frequency
+  }
+
+  /// Coupon accrual day-count convention.
+  pub fn coupon_day_count(&self) -> DayCountConvention {
+    self.coupon_day_count
+  }
+
+  /// Outstanding notional of the first period.
+  pub fn initial_notional(&self) -> T {
+    self.notionals.notionals()[0]
+  }
+
+  /// Replace the first balance. Panics if it falls below the next balance or zero.
+  #[must_use]
+  pub fn with_initial_notional(self, initial_notional: T) -> Self {
+    let mut balances = self.notionals.notionals().clone();
+    balances[0] = initial_notional;
+    self.with_notionals(NotionalSchedule::from_array(balances))
+  }
+
+  /// Replace the balances and rebuild principal payments. Panics on a different length,
+  /// increasing balances or a negative final balance.
+  #[must_use]
+  pub fn with_notionals(mut self, notionals: NotionalSchedule<T>) -> Self {
+    notionals.validate(self.notionals.len());
+    let periods = self.leg.cashflows().iter().filter_map(|flow| match flow {
+      Cashflow::Fixed(c) => Some(c.period.clone()),
+      _ => None,
+    });
+    self.leg = Self::build_leg(periods, &notionals, self.coupon_rate);
+    self.notionals = notionals;
+    self
+  }
+
+  /// Apply the new annual rate to every fixed coupon.
+  #[must_use]
+  pub fn with_coupon_rate(mut self, coupon_rate: T) -> Self {
+    self.leg.set_fixed_rate(coupon_rate);
+    self.coupon_rate = coupon_rate;
+    self
+  }
+
+  /// Set the yield compounding frequency. The payment schedule stays fixed.
+  #[must_use]
+  pub fn with_coupon_frequency(mut self, coupon_frequency: Frequency) -> Self {
+    self.coupon_frequency = coupon_frequency;
+    self
+  }
+
+  /// Recompute the year fraction of every coupon on the existing dates.
+  #[must_use]
+  pub fn with_coupon_day_count(mut self, coupon_day_count: DayCountConvention) -> Self {
+    self.leg.set_coupon_day_count(coupon_day_count);
+    self.coupon_day_count = coupon_day_count;
+    self
+  }
+
+  /// Panics unless there is at least one period with one outstanding notional per period,
+  /// nonincreasing down to the zero balance at maturity.
   pub fn new(
     schedule: &Schedule,
     notionals: NotionalSchedule<T>,
@@ -48,11 +115,32 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
     notionals.validate(periods);
     assert!(
       periods > 0,
-      "bond schedule must contain at least one period"
+      "schedule must satisfy `periods > 0`, got periods = {periods}"
     );
 
-    let mut leg = Leg::fixed_rate(schedule, notionals.clone(), coupon_rate, coupon_day_count);
-    for (idx, window) in schedule.adjusted_dates.windows(2).enumerate() {
+    let accruals = schedule
+      .adjusted_dates
+      .windows(2)
+      .map(|w| AccrualPeriod::new(w[0], w[1], w[1], coupon_day_count));
+    let leg = Self::build_leg(accruals, &notionals, coupon_rate);
+
+    Self {
+      coupon_rate,
+      coupon_frequency,
+      coupon_day_count,
+      notionals,
+      leg,
+    }
+  }
+
+  fn build_leg(
+    periods: impl Iterator<Item = AccrualPeriod<T>>,
+    notionals: &NotionalSchedule<T>,
+    coupon_rate: T,
+  ) -> Leg<T> {
+    let mut coupons = Vec::with_capacity(notionals.len());
+    let mut principal = Vec::new();
+    for (idx, period) in periods.enumerate() {
       let current = notionals.notionals()[idx];
       let next = if idx + 1 < notionals.len() {
         notionals.notionals()[idx + 1]
@@ -61,25 +149,24 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
       };
       assert!(
         next <= current,
-        "amortizing bond requires a non-increasing outstanding-notional schedule"
+        "notionals[{idx}] must satisfy `next <= current`, got current = {current:?}, next = \
+         {next:?}"
       );
       let principal_payment = current - next;
       if principal_payment.abs() > T::min_positive_val() {
-        leg.push(Cashflow::Simple(SimpleCashflow {
-          payment_date: window[1],
+        principal.push(Cashflow::Simple(SimpleCashflow {
+          payment_date: period.payment_date(),
           amount: principal_payment,
         }));
       }
+      coupons.push(Cashflow::Fixed(FixedRateCoupon {
+        period,
+        notional: current,
+        fixed_rate: coupon_rate,
+      }));
     }
-
-    Self {
-      initial_notional: notionals.notionals()[0],
-      coupon_rate,
-      coupon_frequency,
-      coupon_day_count,
-      notionals,
-      leg,
-    }
+    coupons.extend(principal);
+    Leg::from_cashflows(coupons)
   }
 
   /// Borrow the outstanding-notional schedule.
@@ -100,7 +187,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// Present value from the curve stack.
   pub fn price_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> BondPrice<T> {
@@ -108,7 +195,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   }
 
   /// Coupon accrued from the last coupon date to `settlement_date`.
-  pub fn accrued_interest(&self, settlement_date: NaiveDate) -> T {
+  pub fn accrued_interest(&self, settlement_date: Date) -> T {
     accrued_interest_for_deterministic_leg(&self.leg, settlement_date)
   }
 
@@ -116,7 +203,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// curve price is not positive and finite or no yield in the search bracket reproduces it.
   pub fn analytics_from_curve(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     yield_day_count: DayCountConvention,
@@ -136,7 +223,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// Price using a constant continuously-compounded Z-spread over the discount curve.
   pub fn dirty_price_from_z_spread(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
     z_spread: T,
@@ -154,7 +241,7 @@ impl<T: RealExt> AmortizingFixedRateBond<T> {
   /// no spread in the expanded search bracket reproduces it.
   pub fn z_spread_from_dirty_price(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     market_dirty_price: T,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),

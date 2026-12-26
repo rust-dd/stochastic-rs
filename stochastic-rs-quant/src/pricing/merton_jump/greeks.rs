@@ -92,7 +92,7 @@ impl Merton1976Pricer {
     self.greek_series(tau, |bsm| {
       match Merton1976Pricer::term_regime(bsm, s, k, r, q, tau) {
         TermRegime::AtTheForward => {
-          ((bsm.b(r, q) - r) * tau).exp() * norm_pdf(0.0) / (s * bsm.sigma * tau.sqrt())
+          ((bsm.b(r, q) - r) * tau).exp() * norm_pdf(0.0) / (s * bsm.sigma() * tau.sqrt())
         }
         TermRegime::Saturated => ((bsm.b(r, q) - r) * tau).exp() * 0.0,
         TermRegime::Ordinary => bsm.gamma(s, k, r, q, tau),

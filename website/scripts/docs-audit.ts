@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// CI's docs audit: `lint-mdx.ts`, every page listed in its directory's `meta.json`, and every
-// `<RustExample>` path present; it reports each miss and exits 1 after the last.
+// Check the MDX schema, sidebar, comparison counts and Rust examples in one pass.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { FACTS } from '../lib/facts';
 
 const ROOT = join(import.meta.dir, '..', 'content', 'docs');
 const WORKSPACE = join(import.meta.dir, '..', '..');
@@ -70,6 +70,18 @@ function checkMetaCoverage(dir: string) {
 
 checkMetaCoverage(ROOT);
 
+const comparison = readFileSync(join(ROOT, 'comparison.mdx'), 'utf8');
+for (const [label, expected] of [
+  ['process types', FACTS.processes],
+  ['calibrators', FACTS.calibrators],
+  ['classes and functions', FACTS.pythonEntries],
+] as const) {
+  if (!new RegExp(`\\b${expected} ${label}\\b`).test(comparison)) {
+    errors++;
+    console.error(`✘ comparison.mdx should report ${expected} ${label}`);
+  }
+}
+
 const rustExampleRe = /<RustExample\s+path="([^"]+)"\s*\/>/g;
 for (const file of walk(ROOT)) {
   const src = readFileSync(file, 'utf8');
@@ -95,4 +107,4 @@ if (errors > 0) {
   process.exit(1);
 }
 
-console.log('✔ docs audit clean: lint-mdx, meta.json coverage and RustExample paths.');
+console.log('✔ Checked frontmatter, sidebars, comparison counts and RustExample paths.');

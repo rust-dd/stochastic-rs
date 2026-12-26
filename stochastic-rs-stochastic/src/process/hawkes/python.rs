@@ -4,8 +4,9 @@ use crate::python_device::SharedSeed;
 use crate::python_params::horizon_f32;
 use crate::python_params::horizon_from_kwargs;
 
+/// Sample Hawkes paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Hawkes", module = "stochastic_rs", dict)]
 pub struct PyHawkes {
   inner_f32: Option<Hawkes<f32>>,
   inner_f64: Option<Hawkes<f64>>,
@@ -14,7 +15,7 @@ pub struct PyHawkes {
   device: Device,
 }
 
-py_process_methods!(PyHawkes, array1, py_device_dispatch, {
+py_process_methods!(PyHawkes, events, py_device_dispatch, {
   #[new]
   #[pyo3(signature = (mu, alpha, beta, n=None, t_max=None, seed=None, dtype=None, device=None))]
   fn new(
@@ -24,10 +25,10 @@ py_process_methods!(PyHawkes, array1, py_device_dispatch, {
     n: Option<usize>,
     t_max: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
-    let device = Device::parse(device, dtype.unwrap_or("f64"))?;
+    let device = Device::parse(device, dtype.unwrap_or_default().as_str())?;
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
       let horizon = horizon_from_kwargs(n, t_max)?;
       let mut s = Self {
@@ -38,7 +39,7 @@ py_process_methods!(PyHawkes, array1, py_device_dispatch, {
         device,
       };
       let (mu32, alpha32, beta32) = (mu as f32, alpha as f32, beta as f32);
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           let seed = SharedSeed::new(sd);
           s.seeded_f32 = Some(Hawkes::new(

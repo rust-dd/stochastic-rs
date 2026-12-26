@@ -1,7 +1,7 @@
 //! EGARCH(p, q): the log-variance responds to the size and to the sign of past shocks.
 //!
 //! $$
-//! \log(\sigma_t^2)=\omega+\sum_{i=1}^p[\alpha_i(|z_{t-i}|-\mathbb E|z|)+\gamma_i z_{t-i}]
+//! \log(\sigma_t^2)=\omega+\sum_{i=1}^p\[\alpha_i(|z_{t-i}|-\mathbb E|z|)+\gamma_i z_{t-i}\]
 //! +\sum_{j=1}^q\beta_j\log(\sigma_{t-j}^2)
 //! $$
 //!
@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// EGARCH(p, q) on standardized residuals $z_t = X_t/\sigma_t$ with $E|z| = \sqrt{2/\pi}$;
 /// `alpha` loads the magnitude, `gamma` the sign, and `new` enforces a stationary `beta`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Egarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term (\(\omega\)) in log-variance
   pub omega: T,
@@ -111,13 +112,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.gamma.len() == 1 && self.beta.len() == 1,
       "Egarch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::ExponentialGarch {
+    crate::euler::VolatilitySpec::ExponentialGarch {
       omega: self.omega,
       alpha: self.alpha[0],
       gamma: self.gamma[0],
       beta: self.beta[0],
       e_abs_z: T::from_f64_fast((2.0_f64 / std::f64::consts::PI).sqrt()),
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {
@@ -336,7 +338,7 @@ impl<T: FloatExt> PathSampler<T> for EgarchSampler<T> {
   }
 }
 
-py_process_1d!(PyEgarch, Egarch,
+py_process_1d!(PyEgarch, Egarch, "Egarch",
   sig: (omega, alpha, gamma_, beta, n, seed=None, dtype=None),
   params: (omega: f64, alpha: Vec<f64>, gamma_: Vec<f64>, beta: Vec<f64>, n: usize),
   device

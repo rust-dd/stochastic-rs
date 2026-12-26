@@ -2,9 +2,9 @@
 //!
 //! $$
 //! \begin{aligned}
-//! \frac{dS_t}{S_t} &= (r-q)\,dt + L(t, S_t)\,\sqrt{V_t}\,dW_t^S,\\
-//! dV_t &= \kappa(\theta - V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW_t^V,
-//! \qquad d\langle W^S, W^V\rangle_t = \rho\,dt
+//! \frac{dS_t}{S_t} &= (r-q)\\,dt + L(t, S_t)\\,\sqrt{V_t}\\,dW_t^S,\\\\
+//! dV_t &= \kappa(\theta - V_t)\\,dt + \eta\sigma\sqrt{V_t}\\,dW_t^V,
+//! \qquad d\langle W^S, W^V\rangle_t = \rho\\,dt
 //! \end{aligned}
 //! $$
 //!

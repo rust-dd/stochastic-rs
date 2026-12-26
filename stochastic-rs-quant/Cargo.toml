@@ -2,6 +2,7 @@
 name = "stochastic-rs-quant"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -28,11 +29,11 @@ viz = ["dep:plotly"]
 
 [dependencies]
 basin = { workspace = true, features = ["ndarray_v0_17"] }
-chrono = { workspace = true }
 faer = { workspace = true }
 faer-ext = { workspace = true }
 gauss-quad = { workspace = true }
 implied-vol = { workspace = true }
+jiff = { workspace = true }
 log = { workspace = true }
 ndarray = { workspace = true }
 ndrustfft = { workspace = true }
@@ -44,7 +45,6 @@ owens-t = { workspace = true }
 plotly = { workspace = true, optional = true }
 pyo3 = { workspace = true, optional = true }
 rayon = { workspace = true }
-slsqp = { workspace = true }
 stochastic-rs-core = { workspace = true }
 stochastic-rs-distributions = { workspace = true }
 stochastic-rs-stats = { workspace = true }
@@ -52,3 +52,16 @@ stochastic-rs-stochastic = { workspace = true }
 
 [dev-dependencies]
 syn = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+# This test measures allocations with its own global allocator.
+[[test]]
+name = "mc_memory"
+path = "tests/mc_memory.rs"
+
+[package.metadata.docs.rs]
+features = ["viz"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

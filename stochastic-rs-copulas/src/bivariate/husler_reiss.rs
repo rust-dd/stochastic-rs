@@ -45,6 +45,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// `1 − τ < 2⁻⁵⁴`.
 const LAMBDA_BRACKET: (f64, f64) = (1e-2, 1e17);
 
+/// Extreme-value dependence with independence at λ = 0.
 #[derive(Debug, Clone, Default)]
 pub struct HuslerReiss {
   theta: Option<f64>,

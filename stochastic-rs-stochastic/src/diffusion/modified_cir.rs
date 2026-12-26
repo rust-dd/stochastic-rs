@@ -1,7 +1,7 @@
 //! CIR with `√X_t` replaced by the globally Lipschitz `√(1+X_t²)`, so `X_t` may go negative.
 //!
 //! $$
-//! dX_t=-\kappa X_t\,dt+\sigma\sqrt{1+X_t^2}\,dW_t
+//! dX_t=-\kappa X_t\\,dt+\sigma\sqrt{1+X_t^2}\\,dW_t
 //! $$
 //!
 //! No Feller condition applies; no published model of this exact form was identified.
@@ -23,7 +23,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Mean-reverting diffusion with volatility proportional to √(1 + X²).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ModifiedCir<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ pulling `X_t` toward 0 — this model has no
   /// separate long-run-level field; it always reverts to 0.
@@ -221,7 +223,7 @@ impl<T: FloatExt> PathSampler<T> for ModifiedCirSampler<T> {
   }
 }
 
-py_process_1d!(PyModifiedCIR, ModifiedCir,
+py_process_1d!(PyModifiedCIR, ModifiedCir, "ModifiedCir",
   sig: (kappa, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

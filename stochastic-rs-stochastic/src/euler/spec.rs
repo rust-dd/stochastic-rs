@@ -1,12 +1,21 @@
 use super::*;
 
 mod encode;
+mod heston;
+mod volatility;
 
-/// Scalar drift / diffusion families the device kernels know how to step.
+pub use heston::HestonSpec;
+pub use volatility::VolatilitySpec;
+
+/// Launch parameters grouped by dynamics. Each variant encodes to one device family.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 #[doc(hidden)]
 pub enum EulerSpec<T: FloatExt> {
+  /// Includes jump, lifted and rate-coupled Heston dynamics.
+  Heston(HestonSpec<T>),
+  /// Includes covariance matrices and conditional variance recursions.
+  Volatility(VolatilitySpec<T>),
   /// `dX = μX dt + σX dW`.
   GeometricBrownian { mu: T, sigma: T },
   /// `dX = θ(μ − X) dt + σ dW`.
@@ -125,40 +134,6 @@ pub enum EulerSpec<T: FloatExt> {
   TanhOrnsteinUhlenbeck { kappa: T, mu: T, sigma: T },
   /// `dρ = κ(μ − ρ) dt + σ√(1 − ρ²) dW` confined to `[−0.9999, 0.9999]`.
   BoundedCorrelation { kappa: T, mu: T, sigma: T },
-  /// The Heston model's Euler scheme, variance absorbed at zero.
-  Heston {
-    mu: T,
-    kappa: T,
-    theta: T,
-    sigma: T,
-    rho: T,
-    pow_v: T,
-  },
-  /// [`Heston`](EulerSpec::Heston) with the variance reflected at zero.
-  HestonReflected {
-    mu: T,
-    kappa: T,
-    theta: T,
-    sigma: T,
-    rho: T,
-    pow_v: T,
-  },
-  /// SABR under an exact log-normal volatility step.
-  Sabr {
-    beta: T,
-    rho: T,
-    nu: T,
-    half_nu_sq: T,
-  },
-  /// The Bergomi model, whose variance is a function of the running sum of
-  /// its own increments; that sum and the elapsed time travel as state.
-  Bergomi {
-    r: T,
-    nu: T,
-    half_nu_sq: T,
-    v0_sq: T,
-    rho: T,
-  },
   /// A slow and a fast Ornstein-Uhlenbeck factor on one clock.
   TwoScaleOrnsteinUhlenbeck {
     kappa: T,
@@ -167,57 +142,6 @@ pub enum EulerSpec<T: FloatExt> {
     alpha: T,
     eps_inv: T,
     sqrt_eps_inv: T,
-  },
-  /// The Heston model stepped in log-price, variance absorbed.
-  LogHeston {
-    drift: T,
-    kappa: T,
-    theta: T,
-    xi: T,
-    rho: T,
-  },
-  /// [`LogHeston`](EulerSpec::LogHeston) with the variance reflected.
-  LogHestonReflected {
-    drift: T,
-    kappa: T,
-    theta: T,
-    xi: T,
-    rho: T,
-  },
-  /// Two variance factors driving one spot, both absorbed.
-  DoubleHeston {
-    mu: T,
-    kappa1: T,
-    theta1: T,
-    sigma1: T,
-    rho1: T,
-    kappa2: T,
-    theta2: T,
-    sigma2: T,
-    rho2: T,
-  },
-  /// [`DoubleHeston`](EulerSpec::DoubleHeston) with both variances reflected.
-  DoubleHestonReflected {
-    mu: T,
-    kappa1: T,
-    theta1: T,
-    sigma1: T,
-    rho1: T,
-    kappa2: T,
-    theta2: T,
-    sigma2: T,
-    rho2: T,
-  },
-  /// A Heston spot whose correlation to its variance is itself stochastic.
-  StochasticCorrelationHeston {
-    kappa_r: T,
-    mu_r: T,
-    sigma_r: T,
-    kappa_v: T,
-    mu_v: T,
-    sigma_v: T,
-    r: T,
-    rho2: T,
   },
   /// Hull-White, whose mean-reversion level is the launch's curve.
   HullWhite { alpha: T, sigma: T },
@@ -269,78 +193,8 @@ pub enum EulerSpec<T: FloatExt> {
     gamma: T,
     rho: T,
   },
-  /// Two Heston assets under one 4x4 Cholesky factor, variances absorbed.
-  TwoAssetHeston {
-    mu1: T,
-    mu2: T,
-    kappa1: T,
-    theta1: T,
-    sigma1: T,
-    kappa2: T,
-    theta2: T,
-    sigma2: T,
-    l11: T,
-    l21: T,
-    l22: T,
-    l31: T,
-    l32: T,
-    l33: T,
-    l41: T,
-    l42: T,
-    l43: T,
-    l44: T,
-  },
-  /// [`TwoAssetHeston`](EulerSpec::TwoAssetHeston) with both variances reflected.
-  TwoAssetHestonReflected {
-    mu1: T,
-    mu2: T,
-    kappa1: T,
-    theta1: T,
-    sigma1: T,
-    kappa2: T,
-    theta2: T,
-    sigma2: T,
-    l11: T,
-    l21: T,
-    l22: T,
-    l31: T,
-    l32: T,
-    l33: T,
-    l41: T,
-    l42: T,
-    l43: T,
-    l44: T,
-  },
   /// Merton's jump diffusion in log-price.
   MertonJumpLog { drift_ln: T, sigma: T },
-  /// The Bates stochastic-volatility jump model, variance absorbed.
-  BatesJump {
-    drift_c: T,
-    alpha: T,
-    beta: T,
-    sigma: T,
-    rho: T,
-  },
-  /// [`BatesJump`](EulerSpec::BatesJump) with the variance reflected.
-  BatesJumpReflected {
-    drift_c: T,
-    alpha: T,
-    beta: T,
-    sigma: T,
-    rho: T,
-  },
-  /// Andersen's quadratic-exponential Heston step.
-  AndersenQe {
-    theta: T,
-    e_kd: T,
-    c1: T,
-    c2: T,
-    k0: T,
-    k1: T,
-    k2: T,
-    k34: T,
-    mu: T,
-  },
   /// A Poisson counting process on the grid.
   CountingProcess,
   /// An inverse-Gaussian subordinator.
@@ -367,22 +221,6 @@ pub enum EulerSpec<T: FloatExt> {
     log_scale: T,
     pi: T,
   },
-  /// A Heston variance under a Kou-jumping log-price, variance absorbed.
-  KouJumpHeston {
-    drift_c: T,
-    kappa: T,
-    theta: T,
-    sigma_v: T,
-    rho: T,
-  },
-  /// [`KouJumpHeston`](EulerSpec::KouJumpHeston) with the variance reflected.
-  KouJumpHestonReflected {
-    drift_c: T,
-    kappa: T,
-    theta: T,
-    sigma_v: T,
-    rho: T,
-  },
   /// [`DuffieKan`](EulerSpec::DuffieKan) with a compound-Poisson jump.
   DuffieKanJump {
     a1: T,
@@ -407,23 +245,6 @@ pub enum EulerSpec<T: FloatExt> {
     mu_lambda: T,
     jump_mu: T,
     jump_sigma: T,
-  },
-  /// GARCH(1,1), and at zero persistence ARCH(1).
-  Garch { omega: T, alpha: T, beta: T },
-  /// GARCH(1,1) with a threshold term on negative returns.
-  ThresholdGarch {
-    omega: T,
-    alpha: T,
-    gamma: T,
-    beta: T,
-  },
-  /// EGARCH(1,1), whose variance recursion runs in log space.
-  ExponentialGarch {
-    omega: T,
-    alpha: T,
-    gamma: T,
-    beta: T,
-    e_abs_z: T,
   },
   /// One draw per grid point, with no recursion over them.
   Innovation { mean: T, sd: T },
@@ -465,16 +286,11 @@ pub enum EulerSpec<T: FloatExt> {
   /// The arrival times of a Poisson process on a fixed count: the running sum
   /// of exponential inter-arrival times.
   PoissonArrivals { lambda: T },
-  /// The dynamic SABR, whose three coefficients all travel as curves rather
-  /// than parameters.
-  DynamicSabr,
   /// Heath-Jarrow-Morton's three rows, with all six coefficients as curves.
   HeathJarrowMorton,
   /// One factor of the affine-diffusion Gaussian model: a mean reversion
   /// under two curves, reported through a quadratic map of three more.
   AffineDiffusionGaussian { sigma: T },
-  /// One forward-rate / square-root-variance pair of the Wu-Zhang model.
-  WuZhang { alpha: T, beta: T, nu: T, lambda: T },
   /// Up to four correlated geometric Brownian motions under one lower
   /// Cholesky factor `l` (row-major, lower triangle), padded for fewer.
   CorrelatedGeometric4 {
@@ -500,35 +316,9 @@ pub enum EulerSpec<T: FloatExt> {
   /// Black-Scholes under Riemann-Liouville fBm in closed form, the
   /// deterministic exponent tabulated as the curve `ct`.
   RiemannLiouvilleBlackScholes { s0: T, sigma: T },
-  /// The rough Heston model: the variance under the launch's Markov lift, the
-  /// spot by Euler, the two shocks correlated by `rho`.
-  RiemannLiouvilleHeston {
-    mu: T,
-    kappa: T,
-    theta: T,
-    nu: T,
-    rho: T,
-  },
   /// A diffusion with additive compound-Poisson jumps, the drift handed over
   /// already compensated and multiplied by `dt`.
   AdditiveJumpDiffusion { drift_dt: T, sigma: T },
-  /// Bates (1996) stepped by Euler in the spot, the jump multiplicative under
-  /// a product size law, the variance absorbed at zero.
-  Bates1996 {
-    drift_c: T,
-    alpha: T,
-    beta: T,
-    sigma: T,
-    rho: T,
-  },
-  /// [`Bates1996`](EulerSpec::Bates1996) with the variance reflected.
-  Bates1996Reflected {
-    drift_c: T,
-    alpha: T,
-    beta: T,
-    sigma: T,
-    rho: T,
-  },
   /// An event-indexed compound Poisson path (arrival times, cumulative jumps and the jumps),
   /// one arrival per step, the size under a one-per-step law.
   CompoundPoissonEvents { lambda: T },
@@ -536,40 +326,6 @@ pub enum EulerSpec<T: FloatExt> {
   JumpFractionalOu { theta: T, mu: T, sigma: T },
   /// A square-root Volterra process under the launch's Markov lift.
   VolterraSquareRoot { kappa: T, theta: T, nu: T },
-  /// A polynomial of a Gaussian Volterra process under the launch's Markov
-  /// lift, up to eight coefficients in rising order, the unused ones zero.
-  GaussianPolynomialVolatility { coefficients: [T; 8] },
-  /// Rough Heston in the two-term rational approximation of its kernel; the history block keeps
-  /// the local factor's memory integral exactly, against the weights in the launch's first curve.
-  RoughHestonMemory {
-    mu: T,
-    theta: T,
-    ek: T,
-    nu: T,
-    c1: T,
-    c2: T,
-    inv_g: T,
-    rho: T,
-  },
-  /// The fractional Bates model: [`RoughHestonMemory`](EulerSpec::RoughHestonMemory) with unit
-  /// calibration coefficients, a jump-compensated drift and normal jumps in the log-spot.
-  FractionalBatesMemory {
-    mu_c: T,
-    theta: T,
-    ek: T,
-    xi: T,
-    inv_g: T,
-    rho: T,
-  },
-  /// Rough Bergomi under the hybrid scheme: the Volterra driver is the history block's
-  /// convolution (first curve) plus an independent residual; the exponent is the second curve.
-  RoughBergomiMemory {
-    r: T,
-    a: T,
-    v0sq: T,
-    residual_sd: T,
-    rho: T,
-  },
   /// Linear fractional stable motion: a moving average of α-stable draws
   /// under the weights the launch tabulates as its first curve.
   LinearFractionalStable {
@@ -595,6 +351,8 @@ pub enum EulerSpec<T: FloatExt> {
     w_plus: T,
     lambda_plus: T,
     lambda_minus: T,
+    /// The diffusion that stands in for the terms past the last; their drift is in `b_t`.
+    rem_sd: T,
   },
   /// A Gaussian Volterra process by the reference quadrature, the kernel on
   /// the grid travelling as the launch's first curve.
@@ -625,35 +383,6 @@ pub enum EulerSpec<T: FloatExt> {
     tail_exp: T,
     pi: T,
   },
-  /// The Heston stochastic-local volatility model `(s, v)` under the leverage the launch's first
-  /// program computes from `(t, s)`, the vol-of-vol already mixed by `η`; full truncation.
-  HestonSlv {
-    mu: T,
-    kappa: T,
-    theta: T,
-    sigma: T,
-    rho: T,
-  },
-  /// CGMY under an exactly stepped CIR variance, each term sized in its cell's step against the
-  /// variance there. `rate0 = α / (2 C T)` is the arrival bound's rate at unit variance.
-  StochasticVolatilityCgmy {
-    rate0: T,
-    inv_alpha: T,
-    lambda_plus: T,
-    lambda_minus: T,
-    bcoef: T,
-    twoc: T,
-    ek: T,
-    rho: T,
-  },
-  /// The two-dimensional Wishart process by its exact step: row-major `m = exp(Δt b)`, the
-  /// extended Cholesky factor `θ` of `q / Δt` and its inverse, and whether the noise has rank two.
-  WishartTwo {
-    m: [T; 4],
-    theta: [T; 4],
-    theta_inv: [T; 4],
-    two: T,
-  },
   /// Up to four forward LIBOR rates under the spot measure's drift coupling: volatilities,
   /// accruals and the correlation's lower Cholesky factor; the reset index is the first curve.
   LiborMarket4 {
@@ -661,20 +390,6 @@ pub enum EulerSpec<T: FloatExt> {
     delta: [T; 4],
     l: [T; 10],
   },
-  /// `Heston` under full truncation, its parameters in the same order.
-  HestonFullTruncation([T; 6]),
-  /// `LogHeston` under full truncation, its parameters in the same order.
-  LogHestonFullTruncation([T; 5]),
-  /// `DoubleHeston` under full truncation, its parameters in the same order.
-  DoubleHestonFullTruncation([T; 9]),
-  /// `TwoAssetHeston` under full truncation, its parameters in the same order.
-  TwoAssetHestonFullTruncation([T; 18]),
-  /// `BatesJump` under full truncation, its parameters in the same order.
-  BatesJumpFullTruncation([T; 5]),
-  /// `Bates1996` under full truncation, its parameters in the same order.
-  Bates1996FullTruncation([T; 5]),
-  /// `KouJumpHeston` under full truncation, its parameters in the same order.
-  KouJumpHestonFullTruncation([T; 5]),
   /// `ShiftedSquareRoot` under full truncation, its parameters in the same order.
   ShiftedSquareRootFullTruncation([T; 3]),
   /// `TwoFactorSquareRoot`'s six parameters, then a scheme per factor: `0` full truncation, `1`
@@ -684,36 +399,6 @@ pub enum EulerSpec<T: FloatExt> {
   SquaredBesselFullTruncation([T; 2]),
   /// `BesselFromSquared` under full truncation, its parameters in the same order.
   BesselFromSquaredFullTruncation([T; 2]),
-  /// Heston on two-factor Hull-White rates by Euler: `l` is the lower Cholesky factor of the
-  /// `(x, v, r, u)` correlation, row-major; `theta_r` travels as the first curve.
-  HestonHullWhite2F {
-    kappa: T,
-    theta: T,
-    sigma: T,
-    a: T,
-    b: T,
-    sigma1: T,
-    sigma2: T,
-    l: [T; 10],
-    s0: T,
-  },
-  /// [`HestonHullWhite2F`](Self::HestonHullWhite2F) under the quadratic-exponential variance, its
-  /// constants as [`AndersenQe`](Self::AndersenQe)'s; `l` is the `(v, r, u, x)` factor past `v`.
-  HestonHullWhite2FQe {
-    theta: T,
-    e_kd: T,
-    c1: T,
-    c2: T,
-    k0: T,
-    k1: T,
-    k2: T,
-    a: T,
-    b: T,
-    sigma1: T,
-    sigma2: T,
-    l: [T; 6],
-    s0: T,
-  },
 }
 
 /// Widens a family's parameter list to the kernels' fixed slot count.

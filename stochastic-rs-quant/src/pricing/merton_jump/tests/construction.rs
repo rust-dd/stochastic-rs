@@ -72,8 +72,8 @@ fn new_rejects_a_nan_jump_share() {
 #[test]
 fn the_supported_degenerate_states_stay_constructible() {
   assert_eq!(merton(0.0, 0.4, 20).lambda, 0.0);
-  assert_eq!(merton(0.5, 0.0, 20).gamma, 0.0);
-  assert_eq!(merton(0.5, 1.0, 20).gamma, 1.0);
+  assert_eq!(merton(0.5, 0.0, 20).jump_fraction(), 0.0);
+  assert_eq!(merton(0.5, 1.0, 20).jump_fraction(), 1.0);
   assert_eq!(merton(0.5, 0.4, 1).m, 1);
   assert_eq!(
     Merton1976Pricer::new(0.0, 0.5, 0.4, 10, BsmCoc::Bsm1973).sigma,

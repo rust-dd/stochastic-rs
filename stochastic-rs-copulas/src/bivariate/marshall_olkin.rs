@@ -3,10 +3,10 @@
 //! $$
 //! C_{\alpha,\beta}(u,v) =
 //! \begin{cases}
-//!   u^{1-\alpha}\, v & \text{if } u^\alpha \ge v^\beta,\\
-//!   u\, v^{1-\beta} & \text{if } u^\alpha < v^\beta,
+//!   u^{1-\alpha}\\, v & \text{if } u^\alpha \ge v^\beta,\\\\
+//!   u\\, v^{1-\beta} & \text{if } u^\alpha < v^\beta,
 //! \end{cases}
-//! \qquad \alpha, \beta \in (0, 1].
+//! \qquad \alpha, \beta \in (0, 1\].
 //! $$
 //!
 //! `u^α = v^β` carries a singular mass `αβ/(α + β − αβ)`, also Kendall's τ; `theta` sets `α = β`.
@@ -30,6 +30,7 @@ use crate::traits::bivariate::admitted;
 use crate::traits::bivariate::checked_percent_point;
 use crate::traits::bivariate::tau_out_of_range;
 
+/// Common-shock dependence with mass on a curve in the unit square.
 #[derive(Debug, Clone, Default)]
 pub struct MarshallOlkin {
   alpha: Option<f64>,
@@ -58,10 +59,12 @@ impl MarshallOlkin {
     Self::try_new(theta, theta)
   }
 
+  /// First margin's exposure to the common shock, when fitted.
   pub fn alpha(&self) -> Option<f64> {
     self.alpha
   }
 
+  /// Second margin's exposure to the common shock, when fitted.
   pub fn beta(&self) -> Option<f64> {
     self.beta
   }

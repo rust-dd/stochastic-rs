@@ -1,7 +1,7 @@
 //! A diffusion with the bounded drift `−κ X / √(1 + X²)`; hyperbolic stationary law for `κ > 0`.
 //!
 //! $$
-//! dX_t=-\kappa\frac{X_t}{\sqrt{1+X_t^2}}\,dt+\sigma\,dW_t
+//! dX_t=-\kappa\frac{X_t}{\sqrt{1+X_t^2}}\\,dt+\sigma\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Diffusion with a bounded restoring drift and a hyperbolic stationary law.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Hyperbolic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Restoring-force strength κ in the drift `-κX_t/√(1+X_t²)`: a bounded pull toward 0, not a
   /// linear mean-reversion speed.
@@ -216,7 +218,7 @@ impl<T: FloatExt> PathSampler<T> for HyperbolicSampler<T> {
   }
 }
 
-py_process_1d!(PyHyperbolic, Hyperbolic,
+py_process_1d!(PyHyperbolic, Hyperbolic, "Hyperbolic",
   sig: (kappa, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

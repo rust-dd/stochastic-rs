@@ -1,8 +1,8 @@
 //! Monte Carlo estimators: variance reduction, Brownian-bridge QMC paths and multi-level MC.
 //!
 //! $$
-//! \hat{\mu}_N = \frac{1}{N}\sum_{i=1}^{N} f(X_i),\quad
-//! \operatorname{Var}[\hat{\mu}_N] = \frac{\sigma^2}{N}
+//! \hat{\mu}\_N = \frac{1}{N}\sum\_{i=1}^{N} f(X\_i),\quad
+//! \operatorname{Var}\[\hat{\mu}\_N\] = \frac{\sigma^2}{N}
 //! $$
 //!
 //! QMC reads `stochastic_rs_distributions::qmc`; Longstaff–Schwartz is quant's `BermudanLsmPricer`.
@@ -23,17 +23,27 @@ use crate::traits::FloatExt;
 
 /// Result of a Monte Carlo estimation.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct McEstimate<T: FloatExt> {
   /// Estimated mean.
   pub mean: T,
-  /// Standard error of the estimate: the sample standard deviation (`n − 1`
-  /// denominator) over `√n`. `NaN` when fewer than two samples were used.
+  /// Sample standard deviation (`n − 1` denominator) over `√n`, or `NaN` for fewer than two
+  /// samples. An exact payoff without simulation has zero standard error.
   pub std_err: T,
   /// Number of samples used.
   pub n_samples: usize,
 }
 
 impl<T: FloatExt> McEstimate<T> {
+  /// Stores precomputed statistics verbatim, including zero sample counts and NaN estimates.
+  pub const fn new(mean: T, std_err: T, n_samples: usize) -> Self {
+    Self {
+      mean,
+      std_err,
+      n_samples,
+    }
+  }
+
   /// Symmetric confidence interval `[mean ± z · std_err]`.
   pub fn confidence_interval(&self, z: T) -> (T, T) {
     (self.mean - z * self.std_err, self.mean + z * self.std_err)

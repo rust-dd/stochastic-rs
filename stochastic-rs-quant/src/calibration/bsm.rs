@@ -15,9 +15,10 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
+use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::solve;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::check_finite_start;
 use crate::calibration::quote::validate_quotes;
@@ -44,16 +45,24 @@ impl ToModel for Calibrated<BsmParams> {
   }
 }
 
+/// Constant volatility fitted to a panel of European option quotes.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BsmParams {
+  /// Volatility in units per square root of time.
   pub sigma: f64,
 }
 
 impl BsmParams {
+  /// An annualized volatility before any projection into the fit domain.
+  pub const fn new(sigma: f64) -> Self {
+    Self { sigma }
+  }
+
   /// Reflect `sigma` onto `[V_MIN, ∞)`, keeping the magnitude of a step that overshot below zero,
-  /// where it would price a finite put-shaped call; a NaN iterate lands on `V_MIN`.
+  /// where it would price a finite put-shaped call; a non-finite trial gives NaN.
   pub fn project_in_place(&mut self) {
-    self.sigma = self.sigma.abs().max(V_MIN);
+    self.sigma = finite_or_nan(self.sigma).abs().max_or_nan(V_MIN);
   }
 
   /// [`project_in_place`](Self::project_in_place), by value.
@@ -82,6 +91,7 @@ pub struct BsmCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// Reflected onto `[1e-6, ∞)` before the first evaluation.
   pub start: BsmParams,
@@ -103,14 +113,17 @@ impl BsmCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -126,6 +139,7 @@ impl BsmCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -144,7 +158,8 @@ impl crate::traits::Calibrator for BsmCalibrator {
     let start = initial.unwrap_or(self.start);
     check_finite_start(&[("sigma", start.sigma)])?;
     let lm = self.options.lm(false, 1)?;
-    let (fitted, report) = minimize(BsmProblem::new(self, start.projected()), lm);
+    let mut solution = solve(BsmProblem::new(self, start.projected()), lm);
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let pricer = BsmPricer::new(params.sigma, BsmCoc::Merton1973);
     let model = self
@@ -161,6 +176,7 @@ impl crate::traits::Calibrator for BsmCalibrator {
         )
       })
       .collect::<Vec<_>>();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       params,
       &fitted.market,
@@ -250,7 +266,7 @@ impl LeastSquaresProblem for BsmProblem<'_> {
       ..
     } = *self.calibrator;
     let model = BsmPricer::new(self.effective_params().sigma, BsmCoc::Merton1973);
-    let mut J = Array2::zeros((quotes.len(), 1));
+    let mut jacobian = Array2::zeros((quotes.len(), 1));
 
     for (idx, quote) in quotes.iter().enumerate() {
       let (k, tau) = (quote.strike, quote.tau);
@@ -263,10 +279,10 @@ impl LeastSquaresProblem for BsmProblem<'_> {
       } else {
         vega / VEGA_FLOOR
       };
-      J[(idx, 0)] = slope * self.reflection;
+      jacobian[(idx, 0)] = slope * self.reflection;
     }
 
-    Some(J)
+    Some(jacobian)
   }
 
   fn accept(&mut self) {

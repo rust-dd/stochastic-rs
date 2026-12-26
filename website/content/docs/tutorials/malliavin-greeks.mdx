@@ -1,0 +1,193 @@
+---
+title: Estimate Malliavin Greeks and check their error
+seo_title: Malliavin Greeks in Rust and Python
+description: Check GBM and Heston deltas against analytic prices, estimate a two-asset digital's sensitivities and verify Fourier–Malliavin integrated variance.
+category: tutorial
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant::pricing::malliavin_greeks
+status: stable
+references:
+  - author: "Fournié, E., Lasry, J.-M., Lebuchoux, J., Lions, P.-L. and Touzi, N."
+    year: 1999
+    title: "Applications of Malliavin calculus to Monte Carlo methods in finance"
+    doi: "10.1007/s007800050068"
+  - author: "El-Khatib, Y."
+    year: 2009
+    title: "Computations of Greeks in stochastic volatility models via the Malliavin calculus"
+    arxiv: "0904.3247"
+  - author: "Malliavin, P. and Thalmaier, A."
+    year: 2006
+    title: "Stochastic Calculus of Variations in Mathematical Finance"
+    doi: "10.1007/3-540-30799-0"
+  - author: "Kohatsu-Higa, A. and Yasuda, K."
+    year: 2008
+    title: "Estimating Multi-dimensional Density Functions through the Malliavin-Thalmaier Formula and Its Application to Finance"
+    url: "https://www.kurims.kyoto-u.ac.jp/`kyodo/kokyuroku/contents/pdf/1580-11.pdf"
+  - author: "Malliavin, P. and Mancino, M. E."
+    year: 2009
+    title: "A Fourier transform method for nonparametric estimation of multivariate volatility"
+    arxiv: "0908.1890"
+  - author: "Sanfelici, S. and Toscano, G."
+    year: 2024
+    title: "The Fourier-Malliavin Volatility (FMVol) MATLAB library"
+    arxiv: "2402.00172"
+  - author: "Bally, V., Caramellino, L. and Zanette, A."
+    year: 2003
+    title: "Pricing and hedging American options by Monte Carlo methods using a Malliavin calculus approach"
+    url: "https://perso.math.u-pem.fr/bally.vlad/RR-4804.pdf"
+---
+
+## What you'll build
+
+Estimate how much the value of a European call changes when spot moves by one unit. Check the result against Black–Scholes and a Heston spot bump. Then handle a two-asset digital, where a small bump may change the payoff on only a handful of paths.
+
+## Prerequisites
+
+Follow [the quickstart](/docs/getting-started/quickstart) for Rust or Python. These examples use the CPU and default features. Run the Python blocks in order. Each Rust example is a standalone test.
+
+## 1. Check a weighted delta against Black–Scholes
+
+For geometric Brownian motion, integration by parts moves the spot derivative onto a random weight. Write $W_T$ for the terminal Brownian motion driving the spot and $g$ for the payoff. The call delta uses the weight in Fournié et al. (1999),
+
+$$
+\Delta=\mathbb E\left[e^{-rT}g(S_T)\frac{W_T}{S_0\sigma T}\right].
+$$
+
+Set spot and strike to 100, annual volatility to 20%, the risk-free rate to 3%, dividend yield to 1% and maturity to one year. The grid has 17 points, including time zero.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_malliavin_gbm.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as sr
+
+query = (100, 100, 0.03, 0.01, 1)
+model = sr.GbmMalliavinGreeks(0.2, n_paths=8192, n_steps=17, seed=41)
+delta = model.delta(*query)
+exact = sr.BsmPricer(0.2).delta(*query)
+print(delta.mean, delta.std_err, delta.n_samples, exact)
+assert abs(delta.mean - exact) < 6 * delta.std_err
+```
+</Tab>
+</Tabs>
+
+The CPU run gave **0.55956 ± 0.01490** for one standard error. The analytic value, **0.57350**, is 0.94 standard errors from the estimate. Rust's `GreeksExt` accessors return `Option<McEstimate>` for supported Greeks. In Python the methods return `McEstimate` directly. The GBM model also exposes `gamma`, `vega` and `rho`. Vega and rho measure the effect of a unit change, so multiply by 0.01 for a one percentage point change.
+
+### How to interpret a price error of 0.5
+
+The separate `GbmMalliavinPricer` estimates a conditional **price** at an intermediate date. It divides by an estimated local density. A small denominator can move the result substantially. In a 512-path check across nine volatility and strike combinations and 64 seeds, the median absolute error was **0.498635 price units**. The median relative error was **4.95%**, and 112 of 576 errors exceeded 10%.
+
+For the one-year at-the-money call above, raising volatility to 60% gives a Black–Scholes price of 24.10915. The next check conditioned at six months and used the same 65-point Euler paths for the localized estimator and a direct discounted-payoff average. Each row summarizes 256 paired seeds.
+
+| Paths per seed | Mean localized price minus direct price | Standard error of the paired mean |
+| ---: | ---: | ---: |
+| 512 | −0.79995 | 0.08885 |
+| 2,048 | −0.21809 | 0.06647 |
+
+At 512 paths the direct Euler price exceeded a matched exact-terminal estimate by 0.06349 on average. This separates the path discretization effect from the larger conditional estimation error. For a vanilla GBM call, use the analytic price as the benchmark. For a conditional value, repeat with more paths and independent seeds.
+
+## 2. Compare Heston estimators with a spot bump
+
+Use a zero dividend yield here. `delta` conditions on the Euler simulation, `delta_pathwise` differentiates a call along each path, and `delta_el_khatib` applies the integration-by-parts identity in El-Khatib (2009, Propositions 4–5). The implementation localizes the weight and retains a pathwise remainder when the directional derivative is small.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_malliavin_heston.rs" />
+</Tab>
+<Tab value="Python">
+```python
+params = (0.04, 1.5, 0.04, 0.2, -0.5)
+sampler = sr.HestonMalliavinGreeks(*params, n_paths=4096, n_steps=33, seed=52)
+model = sr.HestonPricer(*params)
+down, up = model.price([99.99, 100.01], 100, 0.03, 0, 1)
+bump = (up - down) / 0.02
+for method in (sampler.delta, sampler.delta_pathwise, sampler.delta_el_khatib):
+    estimate = method(100, 100, 0.03, 1)
+    print(estimate.mean, estimate.std_err, bump)
+    assert abs(estimate.mean - bump) < 6 * estimate.std_err + 0.01
+```
+</Tab>
+</Tabs>
+
+| Delta | Estimate | Monte Carlo standard error |
+| --- | ---: | ---: |
+| Central spot bump | 0.63072 | — |
+| Conditional Euler | 0.63899 | 0.00845 |
+| Pathwise | 0.63767 | 0.00899 |
+| Localized El-Khatib | 0.63438 | 0.01653 |
+
+A standard error measures sampling uncertainty on the chosen grid. Refine the time grid separately to check Euler bias. The example uses a loose regression tolerance to allow for both sources of error. `vega_v0` is the sensitivity to initial **variance**. Multiply it by $2\sqrt{V_0}$ to convert to an initial volatility sensitivity.
+
+## 3. Price a joint digital with Malliavin–Thalmaier weights
+
+The payoff is one unit if both terminal spots are at or below 100 and zero otherwise. The Malliavin–Thalmaier formula uses the gradient of a multidimensional Poisson kernel. The implementation uses the logarithmic kernel in dimension two and a power kernel in higher dimensions. These branches require at least two assets. For a single asset, use a single-asset estimator.
+
+Each asset row is `(spot, initial variance, reversion speed, long-run variance, volatility of variance, correlation)`. The conditional weights require either zero spot–variance correlation or deterministic variance for **each** asset. The joint Brownian correlation matrix must be positive definite. The regularization parameter `h` smooths the kernel near its singularity. Check sensitivity to `h` along with the path count.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_malliavin_multi.rs" />
+</Tab>
+<Tab value="Python">
+```python
+from math import erf, exp, pi, sqrt
+import numpy as np
+
+assets = [(100, 0.04, 0, 0.04, 0, 0)] * 2
+engine = sr.MtGreeks(assets, np.eye(2), r=0, tau=1, n_steps=2,
+                     h=0.01, n_paths=4096, seed=42)
+payoff = sr.MtPayoff("digital_put_2d", strikes=[100, 100])
+deltas = engine.all_deltas(payoff)
+cross = engine.cross_gamma(payoff, 0, 1)
+vega = engine.vega(payoff, 0)
+pdf = exp(-0.005) / sqrt(2 * pi)
+cdf = (1 + erf(0.1 / sqrt(2))) / 2
+assert abs(engine.price(payoff) - cdf**2) < 0.05
+assert abs(deltas[0] + cdf * pdf / 20) < 0.003
+assert abs(cross - (pdf / 20)**2) < 0.0002
+print(deltas, cross, vega)
+```
+</Tab>
+</Tabs>
+
+With independent assets at constant volatility 0.2 and zero rates, the exact price is $\Phi(0.1)^2$. Differentiating the product gives the checks below. The engine estimates delta with a weight, cross-gamma by bumping the second spot in the first delta, and vega by bumping initial volatility. Each bump pair uses common random numbers.
+
+| Quantity | Seeded estimate | Analytic value |
+| --- | ---: | ---: |
+| Digital price | 0.28687 | 0.29141 |
+| First delta | −0.010851 | −0.010714 |
+| Cross-gamma | 0.0003979 | 0.0003939 |
+| First volatility vega | 0.06104 | 0.10714 |
+
+The vega gap is informative. The central bump uses volatilities 0.198 and 0.202. A single path switching payoff changes the estimate by $1/(4096 \times 0.004)=0.06104$. This run captured one net switch. Increase the path count before interpreting that sensitivity.
+
+## 4. Check Fourier–Malliavin variance on a known grid
+
+`FmVol` estimates variance from **observed log prices**. The following check uses a synthetic sine wave sampled at 128 times. The 127 increments give 127 Fourier modes at the default cutoff. On this uniform grid Parseval's identity equates the integrated variance estimate to the sum of squared log-price changes.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_malliavin_volatility.rs" />
+</Tab>
+<Tab value="Python">
+```python
+times = np.linspace(0, 1, 128)
+logs = 0.2 * np.sin(2 * np.pi * times)
+vol = sr.FmVol(logs, times, period=1.0)
+integrated = vol.integrated_variance()
+realized = np.sum(np.diff(logs) ** 2)
+assert abs(integrated - realized) < 1e-12
+print(integrated, vol.spot_variance([0.25, 0.5, 0.75]))
+```
+</Tab>
+</Tabs>
+
+The integrated estimate was 0.006215806. The equality checks the frequency normalization on this particular grid. With irregular times or a shorter frequency window, expect differences. `integrated_covariance` uses Fejér weights even when given the same log-price series twice.
+
+## Where to go next
+
+- [Simulate and calibrate Heston](/docs/tutorials/heston)
+- [Compare three rough Heston prices](/docs/tutorials/rough-heston)
+- [Explore the pricing and risk APIs](/docs/quant)

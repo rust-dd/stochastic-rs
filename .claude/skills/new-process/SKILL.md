@@ -146,7 +146,7 @@ Traps, each learned from a real failure:
   `RoughHestonMemory` has four states, two reports.
 
 **2b. The `EulerSpec` variant.** `src/euler/spec.rs` carries one
-`pub enum EulerSpec<T: FloatExt>` variant per family (134 today, one-to-one) and
+`pub enum EulerSpec<T: FloatExt>` variant per family and
 `src/euler/spec/encode.rs` its `encode()` arm — `(Family::Foo.code(), pad([theta, mu, sigma]))`, `pad` widening to
 `PARAM_SLOTS = 20`. Capacities: 4 state slots, 4 noise components, 20 parameters,
 `CURVE_SLOTS = 8` (`ct`, `ct1`..`ct7`), 4 uniforms `u`..`u4`, Poisson count `nj`, jump
@@ -182,7 +182,7 @@ A `jump_intensity()` makes the kernel count the step's arrivals, up to 64: `devi
 answers `crate::euler::count_fallback(jump_intensity, time_step)` through the trait it implements
 (`<Self as crate::euler::EulerCoefficients<T>>::jump_intensity(self)`), after any reason of its own,
 and every sampling method branches on `device_ready()`. The dense-count table in
-`tests/device_introspection.rs` gains a row; its census of `fn jump_intensity` fails without one.
+`tests/it/device_introspection.rs` gains a row; its census of `fn jump_intensity` fails without one.
 
 `host_sample` is always exactly this — the `advance_chunk_seed` call is what keeps a
 host fallback chunk-correct:
@@ -309,11 +309,11 @@ seed it advances is the process's own. Examples: `MultiGbmLaunch`, `McgnsLaunch`
 
 ## 4. Tests
 
-**4a. Device law** — a leaf file of `tests/device_law/`: `<group>.rs`, or
+**4a. Device law** — a leaf file of `tests/it/device_law/`: `<group>.rs`, or
 `<group>/<part>.rs` for the three groups that are thin parents (`fractional/{correlated,driven,volterra}.rs`,
 `levy/{arrivals,subordinators}.rs`, `systems/{affine,heston,heston_hull_white_2f,jumps,regimes,volatility}.rs`); never the
-parent. A new group is declared `pub(crate) mod <group>;` inside the `mod device_law { .. }` block of
-`tests/device_law.rs`. The binary is gated `#![cfg(device_backend)]` (an alias the crate's
+parent. Declare a new group with `mod <group>;` in `tests/it/device_law.rs`.
+The module is gated `#![cfg(device_backend)]` (an alias the crate's
 `build.rs` emits) and is `f32` throughout. Groups — pick by what the comparison must allow for,
 not by source directory: `bounded`, `coefficients`, `conditional_variance`, `counts`, `curves`,
 `fractional`, `gaussian`, `jumps`, `levy`, `memory`, `rows`, `seed`, `series`, `sheet`, `stable`,
@@ -359,7 +359,7 @@ nothing until it has been made to fail:
   cp $F /tmp/families.bak
   # in the new family scale one term by `lit(3.0)`, literal on the RIGHT:
   #   `sigma * dz`  ->  `sigma * dz * lit(3.0)`
-  cargo test -p stochastic-rs-stochastic --features metal --test device_law foo_agrees
+  cargo test -p stochastic-rs-stochastic --features metal --test it foo_agrees
   # it MUST fail. If it passes, the statistic is blind — pick another one.
   cp /tmp/families.bak $F
   cmp /tmp/families.bak $F && echo reverted
@@ -380,14 +380,14 @@ covering `every_family_has_a_probe`, `every_family_runs_on_the_device` and
 `kernel::tests::every_family_reaches_the_rendered_kernel`.
 
 **4e. The reproducibility guard.** Add exactly one `guard!` line to
-`tests/reproducibility_all_processes/<dir>.rs`, in the submodule matching the source
+`tests/it/reproducibility_all_processes/<dir>.rs`, in the submodule matching the source
 directory:
 
 ```rust
   guard!(foo, "Foo", |s| Foo::new(2.0, 0.05, 0.2, N, Some(0.03), Some(1.0), s));
 ```
 
-Read the header of `tests/reproducibility_all_processes.rs` for the rules — it carries
+Read the header of `tests/it/reproducibility_all_processes.rs` for the rules — it carries
 the derivation grep, the per-directory counts (diffusion 36, process 19, jump 16,
 interest 15, volatility 16, autoregressive 9, noise 6, rough 4, correlation 4, volterra
 4, sheet 1; bump the one you touched **and** the total), and the statement that a type
@@ -424,7 +424,7 @@ the same names with Rust types, in `new()`'s order.
 A process generic over a distribution has no monomorphic signature, so it gets a
 hand-written `#[pyclass]` fixing `D = CallableDist<T>` instead — see `PyMerton`. Put
 `#[doc(hidden)]` on the line above that `#[pyclass]` (the macros already carry it) and
-above any `pub use python::…` re-export of it; `tests/python_surface_hidden.rs` fails without it.
+above any `pub use python::…` re-export of it; `tests/it/python_surface_hidden.rs` fails without it.
 
 A hand-written class on the macros' slots (`inner_f32`, `inner_f64`, `seeded_f32`,
 `seeded_f64`, and `device` for `py_device_dispatch`) writes only its `#[new]`, inside
@@ -461,26 +461,23 @@ prelude item.
 
 What does go stale:
 
-1. `CLAUDE.md` — the `130 processes` in the layout tree and the `ProcessExt`
-   bullet's `**140** concrete implementors over **130** processes`. Recount with
-   the command that bullet quotes (the `-A1` is load-bearing):
+1. Update the process count in the `CLAUDE.md` layout and both counts in
+   the `ProcessExt` entry. Count concrete implementors with the following
+   command. Keep `-A1` for implementations split across lines.
    `grep -rhE -A1 "impl.*ProcessExt<T>" stochastic-rs-stochastic/src --include='*.rs' | grep -oE "for [A-Z][A-Za-z0-9]*" | sed 's/for //' | sort -u | wc -l`
-   Implementors exceed processes by the launch/row views, which carry no
-   reproducibility guard — today 140 minus `AdgRow`, `CfouParts`, `HestonHullWhite2FLaunch`,
-   `LmmLaunch`, `McgnsLaunch`, `MultiGbmLaunch`, `MultifactorHestonLaunch`,
-   `MultivariateHawkesLaunch`, `WishartLaunch`, `WuZhangPair` = 130, matching `grep -rhoE "guard!\(" stochastic-rs-stochastic/tests/reproducibility_all_processes/*.rs | wc -l`.
+   Count processes using their reproducibility guards. Launch and row views
+   implement the trait but have no guard of their own.
+   `grep -rhoE "guard!\(" stochastic-rs-stochastic/tests/it/reproducibility_all_processes/*.rs | wc -l`.
    The prelude count is unaffected by a process.
 2. `CLAUDE.md`'s Python entry counts, from §5's two greps.
 3. `website/public/python-parity.json`, regenerated by `bun run python:parity`
    in `website/`. Its class regex is `m\.add_class::<(\w+)>\(\)`, which silently
    drops fully-qualified `add_class` lines — another reason to register in the
    bare-ident form.
-4. `website/content/docs/concepts/gpu-support.mdx` — the support-matrix rows
-   `89 processes` (one component) and `39 processes` (systems), the explicit
-   fractional name list with its `(11, counted above)`, and the prose sentence
-   `the other 128 through the Euler engine`, whose list of what the engine covers
-   follows it; for a configuration that stays on the host, the matching bullet
-   under "What stays on the host". The page carries no family count.
+4. Update the one-component and systems rows of the support matrix in
+   `website/content/docs/concepts/gpu-support.mdx`. Check the fractional
+   list and the total for the Euler engine. Document host-only configurations
+   under "What stays on the host".
 5. `website/lib/facts.ts`: `processes`, `processesOnEngine` and `deviceFamilies` (the
    `EulerSpec` variant count), which the home page prints.
 
@@ -493,7 +490,7 @@ What does go stale:
   RUSTDOCFLAGS="-D warnings" cargo doc -p stochastic-rs-stochastic --no-deps
   cargo check --workspace --no-default-features
   cargo test -p stochastic-rs-stochastic --features metal --lib euler::
-  cargo test -p stochastic-rs-stochastic --features metal --test device_law
+  cargo test -p stochastic-rs-stochastic --features metal --test it device_law::
 ```
 
 All three clippy runs matter, and the `cuda` one compiles on a machine with no GPU

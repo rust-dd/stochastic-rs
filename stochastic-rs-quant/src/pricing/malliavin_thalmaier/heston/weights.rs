@@ -15,22 +15,24 @@ use crate::traits::FloatExt;
 
 impl<T: FloatExt> MultiHestonParams<T> {
   /// `Ok` when conditional integration by parts is exact: every variance shock independent of every
-  /// price shock, a non-zero leverage correlation harmless only at `xi == 0`.
+  /// price shock, a non-zero leverage correlation harmless only at `sigma == 0`.
   pub fn validate_conditional_malliavin_weights(&self) -> Result<(), QuantError> {
     for (asset, params) in self.assets.iter().enumerate() {
-      let (xi, rho) = (params.xi, params.rho);
-      if !num_traits::Float::is_finite(xi) || !num_traits::Float::is_finite(rho) {
-        return Err(QuantError::invalid(
-          "asset parameters",
-          format!("asset {asset} must have finite xi and rho, got xi = {xi:?}, rho = {rho:?}"),
-        ));
-      }
-      if xi != T::zero() && rho != T::zero() {
+      let (sigma, rho) = (params.sigma, params.rho);
+      if !num_traits::Float::is_finite(sigma) || !num_traits::Float::is_finite(rho) {
         return Err(QuantError::invalid(
           "asset parameters",
           format!(
-            "asset {asset} has xi = {xi:?} and rho = {rho:?}; exact conditional Malliavin \
-             weights require xi == 0 or rho == 0"
+            "asset {asset} must have finite sigma and rho, got sigma = {sigma:?}, rho = {rho:?}"
+          ),
+        ));
+      }
+      if sigma != T::zero() && rho != T::zero() {
+        return Err(QuantError::invalid(
+          "asset parameters",
+          format!(
+            "asset {asset} has sigma = {sigma:?} and rho = {rho:?}; exact conditional Malliavin \
+             weights require sigma == 0 or rho == 0"
           ),
         ));
       }
@@ -88,8 +90,8 @@ impl<T: FloatExt> MultiHestonPaths<T> {
   /// Exact conditional Skorohod Delta weights for `spots[p]`:
   ///
   /// $$
-  /// H_i = \frac{S_{T,p}}{S_{0,p}\,S_{T,i}}\bigl((A^{-1}I)_i + 1 - \delta_{ip}\bigr),\qquad
-  /// A_{ij} = R_{ij}\int\sqrt{V_iV_j}\,dt,\qquad I_j = \int\sqrt{V_j}\,dW_j^S
+  /// H\_i = \frac{S\_{T,p}}{S\_{0,p}\\,S\_{T,i}}\bigl((A^{-1}I)\_i + 1 - \delta\_{ip}\bigr),\qquad
+  /// A\_{ij} = R\_{ij}\int\sqrt{V\_iV\_j}\\,dt,\qquad I\_j = \int\sqrt{V\_j}\\,dW\_j^S
   /// $$
   ///
   /// `1 − δ_ip` is the divergence's product-rule term an Itô reading of the integrand would omit.
@@ -188,18 +190,11 @@ impl<T: FloatExt> MultiHestonPaths<T> {
     param_asset: usize,
     r: T,
     tau: T,
-    spots: &[T],
-  ) -> Vec<T> {
+    spots: ArrayView1<T>,
+  ) -> Array1<T> {
     self
-      .try_malliavin_weights(
-        gamma_inv,
-        param_asset,
-        r,
-        tau,
-        Array1::from_iter(spots.iter().copied()).view(),
-      )
+      .try_malliavin_weights(gamma_inv, param_asset, r, tau, spots)
       .unwrap_or_else(|e| panic!("{e}"))
-      .to_vec()
   }
 
   /// Inverse of the Malliavin covariance matrix. Requires LAPACK.

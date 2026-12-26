@@ -3,6 +3,7 @@ use super::*;
 /// BESQ(δ), `dX_t = δ dt + 2√|X_t| dW_t`: [`Bessel`] is its square root in law, and
 /// [`Cir`](crate::diffusion::cir::Cir) a time-changed, scaled instance.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SquaredBessel<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Dimension δ ≥ 0. δ ≥ 2 keeps the continuous-time process positive once away from 0
   /// (Going-Jaeschke & Yor, 2003), the analogue of `Cir`'s Feller condition.
@@ -83,7 +84,7 @@ impl<T: FloatExt, S: SeedExt, B> SquaredBessel<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls how a negative Euler step enters the next step and the reported squared radius.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
@@ -284,7 +285,7 @@ impl<T: FloatExt> PathSampler<T> for SquaredBesselSampler<T> {
   }
 }
 
-py_process_1d!(PySquaredBessel, SquaredBessel,
+py_process_1d!(PySquaredBessel, SquaredBessel, "SquaredBessel",
   sig: (delta, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (delta: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

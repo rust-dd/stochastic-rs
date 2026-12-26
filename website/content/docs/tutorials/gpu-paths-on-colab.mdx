@@ -1,127 +1,119 @@
 ---
-title: GPU paths on a free Colab GPU
-seo_title: GPU Monte Carlo in Python on a free Colab GPU
-description: Build stochastic-rs with CUDA on a free Colab GPU and sample stochastic processes on the device from Python, checking each law against the CPU.
+title: GPU paths on Google Colab
+seo_title: Run Monte Carlo paths on a Colab GPU with Python
+description: Build the Python extension with CUDA in Colab, compare CPU and GPU samples of geometric Brownian motion, and time both backends.
 category: tutorial
 status: stable
 features: [cuda]
 ---
 
-The PyPI wheels run on the CPU. This tutorial builds the Python module with the CUDA back-end on a free Google Colab GPU, samples the same process on the host and on the device, and checks that the two agree in law. It follows [`notebooks/colab_cpu_vs_cuda_paths.ipynb`](https://github.com/rust-dd/stochastic-rs/blob/main/notebooks/colab_cpu_vs_cuda_paths.ipynb), which runs the same steps for seventy-odd processes across ten families.
+The default Python wheel runs on the CPU. This tutorial builds a CUDA wheel in a Colab GPU runtime, simulates geometric Brownian motion on both backends and compares their terminal prices. The [companion notebook](https://colab.research.google.com/github/rust-dd/stochastic-rs/blob/main/notebooks/colab_cpu_vs_cuda_paths.ipynb) extends the comparison to other processes.
 
-## What you'll build
+## Set up the GPU runtime
 
-For each process: paths sampled on the CPU and on CUDA, their terminal laws side by side, the difference of their means and spreads in standard errors, and the wall time of a small and a large batch on each side.
+Choose a GPU under **Runtime → Change runtime type**. Use a fresh session so that Python has not already loaded a CPU-only extension. Run each block in a separate code cell. The first two cells use Colab's `%%bash` magic.
 
-## Prerequisites
-
-- A Google account and a Colab runtime with a GPU (Runtime → Change runtime type → T4 GPU). The notebook opens directly in [Colab](https://colab.research.google.com/github/rust-dd/stochastic-rs/blob/main/notebooks/colab_cpu_vs_cuda_paths.ipynb).
-- About half an hour: the release build of the Python module takes 20–30 minutes on Colab.
-
-## Setup
-
-### 1. Check the GPU and the CUDA toolkit
-
-```python
-!nvidia-smi
-!nvcc --version | tail -2
+```bash
+%%bash
+set -eu
+nvidia-smi
+nvcc --version
 ```
 
-The driver's CUDA version (top right of `nvidia-smi`) must be at least the toolkit's (`nvcc`). The kernels are compiled at run time by NVRTC into PTX for the toolkit's version, and an older driver cannot load it (`CUDA_ERROR_UNSUPPORTED_PTX_VERSION`).
+Check that the GPU is visible and the CUDA compiler is installed. A driver that cannot load the PTX produced by the toolkit can cause `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`. Resolve driver and toolkit compatibility before comparing the two backends.
 
-### 2. Install Rust and fetch the source
+## Build the CUDA wheel
 
-```python
-import os
-!curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal > /dev/null
-os.environ["PATH"] = "/root/.cargo/bin:" + os.environ["PATH"]
+Run the build from the repository root. The temporary output directory keeps pip from picking up an older wheel. Colab does not require a separate virtual environment for this build.
 
-!git clone --quiet --depth 1 https://github.com/rust-dd/stochastic-rs.git
-%cd stochastic-rs
+```bash
+%%bash
+set -euo pipefail
+export PATH="$HOME/.cargo/bin:$PATH"
+if ! command -v cargo >/dev/null; then
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+fi
+git clone --quiet --depth 1 https://github.com/rust-dd/stochastic-rs.git
+cd stochastic-rs
+python -m pip install -q "maturin>=1.9.4,<2" "numpy>=1.26.4"
+wheel_dir=$(mktemp -d)
+maturin build --release --features cuda --interpreter "$(command -v python)" --out "$wheel_dir"
+python -m pip install --force-reinstall --no-deps "$wheel_dir"/*.whl
 ```
 
-### 3. Build the module with the CUDA back-end
+## Sample on both backends
 
-```python
-!pip -q install maturin numpy matplotlib
-!maturin build --release --features cuda --interpreter python3 --out dist 2>&1 | tail -2
-!pip -q install --force-reinstall --no-deps dist/*.whl
-
-import stochastic_rs as sr
-print(sr.probe_device("cuda"))
-```
-
-`maturin` needs the explicit interpreter because Colab has no virtual environment. `probe_device` opens the device and describes it as a dict with its `backend`, `name`, `precisions` and `ordinal`, and raises on a build without the back-end.
-
-## Step 1 — sample on both sides
-
-Every device-capable class takes a `device=` argument. Build the process twice, once for each side, with the same parameters and seed:
+Use the same model parameters, seed, grid and single precision for both runs. First draw 4,000 paths on the CPU. Each row has 512 grid points, including the initial spot.
 
 ```python
 import numpy as np
 import stochastic_rs as sr
 
-KW = {"seed": 20260907, "dtype": "f32"}
+def process(device):
+    model = sr.Gbm(0.05, 0.2, 512, x0=100.0, t=1.0, seed=7, dtype="f32", device=device)
+    if not model.device_ready():
+        raise RuntimeError(model.device_fallback())
+    return model
 
-host = sr.PyGbm(0.05, 0.2, 512, x0=100.0, t=1.0, device="cpu", **KW).sample_par(4000)
-gpu = sr.PyGbm(0.05, 0.2, 512, x0=100.0, t=1.0, device="cuda", **KW).sample_par(4000)
-print(host.shape, gpu.shape)  # (4000, 512) (4000, 512)
+host = process("cpu").sample_par(4000)
+assert host.shape == (4000, 512) and host.dtype == np.float32
 ```
 
-`f32` is the precision to compare in on a consumer NVIDIA card, which runs double precision at a fraction of its single-precision rate, and it is the only precision Metal has.
-
-## Step 2 — compare the law, not the path
-
-The host draws from the crate's SIMD ziggurat and the kernel draws its own normals from Philox-4x32-10 on `(path, step, site, index)`, so the two sides never produce the same path — comparing them point by point is meaningless. What must agree is the law. Take the terminal column of each and compare means and spreads in units of their standard error:
+Next open the GPU. The probe reports its name, ordinal and supported precisions. The readiness check in `process` stops the comparison if a configuration would fall back to the host. A missing CUDA feature raises `ValueError` and a runtime failure to open the GPU raises `RuntimeError`.
 
 ```python
-def z(a, b, se):
-    return 0.0 if se == 0 else (a - b) / se
-
-h, d = host[:, -1].astype(float), gpu[:, -1].astype(float)
-n = len(h)
-mean_z = z(h.mean(), d.mean(), np.sqrt(h.var(ddof=1) / n + d.var(ddof=1) / n))
-print(f"mean  cpu {h.mean():.4f}  cuda {d.mean():.4f}  z {mean_z:+.1f}")
+print(sr.probe_device("cuda"))
+gpu = process("cuda").sample_par(4000)
+assert gpu.shape == host.shape and gpu.dtype == host.dtype
 ```
 
-The band is what the sample size allows rather than a tolerance anyone chose: `|z|` under 5 is agreement, a `z` of 30 is a real disagreement worth an issue, and a `z` of 4 on a heavy-tailed process (an α-stable subordinator, the 3/2 model) is the sample size talking. The notebook adds the same test for the spread and plots the two terminal histograms on top of each other.
+## Compare terminal prices
 
-## Step 3 — know when a configuration stays on the host
-
-Some configurations exceed what the kernels carry. A process says so before it runs: `device_ready()` is `True` when it will sample on its device, and `device_fallback()` returns the reason when it will not.
+CPU and CUDA use different random number streams. A shared seed makes each backend reproducible independently. For a first check, compare the sample means and standard deviations at expiry. Convert the final columns to double precision before computing the summaries.
 
 ```python
-p = sr.PyGbm(0.05, 0.2, 512, x0=100.0, t=1.0, device="cuda", **KW)
-print(p.device_ready(), p.device_fallback())
+def compare(a, b):
+    x, y = a[:, -1].astype(float), b[:, -1].astype(float)
+    se = np.sqrt(x.var(ddof=1) / x.size + y.var(ddof=1) / y.size)
+    if not np.isfinite(se) or se <= 0:
+        raise ValueError("Expected finite, non-degenerate terminal prices")
+    print(f"CPU   mean {x.mean():.4f}  std {x.std(ddof=1):.4f}")
+    print(f"CUDA  mean {y.mean():.4f}  std {y.std(ddof=1):.4f}")
+    print(f"Mean difference in standard errors {(x.mean() - y.mean()) / se:+.2f}")
+
+compare(host, gpu)
 ```
 
-A process that falls back samples on the host, bit-identically to a `device="cpu"` build — the one fallback rule, never a panic — so its `z` is a comparison of the host with itself.
+The standard error assumes independent samples with finite variance. A difference of one or two standard errors is common under this model. If the gap is large, repeat with fresh seeds and larger batches. Agreement of the means alone cannot establish that the full distributions match. The [notebook](https://github.com/rust-dd/stochastic-rs/blob/main/notebooks/colab_cpu_vs_cuda_paths.ipynb) also plots terminal histograms.
 
-## Step 4 — time it
+## Measure batch time
+
+Warm up each model once and report the median of three calls. This measures the time to return a NumPy batch to Python, including any device-to-host transfer. Model construction and the first kernel compilation fall outside the timed interval.
 
 ```python
-import time
+from statistics import median
+from time import perf_counter
 
-def timed(device, m):
-    p = sr.PyGbm(0.05, 0.2, 512, x0=100.0, t=1.0, device=device, **KW)
-    p.sample_par(m)  # warm the context, the kernel cache and the output buffer
-    start = time.perf_counter()
-    p.sample_par(m)
-    return (time.perf_counter() - start) * 1e3
+def milliseconds(device, m):
+    model = process(device)
+    model.sample_par(m)
+    timings = []
+    for _ in range(3):
+        start = perf_counter()
+        model.sample_par(m)
+        timings.append(1000 * (perf_counter() - start))
+    return median(timings)
 
 for m in (256, 20_000):
-    cpu_ms, gpu_ms = timed("cpu", m), timed("cuda", m)
-    print(f"{m:>6} paths  cpu {cpu_ms:8.1f} ms  cuda {gpu_ms:8.1f} ms  {cpu_ms / gpu_ms:5.1f}x")
+    cpu_ms = milliseconds("cpu", m)
+    cuda_ms = milliseconds("cuda", m)
+    print(f"{m:>6} paths  CPU {cpu_ms:8.1f} ms  CUDA {cuda_ms:8.1f} ms  {cpu_ms / cuda_ms:.2f}x")
 ```
 
-One launch has a fixed cost, so the small batch usually favours the CPU; the device pays off from a few thousand paths and a long grid. A batch too large for the device's memory is split into launches whose union is bit-identical to one.
-
-## Result
-
-Per process, two sets of paths that differ, two terminal laws that sit on top of each other, and a timing row that shows where the GPU starts to win. The notebook runs the whole gallery — Brownian motion, bounded and unbounded diffusions, short rates, stochastic volatility, jumps, point processes, fractional processes, subordinators and GARCH-type series — with one figure per family and a table of the widest disagreements. Executed copies live under [`notebooks/runs/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks/runs).
+A ratio above one means CUDA returned the batch faster. Kernel launch and transfer costs matter most for small batches. Try the grid size and path count used in your own simulation before selecting a backend.
 
 ## Where to go next
 
-- [GPU support](/docs/concepts/gpu-support) — what runs on which device, at which precision, and the measured numbers.
-- [Sampling backends](/docs/concepts/backends) — the same switch from Rust: `.on::<Cuda>()` and `with_backend(Cuda::new(1))`.
-- [Heston: simulate, price and calibrate](/docs/tutorials/heston) — the same `device=` argument on `PyHeston`, next to its pricers and calibrator.
+- [GPU support](/docs/concepts/gpu-support) lists device capabilities, precision and measurements.
+- [Sampling backends](/docs/concepts/backends) covers device selection from Rust.
+- [Heston simulation and pricing](/docs/tutorials/heston) shows how to work with coupled paths.

@@ -1,11 +1,12 @@
 use super::loss::DoubleHestonProblem;
 use super::params::DoubleHestonParams;
+use super::params::FOLD;
 use super::params::room_in_box;
 use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
-use crate::calibration::least_squares::minimize_in_box;
+use crate::calibration::least_squares::solve_in_box_with_restart_bound;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::pricing::heston::HestonParams;
@@ -16,9 +17,11 @@ pub struct DoubleHestonCalibrator {
   pub(super) s: f64,
   pub(super) r: f64,
   pub(super) q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from a fast factor (0.02, 3, 0.02, 0.3, −0.6) and a slow one
-  /// (0.02, 0.5, 0.02, 0.15, −0.3), projected.
+  /// (0.02, 0.5, 0.02, 0.15, −0.3), projected. From this default, an unregularized fit with
+  /// fewer than ten quotes uses a smaller trust radius after repeated changes of active bounds.
   pub start: Option<DoubleHestonParams>,
   /// Levenberg–Marquardt knobs; `regularization` pulls the first factor's `(v0, κ, θ, σ, ρ)`, then
   /// the second's.
@@ -39,20 +42,23 @@ impl DoubleHestonCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
 
-  /// Panics, naming the factor, unless both pass [`HestonParams::new`]; the fit starts from the
-  /// start's projection onto the calibration box.
+  /// Panics unless both factors satisfy [`HestonParams::new`]. The fit starts from the projection
+  /// onto the calibration box.
   pub fn with_start(mut self, start: DoubleHestonParams) -> Self {
     if let Some(reason) = start_violation(&start) {
       panic!("{reason}");
@@ -61,12 +67,34 @@ impl DoubleHestonCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
   }
 
-  pub(super) fn fallback_params() -> DoubleHestonParams {
+  pub(super) fn start_and_restart_bound(
+    &self,
+    initial: Option<DoubleHestonParams>,
+  ) -> (DoubleHestonParams, Option<f64>) {
+    if let Some(start) = initial.or(self.start) {
+      return (start, None);
+    }
+    // With fewer prices than parameters, large steps across the folds can spend the
+    // budget switching active bounds. Start repeated solves at 10% of the scaled norm.
+    let sparse = self.quotes.len() < FOLD.len();
+    let anchored = self
+      .options
+      .regularization
+      .as_ref()
+      .is_some_and(|reg| reg.is_active());
+    (
+      Self::fallback_params(),
+      (sparse && !anchored).then_some(0.1),
+    )
+  }
+
+  fn fallback_params() -> DoubleHestonParams {
     DoubleHestonParams {
       first: HestonParams {
         v0: 0.02,
@@ -110,14 +138,21 @@ impl crate::traits::Calibrator for DoubleHestonCalibrator {
     initial: Option<DoubleHestonParams>,
   ) -> Result<Calibrated<DoubleHestonParams>, QuantError> {
     validate_quotes(&self.quotes)?;
-    let start = initial.or(self.start).unwrap_or_else(Self::fallback_params);
+    let (start, bound) = self.start_and_restart_bound(initial);
     if let Some(reason) = start_violation(&start) {
       return Err(QuantError::invalid("start", reason));
     }
-    let lm = self.options.lm(true, 10)?;
-    let (fitted, report) = minimize_in_box(DoubleHestonProblem::new(self, start), lm, room_in_box);
+    let lm = self.options.lm(true, FOLD.len())?;
+    let mut solution = solve_in_box_with_restart_bound(
+      DoubleHestonProblem::new(self, start),
+      lm,
+      room_in_box,
+      bound,
+    );
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let model = fitted.compute_model_prices_for(&params);
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       params,
       &fitted.market,

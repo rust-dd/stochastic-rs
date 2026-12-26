@@ -17,6 +17,7 @@ use crate::QuantError;
 
 /// Result of a Fama-MacBeth two-pass regression.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FamaMacBethResult {
   /// Mean cross-sectional risk-premium estimate, including the intercept term
   /// ($\bar\gamma_0, \bar\gamma_1, \dots$).

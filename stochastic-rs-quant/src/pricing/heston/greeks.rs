@@ -125,7 +125,7 @@ impl HestonPricer {
     4.0 * self.params.v0 * p_v0v0 + 2.0 * self.initial_variance_vega(s, k, r, q, tau)
   }
 
-  /// Veta $\partial^2 V/\partial\sigma\,\partial t$: NaN at `v0 == 0`, where $\sigma=\sqrt{v_0}$
+  /// Veta $\partial^2 V/\partial\sigma\\,\partial t$: NaN at `v0 == 0`, where $\sigma=\sqrt{v_0}$
   /// has no chain rule, and for a `tau` that is not finite or not above the step `H_TAU`.
   pub fn veta(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     if !self.vol_chain_rule_is_defined() {

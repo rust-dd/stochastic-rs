@@ -30,7 +30,7 @@ fn bsm_demo() {
   let strikes = [80.0_f64, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
 
   // Synthesise call prices from the closed-form chf via Gil-Pelaez.
-  let model_true = stochastic_rs::quant::pricing::fourier::BsmFourier { sigma: sigma_true };
+  let model_true = stochastic_rs::quant::pricing::fourier::BsmFourier::new(sigma_true);
   let market: Vec<f64> = strikes
     .iter()
     .map(|&k| model_true.price_call(s0, k, r, q, tau))
@@ -41,7 +41,7 @@ fn bsm_demo() {
     .zip(&market)
     .map(|(&k, &price)| OptionQuote::new(k, tau, price, OptionType::Call))
     .collect();
-  let calibrator = BsmCalibrator::new(s0, r, q, quotes).with_start(BsmParams { sigma: 0.30 });
+  let calibrator = BsmCalibrator::new(s0, r, q, quotes).with_start(BsmParams::new(0.30));
 
   let res = calibrator
     .calibrate(None)
@@ -83,13 +83,7 @@ fn heston_demo() {
   let r = 0.025_f64;
   let q = 0.0_f64;
 
-  let true_params = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.30,
-    rho: -0.6,
-  };
+  let true_params = HestonParams::new(0.04, 1.5, 0.04, 0.30, -0.6);
   let model_true = HestonFourier::new(true_params);
 
   let strikes = [80.0_f64, 90.0, 95.0, 100.0, 105.0, 110.0, 120.0];
@@ -109,13 +103,7 @@ fn heston_demo() {
     .collect();
 
   // Initial guess deliberately off the true values to test the optimiser.
-  let initial = HestonParams {
-    v0: 0.05,
-    kappa: 2.5,
-    theta: 0.06,
-    sigma: 0.5,
-    rho: -0.3,
-  };
+  let initial = HestonParams::new(0.05, 2.5, 0.06, 0.5, -0.3);
   let calibrator = HestonCalibrator::new(s0, r, q, quotes.clone())
     .with_start(initial)
     .with_options(CalibrationOptions::default().with_record_history(true));
@@ -127,11 +115,19 @@ fn heston_demo() {
   let p = res.params();
   println!(
     "  true:        v0={:.4} κ={:.3} θ={:.4} σ={:.3} ρ={:+.3}",
-    true_params.v0, true_params.kappa, true_params.theta, true_params.sigma, true_params.rho
+    true_params.v0(),
+    true_params.kappa(),
+    true_params.theta(),
+    true_params.sigma(),
+    true_params.rho()
   );
   println!(
     "  calibrated:  v0={:.4} κ={:.3} θ={:.4} σ={:.3} ρ={:+.3}",
-    p.v0, p.kappa, p.theta, p.sigma, p.rho
+    p.v0(),
+    p.kappa(),
+    p.theta(),
+    p.sigma(),
+    p.rho()
   );
   println!(
     "  RMSE = {:.4e}, converged = {}, {} accepted iterates recorded",

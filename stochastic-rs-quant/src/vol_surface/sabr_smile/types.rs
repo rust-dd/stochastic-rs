@@ -1,6 +1,12 @@
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_core::simd_rng::SimdRng;
+
 use crate::QuantError;
 
+/// ATM volatility and 25-delta risk reversal and butterfly spreads for one FX expiry.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct SabrSmileQuotes {
   /// Time to maturity in years.
   pub tau: f64,
@@ -13,6 +19,16 @@ pub struct SabrSmileQuotes {
 }
 
 impl SabrSmileQuotes {
+  /// The at-the-money volatility, risk reversal and butterfly share one expiry in years.
+  pub const fn new(tau: f64, sigma_atm: f64, sigma_rr: f64, sigma_bf: f64) -> Self {
+    Self {
+      tau,
+      sigma_atm,
+      sigma_rr,
+      sigma_bf,
+    }
+  }
+
   /// `InvalidInput` unless `tau` and `sigma_atm` are finite and positive, both spreads finite and
   /// the strangle's quoting vol `sigma_atm + sigma_bf` positive.
   pub(super) fn validate(&self) -> Result<(), QuantError> {
@@ -49,24 +65,41 @@ impl SabrSmileQuotes {
 /// The strikes a smile fit solves for: ATM (the forward) and the 25-delta risk-reversal and
 /// butterfly call/put pairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SmileStrikes {
+  /// Strike corresponding to the chosen at-the-money convention.
   pub k_atm: f64,
+  /// Call strike used for the risk reversal.
   pub k_rr_call: f64,
+  /// Put strike used for the risk reversal.
   pub k_rr_put: f64,
+  /// Call strike used for the butterfly quote.
   pub k_bf_call: f64,
+  /// Put strike used for the butterfly quote.
   pub k_bf_put: f64,
 }
 
+/// A smile fit's diagnostics: its strikes and the six-term objective there, the fit being
+/// `converged` exactly where `objective < success_tol`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct SmileFit {
+  /// Exercise levels in the same order as the quoted instruments.
+  pub strikes: SmileStrikes,
+  /// Value of the calibration criterion at the selected smile.
+  pub objective: f64,
+}
+
+/// Fits the FX smile while solving for strikes from the quoted deltas.
 #[derive(Clone, Debug)]
-pub struct SabrSmileCalibrator {
+pub struct SabrSmileCalibrator<S: SeedExt = Deterministic> {
   /// Spot FX rate.
   pub(super) s: f64,
   /// Domestic rate r_d
   pub(super) r_d: f64,
   /// Foreign rate r_f
   pub(super) r_f: f64,
-  /// Cev exponent (0 = normal, 1 = lognormal)
-  pub beta: f64,
+  pub(super) beta: f64,
   /// Quotes for one tenor
   pub quotes: SabrSmileQuotes,
   /// `tau` below which the calibrator runs extra basin-hopping iterations, as Hagan's expansion
@@ -78,14 +111,11 @@ pub struct SabrSmileCalibrator {
   /// Basin-hopping iterations when `tau >= short_tenor_threshold`.
   /// Default: 100.
   pub long_tenor_iters: usize,
-  /// Lower bound of `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]`, `s · 0.5` by default; see
-  /// [`Self::with_strike_bounds`] for penny FX or a non-FX underlying.
-  pub strike_lo: f64,
-  /// Maximum strike for `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]`. Defaults to
-  /// `s * 2.0`.
-  pub strike_hi: f64,
-  /// `converged` holds when the final objective is below this; default `1e-3`.
-  pub success_tol: f64,
+  pub(super) strike_lo: f64,
+  pub(super) strike_hi: f64,
+  pub(super) success_tol: f64,
+  /// Source for basin hops. The default replays the stream starting at 3 for each fit.
+  pub seed: S,
 }
 
 impl SabrSmileCalibrator {
@@ -103,10 +133,7 @@ impl SabrSmileCalibrator {
       r_f.is_finite(),
       "r_f must satisfy `r_f.is_finite()`, got r_f = {r_f:?}"
     );
-    assert!(
-      (0.0..=1.0).contains(&beta),
-      "beta must satisfy `(0.0..=1.0).contains(&beta)`, got beta = {beta:?}"
-    );
+    Self::check_beta(beta);
     Self {
       s,
       r_d,
@@ -119,19 +146,79 @@ impl SabrSmileCalibrator {
       strike_lo: s * 0.5,
       strike_hi: s * 2.0,
       success_tol: 1e-3,
+      seed: Deterministic::new(3),
+    }
+  }
+}
+
+impl<S: SeedExt> SabrSmileCalibrator<S> {
+  /// Sets the source for basin hops. A deterministic source replays each fit and
+  /// [`Unseeded`](stochastic_rs_core::simd_rng::Unseeded) draws a fresh stream per fit.
+  #[must_use]
+  pub fn with_seed<U: SeedExt>(self, seed: U) -> SabrSmileCalibrator<U> {
+    SabrSmileCalibrator {
+      s: self.s,
+      r_d: self.r_d,
+      r_f: self.r_f,
+      beta: self.beta,
+      quotes: self.quotes,
+      short_tenor_threshold: self.short_tenor_threshold,
+      short_tenor_iters: self.short_tenor_iters,
+      long_tenor_iters: self.long_tenor_iters,
+      strike_lo: self.strike_lo,
+      strike_hi: self.strike_hi,
+      success_tol: self.success_tol,
+      seed,
     }
   }
 
+  pub(super) fn hopping_rng(&self) -> SimdRng {
+    SimdRng::from_seed(self.seed.clone().reserve_seeds(1))
+  }
+
+  checked_inputs! {
+    |p| { Self::check_beta(p.beta); p };
+    /// Cev exponent (0 = normal, 1 = lognormal)
+    beta: f64 => with_beta,
+  }
+
+  fn check_beta(beta: f64) {
+    assert!(
+      (0.0..=1.0).contains(&beta),
+      "beta must satisfy `(0.0..=1.0).contains(&beta)`, got beta = {beta:?}"
+    );
+  }
+
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Domestic rate used to discount the option payoff.
   pub fn r_d(&self) -> f64 {
     self.r_d
   }
 
+  /// Foreign rate entering the FX forward.
   pub fn r_f(&self) -> f64 {
     self.r_f
+  }
+
+  /// Lower bound of `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]`, `s · 0.5` by default; see
+  /// [`Self::with_strike_bounds`] for penny FX or a non-FX underlying.
+  pub fn strike_lo(&self) -> f64 {
+    self.strike_lo
+  }
+
+  /// Maximum strike for `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]`. Defaults to
+  /// `s * 2.0`.
+  pub fn strike_hi(&self) -> f64 {
+    self.strike_hi
+  }
+
+  /// `converged` holds when the final objective is below this; default `1e-3`.
+  pub fn success_tol(&self) -> f64 {
+    self.success_tol
   }
 
   /// Override the short-tenor cutoff (in years).
@@ -147,8 +234,7 @@ impl SabrSmileCalibrator {
     self
   }
 
-  /// Bounds for `[k_rr_c, k_rr_p, k_bf_c, k_bf_p]` in place of `(s · 0.5, s · 2.0)`, for penny FX,
-  /// deep out-of-the-money commodities or any non-multiplicative regime.
+  /// Limits the wing strikes during calibration. Panics unless `0 < lo < hi`.
   pub fn with_strike_bounds(mut self, lo: f64, hi: f64) -> Self {
     assert!(
       lo > 0.0 && hi > lo,
@@ -159,9 +245,12 @@ impl SabrSmileCalibrator {
     self
   }
 
-  /// Override the success tolerance applied to the final objective.
+  /// Sets the objective threshold for convergence. Panics unless `tol >= 0`.
   pub fn with_success_tol(mut self, tol: f64) -> Self {
-    assert!(tol >= 0.0, "success_tol must be >= 0");
+    assert!(
+      tol >= 0.0,
+      "success_tol must satisfy `tol >= 0.0`, got tol = {tol:?}"
+    );
     self.success_tol = tol;
     self
   }

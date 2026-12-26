@@ -4,6 +4,7 @@ use ndarray::Array2;
 use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::linalg::spd_cholesky_lower;
 use stochastic_rs_distributions::special::gamma;
@@ -60,17 +61,17 @@ impl MsoeEngine {
     debug_assert_eq!(z.len(), self.dim());
     debug_assert_eq!(out.len(), self.dim());
     for (idx, item) in out.iter_mut().enumerate().take(self.dim()) {
-      let mut acc = 0.0;
-      for col in 0..=idx {
-        acc += self.chol_l[(idx, col)] * z[col];
-      }
-      *item = acc;
+      *item = z[..=idx]
+        .iter()
+        .enumerate()
+        .fold(0.0, |acc, (col, z)| acc + self.chol_l[(idx, col)] * z);
     }
   }
 }
 
-/// Terminal prices by the mSOE kernel under the log drift `(r − q − V_t/2) dt`: `s0` at zero
-/// maturity, NaN for a NaN or negative one, a NaN rate or a spot not positive; panics on no path.
+/// mSOE terminal prices, `s0` at expiry. A bad query or invalid projected model gives NaNs.
+/// Panics for zero paths or zero steps per year.
+// The model, the query, the grid's size and the seed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_rbergomi_terminal_samples(
   params: &RBergomiParams,
@@ -141,7 +142,12 @@ fn simulate_mirrored<const N: usize>(
     return vec![[if defined { s0 } else { f64::NAN }; N]; paths];
   }
 
+  // A live request advances the stream even when the model has no terminal law.
+  let seed = seed.next_seed();
   let params = params.clone().projected();
+  if params.validate().is_err() {
+    return vec![[f64::NAN; N]; paths];
+  }
   let steps = ((maturity * steps_per_year as f64).ceil() as usize).max(2);
   let dt = maturity / steps as f64;
   let sqrt_dt = dt.sqrt();
@@ -155,8 +161,7 @@ fn simulate_mirrored<const N: usize>(
   ));
   let rho = params.rho;
   let rho_orth = (1.0 - rho * rho).max(0.0).sqrt();
-  let seed = seed.next_seed();
-  let xi0_start = params.xi0.value(0.0).max(XI0_MIN);
+  let xi0_start = params.xi0.value(0.0);
 
   (0..paths)
     .into_par_iter()
@@ -180,7 +185,7 @@ fn simulate_mirrored<const N: usize>(
         engine.transform(&z, &mut xi);
         let d_w_perp = normal.sample() * sqrt_dt;
         let t = step as f64 * engine.dt;
-        let forward_var = params.xi0.value(t).max(XI0_MIN);
+        let forward_var = params.xi0.value(t);
         let second_moment = engine.second_moment[step - 1].max(1e-14);
 
         for (leg, &sign) in signs.iter().enumerate() {
@@ -195,7 +200,7 @@ fn simulate_mirrored<const N: usize>(
           let i_hat = sign * xi[dim - 1] + (2.0 * engine.h).sqrt() * past_sum;
           let v_new = forward_var
             * (params.eta * i_hat - 0.5 * params.eta * params.eta * second_moment).exp();
-          v_prev[leg] = v_new.max(XI0_MIN);
+          v_prev[leg] = v_new.max_or_nan(XI0_MIN);
 
           for k in 0..engine.terms() {
             history[leg][k] = engine.decay[k] * (history[leg][k] + sign * xi[1 + k]);

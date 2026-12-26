@@ -13,7 +13,7 @@ use crate::traits::RealExt;
 /// Discrete Fourier coefficients of the price increments on an irregular grid, frequency `k` at
 /// index `k + max_freq` of the `2·max_freq + 1` returned:
 ///
-/// $$c_k(dx_n) = \frac{1}{T}\sum_{l=0}^{n-1} e^{-i\frac{2\pi}{T}k\,t_l}\,\delta_l(x)$$
+/// $$c_k(dx_n) = \frac{1}{T}\sum_{l=0}^{n-1} e^{-i\frac{2\pi}{T}k\\,t_l}\\,\delta_l(x)$$
 pub fn fourier_coefficients_dx<T: RealExt>(
   prices: &[T],
   times: &[T],
@@ -99,7 +99,7 @@ pub fn fourier_coefficients_dx_uniform<T: RealExt>(
 /// Volatility or covariance coefficients for `k = −m_freq..=m_freq` by convolution (the same array
 /// twice for a variance); `dx_a` needs `max_freq ≥ n_freq`, `dx_b` `max_freq ≥ n_freq + m_freq`:
 ///
-/// $$c_k(\Sigma^{ij}_{n,N})=\frac{T}{2N+1}\sum_{|s|\le N}c_s(dx^i)\,c_{k-s}(dx^j)$$
+/// $$c\_k(\Sigma^{ij}\_{n,N})=\frac{T}{2N+1}\sum\_{|s|\le N}c\_s(dx^i)\\,c\_{k-s}(dx^j)$$
 pub fn convolution_coefficients<T: RealExt>(
   dx_a: ArrayView1<Complex<T>>,
   dx_b: ArrayView1<Complex<T>>,

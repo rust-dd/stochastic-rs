@@ -16,6 +16,43 @@ fn smile(truth: SabrParams, r: f64, q: f64, tau: f64) -> Vec<OptionQuote> {
 }
 
 #[test]
+fn the_steep_smile_releases_the_correlation_bound() {
+  let truth = SabrParams::new(0.25, 1.0, -0.97, 1.5);
+  let start = SabrParams::new(0.15, 1.0, 0.0, 0.8);
+  let result = SabrCalibrator::new(100.0, 0.02, 0.01, smile(truth, 0.02, 0.01, 0.5))
+    .calibrate(Some(start))
+    .unwrap();
+  assert!(result.converged && result.rmse() < 1e-8, "{result:?}");
+  assert!((result.params.rho - truth.rho).abs() < 1e-6);
+  assert_eq!(result.params.beta, start.beta);
+}
+
+#[test]
+fn the_optimizer_sees_each_bound_from_both_sides() {
+  for rho in [-RHO_BOUND, RHO_BOUND] {
+    let edge = ndarray::array![ALPHA_MIN, NU_MIN, rho];
+    let room = room_in_box(edge.view());
+    assert_eq!(room.down[0], 0.0);
+    assert_eq!(room.down[1], 0.0);
+    assert!(room.up[0].is_infinite() && room.up[1].is_infinite());
+    assert_eq!(if rho < 0.0 { room.down[2] } else { room.up[2] }, 0.0);
+
+    let raw = ndarray::array![0.25 * ALPHA_MIN, -NU_MIN, 1.25 * rho];
+    let (point, slopes) = fold(raw.view());
+    assert_eq!(slopes, ndarray::array![-1.0, -1.0, -1.0]);
+    let room = room_in_box(raw.view());
+    for j in 0..2 {
+      let floor = BOUNDS[j].0;
+      assert_eq!(point[j], 2.0 * floor - raw[j]);
+      assert!(room.down[j].is_infinite());
+      assert_eq!(room.up[j], point[j] - floor);
+    }
+    let distance = if rho < 0.0 { room.up[2] } else { room.down[2] };
+    assert!((distance - 0.25 * RHO_BOUND).abs() < 1e-15);
+  }
+}
+
+#[test]
 fn sabr_params_array_round_trip_preserves_beta() {
   for &beta in &[0.0, 0.25, 0.5, 0.75, 1.0] {
     let p = SabrParams {
@@ -211,6 +248,8 @@ fn the_jacobian_is_the_slope_of_the_residuals_at_reflected_coordinates() {
     ndarray::array![-1.5, -3.0, 0.7],
     ndarray::array![0.2, 0.6, -0.98],
     ndarray::array![0.2, 0.6, 0.98],
+    ndarray::array![0.2, 0.6, 1.2],
+    ndarray::array![-0.2, -0.6, -1.2],
   ];
   let beside = [0.9999 - 0.3e-3 * 0.9999, -(0.9999 - 0.3e-3 * 0.9999)];
   for rho in beside {
@@ -221,6 +260,23 @@ fn the_jacobian_is_the_slope_of_the_residuals_at_reflected_coordinates() {
   for point in points {
     let error = jacobian_error(&mut problem, point.view(), |_, x| 2e-3 * x.abs().max(0.1));
     assert!(error < 2e-2, "{point}: {error:e}");
+    problem.set_params(point.view());
+    let pull = problem.natural_jacobian();
+    for j in 0..3 {
+      let at = |problem: &mut SabrProblem<'_>, h| {
+        let mut trial = point.clone();
+        trial[j] += h;
+        problem.set_params(trial.view());
+        problem.natural_params()
+      };
+      let h = 1e-6;
+      let plus = at(&mut problem, h);
+      let minus = at(&mut problem, -h);
+      for i in 0..3 {
+        let slope = (plus[i] - minus[i]) / (2.0 * h);
+        assert!((slope - pull[[i, j]]).abs() < 1e-8, "{point}: {i}, {j}");
+      }
+    }
   }
 }
 
@@ -247,6 +303,8 @@ fn a_non_finite_parameter_reaches_the_residuals_as_nan() {
     (2, f64::NAN),
     (0, f64::INFINITY),
     (1, f64::INFINITY),
+    (2, f64::INFINITY),
+    (2, f64::NEG_INFINITY),
   ] {
     let mut x = DEFAULT_START.as_lm_vec();
     x[axis] = bad;
@@ -256,6 +314,19 @@ fn a_non_finite_parameter_reaches_the_residuals_as_nan() {
     assert!(residuals.iter().all(|r| r.is_nan()), "axis {axis}: {bad}");
     let jacobian = problem.jacobian().unwrap();
     assert!(jacobian.iter().all(|d| d.is_nan()), "axis {axis}: {bad}");
+  }
+}
+
+#[test]
+fn infinite_beta_and_rho_do_not_price_the_edge_of_the_box() {
+  for x in [f64::NEG_INFINITY, f64::INFINITY] {
+    let params = SabrParams {
+      beta: x,
+      rho: x,
+      ..DEFAULT_START
+    }
+    .projected();
+    assert!(params.beta.is_nan() && params.rho.is_nan());
   }
 }
 

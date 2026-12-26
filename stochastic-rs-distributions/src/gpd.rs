@@ -4,15 +4,15 @@
 //! $$
 //! F(x;\mu,\sigma,\xi) =
 //! \begin{cases}
-//!   1 - \bigl(1 + \xi\,\tfrac{x - \mu}{\sigma}\bigr)^{-1/\xi}, & \xi \neq 0 \\\\\[4pt\]
-//!   1 - \exp\!\bigl(-(x-\mu)/\sigma\bigr), & \xi = 0
+//!   1 - \bigl(1 + \xi\\,\tfrac{x - \mu}{\sigma}\bigr)^{-1/\xi}, & \xi \neq 0 \\\\\[4pt\]
+//!   1 - \exp\\!\bigl(-(x-\mu)/\sigma\bigr), & \xi = 0
 //! \end{cases}
 //! $$
 //!
 //! $$
 //! X = \begin{cases}
-//!   \mu + \dfrac{\sigma}{\xi}\,\mathrm{expm1}(-\xi\ln U), & \xi \neq 0 \\\\\[4pt\]
-//!   \mu - \sigma\,\ln U, & \xi = 0
+//!   \mu + \dfrac{\sigma}{\xi}\\,\mathrm{expm1}(-\xi\ln U), & \xi \neq 0 \\\\\[4pt\]
+//!   \mu - \sigma\\,\ln U, & \xi = 0
 //! \end{cases},
 //! \qquad U \sim \mathrm{Uniform}(0, 1).
 //! $$
@@ -558,7 +558,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyGpd, SimdGpd,
+py_distribution!(PyGpd, "Gpd", SimdGpd,
   sig: (mu, sigma, xi, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, xi: f64)
 );

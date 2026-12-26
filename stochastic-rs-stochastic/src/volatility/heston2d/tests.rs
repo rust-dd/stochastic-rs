@@ -147,7 +147,7 @@ fn cross_correlation_matches_rho() {
 }
 
 #[test]
-#[should_panic(expected = "not PSD")]
+#[should_panic(expected = "rho must satisfy `pivot >= -tol`, got pivot 4")]
 fn rejects_non_psd_correlation() {
   let bad = [0.99, 0.99, 0.99, 0.99, 0.99, -0.99];
   let _ = Heston2D::<f64, _>::new(
@@ -166,7 +166,9 @@ fn rejects_non_psd_correlation() {
 }
 
 #[test]
-#[should_panic(expected = "correlation matrix not PSD at pivot 2")]
+#[should_panic(
+  expected = "rho must satisfy `residual.abs() <= tol`, got residual at pivot 2 = 0.5"
+)]
 fn rejects_inconsistent_zero_cholesky_pivot() {
   let inputs = ValidInputs {
     rho: [1.0, 0.0, 0.0, 0.5, 0.0, 0.0],

@@ -1,12 +1,12 @@
 //! Closed-form caplet and floorlet prices under Black-76 and Bachelier.
 //!
 //! $$
-//! \mathrm{Caplet} = N\,\alpha\,P(t,t_p)\,\bigl[F\,\Phi(d_1) - K\,\Phi(d_2)\bigr],\quad
+//! \mathrm{Caplet} = N\\,\alpha\\,P(t,t_p)\\,\bigl\[F\\,\Phi(d_1) - K\\,\Phi(d_2)\bigr\],\quad
 //! d_{1,2}=\frac{\ln(F/K)\pm\tfrac12\sigma^2\tau}{\sigma\sqrt{\tau}}
 //! $$
 //! $$
-//! \mathrm{Caplet}_{\mathrm{Bach}} = N\,\alpha\,P(t,t_p)\,
-//!   \bigl[(F-K)\,\Phi(d) + \sigma\sqrt{\tau}\,\varphi(d)\bigr],\quad
+//! \mathrm{Caplet}_{\mathrm{Bach}} = N\\,\alpha\\,P(t,t_p)\\,
+//!   \bigl\[(F-K)\\,\Phi(d) + \sigma\sqrt{\tau}\\,\varphi(d)\bigr\],\quad
 //!   d=\frac{F-K}{\sigma\sqrt{\tau}}
 //! $$
 //!
@@ -100,6 +100,7 @@ pub fn bachelier_forward_floorlet<T: RealExt>(forward: T, strike: T, tau: T, sig
 
 /// Caplet or floorlet price at the valuation date: `tau` runs to the forward's fixing date,
 /// `accrual_factor` is $\alpha$ and `discount_factor` is $P(t,t_p)$ to the payment date.
+// One argument per term of the caplet and the volatility it is priced at.
 #[allow(clippy::too_many_arguments)]
 pub fn caplet_price<T: RealExt, V: VolatilityModel<T> + ?Sized>(
   forward: T,

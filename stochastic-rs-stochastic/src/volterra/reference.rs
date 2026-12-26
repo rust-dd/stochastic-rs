@@ -2,17 +2,17 @@
 //!
 //! $$
 //! X_{t_i} = X_0 + \sum_{j \le i} K(t_i - t_{j-1})
-//! \bigl[b(t_{j-1}, X_{j-1})\,\Delta t + \sigma(t_{j-1}, X_{j-1})\,\Delta W_j\bigr]
+//! \bigl\[b(t_{j-1}, X_{j-1})\\,\Delta t + \sigma(t_{j-1}, X_{j-1})\\,\Delta W_j\bigr\]
 //! $$
 //!
 //! Also `Volterra`'s production sampler for a kernel the lift cannot represent, such as `H ≥ 1/2`.
 //!
-//! Reference: Li, Huang & Hu (2020), arXiv:2004.04916, rate $\min\{1-\alpha,\,\tfrac12-\beta\}$
+//! Reference: Li, Huang & Hu (2020), arXiv:2004.04916, rate $\min\\{1-\alpha,\\,\tfrac12-\beta\\}$
 use ndarray::Array1;
 
 use crate::traits::FloatExt;
 
-/// Direct $O(n^2)$ discretisation of the stochastic Volterra equation on $t_i = i\,\delta t$ from
+/// Direct $O(n^2)$ discretisation of the stochastic Volterra equation on $t_i = i\\,\delta t$ from
 /// $n-1$ increments `dw`. `kernel` is any callable $K(\tau)$, called at $\tau \ge \delta t$ only.
 #[must_use]
 pub fn reference_path<T: FloatExt>(
@@ -74,7 +74,7 @@ mod tests {
     }
   }
 
-  /// $K(\tau)=e^{-\beta\tau}$, constant drift, no diffusion give $X_t = f\,(1-e^{-\beta t})/\beta$.
+  /// $K(\tau)=e^{-\beta\tau}$, constant drift, no diffusion give $X_t = f\\,(1-e^{-\beta t})/\beta$.
   /// The left-endpoint sum is off by about $\beta\delta t/2$, 1.75e-3 here; the bound is twice it.
   #[test]
   fn exponential_kernel_constant_drift_matches_closed_form() {

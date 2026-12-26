@@ -1,74 +1,53 @@
-//! Rough Heston: a Riemann–Liouville Volterra–CIR variance on one Markov lift, the price by Euler.
+//! Rough Heston with a hybrid Markov lift and a joint quadratic-exponential variance step.
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + \sqrt{V_t}\,S_t\,dW^s_t,\qquad d\langle W^s, W^v\rangle_t = \rho\,dt \\
-//! V_t &= V_0 + \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \kappa(\theta - V_s)\,ds +
-//! \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \nu\sqrt{V_s}\,dW^v_s
+//! dS_t &= \mu S_t\\,dt + \sqrt{V_t}\\,S_t\\,dW^s_t,\qquad d\langle W^s, W^v\rangle_t = \rho\\,dt \\\\
+//! V_t &= V_0 + \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \kappa(\theta - V_s)\\,ds +
+//! \frac{1}{\Gamma(H+1/2)}\int_0^t (t-s)^{H-1/2} \nu\sqrt{V_s}\\,dW^v_s
 //! \end{aligned}
 //! $$
 //!
-//! The lift takes drift $\kappa(\theta-V)$ and diffusion $\nu\sqrt{V^+}$; the price steps on $W^s$.
+//! For a positive frozen mean the quadratic-exponential step matches the cell’s first two
+//! moments. A nonpositive mean gives zero variance for that step.
+//! The same innovation drives the correlated Euler spot and the lift of older cell averages.
 //!
-//! Reference: Bilokon & Wong (2026), §5.5
+//! Reference: Gatheral (2022), Risk, February, pp. 1–6, Lemma 1, DOI 10.2139/ssrn.3876680
 //! Reference: El Euch & Rosenbaum (2019), Math. Finance 29, 3–38, DOI 10.1111/mafi.12173
 
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
+use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::normal::SimdNormal;
 
-use super::kernel::RlKernel;
-use super::markov_lift::MarkovLift;
+use self::hybrid::HybridLift;
 use crate::device::Cpu;
-use crate::noise::cgns::Cgns;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
-/// Rough Heston model with Volterra-Cir variance and correlated Gbm asset.
-#[derive(Debug, Clone)]
-pub struct RlHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent $H \in (0, 1/2)$ of the variance kernel.
-  pub hurst: T,
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Variance mean-reversion speed $\kappa$.
-  pub kappa: T,
-  /// Long-run variance $\theta$.
-  pub theta: T,
-  /// Volatility of variance $\nu$.
-  pub nu: T,
-  /// Correlation between $W^s$ and $W^v$.
-  pub rho: T,
-  /// Asset drift $\mu$ (risk-free rate under $\mathbb{Q}$).
-  pub mu: T,
-  /// Number of simulation points.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Quadrature degree passed through to the kernel.
-  pub degree: Option<usize>,
-  /// Seed strategy.
-  pub seed: S,
-  cgns: Cgns<T>,
-  markov: MarkovLift<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
-}
+mod hybrid;
 
-fn build_markov<T: FloatExt>(
+/// Rough Heston with Volterra–CIR variance and a joint variance and spot step.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct RlHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   hurst: T,
+  s0: T,
+  v0: T,
+  kappa: T,
+  theta: T,
+  nu: T,
+  rho: T,
+  mu: T,
   n: usize,
   t: Option<T>,
   degree: Option<usize>,
-) -> MarkovLift<T> {
-  let dt = t.unwrap_or(T::one()) / T::from_usize_(n - 1);
-  let deg = degree.unwrap_or_else(|| RlKernel::<T>::default_degree(n));
-  let kernel = RlKernel::<T>::new(hurst, deg);
-  MarkovLift::new(kernel, dt)
+  seed: S,
+  hybrid: HybridLift<T>,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
@@ -89,59 +68,19 @@ impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
     degree: Option<usize>,
     seed: S,
   ) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      s0.is_finite(),
-      "s0 must satisfy `s0.is_finite()`, got s0 = {s0:?}"
-    );
-    assert!(
-      v0.is_finite(),
-      "v0 must satisfy `v0.is_finite()`, got v0 = {v0:?}"
-    );
-    assert!(
-      kappa.is_finite(),
-      "kappa must satisfy `kappa.is_finite()`, got kappa = {kappa:?}"
-    );
-    assert!(
-      theta.is_finite(),
-      "theta must satisfy `theta.is_finite()`, got theta = {theta:?}"
-    );
-    assert!(
-      nu.is_finite(),
-      "nu must satisfy `nu.is_finite()`, got nu = {nu:?}"
-    );
-    assert!(
-      rho.is_finite(),
-      "rho must satisfy `rho.is_finite()`, got rho = {rho:?}"
-    );
-    assert!(
-      mu.is_finite(),
-      "mu must satisfy `mu.is_finite()`, got mu = {mu:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      kappa >= T::zero(),
-      "kappa must satisfy `kappa >= T::zero()`, got kappa = {kappa:?}"
-    );
-    assert!(
-      theta >= T::zero(),
-      "theta must satisfy `theta >= T::zero()`, got theta = {theta:?}"
-    );
-    assert!(
-      nu >= T::zero(),
-      "nu must satisfy `nu >= T::zero()`, got nu = {nu:?}"
-    );
-    assert!(
-      v0 >= T::zero(),
-      "v0 must satisfy `v0 >= T::zero()`, got v0 = {v0:?}"
-    );
+    super::check_hurst_finite(hurst);
+    super::check_s0_finite(s0);
+    Self::check_v0_finite(v0);
+    super::check_kappa_finite(kappa);
+    Self::check_theta_finite(theta);
+    super::check_nu_finite(nu);
+    Self::check_rho_finite(rho);
+    super::check_mu_finite(mu);
+    Self::check_kappa(kappa);
+    Self::check_theta(theta);
+    Self::check_nu(nu);
+    Self::check_v0(v0);
+    Self::check_rho(rho);
     Self {
       backend: Cpu,
       hurst,
@@ -156,25 +95,167 @@ impl<T: FloatExt, S: SeedExt> RlHeston<T, S> {
       t,
       degree,
       seed,
-      cgns: Cgns::new(rho, n - 1, t, Unseeded),
-      markov: build_markov(hurst, n, t, degree),
+      hybrid: HybridLift::new(hurst, n, t, degree),
     }
   }
 }
 
-/// The Euler engine's view: the variance's lift ships as node constants and boundary terms,
-/// started at `v0` and floored as on the host; the spot steps by Euler on the correlated shock.
+impl<T: FloatExt, S: SeedExt, B> RlHeston<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent $H \in (0, 1/2)$ of the variance kernel.
+    hurst: T,
+
+    /// Initial spot.
+    s0: T,
+
+    /// Initial variance.
+    v0: T,
+
+    /// Variance mean-reversion speed $\kappa$.
+    kappa: T,
+
+    /// Long-run variance $\theta$.
+    theta: T,
+
+    /// Volatility of variance $\nu$.
+    nu: T,
+
+    /// Correlation between $W^s$ and $W^v$.
+    rho: T,
+
+    /// Asset drift $\mu$ (risk-free rate under $\mathbb{Q}$).
+    mu: T,
+
+    /// Number of simulation points.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Number of history factors. Use the logarithmic default for accuracy on refined grids.
+    /// A small fixed degree gives a coarse approximation to the older cells.
+    degree: Option<usize>,
+
+    /// Seed strategy.
+    seed: &S,
+  }
+
+  fn rebuild_lift(&mut self) {
+    self.hybrid = HybridLift::new(self.hurst, self.n, self.t, self.degree);
+  }
+
+  rl_grid_setters!();
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_s0(mut self, s0: T) -> Self {
+    super::check_s0_finite(s0);
+    self.s0 = s0;
+    self
+  }
+
+  fn check_v0_finite(v0: T) {
+    require!(v0.is_finite(), v0);
+  }
+
+  fn check_v0(v0: T) {
+    require!(v0 >= T::zero(), v0);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_v0(mut self, v0: T) -> Self {
+    Self::check_v0_finite(v0);
+    Self::check_v0(v0);
+    self.v0 = v0;
+    self
+  }
+
+  fn check_kappa(kappa: T) {
+    require!(kappa >= T::zero(), kappa);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_kappa(mut self, kappa: T) -> Self {
+    super::check_kappa_finite(kappa);
+    Self::check_kappa(kappa);
+    self.kappa = kappa;
+    self
+  }
+
+  fn check_theta_finite(theta: T) {
+    require!(theta.is_finite(), theta);
+  }
+
+  fn check_theta(theta: T) {
+    require!(theta >= T::zero(), theta);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_theta(mut self, theta: T) -> Self {
+    Self::check_theta_finite(theta);
+    Self::check_theta(theta);
+    self.theta = theta;
+    self
+  }
+
+  fn check_nu(nu: T) {
+    require!(nu >= T::zero(), nu);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_nu(mut self, nu: T) -> Self {
+    super::check_nu_finite(nu);
+    Self::check_nu(nu);
+    self.nu = nu;
+    self
+  }
+
+  fn check_rho_finite(rho: T) {
+    require!(rho.is_finite(), rho);
+  }
+
+  fn check_rho(rho: T) {
+    require!((-T::one()..=T::one()).contains(&rho), rho);
+  }
+
+  /// Panics unless `-1 <= rho <= 1`.
+  #[must_use]
+  pub fn with_rho(mut self, rho: T) -> Self {
+    Self::check_rho_finite(rho);
+    Self::check_rho(rho);
+    self.rho = rho;
+    self
+  }
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_mu(mut self, mu: T) -> Self {
+    super::check_mu_finite(mu);
+    self.mu = mu;
+    self
+  }
+}
+
+/// The device carries the last corrected increment in a third, unreported state slot.
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>
   for RlHeston<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::RiemannLiouvilleHeston {
+    crate::euler::HestonSpec::RiemannLiouvilleHeston {
       mu: self.mu,
       kappa: self.kappa,
       theta: self.theta,
       nu: self.nu,
       rho: self.rho,
+      cell_mean: self.hybrid.mean,
+      correlation: self.hybrid.correlation,
+      bridge: self.hybrid.bridge,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -198,13 +279,16 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 
   fn lift_spec(&self) -> Option<crate::euler::LiftSpec<'_, T>> {
-    let lift = self.markov.lift();
+    let lift = &self.hybrid;
+    // The device reads history before updating it. Add the latest increment at the
+    // boundary, then store decay × (history + increment) for the next step.
+    let decay = lift.decay.as_slice().expect("contiguous");
     Some(crate::euler::LiftSpec {
-      decay: lift.exp_neg_x_dt.as_slice().expect("contiguous"),
-      weight: lift.we.as_slice().expect("contiguous"),
-      drift_scale: lift.one_minus_e_over_x.as_slice().expect("contiguous"),
-      drift_boundary: lift.drift_boundary,
-      diffusion_boundary: lift.diffusion_boundary,
+      decay,
+      weight: lift.weight.as_slice().expect("contiguous"),
+      drift_scale: decay,
+      drift_boundary: lift.weight.sum(),
+      diffusion_boundary: T::zero(),
       x0: self.v0.max(T::zero()),
     })
   }
@@ -216,7 +300,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] RlHeston<T, S> { hurst, s0, v0, kappa, theta, nu, rho, mu, n, t, degree, seed, cgns, markov } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] RlHeston<T, S> { hurst, s0, v0, kappa, theta, nu, rho, mu, n, t, degree, seed, hybrid } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for RlHeston<T, S, B>
@@ -232,9 +316,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   where
     Self: 's;
 
-  /// Derives `self.seed` into the sampler, never clones it: the mixed next tick hash-scrambles
-  /// chunk bases. `fill_paths` uses the owned seed directly, one derive from `self.seed` per chunk.
   fn sampler(&self) -> RlHestonSampler<'_, T, S> {
+    let hybrid = &self.hybrid;
     RlHestonSampler {
       n: self.n,
       s0: self.s0,
@@ -243,15 +326,15 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       theta: self.theta,
       nu: self.nu,
       mu: self.mu,
-      dt: self.t.unwrap_or(T::one()) / T::from_usize_(self.n - 1),
-      cgns: self.cgns,
-      markov: &self.markov,
+      dt: hybrid.dt,
+      rho: self.rho,
+      state: hybrid.state(),
+      hybrid,
+      bridge: Array1::zeros(self.n - 1),
       seed: self.seed.derive(),
     }
   }
 
-  /// Through the Euler engine: a device runs the lift and both components in its kernel, the host
-  /// runs this process's own sampler, chunked as [`ProcessExt`] chunks.
   fn sample(&self) -> [Array1<T>; 2] {
     self.backend.system_sample(self)
   }
@@ -273,8 +356,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   }
 }
 
-/// Reusable [`RlHeston`] sampling state: owns the correlated-Gaussian generator and the seed
-/// source, and borrows the prebuilt Markov lift.
+/// One set of reusable lift factors and bridge increments per path chunk.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct RlHestonSampler<'a, T: FloatExt, S: SeedExt> {
@@ -286,8 +368,10 @@ pub struct RlHestonSampler<'a, T: FloatExt, S: SeedExt> {
   nu: T,
   mu: T,
   dt: T,
-  cgns: Cgns<T>,
-  markov: &'a MarkovLift<T>,
+  rho: T,
+  hybrid: &'a HybridLift<T>,
+  state: Array1<T>,
+  bridge: Array1<T>,
   seed: S,
 }
 
@@ -297,26 +381,39 @@ impl<T: FloatExt, S: SeedExt> RlHestonSampler<'_, T, S> {
       return;
     }
     let dt = self.dt;
-    let [dw_s, dw_v] = self.cgns.sample_impl(&self.seed);
+    let normal = SimdNormal::new(T::zero(), dt.sqrt());
+    let mut spot = normal.seeded(&self.seed);
+    let mut variance = normal.seeded(&self.seed);
+    spot.fill_slice(&mut s[1..]);
+    variance.fill_slice(&mut v_out[1..]);
+    // Continue the second Gaussian stream for the bridge, keeping two seed draws per path.
+    let bridge = self.bridge.as_slice_mut().expect("contiguous");
+    variance.fill_slice(bridge);
+    let state = self.state.as_slice_mut().expect("contiguous");
+    state.fill(T::zero());
 
-    let kappa = self.kappa;
-    let theta = self.theta;
-    let nu = self.nu;
-    let v = self.markov.simulate(
-      self.v0,
-      |vv| kappa * (theta - vv.max(T::zero())),
-      |vv| nu * vv.max(T::zero()).sqrt(),
-      dw_v.as_slice().expect("dw_v must be contiguous"),
-    );
-
+    let orthogonal = (T::one() - self.rho.powi(2)).sqrt();
+    let projection = dt.sqrt() * self.hybrid.correlation;
+    let normalization = dt.sqrt().recip();
+    let sigma = self.nu * self.hybrid.mean * dt.sqrt() / self.hybrid.correlation;
+    let mut previous = T::zero();
     s[0] = self.s0;
+    v_out[0] = self.v0;
     for i in 1..self.n {
-      let v_prev = v[i - 1].max(T::zero());
-      s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * v_prev.sqrt() * dw_s[i - 1];
-    }
-
-    for i in 0..self.n {
-      v_out[i] = v[i].max(T::zero());
+      let v = v_out[i - 1];
+      let root = v.sqrt();
+      let dw_s = s[i];
+      let dw_v = self.rho * dw_s + orthogonal * v_out[i];
+      let drift = self.kappa * (self.theta - v) * dt;
+      let history = self.hybrid.history(state, previous);
+      let mean = self.v0 + history + self.hybrid.mean * drift;
+      let z = normalization * (self.hybrid.correlation * dw_v + self.hybrid.bridge * bridge[i - 1]);
+      let (next, change) = hybrid::qe(mean, sigma * root, z);
+      // Replace only the cell's standardized shock, retaining the orthogonal Gaussian residual.
+      let adjustment = projection * change;
+      previous = drift + self.nu * root * (dw_v + adjustment);
+      v_out[i] = next;
+      s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * root * (dw_s + self.rho * adjustment);
     }
   }
 }
@@ -346,6 +443,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlHestonSampler<'_, T, S> {
     [s, v]
   }
 }
+
+py_process_2x1d!(PyRlHeston, RlHeston, "RlHeston",
+  sig: (hurst, s0, v0, kappa, theta, nu, rho, mu, n, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, s0: f64, v0: f64, kappa: f64, theta: f64, nu: f64, rho: f64, mu: f64, n: usize, t: Option<f64>, degree: Option<usize>),
+  device
+);
 
 #[cfg(test)]
 mod tests {
@@ -493,3 +596,6 @@ mod tests {
     );
   }
 }
+
+#[cfg(test)]
+mod moments;

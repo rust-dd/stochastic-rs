@@ -20,50 +20,62 @@ use crate::seeded::worker_count;
 /// A law's closed forms: `None` without one, never a silent 0; `Some(NaN)` for a quantity that does
 /// not exist or an argument outside its domain; a divergent mgf is `Some(+∞)`; excess kurtosis.
 pub trait DistributionExt {
+  /// Fourier transform of the law, when the implementation provides it.
   fn characteristic_function(&self, _t: f64) -> Option<Complex64> {
     None
   }
 
+  /// Density at the query point, or mass for a discrete law.
   fn pdf(&self, _x: f64) -> Option<f64> {
     None
   }
 
+  /// Probability of a draw at or below the query point.
   fn cdf(&self, _x: f64) -> Option<f64> {
     None
   }
 
+  /// Generalized inverse of the cumulative distribution for probability p.
   fn quantile(&self, _p: f64) -> Option<f64> {
     None
   }
 
+  /// First raw moment when provided by the law.
   fn mean(&self) -> Option<f64> {
     None
   }
 
+  /// Central quantile corresponding to probability one half.
   fn median(&self) -> Option<f64> {
     None
   }
 
+  /// A maximizer of the density or mass function, when available.
   fn mode(&self) -> Option<f64> {
     None
   }
 
+  /// Second central moment when provided by the law.
   fn variance(&self) -> Option<f64> {
     None
   }
 
+  /// Third standardized central moment.
   fn skewness(&self) -> Option<f64> {
     None
   }
 
+  /// Fourth-moment measure in the convention of the implementing law.
   fn kurtosis(&self) -> Option<f64> {
     None
   }
 
+  /// Entropy in natural logarithm units when available.
   fn entropy(&self) -> Option<f64> {
     None
   }
 
+  /// Expected exponential of the argument times a draw, where defined.
   fn moment_generating_function(&self, _t: f64) -> Option<f64> {
     None
   }

@@ -223,7 +223,7 @@ fn carr_madan_cumulant_sized_matches_black_scholes() {
   let closed = BsmPricer::new(0.2, BsmCoc::Merton1973);
   for tau in [0.1, 0.5, 1.0, 5.0] {
     let pricer = CarrMadanPricer::cumulant_sized(&model, tau, 100.0, 12.0);
-    assert_eq!((pricer.n, pricer.eta), (4096, 0.25), "tau = {tau}");
+    assert_eq!((pricer.n(), pricer.eta()), (4096, 0.25), "tau = {tau}");
     for k in [80.0, 100.0, 120.0] {
       let price = pricer.price_call(&model, 100.0, k, 0.05, 0.01, tau);
       let want = closed.price_call(100.0, k, 0.05, 0.01, tau);
@@ -242,7 +242,7 @@ fn carr_madan_cumulant_sized_widens_the_grid_for_a_long_maturity() {
   let closed = BsmPricer::new(0.2, BsmCoc::Merton1973);
   let pricer = CarrMadanPricer::cumulant_sized(&model, 25.0, 100.0, 12.0);
   let half_width = 100.0_f64.ln() + model.cumulants(25.0).truncation_half_width(12.0);
-  assert!(half_width > 4.0 * PI && (pricer.eta - PI / half_width).abs() < 1e-15);
+  assert!(half_width > 4.0 * PI && (pricer.eta() - PI / half_width).abs() < 1e-15);
   for k in [80.0, 100.0, 120.0] {
     let price = pricer.price_call(&model, 100.0, k, 0.05, 0.01, 25.0);
     let want = closed.price_call(100.0, k, 0.05, 0.01, 25.0);

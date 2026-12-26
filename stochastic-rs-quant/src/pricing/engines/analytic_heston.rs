@@ -16,10 +16,13 @@ use crate::traits::StandardResult;
 use crate::traits::TimeExt;
 
 /// [`PricingEngine`] pricing a European option with the semi-closed-form Heston formula.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct AnalyticHestonEngine {
+  /// Initial spot price of the underlying.
   pub s: Handle<SimpleQuote<f64>>,
+  /// Risk-free rate used for discounting.
   pub r: Handle<SimpleQuote<f64>>,
+  /// Continuous income yield deducted from the drift.
   pub dividend_yield: Handle<SimpleQuote<f64>>,
   pricer: HestonPricer,
   /// Relative bump used for finite-difference Greeks (default 1e-3).
@@ -43,7 +46,7 @@ impl AnalyticHestonEngine {
     }
   }
 
-  /// Wraps the scalars in fresh handles; panics as [`new`](Self::new) does.
+  /// Wraps the scalars in fresh handles. Panics unless `params` passes [`HestonParams::new`].
   pub fn with_constants(s: f64, r: f64, q: f64, params: HestonParams) -> Self {
     Self::new(
       Handle::new(Arc::new(SimpleQuote::new(s))),
@@ -239,8 +242,8 @@ mod tests {
       Maturity::Tau(0.0),
     ));
     assert_eq!(res.npv(), 10.0);
-    let greeks = res.greeks().unwrap().as_array();
-    assert!(greeks.iter().all(|g| g.is_nan()), "{greeks:?}");
+    let greeks = res.greeks().unwrap();
+    assert!(greeks.components().all(|(_, v)| v.is_nan()), "{greeks:?}");
   }
 
   #[test]

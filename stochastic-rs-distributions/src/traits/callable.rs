@@ -21,19 +21,31 @@ pub enum Expr {
   X,
   /// A constant.
   Const(f64),
+  /// Sum of two subexpressions.
   Add(Box<Expr>, Box<Expr>),
+  /// Left operand minus the right operand.
   Sub(Box<Expr>, Box<Expr>),
+  /// Product of two subexpressions.
   Mul(Box<Expr>, Box<Expr>),
+  /// Left operand divided by the right operand.
   Div(Box<Expr>, Box<Expr>),
   /// `a^b`.
   Pow(Box<Expr>, Box<Expr>),
+  /// Larger of the two operands.
   Max(Box<Expr>, Box<Expr>),
+  /// Smaller of the two operands.
   Min(Box<Expr>, Box<Expr>),
+  /// Additive inverse of the operand.
   Neg(Box<Expr>),
+  /// Principal square root of the operand.
   Sqrt(Box<Expr>),
+  /// Natural exponential of the operand.
   Exp(Box<Expr>),
+  /// Natural logarithm of the operand.
   Ln(Box<Expr>),
+  /// Absolute value of the operand.
   Abs(Box<Expr>),
+  /// Hyperbolic tangent of the operand.
   Tanh(Box<Expr>),
 }
 
@@ -225,9 +237,15 @@ impl Neg for Expr {
 #[non_exhaustive]
 pub enum ProgramError {
   /// More than [`Program::MAX_OPS`] operations.
-  TooLong { ops: usize },
+  TooLong {
+    /// Number of instructions needed by the compiled expression.
+    ops: usize,
+  },
   /// A stack deeper than [`Program::MAX_DEPTH`].
-  TooDeep { depth: usize },
+  TooDeep {
+    /// Maximum stack depth required to evaluate the expression.
+    depth: usize,
+  },
 }
 
 impl std::fmt::Display for ProgramError {
@@ -345,9 +363,11 @@ impl Program {
   }
 }
 
+/// A time-dependent scalar function evaluated on the host.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Fn1D<T: FloatExt> {
+  /// A Rust callable evaluated on the host.
   Native(fn(T) -> T),
   #[cfg(feature = "python")]
   #[doc(hidden)]
@@ -367,16 +387,17 @@ impl<T: FloatExt> Clone for Fn1D<T> {
 }
 
 impl<T: FloatExt> Fn1D<T> {
+  /// Evaluates the coefficient at the supplied time.
   pub fn call(&self, t: T) -> T {
     match self {
       Fn1D::Native(f) => f(t),
       #[cfg(feature = "python")]
       Fn1D::Py(callable) => pyo3::Python::attach(|py| {
-        let result: f64 = callable
-          .call1(py, (t.to_f64().unwrap(),))
-          .unwrap()
-          .extract(py)
-          .unwrap();
+        let result: f64 = crate::python::callback(
+          callable
+            .call1(py, (t.to_f64().unwrap(),))
+            .and_then(|v| v.extract(py)),
+        );
         T::from_f64_fast(result)
       }),
     }
@@ -389,9 +410,11 @@ impl<T: FloatExt> From<fn(T) -> T> for Fn1D<T> {
   }
 }
 
+/// A time and state coefficient given by a callable, a compiled expression or a tabulated grid.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Fn2D<T: FloatExt> {
+  /// A Rust callable evaluated on the host.
   Native(fn(T, T) -> T),
   /// A coefficient written as an [`Expr`], compiled: the one form a device
   /// kernel can evaluate.
@@ -418,6 +441,7 @@ impl<T: FloatExt> Clone for Fn2D<T> {
 }
 
 impl<T: FloatExt> Fn2D<T> {
+  /// Evaluates the coefficient at the given time and state.
   pub fn call(&self, t: T, u: T) -> T {
     match self {
       Fn2D::Native(f) => f(t, u),
@@ -425,11 +449,11 @@ impl<T: FloatExt> Fn2D<T> {
       Fn2D::Grid(grid) => grid.eval(t, u),
       #[cfg(feature = "python")]
       Fn2D::Py(callable) => pyo3::Python::attach(|py| {
-        let result: f64 = callable
-          .call1(py, (t.to_f64().unwrap(), u.to_f64().unwrap()))
-          .unwrap()
-          .extract(py)
-          .unwrap();
+        let result: f64 = crate::python::callback(
+          callable
+            .call1(py, (t.to_f64().unwrap(), u.to_f64().unwrap()))
+            .and_then(|v| v.extract(py)),
+        );
         T::from_f64_fast(result)
       }),
     }
@@ -482,6 +506,12 @@ pub struct CallableDist<T: FloatExt> {
 
 #[cfg(feature = "python")]
 impl<T: FloatExt> CallableDist<T> {
+  /// Borrow the native reference during Python's cyclic GC traversal.
+  #[doc(hidden)]
+  pub fn callable(&self) -> &pyo3::Py<pyo3::PyAny> {
+    &self.callable
+  }
+
   pub fn new(callable: pyo3::Py<pyo3::PyAny>) -> Self {
     Self {
       callable,
@@ -494,7 +524,8 @@ impl<T: FloatExt> CallableDist<T> {
 impl<T: FloatExt> rand::distr::Distribution<T> for CallableDist<T> {
   fn sample<R: rand::Rng + ?Sized>(&self, _rng: &mut R) -> T {
     pyo3::Python::attach(|py| {
-      let result: f64 = self.callable.call0(py).unwrap().extract::<f64>(py).unwrap();
+      let result: f64 =
+        crate::python::callback(self.callable.call0(py).and_then(|v| v.extract(py)));
       T::from_f64_fast(result)
     })
   }

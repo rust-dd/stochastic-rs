@@ -21,16 +21,16 @@ fn model() -> HestonModel {
       sigma: 0.5,
       rho: -0.65,
     },
-    risk_free_rate: 0.03,
-    dividend_yield: 0.01,
+    r: 0.03,
+    q: 0.01,
     tau: 45.0 / 365.0,
   }
 }
 
 fn config() -> HestonMalliavinConfig<Deterministic> {
   HestonMalliavinConfig {
-    paths: 2_048,
-    steps: 32,
+    n_paths: 2_048,
+    n_steps: 32,
     ..HestonMalliavinConfig::default()
   }
   .with_seed(Deterministic::new(0x5350_4f54))
@@ -58,8 +58,8 @@ fn base_path_estimate_matches_the_full_estimators_first_three_observables() {
       );
     }
   }
-  assert_eq!(spot.paths, config().paths);
-  assert_eq!(spot.independent_samples, config().paths / 2);
+  assert_eq!(spot.n_paths, config().n_paths);
+  assert_eq!(spot.independent_samples, config().n_paths / 2);
   assert_eq!(
     spot.provenance,
     HestonMalliavinSpotProvenance::BaseAntitheticPaths
@@ -85,9 +85,9 @@ fn spot_entry_point_uses_one_fifth_the_full_estimators_path_evaluations() {
     .estimate(&full_payoff)
     .unwrap();
 
-  assert_eq!(spot_calls.get(), config().paths);
-  assert_eq!(full_calls.get(), 5 * config().paths);
-  assert_eq!(estimate.paths, config().paths);
+  assert_eq!(spot_calls.get(), config().n_paths);
+  assert_eq!(full_calls.get(), 5 * config().n_paths);
+  assert_eq!(estimate.n_paths, config().n_paths);
 }
 
 #[test]

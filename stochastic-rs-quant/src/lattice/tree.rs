@@ -1,6 +1,6 @@
 //! Generic recombining binomial and trinomial trees.
 //!
-//! Reference: Cox, Ross & Rubinstein (1979), "Option Pricing: A Simplified Approach", JFE 7(3)
+//! Reference: Cox et al. (1979), J. Financ. Econ. 7(3), 229–263, DOI 10.1016/0304-405X(79)90015-1
 
 use ndarray::Array1;
 
@@ -8,37 +8,38 @@ use crate::traits::RealExt;
 
 /// Recombining binomial tree.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,
-  /// Node states for each level.
-  pub states: Vec<Array1<T>>,
-  /// Up probabilities for each node at each non-terminal level.
-  pub up_probabilities: Vec<Array1<T>>,
+  pub(crate) states: Vec<Array1<T>>,
+  pub(crate) up_probabilities: Vec<Array1<T>>,
 }
 
 impl<T: RealExt> BinomialTree<T> {
   /// Panics unless level `i` holds `i + 1` states and every up probability is in `[0, 1]`.
   pub fn new(dt: T, states: Vec<Array1<T>>, up_probabilities: Vec<Array1<T>>) -> Self {
-    assert_eq!(
+    assert!(
+      states.len() == up_probabilities.len() + 1,
+      "states must satisfy `states.len() == up_probabilities.len() + 1`, got states.len() = \
+       {}, up_probabilities.len() = {}",
       states.len(),
-      up_probabilities.len() + 1,
-      "states must have one more level than up probabilities"
+      up_probabilities.len()
     );
     for (level, nodes) in states.iter().enumerate() {
-      assert_eq!(
-        nodes.len(),
-        level + 1,
-        "binomial level {level} must contain {} nodes",
-        level + 1
+      assert!(
+        nodes.len() == level + 1,
+        "states[{level}] must satisfy `nodes.len() == level + 1`, got nodes.len() = {}, \
+         level = {level}",
+        nodes.len()
       );
     }
     for (level, probs) in up_probabilities.iter().enumerate() {
-      assert_eq!(
-        probs.len(),
-        level + 1,
-        "probability level {level} must contain {} entries",
-        level + 1
+      assert!(
+        probs.len() == level + 1,
+        "up_probabilities[{level}] must satisfy `probs.len() == level + 1`, got probs.len() \
+         = {}, level = {level}",
+        probs.len()
       );
       for (node, &p) in probs.iter().enumerate() {
         assert!(
@@ -53,6 +54,14 @@ impl<T: RealExt> BinomialTree<T> {
       states,
       up_probabilities,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.dt, p.states, p.up_probabilities);
+    /// Node states for each level.
+    states: Vec<Array1<T>> => with_states as [Array1<T>],
+    /// Up probabilities for each node at each non-terminal level.
+    up_probabilities: Vec<Array1<T>> => with_up_probabilities as [Array1<T>],
   }
 
   /// Cox-Ross-Rubinstein stock-price tree; panics unless `probability` is in `[0, 1]`.
@@ -99,6 +108,7 @@ impl<T: RealExt> BinomialTree<T> {
 
 /// Trinomial branch centered on a node of the next level.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct TrinomialBranch<T: RealExt> {
   /// Index of the middle child on the next level.
   pub center_index: usize,
@@ -111,6 +121,21 @@ pub struct TrinomialBranch<T: RealExt> {
 }
 
 impl<T: RealExt> TrinomialBranch<T> {
+  /// The middle branch reaches the center index, with the other branches one node away.
+  pub const fn new(
+    center_index: usize,
+    down_probability: T,
+    middle_probability: T,
+    up_probability: T,
+  ) -> Self {
+    Self {
+      center_index,
+      down_probability,
+      middle_probability,
+      up_probability,
+    }
+  }
+
   /// Probabilities as `[down, middle, up]`.
   pub fn probabilities(&self) -> [T; 3] {
     [
@@ -123,44 +148,50 @@ impl<T: RealExt> TrinomialBranch<T> {
 
 /// Recombining trinomial tree with per-node centered branches.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct TrinomialTree<T: RealExt> {
   /// Time step.
   pub dt: T,
-  /// Grid states for each level.
-  pub states: Vec<Array1<T>>,
-  /// Branch definitions for each non-terminal level.
-  pub branches: Vec<Vec<TrinomialBranch<T>>>,
+  pub(crate) states: Vec<Array1<T>>,
+  pub(crate) branches: Vec<Vec<TrinomialBranch<T>>>,
 }
 
 impl<T: RealExt> TrinomialTree<T> {
   /// Levels `2i + 1` wide; panics unless every branch's three probabilities are finite and `≥ 0`
   /// and sum to 1 within `8ε`.
   pub fn new(dt: T, states: Vec<Array1<T>>, branches: Vec<Vec<TrinomialBranch<T>>>) -> Self {
-    assert_eq!(
+    assert!(
+      states.len() == branches.len() + 1,
+      "states must satisfy `states.len() == branches.len() + 1`, got states.len() = {}, \
+       branches.len() = {}",
       states.len(),
-      branches.len() + 1,
-      "states must have one more level than branches"
+      branches.len()
     );
     for (level, nodes) in states.iter().enumerate() {
       let expected = 2 * level + 1;
-      assert_eq!(
-        nodes.len(),
-        expected,
-        "trinomial level {level} must contain {expected} nodes"
+      assert!(
+        nodes.len() == expected,
+        "states[{level}] must satisfy `nodes.len() == expected`, got nodes.len() = {}, \
+         expected = {expected}",
+        nodes.len()
       );
     }
     for (level, step_branches) in branches.iter().enumerate() {
       let expected = 2 * level + 1;
-      assert_eq!(
-        step_branches.len(),
-        expected,
-        "branch level {level} must contain {expected} nodes"
+      assert!(
+        step_branches.len() == expected,
+        "branches[{level}] must satisfy `step_branches.len() == expected`, got \
+         step_branches.len() = {}, expected = {expected}",
+        step_branches.len()
       );
       let next_width = 2 * (level + 1) + 1;
       for (node, branch) in step_branches.iter().enumerate() {
         assert!(
           branch.center_index > 0 && branch.center_index + 1 < next_width,
-          "branch center must leave room for down and up children"
+          "branches[{level}][{node}] must satisfy `branch.center_index > 0 && \
+           branch.center_index + 1 < next_width`, got center_index = {}, next_width = \
+           {next_width}",
+          branch.center_index
         );
         check_probabilities(level, node, branch);
       }
@@ -170,6 +201,14 @@ impl<T: RealExt> TrinomialTree<T> {
       states,
       branches,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.dt, p.states, p.branches);
+    /// Grid states for each level.
+    states: Vec<Array1<T>> => with_states as [Array1<T>],
+    /// Branch definitions for each non-terminal level.
+    branches: Vec<Vec<TrinomialBranch<T>>> => with_branches as [Vec<TrinomialBranch<T>>],
   }
 
   /// Backward induction under node-specific discount factors.
@@ -215,8 +254,8 @@ fn check_probabilities<T: RealExt>(level: usize, node: usize, branch: &Trinomial
   }
   let total = branch.down_probability + branch.middle_probability + branch.up_probability;
   assert!(
-    (total - T::one()).abs() <= T::from_f64_fast(8.0) * T::epsilon(),
-    "branches[{level}][{node}] must satisfy `(down + middle + up - T::one()).abs() <= 8.0 * T::epsilon()`, \
+    (total - T::one()).abs() <= T::from_f64_fast(8.0) * T::machine_epsilon(),
+    "branches[{level}][{node}] must satisfy `(down + middle + up - T::one()).abs() <= 8.0 * T::machine_epsilon()`, \
      got down + middle + up = {total:?}"
   );
 }

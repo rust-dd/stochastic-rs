@@ -33,6 +33,7 @@ use crate::traits::bivariate::tau_out_of_range;
 /// `u, v ≥ 5e-324` (`θ · 744.5 · 743.5 < 2⁻⁵³`), where `θ ln u` can fall into the subnormals.
 const INDEPENDENT_BELOW: f64 = 2e-22;
 
+/// Archimedean family with lower-tail dependence for positive θ.
 #[derive(Debug, Clone, Default)]
 pub struct Clayton {
   theta: Option<f64>,

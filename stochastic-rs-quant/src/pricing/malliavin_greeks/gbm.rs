@@ -6,6 +6,8 @@ use stochastic_rs_stochastic::mc::McEstimate;
 
 use super::estimate;
 use super::undefined;
+use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ProcessExt;
 
 /// Malliavin-weighted Greeks computation for a European call under Gbm dynamics.
@@ -34,6 +36,7 @@ pub struct GbmMalliavinGreeks<S: SeedExt = Unseeded> {
 impl GbmMalliavinGreeks {
   /// Panics unless `n_paths >= 1` and `n_steps >= 2`, the grid of one step; the estimators answer
   /// NaN for an `s`, `r`, `q` or `tau` off their domain.
+  // The model, the query and the simulation's size.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     sigma: f64,
@@ -68,6 +71,7 @@ impl GbmMalliavinGreeks {
 }
 
 impl<S: SeedExt> GbmMalliavinGreeks<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> GbmMalliavinGreeks<S2> {
     GbmMalliavinGreeks {
       s: self.s,
@@ -113,7 +117,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
       for k in 0..(n - 1) {
         let s_prev = path[k];
         let s_curr = path[k + 1];
-        let dw = if s_prev.abs() > 1e-14 {
+        let dw = if s_prev.abs() > 1e-14 * self.s {
           (s_curr - s_prev - mu * s_prev * dt) / (self.sigma * s_prev)
         } else {
           0.0
@@ -164,7 +168,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
     let discount = (-self.r * self.tau).exp();
     let (mut sum, mut sum_sq) = (0.0, 0.0);
     for i in 0..self.n_paths {
-      let payoff = (s_t[i] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_t[i], self.k);
       let contribution = discount * payoff * weight(w_t[i], self.tau);
       sum += contribution;
       sum_sq += contribution * contribution;
@@ -186,7 +190,7 @@ impl<S: SeedExt> GbmMalliavinGreeks<S> {
     let mut sum_rho = 0.0;
 
     for i in 0..self.n_paths {
-      let payoff = (s_t[i] - self.k).max(0.0);
+      let payoff = vanilla_payoff(OptionType::Call, s_t[i], self.k);
       let w = w_t[i];
       let disc_payoff = discount * payoff;
 

@@ -480,7 +480,7 @@ impl<T: PrimInt> crate::traits::DistributionExt for SimdPoisson<T> {
   }
 }
 
-py_distribution_int!(PyPoissonD, SimdPoisson,
+py_distribution_int!(PyPoissonD, "PoissonDistribution", SimdPoisson,
   sig: (lambda_, seed=None),
   params: (lambda_: f64)
 );

@@ -30,20 +30,35 @@ pub(crate) mod two_parameter;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BivariateFamily {
+  /// Ali–Mikhail–Haq dependence with independence at θ = 0.
   Amh,
+  /// Two-parameter Archimedean family with the Clayton limit at δ = 1.
   Bb1,
+  /// Joe–Clayton family with separate control of the two tails.
   Bb7,
+  /// Archimedean family with lower-tail dependence for positive θ.
   Clayton,
+  /// Farlie–Gumbel–Morgenstern perturbation of independence.
   Fgm,
+  /// Radially symmetric Archimedean family with no asymptotic tail dependence.
   Frank,
+  /// Extreme-value dependence with a negative logistic Pickands function.
   Galambos,
+  /// Gaussian dependence between transformed marginal scores.
   Gaussian,
+  /// Extreme-value family with upper-tail dependence for θ > 1.
   Gumbel,
+  /// Extreme-value dependence with independence at λ = 0.
   HuslerReiss,
+  /// Product of the marginal distributions.
   Independence,
+  /// Archimedean family with upper-tail dependence and independence at θ = 1.
   Joe,
+  /// Common-shock dependence with mass on a curve in the unit square.
   MarshallOlkin,
+  /// Bivariate family with a constant cross-product ratio.
   Plackett,
+  /// Bivariate Student dependence with a shared random scale.
   TCopula,
 }
 

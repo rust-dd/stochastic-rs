@@ -1,6 +1,7 @@
 use stochastic_rs_distributions::brent;
 use stochastic_rs_distributions::special::norm_cdf;
 
+use crate::OptionType;
 use crate::pricing::bsm::BsmCoc;
 use crate::pricing::bsm::BsmPricer;
 use crate::pricing::sabr::SabrParams;
@@ -15,12 +16,12 @@ pub fn forward_fx(s: f64, tau: f64, r_d: f64, r_f: f64) -> f64 {
 ///
 /// $$
 /// \sigma(K)\approx
-/// \frac{\alpha}{(FK)^{(1-\beta)/2}\!\bigl[1+\tfrac{(1-\beta)^2}{24}\ln^2\!\tfrac FK
-/// +\tfrac{(1-\beta)^4}{1920}\ln^4\!\tfrac FK\bigr]}
-/// \;\frac{z}{x(z)}
-/// \;\Bigl[1+\Bigl(\tfrac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}}
+/// \frac{\alpha}{(FK)^{(1-\beta)/2}\\!\bigl\[1+\tfrac{(1-\beta)^2}{24}\ln^2\\!\tfrac FK
+/// +\tfrac{(1-\beta)^4}{1920}\ln^4\\!\tfrac FK\bigr\]}
+/// \\;\frac{z}{x(z)}
+/// \\;\Bigl\[1+\Bigl(\tfrac{(1-\beta)^2\alpha^2}{24(FK)^{1-\beta}}
 /// +\tfrac{\rho\beta\nu\alpha}{4(FK)^{(1-\beta)/2}}
-/// +\tfrac{(2-3\rho^2)\nu^2}{24}\Bigr)\tau\Bigr]
+/// +\tfrac{(2-3\rho^2)\nu^2}{24}\Bigr)\tau\Bigr\]
 /// $$
 ///
 /// NaN for `k ≤ 0`, `f ≤ 0` or a negative or non-finite `tau` (`tau = 0` is the leading order);
@@ -71,10 +72,10 @@ pub fn hagan_implied_vol(k: f64, f: f64, tau: f64, params: &SabrParams) -> f64 {
 /// relative `√ε`, else NaN as at `f ≤ 0`, `v_atm ≤ 0` or `tau ∉ [0, ∞)`; panics unless `|rho| < 1`.
 ///
 /// $$
-/// \frac{(1-\beta)^2 f_*^3}{24}\,\tau\;\alpha^3
-/// +\frac{\rho\beta\nu\,f_*^2}{4}\,\tau\;\alpha^2
-/// +\bigl(1+\tfrac{(2-3\rho^2)\nu^2}{24}\,\tau\bigr)\,f_*\;\alpha
-/// -\sigma_{ATM}=0, \quad f_*=F^{\beta-1}
+/// \frac{(1-\beta)^2 f\_\*^3}{24}\\,\tau\\;\alpha^3
+/// +\frac{\rho\beta\nu\\,f\_\*^2}{4}\\,\tau\\;\alpha^2
+/// +\bigl(1+\tfrac{(2-3\rho^2)\nu^2}{24}\\,\tau\bigr)\\,f\_\*\\;\alpha
+/// -\sigma\_{ATM}=0, \quad f\_\*=F^{\beta-1}
 /// $$
 pub fn alpha_from_atm_vol(v_atm: f64, f: f64, tau: f64, beta: f64, rho: f64, nu: f64) -> f64 {
   assert!(
@@ -158,7 +159,7 @@ fn smallest_positive_root([p3, p2, p1, p0]: [f64; 4], seed: f64) -> f64 {
 }
 
 /// Garman–Kohlhagen `(call, put)` at `sigma`, NaN for a `sigma` that is negative or not finite.
-pub fn bs_price_fx(s: f64, k: f64, r_d: f64, r_f: f64, tau: f64, sigma: f64) -> (f64, f64) {
+pub(crate) fn bs_price_fx(s: f64, k: f64, r_d: f64, r_f: f64, tau: f64, sigma: f64) -> (f64, f64) {
   if !(sigma.is_finite() && sigma >= 0.0) {
     return (f64::NAN, f64::NAN);
   }
@@ -172,15 +173,26 @@ pub fn bs_price_fx(s: f64, k: f64, r_d: f64, r_f: f64, tau: f64, sigma: f64) -> 
 }
 
 /// Delta on forward with premium included
-pub fn fx_delta_from_forward(k: f64, f: f64, sigma: f64, tau: f64, r_f: f64, phi: f64) -> f64 {
+pub fn fx_delta_from_forward(
+  k: f64,
+  f: f64,
+  sigma: f64,
+  tau: f64,
+  r_f: f64,
+  option_type: OptionType,
+) -> f64 {
   let d2 = (f / k).ln() / (sigma * tau.sqrt()) - 0.5 * sigma * tau.sqrt();
+  let phi = match option_type {
+    OptionType::Call => 1.0,
+    OptionType::Put => -1.0,
+  };
   let nd2 = norm_cdf(phi * d2);
   phi * (-r_f * tau).exp() * (k / f) * nd2
 }
 
 /// Garman–Kohlhagen `(call, put)` at the Hagan vol of `params` against the forward of `s`; NaN
 /// unless that vol is finite and `> 0`, as [`SabrPricer`](super::SabrPricer)'s price is.
-pub fn model_price_hagan(
+pub(crate) fn model_price_hagan(
   s: f64,
   k: f64,
   r_d: f64,

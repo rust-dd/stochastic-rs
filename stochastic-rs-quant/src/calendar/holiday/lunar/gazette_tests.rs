@@ -1,6 +1,6 @@
-use chrono::Datelike;
-use chrono::NaiveDate;
-use chrono::Weekday;
+use jiff::ToSpan;
+use jiff::civil::Date;
+use jiff::civil::Weekday;
 
 use super::is_hkex_holiday;
 use super::is_sgx_holiday;
@@ -31,22 +31,24 @@ const SGX: &str = "
   2027: 01-01 02-08 03-10 03-26 05-17 05-20 08-09 10-28
 ";
 
-fn weekday_closures(year: i32, is_holiday: fn(NaiveDate) -> bool) -> Vec<String> {
-  NaiveDate::from_ymd_opt(year, 1, 1)
+fn weekday_closures(year: i16, is_holiday: fn(Date) -> bool) -> Vec<String> {
+  Date::new(year, 1, 1)
     .unwrap()
-    .iter_days()
+    .series(1.day())
     .take_while(|date| date.year() == year)
-    .filter(|date| !matches!(date.weekday(), Weekday::Sat | Weekday::Sun) && is_holiday(*date))
-    .map(|date| date.format("%m-%d").to_string())
+    .filter(|date| {
+      !matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday) && is_holiday(*date)
+    })
+    .map(|date| date.strftime("%m-%d").to_string())
     .collect()
 }
 
-fn mismatches(gazette: &str, is_holiday: fn(NaiveDate) -> bool) -> Vec<String> {
+fn mismatches(gazette: &str, is_holiday: fn(Date) -> bool) -> Vec<String> {
   gazette
     .lines()
     .filter_map(|line| line.split_once(':'))
     .filter_map(|(year, days)| {
-      let year = year.trim().parse::<i32>().unwrap();
+      let year = year.trim().parse::<i16>().unwrap();
       let gazetted = days
         .split_whitespace()
         .map(str::to_owned)

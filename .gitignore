@@ -16,7 +16,11 @@ CI.yml
 
 # Python (helper scripts + venvs are not part of the Rust project)
 *.py
+!.github/scripts/public_structs.py
+!.github/scripts/test_public_structs.py
 !stochastic-rs-py/python_smoke.py
+!stochastic-rs-py/python/stochastic_rs/*.py
+!stochastic-rs-py/scripts/*.py
 !stochastic-rs-py/tests/*.py
 venv/
 .venv/

@@ -19,11 +19,10 @@ use crate::pricing::digital::vanilla_payoff;
 /// Fang–Oosterlee (2008) COS pricer for any [`FourierModelExt`] over `l` (default 10, §5.1)
 /// cumulant standard deviations, so understated `cumulants()` misprice silently.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CosEngine {
-  /// Cosine terms; `None`, the default, adds terms from 256 until `|chf| < 1e-9`, up to 2,048.
-  pub n: Option<usize>,
-  /// Truncation half-width parameter (Fang-Oosterlee's `L`).
-  pub l: f64,
+  pub(crate) n: Option<usize>,
+  pub(crate) l: f64,
 }
 
 /// The terms the default sums before the decay rule adds any; a slowly decaying chf needs more.
@@ -48,6 +47,17 @@ impl CosEngine {
     }
   }
 
+  checked_inputs! {
+    |p| match p.n {
+      Some(n) => Self::new(n, p.l),
+      None => Self::adaptive(p.l),
+    };
+    /// Cosine terms; `None`, the default, adds terms from 256 until `|chf| < 1e-9`, up to 2,048.
+    n: Option<usize> => with_n,
+    /// Truncation half-width parameter (Fang-Oosterlee's `L`).
+    l: f64 => with_l,
+  }
+
   /// The default's term rule over `l` cumulant standard deviations; panics unless `l` is finite
   /// and positive.
   pub fn adaptive(l: f64) -> Self {
@@ -60,6 +70,8 @@ impl CosEngine {
 
   /// A call is the put plus parity: the payoff at `t = 0`; NaN past expiry and, before it, for a
   /// rate not finite, an `s0` or `k` not finite and positive, or a NaN `chf` or truncation range.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price<M: FourierModelExt + ?Sized>(
     &self,
     model: &M,
@@ -86,6 +98,8 @@ impl CosEngine {
 
   /// [`CosEngine::price`] at each strike, bit for bit for runtime model parameters: equal ranges
   /// share nodes and `chf`. Fang & Oosterlee's Eq. (30) prices on one common range instead.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price_strikes<M: FourierModelExt + ?Sized>(
     &self,
     model: &M,

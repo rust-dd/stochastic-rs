@@ -1,7 +1,7 @@
 //! Shared enums and result containers for portfolio optimization.
 //!
 //! $$
-//! \mathbf{w}^\*=\arg\max_{\mathbf{w}} \frac{\mathbb E\left[R_p\right]-r_f}{\sigma_p}
+//! \mathbf{w}^\*=\arg\max_{\mathbf{w}} \frac{\mathbb E\left\[R_p\right\]-r_f}{\sigma_p}
 //! $$
 
 use crate::error::QuantError;
@@ -47,6 +47,7 @@ impl std::str::FromStr for OptimizerMethod {
 
 /// Output of a portfolio optimization run.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct PortfolioResult {
   /// Final portfolio weights.
   pub weights: Vec<f64>,

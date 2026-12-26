@@ -36,7 +36,7 @@ use route::gamma_route;
 mod kernel;
 mod route;
 
-/// Truncated beta law on $[\text{lower}, \text{upper}] \subseteq [0, 1]$: parameters and the base
+/// Truncated beta law on $\[\text{lower}, \text{upper}\] \subseteq \[0, 1\]$: parameters and the base
 /// mass on the interval; a [`Seeded`](crate::Seeded) stream draws it.
 #[derive(Clone)]
 pub struct SimdTruncatedBeta<T> {
@@ -108,8 +108,8 @@ impl<T: SimdFloatExt, G: Rng + ?Sized> TruncatedBetaSource<T> for AnyRng<'_, G> 
 }
 
 impl<T: SimdFloatExt> SimdTruncatedBeta<T> {
-  /// The base [`SimdBeta`] `Beta(alpha, beta)`, both > 0, renormalised on `[lower, upper] ⊆ [0,
-  /// 1]`, `lower < upper`.
+  /// Beta law conditioned on the interval. Panics unless both shapes are finite and positive and
+  /// `0 ≤ lower < upper ≤ 1`.
   pub fn new(alpha: T, beta: T, lower: T, upper: T) -> Self {
     assert!(
       alpha.is_finite(),

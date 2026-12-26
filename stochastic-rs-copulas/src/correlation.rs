@@ -6,7 +6,7 @@
 //! $$
 //!
 //! $$
-//! \rho = \sin\!\left(\frac{\pi\tau}{2}\right)
+//! \rho = \sin\\!\left(\frac{\pi\tau}{2}\right)
 //! $$
 //!
 //! Reference: Knight (1966), J. Am. Stat. Assoc. 61, 436–439, DOI 10.1080/01621459.1966.10480879.

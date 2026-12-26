@@ -48,9 +48,9 @@ use stochastic_rs_quant::pricing::heston::HestonPricer;
 
 // The struct holds the model; the query travels as arguments, so one
 // instance prices a whole strike/maturity grid.
-let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.5 };
+let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5);
 let model = HestonPricer::new(params);
-let CallPut { call, put } = model.price_call_put(100.0, 100.0, 0.03, 0.0, 1.0);
+let CallPut { call, put, .. } = model.price_call_put(100.0, 100.0, 0.03, 0.0, 1.0);
 ```
 
 ## Part of stochastic-rs
@@ -67,6 +67,7 @@ stochastic-rs = "3.0.0-rc.5"
 Depend on `stochastic-rs-quant` directly only when you want this slice and nothing else.
 
 - Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
 - Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 - API reference: [docs.rs/stochastic-rs-quant](https://docs.rs/stochastic-rs-quant)
 
