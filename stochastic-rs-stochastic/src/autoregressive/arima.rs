@@ -342,7 +342,7 @@ fn inverse_difference<T: FloatExt>(y: &Array1<T>) -> Array1<T> {
   x
 }
 
-py_process_1d!(PyArima, Arima,
+py_process_1d!(PyArima, Arima, "Arima",
   sig: (ar_coefs, ma_coefs, d, sigma, n, seed=None, dtype=None),
   params: (ar_coefs: Vec<f64>, ma_coefs: Vec<f64>, d: usize, sigma: f64, n: usize),
   device

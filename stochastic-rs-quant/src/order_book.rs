@@ -144,6 +144,47 @@ impl OrderBook {
     Self::default()
   }
 
+  #[cfg(feature = "python")]
+  pub(crate) fn snapshot(&self) -> (u64, impl Iterator<Item = &Order>) {
+    (
+      self.next_id,
+      self.bids.values().chain(self.asks.values()).flatten(),
+    )
+  }
+
+  #[cfg(feature = "python")]
+  pub(crate) fn from_snapshot(next_id: u64, orders: Vec<Order>) -> Option<Self> {
+    let mut book = Self {
+      next_id,
+      ..Self::default()
+    };
+    for order in orders {
+      if order.id == 0
+        || order.id > next_id
+        || !order.price.is_finite()
+        || !order.size.is_finite()
+        || order.size <= 0.0
+      {
+        return None;
+      }
+      let price = Price::from(order.price);
+      if book.index.insert(order.id, (order.side, price)).is_some() {
+        return None;
+      }
+      let levels = match order.side {
+        Side::Buy => &mut book.bids,
+        Side::Sell => &mut book.asks,
+      };
+      levels.entry(price).or_default().push_back(order);
+    }
+    if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask())
+      && bid.price >= ask.price
+    {
+      return None;
+    }
+    Some(book)
+  }
+
   /// A market order consuming liquidity until `size` fills or the contra side runs out; it never
   /// rests in the book.
   pub fn execute_order(&mut self, side: Side, mut size: f64) -> Execution {

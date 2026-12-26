@@ -580,7 +580,7 @@ mod small_order;
 #[cfg(test)]
 mod tests;
 
-py_distribution!(PyVarianceGamma, SimdVarianceGamma,
+py_distribution!(PyVarianceGamma, "VarianceGamma", SimdVarianceGamma,
   sig: (sigma, nu, theta, mu, seed=None, dtype=None),
   params: (sigma: f64, nu: f64, theta: f64, mu: f64)
 );

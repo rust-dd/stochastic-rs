@@ -1,9 +1,9 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "HestonMLE", unsendable)]
+/// Heston estimates from either the normalized or pseudo maximum likelihood method.
+#[pyclass(name = "HestonMle", module = "stochastic_rs", dict)]
 pub struct PyHestonMLE {
   inner: crate::heston_mle::HestonMleFit,
 }
@@ -13,31 +13,35 @@ impl PyHestonMLE {
   /// NMLE (Wang et al., 2018) closed-form Heston estimator.
   #[staticmethod]
   fn nmle<'py>(
-    s: PyReadonlyArray1<'py, f64>,
-    v: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    s: super::Series<'py>,
+    v: super::Series<'py>,
     r: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let s = s.as_array().to_owned();
+    let v = v.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::heston_mle::fit_heston_nmle(s.as_array(), v.as_array(), r)
-          .map_err(stats_error)?,
+        inner: crate::heston_mle::fit_heston_nmle(s.view(), v.view(), r).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// PMLE (pseudo-maximum likelihood) Heston estimator.
   #[staticmethod]
   fn pmle<'py>(
-    s: PyReadonlyArray1<'py, f64>,
-    v: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    s: super::Series<'py>,
+    v: super::Series<'py>,
     r: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let s = s.as_array().to_owned();
+    let v = v.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::heston_mle::fit_heston_pmle(s.as_array(), v.as_array(), r)
-          .map_err(stats_error)?,
+        inner: crate::heston_mle::fit_heston_pmle(s.view(), v.view(), r).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -68,7 +72,7 @@ impl PyHestonMLE {
 
 /// NMLE-CEKF (Wang et al. 2018) Heston fit from a price path alone; its four parameters read the
 /// filter back, not the path's.
-#[pyclass(name = "HestonNMLECEKF", unsendable)]
+#[pyclass(name = "HestonNmleCekf", module = "stochastic_rs", dict)]
 pub struct PyHestonNMLECEKF {
   inner: crate::heston_nmle_cekf::HestonNmleCekfFit,
 }
@@ -78,23 +82,25 @@ impl PyHestonNMLECEKF {
   #[new]
   #[pyo3(signature = (s, r=0.0, delta=None, max_iters=12))]
   fn new<'py>(
-    s: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    s: super::Series<'py>,
     r: f64,
     delta: Option<f64>,
     max_iters: usize,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let s = s.as_array().to_owned();
+    super::compute(py, || {
       let default_cfg = crate::heston_nmle_cekf::HestonNmleCekfConfig::default();
       let delta = delta.unwrap_or(default_cfg.delta);
       let cfg = default_cfg
         .with_r(r)
         .with_delta(delta)
         .with_max_iters(max_iters);
-      let arr = s.as_array();
+      let arr = s.view();
       Ok(Self {
         inner: crate::heston_nmle_cekf::fit_heston_nmle_cekf(arr, cfg).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]

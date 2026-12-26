@@ -370,5 +370,12 @@ where
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyVolterraSquareRoot;
+
 #[cfg(test)]
 mod tests;

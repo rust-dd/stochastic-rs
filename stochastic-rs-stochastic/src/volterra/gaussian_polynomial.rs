@@ -358,5 +358,12 @@ where
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyGaussianPolynomialVolatility;
+
 #[cfg(test)]
 mod tests;

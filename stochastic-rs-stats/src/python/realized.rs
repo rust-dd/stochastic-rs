@@ -1,10 +1,11 @@
 use ndarray::ArrayView1;
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "RealizedMoments", unsendable)]
+/// Realised variance, volatility, skewness, kurtosis and quarticity of a log-return series;
+/// `annualisation` multiplies the volatility (252.0 for daily to annual).
+#[pyclass(name = "RealizedMoments", module = "stochastic_rs", dict)]
 pub struct PyRealizedMoments {
   rv: f64,
   rvol: f64,
@@ -15,20 +16,23 @@ pub struct PyRealizedMoments {
 
 #[pymethods]
 impl PyRealizedMoments {
-  /// Realised variance, volatility, skewness, kurtosis and quarticity of a log-return series;
-  /// `annualisation` multiplies the volatility (252.0 for daily to annual).
   #[new]
   #[pyo3(signature = (returns, annualisation=1.0))]
-  fn new<'py>(returns: PyReadonlyArray1<'py, f64>, annualisation: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let view: ArrayView1<f64> = returns.as_array();
-      Self {
+  fn new<'py>(
+    py: Python<'py>,
+    returns: super::Series<'py>,
+    annualisation: f64,
+  ) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
+      let view: ArrayView1<f64> = returns.view();
+      Ok(Self {
         rv: crate::realized::variance::realized_variance(view),
         rvol: crate::realized::variance::realized_volatility(view, annualisation),
         skew: crate::realized::variance::realized_skewness(view),
         kurt: crate::realized::variance::realized_kurtosis(view),
         rq: crate::realized::variance::realized_quarticity(view),
-      }
+      })
     })
   }
 
@@ -58,7 +62,9 @@ impl PyRealizedMoments {
   }
 }
 
-#[pyclass(name = "BipowerVariation", unsendable)]
+/// Compute jump-robust bipower variation, minRV, medRV and tripower quarticity
+/// from a log-return series.
+#[pyclass(name = "BipowerVariation", module = "stochastic_rs", dict)]
 pub struct PyBipowerVariation {
   bv: f64,
   minrv: f64,
@@ -68,18 +74,17 @@ pub struct PyBipowerVariation {
 
 #[pymethods]
 impl PyBipowerVariation {
-  /// Compute jump-robust bipower variation, minRV, medRV and tripower quarticity
-  /// from a log-return series.
   #[new]
-  fn new<'py>(returns: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let view: ArrayView1<f64> = returns.as_array();
-      Self {
+  fn new<'py>(py: Python<'py>, returns: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
+      let view: ArrayView1<f64> = returns.view();
+      Ok(Self {
         bv: crate::realized::bipower::bipower_variation(view),
         minrv: crate::realized::bipower::minrv(view),
         medrv: crate::realized::bipower::medrv(view),
         tpq: crate::realized::bipower::tripower_quarticity(view),
-      }
+      })
     })
   }
 
@@ -104,23 +109,24 @@ impl PyBipowerVariation {
   }
 }
 
-#[pyclass(name = "BNSJumpTest", unsendable)]
+/// Barndorff-Nielsen / Shephard jump test on a log-return series.
+#[pyclass(name = "BnsJumpTest", module = "stochastic_rs", dict)]
 pub struct PyBNSJumpTest {
   inner: crate::realized::bipower::BnsJumpTest,
 }
 
 #[pymethods]
 impl PyBNSJumpTest {
-  /// Barndorff-Nielsen / Shephard jump test on a log-return series.
   #[new]
   #[pyo3(signature = (returns, alpha=0.05))]
-  fn new<'py>(returns: PyReadonlyArray1<'py, f64>, alpha: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, returns: super::Series<'py>, alpha: f64) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::realized::bipower::bns_jump_test(returns.as_array(), alpha)
+        inner: crate::realized::bipower::bns_jump_test(returns.view(), alpha)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -139,28 +145,30 @@ impl PyBNSJumpTest {
   }
 }
 
-#[pyclass(name = "LeeMyklandJumpTest", unsendable)]
+/// Lee–Mykland jump test of every return, its local volatility from the `window` observations
+/// before it; `alpha` defaults to the paper's 1% level.
+#[pyclass(name = "LeeMyklandJumpTest", module = "stochastic_rs", dict)]
 pub struct PyLeeMyklandJumpTest {
   inner: crate::realized::lee_mykland::LeeMyklandTest,
 }
 
 #[pymethods]
 impl PyLeeMyklandJumpTest {
-  /// Lee–Mykland jump test of every return, its local volatility from the `window` observations
-  /// before it; `alpha` defaults to the paper's 1% level.
   #[new]
   #[pyo3(signature = (returns, window, alpha=0.01))]
   fn new<'py>(
-    returns: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    returns: super::Series<'py>,
     window: usize,
     alpha: f64,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::realized::lee_mykland::lee_mykland_test(returns.as_array(), window, alpha)
+        inner: crate::realized::lee_mykland::lee_mykland_test(returns.view(), window, alpha)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// The paper's window rule: the smallest integer above
@@ -224,7 +232,9 @@ impl PyLeeMyklandJumpTest {
   }
 }
 
-#[pyclass(name = "RealizedKernel", unsendable)]
+/// Realised kernel (Barndorff-Nielsen et al. 2008) with `kernel` "parzen" (default), "bartlett",
+/// "tukey_hanning", "tukey_hanning2", "cubic" or "quadratic_spectral"; no `bandwidth` is Parzen.
+#[pyclass(name = "RealizedKernel", module = "stochastic_rs", dict)]
 pub struct PyRealizedKernel {
   rk: f64,
   bandwidth: usize,
@@ -232,16 +242,16 @@ pub struct PyRealizedKernel {
 
 #[pymethods]
 impl PyRealizedKernel {
-  /// Realised kernel (Barndorff-Nielsen et al. 2008) with `kernel` "parzen" (default), "bartlett",
-  /// "tukey_hanning", "tukey_hanning2", "cubic" or "quadratic_spectral"; no `bandwidth` is Parzen.
   #[new]
   #[pyo3(signature = (returns, kernel="parzen", bandwidth=None))]
   fn new<'py>(
-    returns: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    returns: super::Series<'py>,
     kernel: &str,
     bandwidth: Option<usize>,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
       use crate::realized::kernel::KernelType;
       let kt = match kernel.to_ascii_lowercase().as_str() {
         "parzen" => KernelType::Parzen,
@@ -256,14 +266,14 @@ impl PyRealizedKernel {
           )));
         }
       };
-      let n = returns.as_array().len();
+      let n = returns.view().len();
       let h =
         bandwidth.unwrap_or_else(|| crate::realized::kernel::parzen_default_bandwidth(n, 1.0));
       Ok(Self {
-        rk: crate::realized::kernel::realized_kernel(returns.as_array(), kt, h),
+        rk: crate::realized::kernel::realized_kernel(returns.view(), kt, h),
         bandwidth: h,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -277,19 +287,22 @@ impl PyRealizedKernel {
   }
 }
 
-#[pyclass(name = "TwoScaleRV", unsendable)]
+/// Two-scale realised variance (Zhang-Mykland-Aït-Sahalia 2005).
+/// `prices`: log-price series; `k`: subsample step, at least 2.
+#[pyclass(name = "TwoScaleRv", module = "stochastic_rs", dict)]
 pub struct PyTwoScaleRV {
   rv: f64,
 }
 
 #[pymethods]
 impl PyTwoScaleRV {
-  /// Two-scale realised variance (Zhang-Mykland-Aït-Sahalia 2005).
-  /// `prices`: log-price series; `k`: subsample step, at least 2.
   #[new]
-  fn new<'py>(prices: PyReadonlyArray1<'py, f64>, k: usize) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      rv: crate::realized::two_scale::two_scale_rv(prices.as_array(), k),
+  fn new<'py>(py: Python<'py>, prices: super::Series<'py>, k: usize) -> pyo3::PyResult<Self> {
+    let prices = prices.as_array().to_owned();
+    super::compute(py, || {
+      Ok(Self {
+        rv: crate::realized::two_scale::two_scale_rv(prices.view(), k),
+      })
     })
   }
 
@@ -299,18 +312,21 @@ impl PyTwoScaleRV {
   }
 }
 
-#[pyclass(name = "PreAveragedVariance", unsendable)]
+/// Pre-averaging realised variance (Jacod et al. 2009) with explicit `theta`.
+#[pyclass(name = "PreAveragedVariance", module = "stochastic_rs", dict)]
 pub struct PyPreAveragedVariance {
   value: f64,
 }
 
 #[pymethods]
 impl PyPreAveragedVariance {
-  /// Pre-averaging realised variance (Jacod et al. 2009) with explicit `theta`.
   #[new]
-  fn new<'py>(returns: PyReadonlyArray1<'py, f64>, theta: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
-      value: crate::realized::pre_averaging::pre_averaged_variance(returns.as_array(), theta),
+  fn new<'py>(py: Python<'py>, returns: super::Series<'py>, theta: f64) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
+      Ok(Self {
+        value: crate::realized::pre_averaging::pre_averaged_variance(returns.view(), theta),
+      })
     })
   }
 
@@ -320,7 +336,8 @@ impl PyPreAveragedVariance {
   }
 }
 
-#[pyclass(name = "EwmaVariance", unsendable)]
+/// Exponentially weighted conditional variance of a return series.
+#[pyclass(name = "EwmaVariance", module = "stochastic_rs", dict)]
 pub struct PyEwmaVariance {
   inner: crate::realized::ewma::EwmaResult,
 }
@@ -331,13 +348,14 @@ impl PyEwmaVariance {
   /// `lambda_` defaults to the RiskMetrics daily decay 0.94.
   #[new]
   #[pyo3(signature = (returns, lambda_=0.94))]
-  fn new<'py>(returns: PyReadonlyArray1<'py, f64>, lambda_: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, returns: super::Series<'py>, lambda_: f64) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::realized::ewma::ewma_variance(returns.as_array(), lambda_)
+        inner: crate::realized::ewma::ewma_variance(returns.view(), lambda_)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Conditional variance series (same length as the input).
@@ -362,21 +380,22 @@ impl PyEwmaVariance {
   }
 }
 
-#[pyclass(name = "HarRv", unsendable)]
+/// Fit HAR-RV (Corsi 2009) on a daily realised-variance history.
+#[pyclass(name = "HarRv", module = "stochastic_rs", dict)]
 pub struct PyHarRv {
   inner: crate::realized::har::HarRv,
 }
 
 #[pymethods]
 impl PyHarRv {
-  /// Fit HAR-RV (Corsi 2009) on a daily realised-variance history.
   #[new]
-  fn new<'py>(daily_rv: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, daily_rv: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let daily_rv = daily_rv.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::realized::har::HarRv::fit(daily_rv.as_array()).map_err(stats_error)?,
+        inner: crate::realized::har::HarRv::fit(daily_rv.view()).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -410,10 +429,13 @@ impl PyHarRv {
   }
 
   /// One-step-ahead point forecast given recent daily-RV history.
-  fn forecast<'py>(&self, recent_daily_rv: PyReadonlyArray1<'py, f64>) -> PyResult<f64> {
-    self
-      .inner
-      .forecast(recent_daily_rv.as_array())
-      .map_err(stats_error)
+  fn forecast<'py>(&self, py: Python<'py>, recent_daily_rv: super::Series<'py>) -> PyResult<f64> {
+    let recent_daily_rv = recent_daily_rv.as_array().to_owned();
+    super::compute(py, || {
+      self
+        .inner
+        .forecast(recent_daily_rv.view())
+        .map_err(stats_error)
+    })
   }
 }

@@ -227,7 +227,7 @@ impl<T: FloatExt> PathSampler<T> for LinearSdeSampler<T> {
   }
 }
 
-py_process_1d!(PyLinearSDE, LinearSde,
+py_process_1d!(PyLinearSDE, LinearSde, "LinearSde",
   sig: (a, b, c, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, b: f64, c: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

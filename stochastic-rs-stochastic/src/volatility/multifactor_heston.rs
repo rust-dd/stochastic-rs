@@ -102,13 +102,13 @@ impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHeston<T, K, S> {
   }
 }
 
-fn validate_params<T: FloatExt, const K: usize>(
+fn validate_params<T: FloatExt>(
   s0: T,
-  v0: &[T; K],
-  kappa: &[T; K],
-  theta: &[T; K],
-  sigma: &[T; K],
-  rho: &[T; K],
+  v0: &[T],
+  kappa: &[T],
+  theta: &[T],
+  sigma: &[T],
+  rho: &[T],
   mu: T,
   n: usize,
   t: Option<T>,
@@ -126,7 +126,7 @@ fn validate_params<T: FloatExt, const K: usize>(
     t.is_none_or(|t| t > T::zero() && t.is_finite()),
     "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
   );
-  assert!(K >= 1, "K must satisfy `K >= 1`, got K = {K:?}");
+  assert!(!v0.is_empty(), "K must satisfy `K >= 1`, got K = 0");
   assert_entries("v0", "v0[k].is_finite()", &ArrayView1::from(v0), |v| {
     v.is_finite()
   });
@@ -151,7 +151,7 @@ fn validate_params<T: FloatExt, const K: usize>(
   assert_entries("rho", "rho[k].is_finite()", &ArrayView1::from(rho), |v| {
     v.is_finite()
   });
-  for k in 0..K {
+  for k in 0..v0.len() {
     assert!(
       kappa[k] >= T::zero(),
       "kappa[{k}] must satisfy `kappa[k] >= T::zero()`, got kappa[{k}] = {:?}",
@@ -180,19 +180,17 @@ fn validate_params<T: FloatExt, const K: usize>(
   }
 }
 
-fn factor_drivers<T: FloatExt, const K: usize>(
-  rho: &[T; K],
-  n: usize,
-  t: Option<T>,
-) -> Vec<Cgns<T>> {
-  (0..K)
-    .map(|k| Cgns::new(rho[k], n - 1, t, Unseeded))
+fn factor_drivers<T: FloatExt>(rho: &[T], n: usize, t: Option<T>) -> Vec<Cgns<T>> {
+  rho
+    .iter()
+    .map(|&r| Cgns::new(r, n - 1, t, Unseeded))
     .collect()
 }
 
 /// How many variance factors a launch carries: the double-Heston family has two, and a
 /// one-factor model rides it with the second zeroed; more factors stay on the host sampler.
 const DEVICE_FACTORS: usize = 2;
+const FACTOR_LIMIT: &str = "a device launch supports at most two variance factors";
 
 /// The model in the double-Heston family's three slots (spot and two variances), a launch for
 /// `K <= 2`; one factor pads the second variance with zeros. It borrows the process's own seed.
@@ -317,10 +315,10 @@ fn slots_to_output<T: FloatExt, const K: usize>(
   slots: [Array1<T>; 3],
 ) -> MultifactorHestonPaths<T, K> {
   let [s, v1, v2] = slots;
-  let factors = [v1, v2];
+  let mut factors = [v1, v2].into_iter();
   MultifactorHestonPaths {
     s,
-    v: std::array::from_fn(|k| factors[k].clone()),
+    v: std::array::from_fn(|_| factors.next().expect("at most two device factors")),
   }
 }
 
@@ -361,7 +359,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
   /// Through the Euler engine for one or two factors, stepped with the spot in one kernel; more
   /// factors stay on the host sampler, since a launch has four shocks and each factor takes two.
   fn sample(&self) -> MultifactorHestonPaths<T, K> {
-    if K <= DEVICE_FACTORS {
+    if self.device_ready() {
       slots_to_output(self.backend.system_sample(&MultifactorHestonLaunch(self)))
     } else {
       let out = self.sampler().sample();
@@ -375,7 +373,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
     m: usize,
     f: impl Fn(&MultifactorHestonPaths<T, K>) -> R + Sync,
   ) -> Vec<R> {
-    if K <= DEVICE_FACTORS {
+    if self.device_ready() {
       self
         .backend
         .system_paths_map(&MultifactorHestonLaunch(self), m, |slots| {
@@ -386,8 +384,12 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
     }
   }
 
+  fn device_fallback(&self) -> Option<&'static str> {
+    (K > DEVICE_FACTORS).then_some(FACTOR_LIMIT)
+  }
+
   fn sample_par(&self, m: usize) -> Vec<MultifactorHestonPaths<T, K>> {
-    if K <= DEVICE_FACTORS {
+    if self.device_ready() {
       self
         .backend
         .system_paths(&MultifactorHestonLaunch(self), m)
@@ -400,7 +402,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
   }
 
   fn try_sample(&self) -> Result<MultifactorHestonPaths<T, K>, crate::device::DeviceError> {
-    if K <= DEVICE_FACTORS {
+    if self.device_ready() {
       Ok(slots_to_output(
         self
           .backend
@@ -415,7 +417,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
     &self,
     m: usize,
   ) -> Result<Vec<MultifactorHestonPaths<T, K>>, crate::device::DeviceError> {
-    if K <= DEVICE_FACTORS {
+    if self.device_ready() {
       Ok(
         self
           .backend
@@ -450,42 +452,74 @@ pub struct MultifactorHestonSampler<T: FloatExt, const K: usize, S: SeedExt> {
 
 impl<T: FloatExt, const K: usize, S: SeedExt> MultifactorHestonSampler<T, K, S> {
   fn fill_paths(&mut self, s: &mut [T], v: &mut [&mut [T]; K]) {
-    if self.n == 0 {
-      return;
-    }
-    let dt = self.dt;
-
-    s[0] = self.s0;
-    for k in 0..K {
-      v[k][0] = self.v0[k];
-    }
-
-    // Pre-sample all factor noises so the inner loop is a tight scalar pass.
-    let factor_noises = (0..K)
-      .map(|k| self.cgns[k].sample_impl(&self.seed))
-      .collect::<Vec<_>>();
-
     let mut carried = self.v0;
-    self.boundary.for_each_step(
-      1..self.n,
-      #[inline(always)]
-      |i, boundary| {
-        let mut sum_sqrt_v_dw = T::zero();
-        for k in 0..K {
-          let v_prev = v[k][i - 1].max(T::zero());
-          sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
-        }
-        s[i] = s[i - 1] + self.mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
-
-        for k in 0..K {
-          let (kappa, theta, sigma) = (self.kappa[k], self.theta[k], self.sigma[k]);
-          let dw = factor_noises[k][1][i - 1];
-          carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
-          v[k][i] = boundary.observed(carried[k]);
-        }
-      },
+    fill_factors(
+      s,
+      v,
+      self.s0,
+      &mut carried,
+      &self.kappa,
+      &self.theta,
+      &self.sigma,
+      self.mu,
+      self.dt,
+      &self.cgns,
+      self.boundary,
+      &self.seed,
     );
   }
+}
+
+// Runtime-sized Python inputs and Rust's const-sized host sampler share the same order of draws
+// and floating-point operations. A caller supplies the initial variances as scratch storage.
+#[inline]
+fn fill_factors<T: FloatExt, S: SeedExt>(
+  s: &mut [T],
+  v: &mut [&mut [T]],
+  s0: T,
+  carried: &mut [T],
+  kappa: &[T],
+  theta: &[T],
+  sigma: &[T],
+  mu: T,
+  dt: T,
+  cgns: &[Cgns<T>],
+  boundary: VarianceBoundary,
+  seed: &S,
+) {
+  if s.is_empty() {
+    return;
+  }
+
+  s[0] = s0;
+  for k in 0..v.len() {
+    v[k][0] = carried[k];
+  }
+
+  // Pre-sample all factor noises so the inner loop is a tight scalar pass.
+  let factor_noises = (0..v.len())
+    .map(|k| cgns[k].sample_impl(seed))
+    .collect::<Vec<_>>();
+
+  boundary.for_each_step(
+    1..s.len(),
+    #[inline(always)]
+    |i, boundary| {
+      let mut sum_sqrt_v_dw = T::zero();
+      for k in 0..v.len() {
+        let v_prev = v[k][i - 1].max(T::zero());
+        sum_sqrt_v_dw += v_prev.sqrt() * factor_noises[k][0][i - 1];
+      }
+      s[i] = s[i - 1] + mu * s[i - 1] * dt + s[i - 1] * sum_sqrt_v_dw;
+
+      for k in 0..v.len() {
+        let (kappa, theta, sigma) = (kappa[k], theta[k], sigma[k]);
+        let dw = factor_noises[k][1][i - 1];
+        carried[k] = boundary.square_root_step(carried[k], kappa, theta, sigma, dt, dw);
+        v[k][i] = boundary.observed(carried[k]);
+      }
+    },
+  );
 }
 
 impl<T: FloatExt, const K: usize, S: SeedExt> crate::traits::Sealed
@@ -522,6 +556,16 @@ impl<T: FloatExt, const K: usize, S: SeedExt> PathSampler<T> for MultifactorHest
     MultifactorHestonPaths { s: s_arr, v: v_arr }
   }
 }
+
+#[cfg(any(test, feature = "python"))]
+mod runtime;
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyMultifactorHeston;
 
 #[cfg(test)]
 mod tests;

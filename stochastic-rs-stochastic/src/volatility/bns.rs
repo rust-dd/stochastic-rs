@@ -369,6 +369,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for BnsSampler<T, S> {
   }
 }
 
+py_process_2x1d!(PyBns, Bns, "Bns",
+  sig: (s0, sigma2_0, lambda_, mu, nu, jump_shape, n, t=None, seed=None, dtype=None),
+  params: (s0: f64, sigma2_0: f64, lambda_: f64, mu: f64, nu: f64, jump_shape: f64, n: usize, t: Option<f64>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;

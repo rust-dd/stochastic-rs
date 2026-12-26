@@ -218,7 +218,7 @@ impl<T: FloatExt> PathSampler<T> for HyperbolicSampler<T> {
   }
 }
 
-py_process_1d!(PyHyperbolic, Hyperbolic,
+py_process_1d!(PyHyperbolic, Hyperbolic, "Hyperbolic",
   sig: (kappa, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

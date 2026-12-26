@@ -227,7 +227,7 @@ impl<T: FloatExt> PathSampler<T> for AlphaStableSubordinatorSampler<T> {
   }
 }
 
-py_process_1d!(PyAlphaStableSubordinator, AlphaStableSubordinator,
+py_process_1d!(PyAlphaStableSubordinator, AlphaStableSubordinator, "AlphaStableSubordinator",
   sig: (alpha, c, n, x0=None, t=None, seed=None, dtype=None),
   params: (alpha: f64, c: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

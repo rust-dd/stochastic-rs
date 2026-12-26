@@ -230,7 +230,7 @@ impl<T: SimdFloatExt> Distribution<T> for SimdLogNormal<T> {
   }
 }
 
-py_distribution!(PyLogNormal, SimdLogNormal,
+py_distribution!(PyLogNormal, "LogNormal", SimdLogNormal,
   sig: (mu, sigma, seed=None, dtype=None),
   params: (mu: f64, sigma: f64)
 );

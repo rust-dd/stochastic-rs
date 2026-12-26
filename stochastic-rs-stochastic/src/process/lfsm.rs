@@ -343,7 +343,7 @@ impl<T: FloatExt> PathSampler<T> for LfsmSampler<T> {
   }
 }
 
-py_process_1d!(PyLfsm, Lfsm,
+py_process_1d!(PyLfsm, Lfsm, "Lfsm",
   sig: (alpha, beta, hurst, scale, n, x0=None, t=None, seed=None, dtype=None),
   params: (alpha: f64, beta: f64, hurst: f64, scale: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

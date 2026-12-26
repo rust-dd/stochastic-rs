@@ -535,5 +535,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for DoubleHestonSampler<T, S> {
   }
 }
 
+#[cfg(feature = "python")]
+py_process!(triple, PyDoubleHeston, DoubleHeston, "DoubleHeston",
+  sig: (s0, v1_0, v2_0, kappa1, theta1, sigma1, rho1, kappa2, theta2, sigma2, rho2, mu, n, t=None, boundary=None, seed=None, dtype=None),
+  params: (s0: f64, v1_0: f64, v2_0: f64, kappa1: f64, theta1: f64, sigma1: f64, rho1: f64, kappa2: f64, theta2: f64, sigma2: f64, rho2: f64, mu: f64, n: usize, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
+  device
+);
+
 #[cfg(test)]
 mod tests;

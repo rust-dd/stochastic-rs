@@ -8,17 +8,17 @@ import stochastic_rs as sr
 
 
 def hybrid(**kwargs):
-    return sr.PyHestonHullWhite2F(
+    return sr.HestonHullWhite2F(
         2.0, 0.125, 0.0, lambda t: 0.0, 1.0, 0.01, 0.01, 1.0, np.eye(4), 3, 1.0, 1.0, t=2.0, **kwargs
     )
 
 
 def wu_zhang(**kwargs):
-    return sr.PyWuZhangD([0.125], [2.0], [0.0], [0.1], [0.03], [1.0], 1, 3, t=2.0, **kwargs)
+    return sr.WuZhang([0.125], [2.0], [0.0], [0.1], [0.03], [1.0], 1, 3, t=2.0, **kwargs)
 
 
 def slv(**kwargs):
-    return sr.PyHestonSlv(2.0, 0.125, 0.0, 0.0, 0.0, 1.0, lambda t, s: 1.0, 3, 1.0, 1.0, t=2.0, **kwargs)
+    return sr.HestonSlv(2.0, 0.125, 0.0, 0.0, 0.0, 1.0, lambda t, s: 1.0, 3, 1.0, 1.0, t=2.0, **kwargs)
 
 
 @pytest.mark.parametrize("model", [slv, hybrid, partial(hybrid, dtype="f32"), wu_zhang, partial(wu_zhang, dtype="f32")])

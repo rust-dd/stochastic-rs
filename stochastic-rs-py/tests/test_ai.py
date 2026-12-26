@@ -3,6 +3,8 @@ wheels leave candle out, so the module is skipped when the classes are absent.""
 
 from __future__ import annotations
 
+import pickle
+
 import numpy as np
 import pytest
 import stochastic_rs as sr
@@ -40,11 +42,14 @@ def test_heston_nn_trains_predicts_and_calibrates(tmp_path):
     surface2, jacobian = model.predict_surface_with_jacobian(theta)
     assert np.allclose(surface, surface2, atol=1e-6) and jacobian.shape == (88, 5)
     fit = sr.calibrate_surrogate(model, surface)
-    assert fit["converged"] and fit["in_bounds"] and fit["rmse"] < 1e-5
-    assert np.allclose(fit["params"], theta, atol=1e-2 * (ub - lb))
+    assert fit.converged and fit.in_bounds and fit.rmse < 1e-5
+    assert np.allclose(fit.params, theta, atol=1e-2 * (ub - lb))
     model.save(str(tmp_path / "heston_nn"))
     loaded = sr.HestonNn.load(str(tmp_path / "heston_nn"))
     assert np.allclose(loaded.predict_surface(theta), surface, atol=1e-5)
+    for trained in (model, loaded):
+        restored = pickle.loads(pickle.dumps(trained))
+        np.testing.assert_array_equal(restored.predict_surface(theta), trained.predict_surface(theta))
     with pytest.raises(ValueError):
         sr.calibrate_surrogate(model, surface[:10])
     with pytest.raises(ValueError):
@@ -82,10 +87,10 @@ def test_the_ascending_grid_goes_in_with_its_axes():
     strikes = sorted(k * 100.0 for k in model.strikes)
     axes = dict(strikes=strikes, maturities=model.maturities, spot=100.0)
     fit = sr.calibrate_surrogate(model, grid, **axes)
-    assert fit["converged"] and fit["rmse"] < 1e-5
-    assert np.allclose(fit["params"], theta, atol=1e-2 * (ub - lb))
+    assert fit.converged and fit.rmse < 1e-5
+    assert np.allclose(fit.params, theta, atol=1e-2 * (ub - lb))
     misread = sr.calibrate_surrogate(model, np.ascontiguousarray(grid).ravel())
-    assert not np.allclose(misread["params"], theta, atol=1e-2 * (ub - lb))
+    assert not np.allclose(misread.params, theta, atol=1e-2 * (ub - lb))
     off = dict(axes, strikes=[k * 1.01 if i == 2 else k for i, k in enumerate(strikes)])
     with pytest.raises(ValueError, match=r"strikes\[2\]"):
         sr.calibrate_surrogate(model, grid, **off)

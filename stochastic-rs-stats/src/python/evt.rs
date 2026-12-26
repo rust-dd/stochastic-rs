@@ -1,23 +1,23 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "HillEstimator", unsendable)]
+/// Hill (1975) tail-index estimate from the `k` largest positive entries.
+#[pyclass(name = "HillEstimator", module = "stochastic_rs", dict)]
 pub struct PyHillEstimator {
   inner: crate::evt::HillFit,
 }
 
 #[pymethods]
 impl PyHillEstimator {
-  /// Hill (1975) tail-index estimate from the `k` largest positive entries.
   #[new]
-  fn new<'py>(data: PyReadonlyArray1<'py, f64>, k: usize) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, data: super::Series<'py>, k: usize) -> pyo3::PyResult<Self> {
+    let data = data.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_hill(data.as_array(), k).map_err(stats_error)?,
+        inner: crate::evt::fit_hill(data.view(), k).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -51,21 +51,22 @@ impl PyHillEstimator {
   }
 }
 
-#[pyclass(name = "GpdFit", unsendable)]
+/// GPD maximum-likelihood fit to non-negative threshold excesses.
+#[pyclass(name = "GpdFit", module = "stochastic_rs", dict)]
 pub struct PyGpdFit {
   inner: crate::evt::GpdFit,
 }
 
 #[pymethods]
 impl PyGpdFit {
-  /// GPD maximum-likelihood fit to non-negative threshold excesses.
   #[new]
-  fn new<'py>(exceedances: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let exceedances = exceedances.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_gpd(exceedances.as_array()).map_err(stats_error)?,
+        inner: crate::evt::fit_gpd(exceedances.view()).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Standard errors of `[sigma, xi]`.
@@ -125,21 +126,22 @@ impl PyGpdFit {
   }
 }
 
-#[pyclass(name = "PotFit", unsendable)]
+/// Peaks-over-threshold tail model of `data` (losses) above `threshold`.
+#[pyclass(name = "PotFit", module = "stochastic_rs", dict)]
 pub struct PyPotFit {
   inner: crate::evt::PotFit,
 }
 
 #[pymethods]
 impl PyPotFit {
-  /// Peaks-over-threshold tail model of `data` (losses) above `threshold`.
   #[new]
-  fn new<'py>(data: PyReadonlyArray1<'py, f64>, threshold: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, data: super::Series<'py>, threshold: f64) -> pyo3::PyResult<Self> {
+    let data = data.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_pot(data.as_array(), threshold).map_err(stats_error)?,
+        inner: crate::evt::fit_pot(data.view(), threshold).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Tail quantile (Value-at-Risk) at level `p`; NaN unless `0 < p < 1`.
@@ -204,21 +206,22 @@ impl PyPotFit {
   }
 }
 
-#[pyclass(name = "GevFit", unsendable)]
+/// GEV maximum-likelihood fit to block maxima.
+#[pyclass(name = "GevFit", module = "stochastic_rs", dict)]
 pub struct PyGevFit {
   inner: crate::evt::GevFit,
 }
 
 #[pymethods]
 impl PyGevFit {
-  /// GEV maximum-likelihood fit to block maxima.
   #[new]
-  fn new<'py>(maxima: PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, maxima: super::Series<'py>) -> pyo3::PyResult<Self> {
+    let maxima = maxima.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::evt::fit_gev(maxima.as_array()).map_err(stats_error)?,
+        inner: crate::evt::fit_gev(maxima.view()).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Return level exceeded once every `period` blocks on average; NaN unless `period > 1`.
@@ -293,11 +296,13 @@ impl PyGevFit {
 #[pyfunction]
 pub fn block_maxima<'py>(
   py: Python<'py>,
-  data: PyReadonlyArray1<'py, f64>,
+  data: super::Series<'py>,
   block_size: usize,
-) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
+  let data = data.as_array().to_owned();
   use numpy::IntoPyArray;
-  crate::evt::block_maxima(data.as_array(), block_size).into_pyarray(py)
+  let values = super::compute(py, || Ok(crate::evt::block_maxima(data.view(), block_size)))?;
+  Ok(values.into_pyarray(py))
 }
 
 /// Mean excess over each threshold (the mean-residual-life plot); NaN where nothing exceeds the
@@ -305,9 +310,14 @@ pub fn block_maxima<'py>(
 #[pyfunction]
 pub fn mean_excess<'py>(
   py: Python<'py>,
-  data: PyReadonlyArray1<'py, f64>,
-  thresholds: PyReadonlyArray1<'py, f64>,
-) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
+  data: super::Series<'py>,
+  thresholds: super::Series<'py>,
+) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
+  let data = data.as_array().to_owned();
+  let thresholds = thresholds.as_array().to_owned();
   use numpy::IntoPyArray;
-  crate::evt::mean_excess(data.as_array(), thresholds.as_array()).into_pyarray(py)
+  let values = super::compute(py, || {
+    Ok(crate::evt::mean_excess(data.view(), thresholds.view()))
+  })?;
+  Ok(values.into_pyarray(py))
 }

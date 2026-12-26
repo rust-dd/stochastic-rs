@@ -8,33 +8,15 @@ status: stable
 
 Every stochastic process in `stochastic-rs-stochastic` — diffusion, jump, volatility, interest, rough, noise — implements `ProcessExt<T>`. The trait is sealed: new processes are added inside the crate.
 
-```rust
-pub trait ProcessExt<T: FloatExt>: Send + Sync + Sealed {
-  type Output: Send;
+| Operation | Rust | Python |
+| --- | --- | --- |
+| One path | `sample()` | `sample()` |
+| A batch of paths | `sample_par(m)` | `sample_par(m)` |
+| Reduce each path | `sample_map(m, f)` or `sample_map_view(m, f)` for a single row | Apply a NumPy reduction to the batch |
+| Handle a device failure | `try_sample()` or `try_sample_par(m)` returns a `Result` | Catch `RuntimeError` |
+| Inspect a configuration | `device_ready()`, `device_fallback()` | `device_ready()`, `device_fallback()` |
 
-  /// One sampled path.
-  fn sample(&self) -> Self::Output;
-
-  /// Map `f` over `m` independently sampled paths, in parallel.
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R>;
-
-  /// `m` independently sampled paths, kept.
-  fn sample_par(&self, m: usize) -> Vec<Self::Output>;
-
-  /// `sample_map` with a borrowed row, for single-row processes.
-  fn sample_map_view<R: Send>(&self, m: usize, f: impl Fn(ArrayView1<T>) -> R + Sync) -> Vec<R>
-  where
-    Self: ProcessExt<T, Output = Array1<T>> + Sized;
-
-  /// `sample` / `sample_par` that return a device failure instead of panicking.
-  fn try_sample(&self) -> Result<Self::Output, DeviceError>;
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Self::Output>, DeviceError>;
-
-  /// Why this configuration samples on the host, or `None` when a device kernel carries it.
-  fn device_fallback(&self) -> Option<&'static str>;
-  fn device_ready(&self) -> bool; // device_fallback().is_none()
-}
-```
+A dense Python batch has shape `(m, n)` for a single series, `(m, d, n)` for `d` coupled series and `(m, n, d, d)` for Wishart. An empty batch keeps the same trailing dimensions. Event times sampled up to a time limit can have different lengths and return as a list.
 
 The device methods are covered in [Sampling backends](/docs/concepts/backends).
 
@@ -66,7 +48,23 @@ The grid is uniform with step $\Delta t = t / (n - 1)$. For a non-uniform grid, 
 
 ## Choosing a method
 
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
 <RustExample path="tests/it/doctest_concepts_process_ext_choosing_method.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+gbm = srs.Gbm(0.05, 0.2, 64, 1.0, seed=42)
+assert gbm.sample().shape == (64,)
+paths = gbm.sample_par(1_000)
+mean_payoff = np.maximum(paths[:, -1] - 1.0, 0.0).mean()
+assert mean_payoff >= 0.0
+```
+</Tab>
+</Tabs>
 
 | Method            | Returns            | Use when                                                                 |
 |-------------------|--------------------|--------------------------------------------------------------------------|
@@ -131,23 +129,21 @@ The CPU path uses `wide` SIMD (`f32x8` / `f64x8`) where the sampler allows. Ever
 
 Every process has one `new(args…, seed)` constructor — model parameters first, seed source **last** (see [seeding](/docs/concepts/seeding)). `Gbm` stands in for any process below:
 
-```rust
-use stochastic_rs::simd_rng::Deterministic;
-use stochastic_rs::simd_rng::Unseeded;
-use stochastic_rs::stochastic::diffusion::gbm::Gbm;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_gbm.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
 
-// auto-seeded
-let p = Gbm::<f64, _>::new(0.05, 0.2, 1_000, 100.0, Some(1.0), Unseeded);
-
-// reproducible
-let p = Gbm::<f64, _>::new(
-  0.05,
-  0.2,
-  1_000,
-  100.0,
-  Some(1.0),
-  Deterministic::new(42),
-);
+fresh = srs.Gbm(0.05, 0.2, 1_000, 100.0)
+p = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+replay = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+np.testing.assert_array_equal(p.sample(), replay.sample())
 ```
+</Tab>
+</Tabs>
 
 Use `Deterministic` in tests so they replay bit-exactly. A `Deterministic` clone is a snapshot of its state, so two processes built from clones of one source draw identical paths; give each process its own `Deterministic::new(seed)` for independent streams. `SeedExt::reseed(u64)` resets a `Deterministic` source in place to sweep seeds without rebuilding the process.

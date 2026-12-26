@@ -34,11 +34,11 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   use stochastic_rs_quant::python::PyHestonSlvCalibrationResult;
   use stochastic_rs_quant::python::PyHestonSlvCalibrator;
   use stochastic_rs_quant::python::PyHestonSlvPricer;
+  use stochastic_rs_quant::python::PyHestonStochCorrPricer;
   use stochastic_rs_quant::python::PyHkdeCalibrator;
   use stochastic_rs_quant::python::PyHkdeFourier;
   use stochastic_rs_quant::python::PyHscmCalibrator;
   use stochastic_rs_quant::python::PyHscmMarketOption;
-  use stochastic_rs_quant::python::PyHscmModel;
   use stochastic_rs_quant::python::PyHullWhiteBond;
   use stochastic_rs_quant::python::PyHullWhiteCallableBond;
   use stochastic_rs_quant::python::PyImpliedVolSurface;
@@ -121,13 +121,18 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<PyDoubleBarrierPricer>()?;
   m.add_class::<PyMcBarrierPricer>()?;
   m.add_class::<PyMcEstimate>()?;
+  m.add_class::<stochastic_rs_quant::python::PyFmVol>()?;
+  m.add_class::<stochastic_rs_quant::python::PyGbmMalliavinGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHestonMalliavinGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyMtGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyMtPayoff>()?;
   m.add_class::<PyKirkSpreadPricer>()?;
   m.add_class::<PyImpliedVolSurface>()?;
   m.add_class::<PySviCalibrator>()?;
   m.add_class::<PySsviCalibrator>()?;
   m.add_class::<PyEssviSurface>()?;
   m.add_class::<PyHkdeCalibrator>()?;
-  m.add_class::<PyHscmModel>()?;
+  m.add_class::<PyHestonStochCorrPricer>()?;
   m.add_class::<PyHscmMarketOption>()?;
   m.add_class::<PyHscmCalibrator>()?;
   m.add_class::<PyRBergomiCalibrator>()?;
@@ -233,5 +238,24 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyFamaMacBeth>()?;
     m.add_class::<PyPairsStrategy>()?;
   }
+  m.add_class::<stochastic_rs_quant::python::PyBlackKarasinskiSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyBsmCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyCgmysvCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyDoubleHestonCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyG2ppSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHestonCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHkdeCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHscmCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHullWhiteSwaptionCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyLevyCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRBergomiCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySabrCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySabrCapletCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySsviCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySviCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PySvjCalibrationResult>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHeston>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHestonCalibrator>()?;
+  m.add_class::<stochastic_rs_quant::python::PyRoughHestonCalibrationResult>()?;
   Ok(())
 }

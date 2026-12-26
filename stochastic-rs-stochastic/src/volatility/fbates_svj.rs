@@ -349,5 +349,11 @@ mod sampler;
 #[doc(hidden)]
 pub use sampler::FbatesSvjSampler;
 
+py_process_2x1d!(PyFbatesSvj, FbatesSvj, "FbatesSvj",
+  sig: (hurst, mu, s0, v0, theta, kappa, xi, rho, lambda_, nu, omega, n, t=None, seed=None, dtype=None),
+  params: (hurst: f64, mu: f64, s0: f64, v0: f64, theta: f64, kappa: f64, xi: f64, rho: f64, lambda_: f64, nu: f64, omega: f64, n: usize, t: Option<f64>),
+  device
+);
+
 #[cfg(test)]
 mod tests;

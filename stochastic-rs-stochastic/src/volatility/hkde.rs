@@ -568,5 +568,11 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for HkdeSampler<T, S> {
   }
 }
 
+py_process_2x1d!(PyHkde, Hkde, "Hkde",
+  sig: (mu, kappa, theta, sigma_v, rho, v0, lambda_, p_up, eta1, eta2, n, s0, t=None, boundary=None, seed=None, dtype=None),
+  params: (mu: f64, kappa: f64, theta: f64, sigma_v: f64, rho: f64, v0: f64, lambda_: f64, p_up: f64, eta1: f64, eta2: f64, n: usize, s0: f64, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
+  device
+);
+
 #[cfg(test)]
 mod tests;

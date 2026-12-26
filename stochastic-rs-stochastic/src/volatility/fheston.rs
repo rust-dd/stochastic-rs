@@ -431,8 +431,9 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FhestonSampler<T, S> {
 }
 
 #[cfg(feature = "python")]
+/// Sample Fheston paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Fheston", module = "stochastic_rs", dict)]
 pub struct PyRoughHeston {
   inner_f32: Option<Fheston<f32>>,
   inner_f64: Option<Fheston<f64>>,
@@ -441,8 +442,7 @@ pub struct PyRoughHeston {
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyRoughHeston {
+py_process_methods!(PyRoughHeston, pair, py_dispatch, {
   #[new]
   #[pyo3(signature = (hurst, theta, kappa, nu, n, v0, c1=None, c2=None, t=None, mu=0.0, s0=1.0, rho=0.0, seed=None, dtype=None))]
   fn new(
@@ -459,7 +459,7 @@ impl PyRoughHeston {
     s0: f64,
     rho: f64,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
       let mut obj = Self {
@@ -468,7 +468,7 @@ impl PyRoughHeston {
         seeded_f32: None,
         seeded_f64: None,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           let m = Fheston::new(
             hurst as f32,
@@ -526,46 +526,4 @@ impl PyRoughHeston {
       obj
     })
   }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let [s, v] = inner.sample();
-        (s.into_pyarray(py), v.into_pyarray(py))
-          .into_py_any(py)
-          .unwrap()
-      })
-    })
-  }
-
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let paths = inner.sample_par(m);
-        let n = paths[0][0].len();
-        let mut s_result = Array2::zeros((m, n));
-        let mut v_result = Array2::zeros((m, n));
-        for (i, [s, v]) in paths.iter().enumerate() {
-          s_result.row_mut(i).assign(s);
-          v_result.row_mut(i).assign(v);
-        }
-        (s_result.into_pyarray(py), v_result.into_pyarray(py))
-          .into_py_any(py)
-          .unwrap()
-      })
-    })
-  }
-}
+});

@@ -236,7 +236,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for CbmsSampler<T, S> {
   }
 }
 
-py_process_2x1d!(PyCbms, Cbms,
+py_process_2x1d!(PyCbms, Cbms, "Cbms",
   sig: (rho, n, t=None, seed=None, dtype=None),
   params: (rho: f64, n: usize, t: Option<f64>),
   device

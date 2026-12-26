@@ -444,6 +444,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlHestonSampler<'_, T, S> {
   }
 }
 
+py_process_2x1d!(PyRlHeston, RlHeston, "RlHeston",
+  sig: (hurst, s0, v0, kappa, theta, nu, rho, mu, n, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, s0: f64, v0: f64, kappa: f64, theta: f64, nu: f64, rho: f64, mu: f64, n: usize, t: Option<f64>, degree: Option<usize>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use ndarray::Array1;

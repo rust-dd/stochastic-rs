@@ -4,6 +4,10 @@
 from __future__ import annotations
 
 import datetime
+import importlib
+import pickle
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
@@ -227,3 +231,82 @@ def test_calendar_accepts_datetime_and_returns_plain_dates():
     assert calendar.next_business_day(datetime.date(2024, 2, 28)) == leap_day.date()
     assert sr.imm_date(2024, 3) == datetime.date(2024, 3, 20)
     assert sr.easter_sunday(2024) == datetime.date(2024, 3, 31)
+
+
+def test_calendar_replay_matches_concurrent_updates():
+    day = datetime.date(2026, 12, 28)
+    entered, resume = Event(), Event()
+
+    class SlowDate(datetime.date):
+        def __deepcopy__(self, memo):
+            entered.set()
+            assert resume.wait(timeout=10)
+            return day
+
+    target = sr.Calendar.target()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(target.add_holiday, SlowDate(2026, 12, 28))
+        try:
+            assert entered.wait(timeout=10)
+            # Copying an argument must never block another update on the same calendar.
+            pool.submit(target.remove_holiday, day).result(timeout=5)
+        finally:
+            resume.set()
+        first.result(timeout=10)
+    restored = pickle.loads(pickle.dumps(target))
+    assert target.is_business_day(day) == restored.is_business_day(day)
+
+
+def test_update_copy_failure_does_not_change_the_native_calendar():
+    class BadDate(datetime.date):
+        def __deepcopy__(self, memo):
+            raise TypeError("cannot copy date")
+
+    target = sr.Calendar.target()
+    day = BadDate(2026, 12, 28)
+    with pytest.raises(TypeError, match="cannot copy date"):
+        target.add_holiday(day)
+    assert target.is_business_day(day)
+    assert target == sr.Calendar.target()
+
+
+def test_replay_snapshots_cannot_change_after_reduction():
+    day = datetime.date(2026, 12, 28)
+    calendar = sr.Calendar.target()
+    calendar.add_holiday(day)
+    restore, state = calendar.__reduce__()
+    calendar.remove_holiday(day)
+    assert not restore(*state).is_business_day(day)
+    assert calendar.is_business_day(day)
+
+    builder = sr.ScheduleBuilder(datetime.date(2024, 1, 15), datetime.date(2026, 1, 15))
+    builder.frequency("SemiAnnual")
+    restore, state = builder.__reduce__()
+    builder.frequency("Quarterly")
+    assert len(restore(*state).build().dates) == 5
+    assert len(builder.build().dates) == 9
+
+    discount = sr.DiscountCurve.from_zero_rates([1, 2], [0.02, 0.02])
+    other = sr.DiscountCurve.from_zero_rates([1, 2], [0.05, 0.05])
+    curves = sr.MultiCurve(discount)
+    curves.add_forecast("3M", discount)
+    restore, state = curves.__reduce__()
+    expected = curves.projected_forward("3M", 1, 2)
+    curves.add_forecast("6M", other)
+    snapshot = restore(*state)
+    assert snapshot.projected_forward("3M", 1, 2) == expected
+    assert snapshot.projected_forward("6M", 1, 2) is None
+    assert curves.projected_forward("6M", 1, 2) is not None
+
+
+def test_reloading_the_package_does_not_register_duplicate_operations():
+    day = datetime.date(2026, 12, 28)
+    first = sr.Calendar.target()
+    first.add_holiday(day)
+    original = sr.Calendar.add_holiday
+    importlib.reload(sr)
+    second = sr.Calendar.target()
+    second.add_holiday(day)
+    assert sr.Calendar.add_holiday is original
+    assert first == second
+    assert repr(first) == repr(second)

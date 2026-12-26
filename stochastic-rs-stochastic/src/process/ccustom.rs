@@ -307,77 +307,69 @@ where
 }
 
 #[cfg(feature = "python")]
+/// Sample CompoundCustom paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "CompoundCustom", module = "stochastic_rs", dict)]
 pub struct PyCompoundCustom {
   inner_f32:
     Option<CompoundCustom<f32, crate::traits::CallableDist<f32>, crate::traits::CallableDist<f32>>>,
   inner_f64:
     Option<CompoundCustom<f64, crate::traits::CallableDist<f64>, crate::traits::CallableDist<f64>>>,
+  seeded_f32: Option<
+    CompoundCustom<
+      f32,
+      crate::traits::CallableDist<f32>,
+      crate::traits::CallableDist<f32>,
+      stochastic_rs_core::simd_rng::Deterministic,
+    >,
+  >,
+  seeded_f64: Option<
+    CompoundCustom<
+      f64,
+      crate::traits::CallableDist<f64>,
+      crate::traits::CallableDist<f64>,
+      stochastic_rs_core::simd_rng::Deterministic,
+    >,
+  >,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyCompoundCustom {
-  #[new]
-  #[pyo3(signature = (jumps_distribution, jump_times_distribution, n=None, t_max=None, dtype=None))]
-  fn new(
-    jumps_distribution: pyo3::Py<pyo3::PyAny>,
-    jump_times_distribution: pyo3::Py<pyo3::PyAny>,
-    n: Option<usize>,
-    t_max: Option<f64>,
-    dtype: Option<&str>,
-  ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
+py_process_methods!(
+  PyCompoundCustom,
+  py_dispatch,
+  |p| crate::python_paths::compound(p.customjt.horizon)
+    .as_ref()
+    .map(|shape| &shape[..]),
+  {
+    callbacks: [jumps_distribution, customjt.distribution],
+    #[new]
+    #[pyo3(signature = (jumps_distribution, jump_times_distribution, n=None, t_max=None, seed=None, dtype=None))]
+    fn new(
+      jumps_distribution: crate::python_params::Callable,
+      jump_times_distribution: crate::python_params::Callable,
+      n: Option<usize>,
+      t_max: Option<f64>,
+      seed: Option<u64>,
+      dtype: Option<stochastic_rs_core::python::Dtype>,
+    ) -> pyo3::PyResult<Self> {
       let horizon = crate::python_params::horizon_from_kwargs(n, t_max)?;
-      Ok(match dtype.unwrap_or("f64") {
-        "f32" => {
-          let customjt = CustomJt::new(
-            crate::python_params::horizon_f32(horizon),
-            crate::traits::CallableDist::new(jump_times_distribution),
-            Unseeded,
-          );
-          Self {
-            inner_f32: Some(CompoundCustom::new(
-              crate::traits::CallableDist::new(jumps_distribution),
-              customjt,
-              Unseeded,
-            )),
-            inner_f64: None,
-          }
-        }
-        _ => {
-          let customjt = CustomJt::new(
-            horizon,
-            crate::traits::CallableDist::new(jump_times_distribution),
-            Unseeded,
-          );
-          Self {
-            inner_f32: None,
-            inner_f64: Some(CompoundCustom::new(
-              crate::traits::CallableDist::new(jumps_distribution),
-              customjt,
-              Unseeded,
-            )),
-          }
-        }
+      stochastic_rs_distributions::python::value_error_on_panic(|| {
+        py_build!(dtype, seed, |F, src| CompoundCustom::new(
+          crate::traits::CallableDist::new(jumps_distribution.0),
+          CustomJt::new(
+            match horizon {
+              crate::params::Horizon::Events(n) => crate::params::Horizon::Events(n),
+              crate::params::Horizon::Until(t) => crate::params::Horizon::Until(t as F),
+            },
+            crate::traits::CallableDist::new(jump_times_distribution.0),
+            Unseeded
+          ),
+          src
+        ))
       })
-    })?
+    }
   }
-
-  fn sample(&self, py: pyo3::Python<'_>) -> pyo3::PyResult<super::PyTriple> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use crate::traits::ProcessExt;
-      if let Some(ref inner) = self.inner_f64 {
-        inner.sample().into_py_tuple(py)
-      } else if let Some(ref inner) = self.inner_f32 {
-        inner.sample().into_py_tuple(py)
-      } else {
-        unreachable!()
-      }
-    })
-  }
-}
+);
 
 #[cfg(test)]
 mod tests {

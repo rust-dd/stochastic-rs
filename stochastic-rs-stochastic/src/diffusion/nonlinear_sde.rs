@@ -298,7 +298,7 @@ impl<T: FloatExt> PathSampler<T> for NonLinearSdeSampler<T> {
   }
 }
 
-py_process_1d!(PyNonLinearSDE, NonlinearSde,
+py_process_1d!(PyNonLinearSDE, NonlinearSde, "NonlinearSde",
   sig: (am1, a0, a1, a2, b0, b1, b2, b3, n, x0=None, t=None, seed=None, dtype=None),
   params: (am1: f64, a0: f64, a1: f64, a2: f64, b0: f64, b1: f64, b2: f64, b3: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

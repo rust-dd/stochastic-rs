@@ -513,7 +513,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyStudentT, SimdStudentT,
+py_distribution!(PyStudentT, "StudentT", SimdStudentT,
   sig: (nu, seed=None, dtype=None),
   params: (nu: f64)
 );

@@ -261,7 +261,7 @@ impl<T: FloatExt> PathSampler<T> for FellerLogisticSampler<T> {
   }
 }
 
-py_process_1d!(PyFellerLogistic, FellerLogistic,
+py_process_1d!(PyFellerLogistic, FellerLogistic, "FellerLogistic",
   sig: (kappa, theta, sigma, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (kappa: f64, theta: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

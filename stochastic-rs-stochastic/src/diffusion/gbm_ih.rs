@@ -249,7 +249,7 @@ impl<T: FloatExt> PathSampler<T> for GbmIhSampler<T> {
   }
 }
 
-py_process_1d!(PyGbmIh, GbmIh,
+py_process_1d!(PyGbmIh, GbmIh, "GbmIh",
   sig: (mu, sigma, n, x0=None, t=None, sigmas=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, sigmas: Option<Vec<f64>>),
   device

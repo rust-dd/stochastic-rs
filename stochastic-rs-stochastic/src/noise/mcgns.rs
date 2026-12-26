@@ -283,7 +283,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   /// Through the Euler engine for up to four streams, which a device draws in one kernel under
   /// the Cholesky factor; more streams stay on this process's own sampler whatever the backend.
   fn sample(&self) -> Array2<T> {
-    if self.dims() <= crate::euler::CORRELATED_STREAMS {
+    if self.device_ready() {
       slots_to_matrix(self.backend.system_sample(&McgnsLaunch(self)), self.dims())
     } else {
       let out = self.sampler().sample();
@@ -293,7 +293,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 
   fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.dims() <= crate::euler::CORRELATED_STREAMS {
+    if self.device_ready() {
       let k = self.dims();
       self
         .backend
@@ -305,8 +305,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
+  fn device_fallback(&self) -> Option<&'static str> {
+    (self.dims() > crate::euler::CORRELATED_STREAMS)
+      .then_some("a device launch supports at most four correlated streams")
+  }
+
   fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.dims() <= crate::euler::CORRELATED_STREAMS {
+    if self.device_ready() {
       let k = self.dims();
       self
         .backend
@@ -320,7 +325,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
-    if self.dims() <= crate::euler::CORRELATED_STREAMS {
+    if self.device_ready() {
       let slots = self.backend.try_system_sample(&McgnsLaunch(self))?;
       Ok(slots_to_matrix(slots, self.dims()))
     } else {
@@ -329,7 +334,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   }
 
   fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, crate::device::DeviceError> {
-    if self.dims() <= crate::euler::CORRELATED_STREAMS {
+    if self.device_ready() {
       let k = self.dims();
       Ok(
         self
@@ -482,80 +487,36 @@ mod tests {
 }
 
 #[cfg(feature = "python")]
+/// Sample Mcgns paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Mcgns", module = "stochastic_rs", dict)]
 pub struct PyMcgns {
-  inner: Option<Mcgns<f64>>,
-  seeded: Option<Mcgns<f64, stochastic_rs_core::simd_rng::Deterministic>>,
+  inner_f32: Option<Mcgns<f32>>,
+  inner_f64: Option<Mcgns<f64>>,
+  seeded_f32: Option<Mcgns<f32, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f64: Option<Mcgns<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyMcgns {
+py_process_methods!(PyMcgns, py_dispatch, |p| Some(&[p.rho.nrows(), p.n][..]), {
   /// `k` correlated Brownian increment streams with correlation matrix
   /// `rho` (`k × k`), `n` increments over `[0, t]`.
   #[new]
-  #[pyo3(signature = (rho, n, t=None, seed=None))]
+  #[pyo3(signature = (rho, n, t=None, seed=None, dtype=None))]
   fn new(
-    rho: numpy::PyReadonlyArray2<'_, f64>,
+    rho: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
     n: usize,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let rho = rho.as_array().to_owned();
-      match seed {
-        Some(s) => Self {
-          inner: None,
-          seeded: Some(Mcgns::new(
-            rho,
-            n,
-            t,
-            stochastic_rs_core::simd_rng::Deterministic::new(s),
-          )),
-        },
-        None => Self {
-          inner: Some(Mcgns::new(rho, n, t, Unseeded)),
-          seeded: None,
-        },
-      }
+      py_build!(dtype, seed, |F, src| Mcgns::new(
+        rho.as_array().mapv(|x| x as F),
+        n,
+        t.map(|x| x as F),
+        src
+      ))
     })
   }
-
-  /// One `(k, n)` matrix of increments.
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  /// `m` independent increment matrices as a list of `(k, n)` arrays.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| {
-        let samples = inner.sample_par(m);
-        pyo3::types::PyList::new(
-          py,
-          samples
-            .iter()
-            .map(|s| s.clone().into_pyarray(py).into_py_any(py).unwrap()),
-        )
-        .unwrap()
-        .into_py_any(py)
-        .unwrap()
-      })
-    })
-  }
-}
+});

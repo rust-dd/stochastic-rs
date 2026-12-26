@@ -1,4 +1,3 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 
@@ -6,7 +5,7 @@ use super::stats_error;
 
 /// ADF/KPSS bindings ship in every wheel (the underlying
 /// `stationarity` module pulls in `ndarray-linalg`).
-#[pyclass(name = "ADFTest", unsendable)]
+#[pyclass(name = "AdfTest", module = "stochastic_rs", dict)]
 pub struct PyADFTest {
   inner: crate::stationarity::adf::AdfTest,
 }
@@ -18,13 +17,15 @@ impl PyADFTest {
   #[new]
   #[pyo3(signature = (y, deterministic="c", lag_selection="aic", max_lags=None, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
     deterministic: &str,
     lag_selection: &str,
     max_lags: Option<usize>,
     alpha: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    super::compute(py, || {
       use crate::stationarity::LagSelection;
       use crate::stationarity::Trend;
       let trend = match deterministic.to_ascii_lowercase().as_str() {
@@ -54,11 +55,11 @@ impl PyADFTest {
         .with_lag_selection(sel)
         .with_max_lags(max_lags)
         .with_alpha(alpha);
-      let view = y.as_array();
+      let view = y.view();
       Ok(Self {
         inner: crate::stationarity::adf::adf_test(view, cfg).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -93,7 +94,8 @@ impl PyADFTest {
   }
 }
 
-#[pyclass(name = "KPSSTest", unsendable)]
+/// Test level or trend stationarity against a unit-root alternative.
+#[pyclass(name = "KpssTest", module = "stochastic_rs", dict)]
 pub struct PyKPSSTest {
   inner: crate::stationarity::kpss::KpssTest,
 }
@@ -103,12 +105,14 @@ impl PyKPSSTest {
   #[new]
   #[pyo3(signature = (y, trend="level", lags=None, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
     trend: &str,
     lags: Option<usize>,
     alpha: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    super::compute(py, || {
       let t = match trend.to_ascii_lowercase().as_str() {
         "level" | "c" => crate::stationarity::Trend::Constant,
         "trend" | "ct" => crate::stationarity::Trend::ConstantTrend,
@@ -122,11 +126,11 @@ impl PyKPSSTest {
         .with_trend(t)
         .with_lags(lags)
         .with_alpha(alpha);
-      let view = y.as_array();
+      let view = y.view();
       Ok(Self {
         inner: crate::stationarity::kpss::kpss_test(view, cfg).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -145,7 +149,8 @@ impl PyKPSSTest {
   }
 }
 
-#[pyclass(name = "PhillipsPerronTest", unsendable)]
+/// Phillips–Perron unit-root test with a long-run variance correction.
+#[pyclass(name = "PhillipsPerronTest", module = "stochastic_rs", dict)]
 pub struct PyPhillipsPerronTest {
   inner: crate::stationarity::phillips_perron::PhillipsPerronTest,
 }
@@ -156,13 +161,15 @@ impl PyPhillipsPerronTest {
   #[new]
   #[pyo3(signature = (y, deterministic="c", test_type="tau", lags=None, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
     deterministic: &str,
     test_type: &str,
     lags: Option<usize>,
     alpha: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    super::compute(py, || {
       use crate::stationarity::Trend;
       use crate::stationarity::phillips_perron::PpTestType;
       let trend = match deterministic.to_ascii_lowercase().as_str() {
@@ -190,10 +197,10 @@ impl PyPhillipsPerronTest {
         .with_lags(lags)
         .with_alpha(alpha);
       Ok(Self {
-        inner: crate::stationarity::phillips_perron::phillips_perron_test(y.as_array(), cfg)
+        inner: crate::stationarity::phillips_perron::phillips_perron_test(y.view(), cfg)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -212,7 +219,8 @@ impl PyPhillipsPerronTest {
   }
 }
 
-#[pyclass(name = "ERSTest", unsendable)]
+/// Elliott–Rothenberg–Stock DF-GLS unit-root test with a constant or linear trend.
+#[pyclass(name = "ErsTest", module = "stochastic_rs", dict)]
 pub struct PyERSTest {
   inner: crate::stationarity::ers_dfgls::ErsTest,
 }
@@ -224,13 +232,15 @@ impl PyERSTest {
   #[new]
   #[pyo3(signature = (y, trend="c", lag_selection="aic", max_lags=None, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
     trend: &str,
     lag_selection: &str,
     max_lags: Option<usize>,
     alpha: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    super::compute(py, || {
       use crate::stationarity::LagSelection;
       use crate::stationarity::Trend;
       let tr = match trend.to_ascii_lowercase().as_str() {
@@ -260,10 +270,10 @@ impl PyERSTest {
         .with_max_lags(max_lags)
         .with_alpha(alpha);
       Ok(Self {
-        inner: crate::stationarity::ers_dfgls::ers_dfgls_test(y.as_array(), cfg)
+        inner: crate::stationarity::ers_dfgls::ers_dfgls_test(y.view(), cfg)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -287,25 +297,27 @@ impl PyERSTest {
   }
 }
 
-#[pyclass(name = "LeybourneMcCabeTest", unsendable)]
+/// Leybourne-McCabe stationarity test (parametric bootstrap p-value).
+#[pyclass(name = "LeybourneMcCabeTest", module = "stochastic_rs", dict)]
 pub struct PyLeybourneMcCabeTest {
   inner: crate::stationarity::leybourne_mccabe::LeybourneMcCabeTest,
 }
 
 #[pymethods]
 impl PyLeybourneMcCabeTest {
-  /// Leybourne-McCabe stationarity test (parametric bootstrap p-value).
   #[new]
   #[pyo3(signature = (y, trend="level", ar_lags=1, bootstrap_samples=400, bootstrap_seed=1234, alpha=0.05))]
   fn new<'py>(
-    y: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: super::Series<'py>,
     trend: &str,
     ar_lags: usize,
     bootstrap_samples: usize,
     bootstrap_seed: u64,
     alpha: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let y = y.as_array().to_owned();
+    super::compute(py, || {
       use crate::stationarity::Trend;
       let tr = match trend.to_ascii_lowercase().as_str() {
         "level" | "c" => Trend::Constant,
@@ -323,10 +335,10 @@ impl PyLeybourneMcCabeTest {
         .with_bootstrap_seed(Deterministic::new(bootstrap_seed))
         .with_alpha(alpha);
       Ok(Self {
-        inner: crate::stationarity::leybourne_mccabe::leybourne_mccabe_test(y.as_array(), cfg)
+        inner: crate::stationarity::leybourne_mccabe::leybourne_mccabe_test(y.view(), cfg)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]

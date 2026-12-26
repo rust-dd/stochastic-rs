@@ -435,7 +435,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdTemperedStable<T> {
 #[cfg(test)]
 mod tests;
 
-py_distribution!(PyTemperedStable, SimdTemperedStable,
-  sig: (alpha, lambda, theta, seed=None, dtype=None),
-  params: (alpha: f64, lambda: f64, theta: f64)
+py_distribution!(PyTemperedStable, "TemperedStable", SimdTemperedStable,
+  sig: (alpha, lambda_, theta, seed=None, dtype=None),
+  params: (alpha: f64, lambda_: f64, theta: f64)
 );

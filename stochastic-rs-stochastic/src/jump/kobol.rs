@@ -483,7 +483,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for KobolSampler<T, S> {
   }
 }
 
-py_process_1d!(PyKoBoL, Kobol,
+py_process_1d!(PyKoBoL, Kobol, "Kobol",
   sig: (d, p, q, lambda_plus, lambda_minus, alpha, n, j, x0=None, t=None, seed=None, dtype=None),
   params: (d: f64, p: f64, q: f64, lambda_plus: f64, lambda_minus: f64, alpha: f64, n: usize, j: usize, x0: Option<f64>, t: Option<f64>),
   device

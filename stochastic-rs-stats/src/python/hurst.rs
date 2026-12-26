@@ -1,9 +1,9 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "FukasawaHurst", unsendable)]
+/// Rough volatility estimates from log realized variance.
+#[pyclass(name = "FukasawaHurst", module = "stochastic_rs", dict)]
 pub struct PyFukasawaHurst {
   inner: crate::hurst::whittle::FukasawaFit,
 }
@@ -12,13 +12,19 @@ pub struct PyFukasawaHurst {
 impl PyFukasawaHurst {
   /// Fit to log realized variance with `m` intraday samples per day of length `delta`.
   #[staticmethod]
-  fn from_log_rv<'py>(log_rv: PyReadonlyArray1<'py, f64>, m: usize, delta: f64) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| {
+  fn from_log_rv<'py>(
+    py: Python<'py>,
+    log_rv: super::Series<'py>,
+    m: usize,
+    delta: f64,
+  ) -> PyResult<Self> {
+    let log_rv = log_rv.as_array().to_owned();
+    super::compute(py, || {
       crate::hurst::Whittle::new(m, delta)
-        .fit(log_rv.as_array())
+        .fit(log_rv.view())
         .map(|inner| Self { inner })
         .map_err(stats_error)
-    })?
+    })
   }
 
   #[getter]
@@ -53,7 +59,8 @@ impl PyFukasawaHurst {
   }
 }
 
-#[pyclass(name = "FouEstimate", unsendable)]
+/// Fractional Ornstein–Uhlenbeck estimates from filtered variations or central differences.
+#[pyclass(name = "FouEstimate", module = "stochastic_rs", dict)]
 pub struct PyFouEstimate {
   inner: crate::fou::FouFit,
 }
@@ -64,37 +71,41 @@ impl PyFouEstimate {
   #[staticmethod]
   #[pyo3(signature = (path, delta=None, hurst_override=None))]
   fn v1<'py>(
-    path: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    path: super::Series<'py>,
     delta: Option<f64>,
     hurst_override: Option<f64>,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let path = path.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
         inner: crate::fou::fit_fou_filtered_variations(
-          path.as_array(),
+          path.view(),
           crate::fou::FilterType::Daubechies,
           delta,
           hurst_override,
         )
         .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// `fit_fou_central_differences`.
   #[staticmethod]
   #[pyo3(signature = (path, delta=None, hurst_override=None))]
   fn v2<'py>(
-    path: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    path: super::Series<'py>,
     delta: Option<f64>,
     hurst_override: Option<f64>,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let path = path.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::fou::fit_fou_central_differences(path.as_array(), delta, hurst_override)
+        inner: crate::fou::fit_fou_central_differences(path.view(), delta, hurst_override)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -118,7 +129,8 @@ impl PyFouEstimate {
   }
 }
 
-#[pyclass(name = "HurstResult", unsendable)]
+/// Estimated Hurst exponent and diagnostics for the fitted scaling law.
+#[pyclass(name = "HurstResult", module = "stochastic_rs", dict)]
 pub struct PyHurstResult {
   inner: crate::hurst::HurstFit<f64>,
 }
@@ -173,7 +185,8 @@ impl PyHurstResult {
   }
 }
 
-#[pyclass(name = "RescaledRange", unsendable)]
+/// Estimate the Hurst exponent using rescaled ranges across block sizes.
+#[pyclass(name = "RescaledRange", module = "stochastic_rs", dict)]
 pub struct PyRescaledRange {
   inner: crate::hurst::RescaledRange,
 }
@@ -199,17 +212,21 @@ impl PyRescaledRange {
     })
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Dfa", unsendable)]
+/// Detrended fluctuation analysis with polynomial trends and overlapping windows.
+#[pyclass(name = "Dfa", module = "stochastic_rs", dict)]
 pub struct PyDfa {
   inner: crate::hurst::Dfa,
 }
@@ -236,17 +253,21 @@ impl PyDfa {
     })
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Gph", unsendable)]
+/// Geweke–Porter-Hudak log-periodogram estimator of long memory.
+#[pyclass(name = "Gph", module = "stochastic_rs", dict)]
 pub struct PyGph {
   inner: crate::hurst::Gph,
 }
@@ -263,17 +284,21 @@ impl PyGph {
     })
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Wavelet", unsendable)]
+/// Estimate the Hurst exponent from the scale dependence of wavelet coefficients.
+#[pyclass(name = "Wavelet", module = "stochastic_rs", dict)]
 pub struct PyWavelet {
   inner: crate::hurst::Wavelet,
 }
@@ -292,17 +317,21 @@ impl PyWavelet {
     })
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "FdResult", unsendable)]
+/// Fractal dimension and diagnostics for the fitted scaling law.
+#[pyclass(name = "FdResult", module = "stochastic_rs", dict)]
 pub struct PyFdResult {
   inner: crate::fractal_dim::FdFit<f64>,
 }
@@ -360,7 +389,8 @@ impl PyFdResult {
   }
 }
 
-#[pyclass(name = "Higuchi", unsendable)]
+/// Estimate fractal dimension from path lengths at several sampling intervals.
+#[pyclass(name = "Higuchi", module = "stochastic_rs", dict)]
 pub struct PyHiguchi {
   inner: crate::fractal_dim::Higuchi,
 }
@@ -377,26 +407,33 @@ impl PyHiguchi {
 
   /// Return the fractal dimension `D` via the
   /// [`FractalDimEstimator`](crate::fractal_dim::FractalDimEstimator) trait.
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyFdResult> {
-    use crate::fractal_dim::FractalDimEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyFdResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyFdResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::fractal_dim::FractalDimEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyFdResult { inner })
+        .map_err(stats_error)
+    })
   }
 
   /// Return the Hurst exponent `H = 2 - D`, unclamped, via the
   /// [`HurstEstimator`](crate::hurst::HurstEstimator) trait impl.
-  fn estimate_hurst<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    HurstEstimator::<f64>::estimate(&self.inner, x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate_hurst<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      HurstEstimator::<f64>::estimate(&self.inner, x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Variogram", unsendable)]
+/// Estimate fractal dimension from variogram scaling at short lags.
+#[pyclass(name = "Variogram", module = "stochastic_rs", dict)]
 pub struct PyVariogram {
   inner: crate::fractal_dim::Variogram,
 }
@@ -413,26 +450,33 @@ impl PyVariogram {
 
   /// Return the fractal dimension `D` via the
   /// [`FractalDimEstimator`](crate::fractal_dim::FractalDimEstimator) trait.
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyFdResult> {
-    use crate::fractal_dim::FractalDimEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyFdResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyFdResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::fractal_dim::FractalDimEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyFdResult { inner })
+        .map_err(stats_error)
+    })
   }
 
   /// Return the Hurst exponent `H = 2 - D`, unclamped, via the
   /// [`HurstEstimator`](crate::hurst::HurstEstimator) trait impl.
-  fn estimate_hurst<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    HurstEstimator::<f64>::estimate(&self.inner, x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate_hurst<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      HurstEstimator::<f64>::estimate(&self.inner, x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Whittle", unsendable)]
+/// Whittle estimation of the Hurst exponent from the frequency-domain likelihood.
+#[pyclass(name = "Whittle", module = "stochastic_rs", dict)]
 pub struct PyWhittle {
   inner: crate::hurst::Whittle,
 }
@@ -451,16 +495,20 @@ impl PyWhittle {
     })
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyFukasawaHurst> {
-    self
-      .inner
-      .fit(x.as_array())
-      .map(|inner| PyFukasawaHurst { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyFukasawaHurst> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      self
+        .inner
+        .fit(x.view())
+        .map(|inner| PyFukasawaHurst { inner })
+        .map_err(stats_error)
+    })
   }
 }
 
-#[pyclass(name = "Variations", unsendable)]
+/// Estimate roughness from filtered or power variations of a sampled path.
+#[pyclass(name = "Variations", module = "stochastic_rs", dict)]
 pub struct PyVariations {
   inner: crate::hurst::Variations,
 }
@@ -489,12 +537,15 @@ impl PyVariations {
     })?
   }
 
-  fn estimate<'py>(&self, x: PyReadonlyArray1<'py, f64>) -> PyResult<PyHurstResult> {
-    use crate::hurst::HurstEstimator;
-    self
-      .inner
-      .estimate(x.as_array())
-      .map(|inner| PyHurstResult { inner })
-      .map_err(stats_error)
+  fn estimate<'py>(&self, py: Python<'py>, x: super::Series<'py>) -> PyResult<PyHurstResult> {
+    let x = x.as_array().to_owned();
+    super::compute(py, || {
+      use crate::hurst::HurstEstimator;
+      self
+        .inner
+        .estimate(x.view())
+        .map(|inner| PyHurstResult { inner })
+        .map_err(stats_error)
+    })
   }
 }

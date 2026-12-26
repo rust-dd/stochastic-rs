@@ -302,7 +302,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyPareto, SimdPareto,
+py_distribution!(PyPareto, "Pareto", SimdPareto,
   sig: (x_m, alpha, seed=None, dtype=None),
   params: (x_m: f64, alpha: f64)
 );

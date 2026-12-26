@@ -16,7 +16,6 @@ use rand::distr::Distribution;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
@@ -29,11 +28,11 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
-/// The Bates (1996) model for any law `D` of the relative jump `Y − 1`, `SimdNormal` by default.
-/// The paper's [`LogNormalJump`], exact in log space, steps `ln S` so `S > 0`; others step `S`.
+/// The Bates (1996) model for any law `D` of the relative jump `Y − 1`.
+/// The default [`LogNormalJump`] steps `ln S` so `S > 0`. Other laws step `S`.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
-pub struct Bates<T, D = SimdNormal<T>, S: SeedExt = Unseeded, B = Cpu>
+pub struct Bates<T, D = LogNormalJump<T>, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
@@ -61,10 +60,11 @@ where
 impl<T, D, S: SeedExt> Bates<T, D, S>
 where
   T: FloatExt,
-  D: Distribution<T> + Send + Sync,
+  D: Distribution<T> + Send + Sync + Any,
 {
   /// Jumps of law `jump_dist` arrive at rate `lambda`, their seed a child of `seed`. Panics unless
-  /// every parameter is finite, `lambda >= 0`, `v0 >= 0`, `|rho| <= 1`, `n >= 2`, a given `t > 0`.
+  /// every parameter is finite, `lambda >= 0`, `v0 >= 0`, `|rho| <= 1`, `n >= 2`, a given `t > 0`,
+  /// and `s0 > 0` for [`LogNormalJump`].
   pub fn new(
     drift: Drift<T>,
     lambda: T,
@@ -89,7 +89,7 @@ where
     Self::check_sigma(sigma);
     Self::check_rho(rho);
     check_n(n);
-    Self::check_s0(s0);
+    Self::check_s0(s0, &jump_dist);
     Self::check_v0(v0);
     check_t(t);
 
@@ -190,8 +190,14 @@ where
     require!(rho.is_finite(), rho);
   }
 
-  fn check_s0(s0: T) {
+  fn check_s0(s0: T, law: &D)
+  where
+    D: Any,
+  {
     require!(s0.is_finite(), s0);
+    if LogNormalJump::<T>::of(law).is_some() {
+      require!(s0 > T::zero(), s0);
+    }
   }
 
   fn check_v0(v0: T) {
@@ -261,9 +267,12 @@ where
     self
   }
 
-  /// Replace `s0`; panics unless `s0` is finite.
-  pub fn with_s0(mut self, s0: T) -> Self {
-    Self::check_s0(s0);
+  /// Replace `s0`. Panics unless finite and, for [`LogNormalJump`], positive.
+  pub fn with_s0(mut self, s0: T) -> Self
+  where
+    D: Any,
+  {
+    Self::check_s0(s0, &self.jumps.law);
     self.s0 = s0;
     self
   }

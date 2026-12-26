@@ -6,6 +6,9 @@
 //! $$
 //!
 //! Reference: Brigo & Mercurio (2007), "Interest Rate Models: Theory and Practice", §3.2.3
+//! Reference: Cox, Ingersoll and Ross (1985), equation (23), DOI 10.2307/1911242.
+use super::ou::integrated_drift;
+use super::ou::loading;
 use crate::traits::ShortRatePricer;
 
 /// CIR parameters of `dR = θ(μ − R) dt + σ √R dW`; the short rate and the maturity are the query
@@ -22,6 +25,23 @@ pub struct Cir {
 }
 
 impl Cir {
+  fn log_discount(&self, r0: f64, tau: f64) -> f64 {
+    assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
+    let h = self.theta.hypot(std::f64::consts::SQRT_2 * self.sigma);
+    if h == 0.0 {
+      return -r0 * tau;
+    }
+    // Divide (23) by exp(hτ). Rationalise (h−θ)/(2h) = σ²/[h(h+θ)]
+    // before cancelling σ² in the exponent, including deterministic rates.
+    let ratio = self.theta / h;
+    let delta = (self.sigma / h).powi(2) / (1.0 + ratio);
+    let z = delta * -(-h * tau).exp_m1();
+    let b0 = loading(h, tau);
+    let b = b0 / (1.0 - z);
+    let drift = integrated_drift(h, tau, b0) - b0 * log_remainder(z);
+    -r0 * b - (2.0 * ratio / (1.0 + ratio)) * self.mu * drift
+  }
+
   /// Mean reversion speed, long-run short rate and square-root volatility, in that order.
   pub const fn new(theta: f64, mu: f64, sigma: f64) -> Self {
     Self { theta, mu, sigma }
@@ -30,15 +50,23 @@ impl Cir {
 
 impl ShortRatePricer for Cir {
   fn zero_coupon_price(&self, r0: f64, tau: f64) -> f64 {
-    assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
-    let h = (self.theta.powi(2) + 2.0 * self.sigma.powi(2)).sqrt();
-    let a = ((2.0 * h * ((self.theta + h) * (tau / 2.0)).exp())
-      / (2.0 * h + (self.theta + h) * ((h * tau).exp() - 1.0)))
-      .powf((2.0 * self.theta * self.mu) / (self.sigma.powi(2)));
-    let b =
-      (2.0 * ((h * tau).exp() - 1.0)) / (2.0 * h + (self.theta + h) * ((h * tau).exp() - 1.0));
-    a * (-r0 * b).exp()
+    self.log_discount(r0, tau).exp()
   }
+
+  fn zero_yield(&self, r0: f64, tau: f64) -> f64 {
+    if tau == 0.0 {
+      return f64::NAN;
+    }
+    -self.log_discount(r0, tau) / tau
+  }
+}
+
+/// −log(1−z)/z − 1. The series avoids cancellation in the small volatility limit.
+fn log_remainder(z: f64) -> f64 {
+  if z < 1e-3 {
+    return z * (0.5 + z * (1.0 / 3.0 + z * (0.25 + z * (0.2 + z / 6.0))));
+  }
+  -(-z).ln_1p() / z - 1.0
 }
 
 #[cfg(test)]
@@ -105,5 +133,32 @@ mod tests {
       sigma: 0.01,
     };
     c.zero_coupon_price(0.05, -1.0);
+  }
+
+  // Cox, Ingersoll and Ross (1985), (23), evaluated at 150 decimal digits.
+  #[test]
+  fn long_horizons_and_small_volatilities_match_the_affine_solution() {
+    for (theta, sigma, tau, price) in [
+      (20.0, 0.1, 40.0, 0.20200152254695766),
+      (1e4, 0.1, 20.0, 0.4493294134643834),
+      (1e5, 1e5, 40.0, 0.3099695160053469),
+      (0.3, 0.1, 2.5, 0.9213393766979091),
+      (0.3, 1e-14, 30.0, 0.311401942910204),
+      (0.3, 0.0, 30.0, 0.311401942910204),
+    ] {
+      let got = Cir::new(theta, 0.04, sigma).zero_coupon_price(0.03, tau);
+      assert!(
+        (got - price).abs() < 2e-15,
+        "{theta}, {sigma}, {tau}: {got}"
+      );
+    }
+  }
+
+  #[test]
+  fn cir_yield_is_resolved_when_the_discount_factor_rounds_to_one_or_zero() {
+    let model = Cir::new(0.3, 0.04, 0.1);
+    assert!((model.zero_yield(0.03, 1e-17) - 0.03).abs() < 1e-16);
+    let limit = 2.0 * 0.3 * 0.04 / (0.3 + 0.11_f64.sqrt());
+    assert!((model.zero_yield(0.03, 1e16) - limit).abs() < 1e-16);
   }
 }

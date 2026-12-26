@@ -13,44 +13,44 @@ import stochastic_rs as sr
 
 
 def check_distributions_seed():
-    n1 = sr.PyNormal(0.0, 1.0, seed=42)
-    n2 = sr.PyNormal(0.0, 1.0, seed=42)
+    n1 = sr.Normal(0.0, 1.0, seed=42)
+    n2 = sr.Normal(0.0, 1.0, seed=42)
     s1 = n1.sample(1024)
     s2 = n2.sample(1024)
-    assert np.allclose(s1, s2), "PyNormal seed determinism failed"
-    print("[OK]  PyNormal seed determinism (1024 samples)")
+    assert np.allclose(s1, s2), "Normal seed determinism failed"
+    print("[OK]  Normal seed determinism (1024 samples)")
 
-    n_unseeded = sr.PyNormal(0.0, 1.0)
+    n_unseeded = sr.Normal(0.0, 1.0)
     s3 = n_unseeded.sample(1024)
     assert s3.shape == (1024,)
     assert abs(float(np.mean(s3))) < 0.2
-    print("[OK]  PyNormal unseeded sampling (mean ~ 0)")
+    print("[OK]  Normal unseeded sampling (mean ~ 0)")
 
     # sample_par must keep determinism on the seeded path even though the
     # underlying `sample_matrix` clones `self` per rayon worker.
-    p1 = sr.PyNormal(0.0, 1.0, seed=99).sample_par(64, 1024)
-    p2 = sr.PyNormal(0.0, 1.0, seed=99).sample_par(64, 1024)
-    assert np.allclose(p1, p2), "PyNormal sample_par seed determinism failed"
+    p1 = sr.Normal(0.0, 1.0, seed=99).sample_par(64, 1024)
+    p2 = sr.Normal(0.0, 1.0, seed=99).sample_par(64, 1024)
+    assert np.allclose(p1, p2), "Normal sample_par seed determinism failed"
     assert p1.shape == (64, 1024)
-    print("[OK]  PyNormal sample_par seed determinism (64x1024)")
+    print("[OK]  Normal sample_par seed determinism (64x1024)")
 
 
 def check_stochastic_seed():
-    g1 = sr.PyGbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42)
-    g2 = sr.PyGbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42)
+    g1 = sr.Gbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42)
+    g2 = sr.Gbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42)
     p1 = g1.sample()
     p2 = g2.sample()
-    assert np.allclose(p1, p2), "PyGbm seed determinism failed"
+    assert np.allclose(p1, p2), "Gbm seed determinism failed"
     assert p1.shape[0] == 252
-    print("[OK]  PyGbm seed determinism (T=1y, n=252)")
+    print("[OK]  Gbm seed determinism (T=1y, n=252)")
 
     # The wrapper serializes the seeded sample_par: the default ProcessExt::sample_par would race
     # on the shared Deterministic atomic state.
-    pp1 = sr.PyGbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42).sample_par(8)
-    pp2 = sr.PyGbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42).sample_par(8)
-    assert np.allclose(pp1, pp2), "PyGbm sample_par seed determinism failed"
+    pp1 = sr.Gbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42).sample_par(8)
+    pp2 = sr.Gbm(0.05, 0.2, 252, x0=100.0, t=1.0, seed=42).sample_par(8)
+    assert np.allclose(pp1, pp2), "Gbm sample_par seed determinism failed"
     assert pp1.shape == (8, 252)
-    print("[OK]  PyGbm sample_par seed determinism (8 paths)")
+    print("[OK]  Gbm sample_par seed determinism (8 paths)")
 
 
 def check_copula_seed():
@@ -76,10 +76,10 @@ def check_stats_jb():
 
 
 def check_quant_bsm():
-    p = sr.BSMPricer(s=100.0, v=0.2, k=100.0, r=0.05, tau=1.0)
-    price = p.price()
+    p = sr.BsmPricer(sigma=0.2)
+    price = p.price(s=100.0, k=100.0, r=0.05, q=0.0, tau=1.0)
     assert 9.0 < price < 12.0, f"BSM ATM 1y 20% vol price out of range: {price}"
-    print(f"[OK]  BSMPricer ATM 1y σ=20%, r=5% → {price:.4f}")
+    print(f"[OK]  BsmPricer ATM 1y σ=20%, r=5% → {price:.4f}")
 
 
 def check_calendar_layer():

@@ -393,11 +393,11 @@ impl<T: FloatExt> Fn1D<T> {
       Fn1D::Native(f) => f(t),
       #[cfg(feature = "python")]
       Fn1D::Py(callable) => pyo3::Python::attach(|py| {
-        let result: f64 = callable
-          .call1(py, (t.to_f64().unwrap(),))
-          .unwrap()
-          .extract(py)
-          .unwrap();
+        let result: f64 = crate::python::callback(
+          callable
+            .call1(py, (t.to_f64().unwrap(),))
+            .and_then(|v| v.extract(py)),
+        );
         T::from_f64_fast(result)
       }),
     }
@@ -449,11 +449,11 @@ impl<T: FloatExt> Fn2D<T> {
       Fn2D::Grid(grid) => grid.eval(t, u),
       #[cfg(feature = "python")]
       Fn2D::Py(callable) => pyo3::Python::attach(|py| {
-        let result: f64 = callable
-          .call1(py, (t.to_f64().unwrap(), u.to_f64().unwrap()))
-          .unwrap()
-          .extract(py)
-          .unwrap();
+        let result: f64 = crate::python::callback(
+          callable
+            .call1(py, (t.to_f64().unwrap(), u.to_f64().unwrap()))
+            .and_then(|v| v.extract(py)),
+        );
         T::from_f64_fast(result)
       }),
     }
@@ -506,6 +506,12 @@ pub struct CallableDist<T: FloatExt> {
 
 #[cfg(feature = "python")]
 impl<T: FloatExt> CallableDist<T> {
+  /// Borrow the native reference during Python's cyclic GC traversal.
+  #[doc(hidden)]
+  pub fn callable(&self) -> &pyo3::Py<pyo3::PyAny> {
+    &self.callable
+  }
+
   pub fn new(callable: pyo3::Py<pyo3::PyAny>) -> Self {
     Self {
       callable,
@@ -518,7 +524,8 @@ impl<T: FloatExt> CallableDist<T> {
 impl<T: FloatExt> rand::distr::Distribution<T> for CallableDist<T> {
   fn sample<R: rand::Rng + ?Sized>(&self, _rng: &mut R) -> T {
     pyo3::Python::attach(|py| {
-      let result: f64 = self.callable.call0(py).unwrap().extract::<f64>(py).unwrap();
+      let result: f64 =
+        crate::python::callback(self.callable.call0(py).and_then(|v| v.extract(py)));
       T::from_f64_fast(result)
     })
   }

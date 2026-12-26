@@ -1,4 +1,3 @@
-use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -7,7 +6,8 @@ use crate::garch::GarchKind;
 use crate::garch::GarchSpec;
 use crate::garch::MeanSpec;
 
-#[pyclass(name = "GarchFit", unsendable)]
+/// Gaussian quasi-maximum likelihood fit of GARCH, GJR-GARCH or EGARCH returns.
+#[pyclass(name = "GarchFit", module = "stochastic_rs", dict)]
 pub struct PyGarchFit {
   inner: crate::garch::GarchFit,
 }
@@ -19,13 +19,15 @@ impl PyGarchFit {
   #[new]
   #[pyo3(signature = (returns, kind="garch", p=1, q=1, mean="constant"))]
   fn new<'py>(
-    returns: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    returns: super::Series<'py>,
     kind: &str,
     p: usize,
     q: usize,
     mean: &str,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    super::compute(py, || {
       let spec = match kind.to_ascii_lowercase().as_str() {
         "garch" => GarchSpec::garch(p, q),
         "gjr" | "gjr-garch" | "gjrgarch" => GarchSpec::gjr(p, q),
@@ -47,9 +49,9 @@ impl PyGarchFit {
       };
       let spec = spec.with_mean(mean);
       Ok(Self {
-        inner: crate::garch::fit_garch(returns.as_array(), spec).map_err(stats_error)?,
+        inner: crate::garch::fit_garch(returns.view(), spec).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   /// Parameter names in the order of `params()`.

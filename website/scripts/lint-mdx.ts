@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { z } from 'zod';
 import { pageFrontmatter } from '../lib/frontmatter';
+import { exampleErrors } from './example-tabs';
 
 const ROOT = join(import.meta.dir, '..', 'content', 'docs');
 const WORKSPACE = join(import.meta.dir, '..', '..');
@@ -63,6 +64,11 @@ for (const file of walk(ROOT)) {
     console.error(`✘ ${rel}: body opens with "# …" — the layout already renders the title as <h1>`);
   }
 
+  for (const problem of exampleErrors(src)) {
+    errors++;
+    console.error(`✘ ${rel}: ${problem}`);
+  }
+
   const dlen = data.description.length;
   if (dlen < 24 || dlen > 152) {
     warnings++;
@@ -75,4 +81,4 @@ if (errors > 0) {
   process.exit(1);
 }
 
-console.log(`✔ MDX frontmatter OK (${warnings} warning(s)).`);
+console.log(`✔ MDX frontmatter and examples OK (${warnings} warning(s)).`);

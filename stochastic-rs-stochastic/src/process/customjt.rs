@@ -73,98 +73,45 @@ where
 }
 
 #[cfg(feature = "python")]
+/// Sample CustomJt paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "CustomJt", module = "stochastic_rs", dict)]
 pub struct PyCustomJt {
   inner_f32: Option<CustomJt<f32, crate::traits::CallableDist<f32>>>,
   inner_f64: Option<CustomJt<f64, crate::traits::CallableDist<f64>>>,
+  seeded_f32: Option<
+    CustomJt<f32, crate::traits::CallableDist<f32>, stochastic_rs_core::simd_rng::Deterministic>,
+  >,
+  seeded_f64: Option<
+    CustomJt<f64, crate::traits::CallableDist<f64>, stochastic_rs_core::simd_rng::Deterministic>,
+  >,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyCustomJt {
+py_process_methods!(PyCustomJt, events, py_dispatch, {
+  callbacks: [distribution],
   #[new]
-  #[pyo3(signature = (distribution, n=None, t_max=None, dtype=None))]
+  #[pyo3(signature = (distribution, n=None, t_max=None, seed=None, dtype=None))]
   fn new(
-    distribution: pyo3::Py<pyo3::PyAny>,
+    distribution: crate::python_params::Callable,
     n: Option<usize>,
     t_max: Option<f64>,
-    dtype: Option<&str>,
+    seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
-      let horizon = crate::python_params::horizon_from_kwargs(n, t_max)?;
-      Ok(match dtype.unwrap_or("f64") {
-        "f32" => Self {
-          inner_f32: Some(CustomJt::new(
-            crate::python_params::horizon_f32(horizon),
-            crate::traits::CallableDist::new(distribution),
-            Unseeded,
-          )),
-          inner_f64: None,
+    let horizon = crate::python_params::horizon_from_kwargs(n, t_max)?;
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      py_build!(dtype, seed, |F, src| CustomJt::new(
+        match horizon {
+          crate::params::Horizon::Events(n) => crate::params::Horizon::Events(n),
+          crate::params::Horizon::Until(t) => crate::params::Horizon::Until(t as F),
         },
-        _ => Self {
-          inner_f32: None,
-          inner_f64: Some(CustomJt::new(
-            horizon,
-            crate::traits::CallableDist::new(distribution),
-            Unseeded,
-          )),
-        },
-      })
-    })?
-  }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      if let Some(ref inner) = self.inner_f64 {
-        inner.sample().into_pyarray(py).into_py_any(py).unwrap()
-      } else if let Some(ref inner) = self.inner_f32 {
-        inner.sample().into_pyarray(py).into_py_any(py).unwrap()
-      } else {
-        unreachable!()
-      }
+        crate::traits::CallableDist::new(distribution.0),
+        src
+      ))
     })
   }
-
-  /// `m` paths as an `(m, n + 1)` array. The GIL is released while they are generated; the
-  /// Python law runs on rayon workers, one call at a time.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      if let Some(ref inner) = self.inner_f64 {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p.len());
-        let mut result = Array2::<f64>::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          result.row_mut(i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      } else if let Some(ref inner) = self.inner_f32 {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p.len());
-        let mut result = Array2::<f32>::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          result.row_mut(i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      } else {
-        unreachable!()
-      }
-    })
-  }
-}
+});
 
 impl<T, D, S: SeedExt, B> CustomJt<T, D, S, B>
 where

@@ -222,24 +222,26 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for HullWhite2FSampler<'_, T, S> {
 }
 
 #[cfg(feature = "python")]
+/// Sample HullWhite2F paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "HullWhite2F", module = "stochastic_rs", dict)]
 pub struct PyHullWhite2F {
-  inner: Option<HullWhite2F<f64>>,
-  seeded: Option<HullWhite2F<f64, crate::python_device::SharedSeed>>,
-  /// The device the class samples on, chosen at construction.
+  inner_f32: Option<HullWhite2F<f32>>,
+  inner_f64: Option<HullWhite2F<f64>>,
+  seeded_f32: Option<HullWhite2F<f32, crate::python_device::SharedSeed>>,
+  seeded_f64: Option<HullWhite2F<f64, crate::python_device::SharedSeed>>,
   device: crate::python_device::Device,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyHullWhite2F {
+py_process_methods!(PyHullWhite2F, pair, py_device_dispatch, {
+  callbacks: [theta],
   // `theta` is the drift-target curve and `a` the mean-reversion speed, the names every other
   // short-rate class here gives them.
   #[new]
-  #[pyo3(signature = (theta, a, sigma1, sigma2, rho, b, n, x0=None, t=None, seed=None, device=None))]
+  #[pyo3(signature = (theta, a, sigma1, sigma2, rho, b, n, x0=None, t=None, seed=None, dtype=None, device=None))]
   fn new(
-    theta: pyo3::Py<pyo3::PyAny>,
+    theta: crate::python_params::Callable,
     a: f64,
     sigma1: f64,
     sigma2: f64,
@@ -249,109 +251,26 @@ impl PyHullWhite2F {
     x0: Option<f64>,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
-      let device = crate::python_device::Device::parse(device, "f64")?;
-      Ok(match seed {
-        Some(s) => Self {
-          device,
-          inner: None,
-          seeded: Some(HullWhite2F::new(
-            Fn1D::Py(theta),
-            a,
-            sigma1,
-            sigma2,
-            rho,
-            b,
-            x0,
-            t,
-            n,
-            crate::python_device::SharedSeed::new(s),
-          )),
-        },
-        None => Self {
-          device,
-          inner: Some(HullWhite2F::new(
-            Fn1D::Py(theta),
-            a,
-            sigma1,
-            sigma2,
-            rho,
-            b,
-            x0,
-            t,
-            n,
-            Unseeded,
-          )),
-          seeded: None,
-        },
-      })
-    })?
-  }
-
-  /// Why a device kernel cannot carry this configuration, if it cannot; the answer depends on
-  /// the configuration alone, whatever `device=` was passed.
-  fn device_fallback(&self) -> Option<&'static str> {
-    use crate::traits::ProcessExt;
-    py_dispatch_f64!(self, |inner| inner.device_fallback())
-  }
-
-  /// Whether this configuration runs on a device kernel: the absence of a
-  /// [`device_fallback`](Self::device_fallback) reason.
-  fn device_ready(&self) -> bool {
-    self.device_fallback().is_none()
-  }
-
-  fn sample<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch_f64!(self, |inner| {
-        let [a, b] = inner.sample();
-        (
-          a.into_pyarray(py).into_py_any(py).unwrap(),
-          b.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
+    let device = crate::python_device::Device::parse(device, dtype.unwrap_or_default().as_str())?;
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      py_build!(dtype, seed, device, |F, src| HullWhite2F::new(
+        Fn1D::Py(theta.0),
+        a as F,
+        sigma1 as F,
+        sigma2 as F,
+        rho as F,
+        b as F,
+        x0.map(|x| x as F),
+        t.map(|x| x as F),
+        n,
+        src
+      ))
     })
   }
-
-  /// `m` independent paths as a pair of `(m, n)` arrays, one a component. The GIL is released
-  /// meanwhile; a callable coefficient re-acquires it, so rayon workers call Python one at a time.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<(pyo3::Py<pyo3::PyAny>, pyo3::Py<pyo3::PyAny>)> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use ndarray::Array2;
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_device_dispatch_f64!(self, |inner| {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p[0].len());
-        let mut first = Array2::zeros((m, n));
-        let mut second = Array2::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          first.row_mut(i).assign(&path[0]);
-          second.row_mut(i).assign(&path[1]);
-        }
-        (
-          first.into_pyarray(py).into_py_any(py).unwrap(),
-          second.into_pyarray(py).into_py_any(py).unwrap(),
-        )
-      })
-    })
-  }
-}
+});
 
 #[cfg(test)]
 mod tests {

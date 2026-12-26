@@ -235,7 +235,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdCauchy<T> {
   }
 }
 
-py_distribution!(PyCauchy, SimdCauchy,
+py_distribution!(PyCauchy, "Cauchy", SimdCauchy,
   sig: (x0, gamma_, seed=None, dtype=None),
   params: (x0: f64, gamma_: f64)
 );

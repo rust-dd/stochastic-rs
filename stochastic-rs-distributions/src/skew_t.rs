@@ -532,7 +532,7 @@ mod tests {
   }
 }
 
-py_distribution!(PySkewT, SimdSkewT,
-  sig: (eta, lambda, seed=None, dtype=None),
-  params: (eta: f64, lambda: f64)
+py_distribution!(PySkewT, "SkewT", SimdSkewT,
+  sig: (eta, lambda_, seed=None, dtype=None),
+  params: (eta: f64, lambda_: f64)
 );

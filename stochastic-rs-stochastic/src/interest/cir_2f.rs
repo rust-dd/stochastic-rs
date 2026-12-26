@@ -314,6 +314,13 @@ impl<T: FloatExt> PathSampler<T> for Cir2FSampler<T> {
   }
 }
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyCir2F;
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;

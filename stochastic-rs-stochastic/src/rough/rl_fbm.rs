@@ -244,6 +244,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlFbmSampler<T, S> {
   }
 }
 
+py_process_1d!(PyRlFbm, RlFbm, "RlFbm",
+  sig: (hurst, n, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, n: usize, t: Option<f64>, degree: Option<usize>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;

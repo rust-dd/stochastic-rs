@@ -22,31 +22,31 @@ def test_device_sampling_advances_and_replays(device, dtype, model):
     def create():
         args = dict(seed=42, device=device, dtype=dtype)
         if model == "gbm":
-            return sr.PyGbm(0.05, 0.2, 64, x0=100.0, t=1.0, **args)
+            return sr.Gbm(0.05, 0.2, 64, x0=100.0, t=1.0, **args)
         if model == "fbm":
-            return sr.PyFbm(0.7, 64, t=1.0, **args)
+            return sr.Fbm(0.7, 64, t=1.0, **args)
         if model == "sabr":
-            return sr.PySabr(0.3, 0.5, -0.4, 64, f0=100.0, v0=0.2, t=1.0, **args)
+            return sr.Sabr(0.3, 0.5, -0.4, 64, f0=100.0, alpha0=0.2, t=1.0, **args)
         if model == "cfou":
-            return sr.PyCfou(0.7, 1.2, 3.0, 0.4, 64, t=1.0, **args)
+            return sr.Cfou(0.7, 1.2, 3.0, 0.4, 64, t=1.0, **args)
         if model == "heston":
-            return sr.PyHeston(2.0, 0.04, 0.3, -0.7, 0.05, 64, s0=100.0, v0=0.04, t=1.0, **args)
+            return sr.Heston(2.0, 0.04, 0.3, -0.7, 0.05, 64, s0=100.0, v0=0.04, t=1.0, **args)
         if model == "bergomi":
-            return sr.PyBergomi(0.3, 0.02, -0.7, 64, v0=0.04, s0=100.0, t=1.0, **args)
+            return sr.Bergomi(0.3, 0.02, -0.7, 64, v0=0.04, s0=100.0, t=1.0, **args)
         if model == "bates_svj":
-            return sr.PyBatesSvj(0.2, 0.0, 0.1, 2.0, 0.04, 0.3, -0.7, 64,
+            return sr.BatesSvj(0.2, 0.0, 0.1, 2.0, 0.04, 0.3, -0.7, 64,
                                  r=0.02, r_f=0.0, s0=100.0, v0=0.04, t=1.0, **args)
         args.pop("dtype")
         if model == "cir_pp":
-            return sr.PyCirPlusPlus(1.2, 0.04, 0.3, lambda t: 0.02, 64, x0=0.03, t=1.0, **args)
+            return sr.CirPlusPlus(1.2, 0.04, 0.3, lambda t: 0.02, 64, x0=0.03, t=1.0, **args)
         if model == "black_karasinski":
-            return sr.PyBlackKarasinski(lambda t: 0.03, 0.5, 0.1, 64, r0=0.03, t=1.0, **args)
+            return sr.BlackKarasinski(lambda t: 0.03, 0.5, 0.1, 64, r0=0.03, t=1.0, **args)
         if model == "hull_white":
-            return sr.PyHullWhite(lambda t: 0.03, 0.5, 0.01, 64, x0=0.03, t=1.0, **args)
+            return sr.HullWhite(lambda t: 0.03, 0.5, 0.01, 64, x0=0.03, t=1.0, **args)
         if model == "hull_white_2f":
-            return sr.PyHullWhite2F(lambda t: 0.03, 0.5, 0.01, 0.02, -0.3, 0.4, 64,
+            return sr.HullWhite2F(lambda t: 0.03, 0.5, 0.01, 0.02, -0.3, 0.4, 64,
                                    x0=0.03, t=1.0, **args)
-        return sr.PyHoLee(0.01, 64, forward_curve=lambda t: 0.03, t=1.0, **args)
+        return sr.HoLee(0.01, 64, forward_curve=lambda t: 0.03, t=1.0, **args)
 
     first, replay = create(), create()
     previous = None
@@ -83,8 +83,7 @@ def test_xva_rejects_nonfinite_mtm(invalid):
 
 
 def test_adi_prices_spot_beyond_eight_strikes():
-    model = sr.HestonAdiPricer(100.0, 0.04, 10.0, 0.0, 2.0, 0.04, 0.3, -0.7, 1.0,
-                               q=0.0, m1=40, m2=20, steps=20)
-    call, put = model.call_put()
+    model = sr.HestonAdiPricer(0.04, 2.0, 0.04, 0.3, -0.7, m1=40, m2=20, steps=20)
+    call, put = model.call_put(100.0, 10.0, 0.0, 0.0, 1.0)
     assert call == pytest.approx(90.0, abs=1e-3)
     assert -1e-6 <= put < 1e-3

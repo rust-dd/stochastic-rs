@@ -1,10 +1,10 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::stats_error;
 
-#[pyclass(name = "JarqueBera", unsendable)]
+/// Test normality using sample skewness and excess kurtosis.
+#[pyclass(name = "JarqueBera", module = "stochastic_rs", dict)]
 pub struct PyJarqueBera {
   inner: crate::normality::jarque_bera::JarqueBeraTest,
 }
@@ -13,14 +13,15 @@ pub struct PyJarqueBera {
 impl PyJarqueBera {
   #[new]
   #[pyo3(signature = (sample, alpha=0.05))]
-  fn new<'py>(sample: PyReadonlyArray1<'py, f64>, alpha: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, sample: super::Series<'py>, alpha: f64) -> pyo3::PyResult<Self> {
+    let sample = sample.as_array().to_owned();
+    super::compute(py, || {
       let cfg = crate::normality::jarque_bera::JarqueBeraConfig::default().with_alpha(alpha);
-      let view = sample.as_array();
+      let view = sample.view();
       let inner =
         crate::normality::jarque_bera::jarque_bera_test(view, cfg).map_err(stats_error)?;
       Ok(Self { inner })
-    })?
+    })
   }
 
   #[getter]
@@ -49,7 +50,8 @@ impl PyJarqueBera {
   }
 }
 
-#[pyclass(name = "AndersonDarling", unsendable)]
+/// Test normality with the tail-sensitive Anderson–Darling statistic.
+#[pyclass(name = "AndersonDarling", module = "stochastic_rs", dict)]
 pub struct PyAndersonDarling {
   inner: crate::normality::anderson_darling::AndersonDarlingTest,
 }
@@ -58,15 +60,16 @@ pub struct PyAndersonDarling {
 impl PyAndersonDarling {
   #[new]
   #[pyo3(signature = (sample, alpha=0.05))]
-  fn new<'py>(sample: PyReadonlyArray1<'py, f64>, alpha: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, sample: super::Series<'py>, alpha: f64) -> pyo3::PyResult<Self> {
+    let sample = sample.as_array().to_owned();
+    super::compute(py, || {
       let cfg =
         crate::normality::anderson_darling::AndersonDarlingConfig::default().with_alpha(alpha);
-      let view = sample.as_array();
+      let view = sample.view();
       let inner = crate::normality::anderson_darling::anderson_darling_normal_test(view, cfg)
         .map_err(stats_error)?;
       Ok(Self { inner })
-    })?
+    })
   }
 
   #[getter]
@@ -90,7 +93,8 @@ impl PyAndersonDarling {
   }
 }
 
-#[pyclass(name = "ShapiroFrancia", unsendable)]
+/// Test normality against ordered normal quantiles with a seeded bootstrap.
+#[pyclass(name = "ShapiroFrancia", module = "stochastic_rs", dict)]
 pub struct PyShapiroFrancia {
   inner: crate::normality::shapiro_francia::ShapiroFranciaTest,
 }
@@ -100,21 +104,23 @@ impl PyShapiroFrancia {
   #[new]
   #[pyo3(signature = (sample, alpha=0.05, bootstrap_samples=512, bootstrap_seed=42))]
   fn new<'py>(
-    sample: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    sample: super::Series<'py>,
     alpha: f64,
     bootstrap_samples: usize,
     bootstrap_seed: u64,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let sample = sample.as_array().to_owned();
+    super::compute(py, || {
       let cfg = crate::normality::shapiro_francia::ShapiroFranciaConfig::default()
         .with_alpha(alpha)
         .with_bootstrap_samples(bootstrap_samples)
         .with_bootstrap_seed(Deterministic::new(bootstrap_seed));
-      let view = sample.as_array();
+      let view = sample.view();
       let inner =
         crate::normality::shapiro_francia::shapiro_francia_test(view, cfg).map_err(stats_error)?;
       Ok(Self { inner })
-    })?
+    })
   }
 
   #[getter]

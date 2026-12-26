@@ -241,7 +241,7 @@ impl<T: PrimInt> crate::traits::DistributionExt for SimdGeometric<T> {
   }
 }
 
-py_distribution_int!(PyGeometric, SimdGeometric,
+py_distribution_int!(PyGeometric, "Geometric", SimdGeometric,
   sig: (p, seed=None),
   params: (p: f64)
 );

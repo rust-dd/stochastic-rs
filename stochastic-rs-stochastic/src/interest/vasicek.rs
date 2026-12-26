@@ -276,7 +276,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 #[doc(hidden)]
 pub type VasicekSampler<T> = OuSampler<T>;
 
-py_process_1d!(PyVasicek, Vasicek,
+py_process_1d!(PyVasicek, Vasicek, "Vasicek",
   sig: (theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

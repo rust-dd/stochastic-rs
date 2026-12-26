@@ -454,5 +454,12 @@ mod sampler;
 #[doc(hidden)]
 pub use sampler::LmmSampler;
 
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyLmm;
+
 #[cfg(test)]
 mod tests;

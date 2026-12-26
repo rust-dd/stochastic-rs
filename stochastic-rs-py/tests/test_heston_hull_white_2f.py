@@ -1,4 +1,4 @@
-"""`PyHestonHullWhite2F`: construction, invalid input, path shape, seed reproducibility and
+"""`HestonHullWhite2F`: construction, invalid input, path shape, seed reproducibility and
 `sample_par`."""
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ def _hybrid(**kwargs):
         "sigma1": 0.01, "sigma2": 0.015, "b": 0.8, "rho": RHO, "n": 65, "s0": 1.0, "v0": 0.2,
         "r0": 0.03, "t": 1.0,
     }
-    return sr.PyHestonHullWhite2F(**{**args, **kwargs})
+    return sr.HestonHullWhite2F(**{**args, **kwargs})
 
 
 @pytest.mark.parametrize("scheme", ["euler", "qe"])
@@ -50,9 +50,9 @@ def test_seed_reproduces_and_seeds_differ(scheme):
 
 def test_sample_par_shape_and_reproducibility():
     paths = np.array(_hybrid(seed=3, scheme="qe").sample_par(16))
-    assert paths.shape == (5, 16, 65)
+    assert paths.shape == (16, 5, 65)
     assert np.array_equal(paths, np.array(_hybrid(seed=3, scheme="qe").sample_par(16)))
-    assert not np.array_equal(paths[:, 0], paths[:, 1])
+    assert not np.array_equal(paths[0], paths[1])
 
 
 def test_f32_dtype_samples():
@@ -89,8 +89,8 @@ def test_device_queries_and_the_device_keyword():
         except (ValueError, RuntimeError):
             continue
         rows = _hybrid(seed=1, dtype="f32", device=device, scheme="qe").sample_par(8)
-        assert all(row.shape == (8, 65) and np.all(np.isfinite(row)) for row in rows)
-        assert np.all(rows[0][:, 0] == 1.0) and np.all(rows[4][:, 0] == 0.0)
+        assert rows.shape == (8, 5, 65) and np.isfinite(rows).all()
+        assert np.all(rows[:, 0, 0] == 1.0) and np.all(rows[:, 4, 0] == 0.0)
 
 
 def test_qe_rejects_a_rate_variance_correlation():
@@ -115,7 +115,7 @@ import sys
 import numpy as np
 import stochastic_rs as sr
 rho = np.array([[1.0, -0.3, 0.35, 0.08], [-0.3, 1.0, 0.0, 0.0], [0.35, 0.0, 1.0, -0.4], [0.08, 0.0, -0.4, 1.0]])
-p = sr.PyHestonHullWhite2F(0.8, 0.2, 0.2, lambda t: 0.033, 1.1, 0.01, 0.015, 0.8, rho, 16, s0=1.0, v0=0.2,
+p = sr.HestonHullWhite2F(0.8, 0.2, 0.2, lambda t: 0.033, 1.1, 0.01, 0.015, 0.8, rho, 16, s0=1.0, v0=0.2,
                            r0=0.03, t=1.0, seed=42, scheme=sys.argv[1])
 print(json.dumps([rows.tolist() for rows in p.sample_par(70)]))
 """
@@ -137,6 +137,6 @@ def test_sample_par_is_thread_count_independent(scheme):
         return np.array(json.loads(out.stdout))
 
     one = run(1)
-    assert one.shape == (5, 70, 16)
+    assert one.shape == (70, 5, 16)
     assert np.array_equal(one, run(3))
     assert np.array_equal(one, run(8))

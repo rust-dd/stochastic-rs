@@ -1,0 +1,152 @@
+---
+title: Simulate, price and calibrate rough Heston
+seo_title: Rough Heston in Rust and Python
+description: Simulate a rough Heston path, compare three Fourier prices, then recover a synthetic surface from ten calls and check the fitted model.
+category: tutorial
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant::pricing::fourier::RoughHeston
+status: stable
+references:
+  - author: "El Euch, O. and Rosenbaum, M."
+    year: 2019
+    title: "The characteristic function of rough Heston models"
+    arxiv: "1609.02108"
+  - author: "Gatheral, J. and Radoičić, R."
+    year: 2024
+    title: "A generalization of the rational rough Heston approximation"
+    arxiv: "2310.09181"
+  - author: "Abi Jaber, E."
+    year: 2019
+    title: "Lifting the Heston model"
+    arxiv: "1810.04868"
+  - author: "Gatheral, J."
+    year: 2021
+    title: "Efficient Simulation of Affine Forward Variance Models"
+    doi: "10.2139/ssrn.3876680"
+---
+
+## What you'll build
+
+Price a one-year call struck at 100 on a spot of 100. Use three numerical methods to see how much the price moves, then fit ten synthetic calls from a different starting point. The fitted model should reproduce the original call to within one hundred-thousandth of a price unit.
+
+## Prerequisites
+
+Use [the quickstart](/docs/getting-started/quickstart) to install the Rust crate or Python package. These examples run on the CPU with the default features. Run the Python blocks in order. Each Rust example is a standalone test.
+
+## Set up the model
+
+The instantaneous variance $V$ depends on past drift and shocks through a kernel $K$. With $0 < H < 1/2$ and $\alpha=H+1/2$, the model uses
+
+$$
+\begin{aligned}
+K(u) &= u^{\alpha-1}/\Gamma(\alpha), \\
+V_t &= V_0+\int_0^t K(t-u)\kappa(\theta-V_u)\,du
+       +\int_0^t K(t-u)\nu\sqrt{V_u}\,dW^v_u.
+\end{aligned}
+$$
+
+Use initial and long-run variance $V_0=\theta=0.04$, reversion speed $\kappa=1$, volatility of variance $\nu=0.3$, spot–variance correlation $\rho=-0.65$ and $H=0.1$. The annual risk-free rate is 3% and the dividend yield is 1%. In the simulator, pass their difference as the spot drift. In the pricing calls, pass the two rates separately.
+
+## 1. Simulate a joint path
+
+`RlHeston` uses a hybrid Markov lift to retain the effect of past shocks and a quadratic-exponential variance step. The 65 grid points include the initial values. `Fheston` is a separate process driven by fractional Gaussian noise.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_rough_heston_simulate.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as sr
+
+params = (0.04, 1.0, 0.04, 0.3, -0.65, 0.1)
+v0, kappa, theta, nu, rho, hurst = params
+s, r, q = 100.0, 0.03, 0.01
+process = sr.RlHeston(hurst, s, v0, kappa, theta, nu, rho, r - q, 65, t=1, seed=42)
+spot, variance = process.sample()
+assert spot.shape == variance.shape == (65,)
+assert spot[0] == s and variance[0] == v0
+assert (variance >= 0).all()
+print(f"Terminal spot = {spot[-1]:.4f}")
+```
+</Tab>
+</Tabs>
+
+The seeded CPU run ended at 90.6202. That one path has a zero call payoff. The call price is the discounted expectation across paths.
+
+## 2. Compare the three characteristic functions
+
+`RoughHeston` prices options by Fourier inversion. El Euch and Rosenbaum express the characteristic function using a fractional Riccati equation. The three selectors approximate that equation in different ways.
+
+| Selector | Numerical method | One-year call |
+| --- | --- | ---: |
+| `pade` | Gatheral–Radoičić rational approximation, order 4 | 8.365925 |
+| `adams` | Fractional Adams scheme with 128 time steps | 8.366119 |
+| `lifted` | 20 exponential factors, ratio 2.5 and 300 steps | 8.388497 |
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_rough_heston_price.rs" />
+</Tab>
+<Tab value="Python">
+```python
+from math import exp
+
+k, tau = 100.0, 1.0
+methods = [
+    dict(method="pade", order=4),
+    dict(method="adams", steps=128),
+    dict(method="lifted", factors=20, ratio=2.5, steps=300),
+]
+for settings in methods:
+    model = sr.RoughHeston(*params, **settings)
+    call, put = model.price(s, k, r, q, tau, ["call", "put"])
+    parity = s * exp(-q * tau) - k * exp(-r * tau)
+    assert abs(call - put - parity) < 1e-8
+    print(settings["method"], round(call, 6))
+```
+</Tab>
+</Tabs>
+
+Put–call parity checks the rates and payoff signs. All three methods pass it. At these settings the lifted price is about 0.0224 above the Adams price. To assess numerical accuracy, refine the Adams time grid and compare again. For the lift, vary the number and spacing of factors as well as the time step.
+
+The default Padé order is 4. The implementation was checked for $\nu\leq 0.4$ and $-0.85\leq\rho\leq0.75$ at this order. The approximation can fail outside its tested range. A nonfinite price calls for a check with another method before fitting.
+
+## 3. Recover a synthetic surface
+
+Generate calls with the default Padé model at five strikes and two maturities. Start the optimizer away from the generating parameters. Each market slice holds the prices and call flags at a single time to expiry.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_rough_heston_calibrate.rs" />
+</Tab>
+<Tab value="Python">
+```python
+truth = sr.RoughHeston(*params)
+strikes = [80, 90, 100, 110, 120]
+slices = []
+for tau in (0.5, 1.0):
+    prices = truth.price(s, strikes, r, q, tau)
+    slices.append(sr.MarketSlice(strikes, prices, [True] * len(strikes), tau=tau))
+
+start = (0.042, 1.1, 0.041, 0.29, -0.62, 0.105)
+fit = sr.RoughHestonCalibrator(slices, s, r, q).calibrate(initial_guess=start)
+assert fit.converged and fit.rmse < 1e-7, fit.message
+price = fit.to_model().price(s, 100, r, q, 1.0)
+assert abs(price - 8.365925) < 1e-5
+print(fit.params, fit.rmse, price)
+```
+</Tab>
+</Tabs>
+
+## Result
+
+The fitted parameters recovered the six inputs to at least eight decimal places on the sample run. The price RMSE was below $10^{-12}$, and the fitted call was 8.365925. `to_model()` keeps the method used during calibration.
+
+This is a round-trip test with noiseless prices from one model. For market data, reserve some quotes for an independent repricing check and compare the errors with their bid–ask spreads. Try several starts and inspect `converged` and `message` before interpreting a fitted $H$.
+
+## Where to go next
+
+- [Compare the classical Heston model](/docs/tutorials/heston)
+- [Estimate a Hurst exponent from a series](/docs/tutorials/hurst-exponent)
+- [Fit a volatility surface with SVI](/docs/tutorials/svi-volatility-surface)

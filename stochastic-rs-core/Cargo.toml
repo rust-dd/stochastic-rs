@@ -15,13 +15,14 @@ categories = ["algorithms", "mathematics", "simulation"]
 
 [features]
 default = []
-python = ["dep:ndarray"]
+python = ["dep:ndarray", "dep:pyo3"]
 # Experimental `SimdRngDual` engine (two interleaved xoshiro streams); its seeded stream differs
 # from `SimdRng`.
 unstable-dual-stream-rng = []
 
 [dependencies]
 ndarray = { workspace = true, optional = true }
+pyo3 = { workspace = true, optional = true }
 rand = { workspace = true }
 wide = { workspace = true }
 

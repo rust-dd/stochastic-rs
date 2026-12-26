@@ -2,75 +2,101 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use super::curves::PyDiscountCurve;
+use super::query::Input;
+use super::query::Sides;
+use super::query::prices;
 use crate::traits::ShortRatePricer;
 
-#[pyclass(name = "VasicekBond", unsendable)]
+fn bond_prices(
+  py: Python<'_>,
+  bond: &(impl ShortRatePricer + Sync),
+  r_t: Input,
+  tau: Input,
+) -> PyResult<Py<PyAny>> {
+  prices(
+    py,
+    [
+      r_t,
+      tau,
+      Input::constant(0.0),
+      Input::constant(0.0),
+      Input::constant(0.0),
+    ],
+    Sides::call(),
+    |r_t, tau, _, _, _, _| bond.zero_coupon_price(r_t, tau),
+  )
+}
+
+fn check_reversion(theta: f64, sigma: f64) -> PyResult<()> {
+  if !(theta.is_finite() && theta >= 0.0 && sigma.is_finite() && sigma >= 0.0) {
+    return Err(PyValueError::new_err(
+      "mean reversion and volatility must be finite and nonnegative",
+    ));
+  }
+  Ok(())
+}
+
+/// Vasicek zero-coupon bond with absolute volatility sigma.
+#[pyclass(dict, module = "stochastic_rs", name = "VasicekBond", frozen)]
 pub struct PyVasicekBond {
   inner: crate::bonds::vasicek::Vasicek,
-  r_t: f64,
-  tau: f64,
 }
 
 #[pymethods]
 impl PyVasicekBond {
   #[new]
-  fn new(r_t: f64, theta: f64, mu: f64, sigma: f64, tau: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+  fn new(theta: f64, mu: f64, sigma: f64) -> PyResult<Self> {
+    check_reversion(theta, sigma)?;
+    if !mu.is_finite() {
+      return Err(PyValueError::new_err("mu must be finite"));
+    }
+    Ok(Self {
       inner: crate::bonds::vasicek::Vasicek::new(theta, mu, sigma),
-      r_t,
-      tau,
     })
   }
 
-  fn price(&self) -> f64 {
-    self.inner.zero_coupon_price(self.r_t, self.tau)
+  /// Discount one unit at tau years for the current short rate r_t.
+  fn price(&self, py: Python<'_>, r_t: Input, tau: Input) -> PyResult<Py<PyAny>> {
+    bond_prices(py, &self.inner, r_t, tau)
   }
 }
 
-/// CIR zero-coupon bond pricer on `dR = theta·(mu − R)·dt + sigma·√R·dW`: `theta` is the reversion
-/// speed (Brigo's κ, §3.2.3) and `mu` the long-run mean (Brigo's θ).
-#[pyclass(name = "CIRBond", unsendable)]
+/// CIR zero-coupon bond with reversion speed theta and long-run mean mu.
+#[pyclass(dict, module = "stochastic_rs", name = "CirBond", frozen)]
 pub struct PyCirBond {
   inner: crate::bonds::cir::Cir,
-  r_t: f64,
-  tau: f64,
 }
 
 #[pymethods]
 impl PyCirBond {
-  /// Construct CIR ZCB pricer. `theta` is the mean-reversion speed; `mu`
-  /// is the long-run mean. See struct doc for the naming convention.
   #[new]
-  fn new(r_t: f64, theta: f64, mu: f64, sigma: f64, tau: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+  fn new(theta: f64, mu: f64, sigma: f64) -> PyResult<Self> {
+    check_reversion(theta, sigma)?;
+    if !(mu.is_finite() && mu >= 0.0) {
+      return Err(PyValueError::new_err("mu must be finite and nonnegative"));
+    }
+    Ok(Self {
       inner: crate::bonds::cir::Cir::new(theta, mu, sigma),
-      r_t,
-      tau,
     })
   }
 
-  fn price(&self) -> f64 {
-    self.inner.zero_coupon_price(self.r_t, self.tau)
+  /// Discount one unit at tau years for the current short rate r_t.
+  fn price(&self, py: Python<'_>, r_t: Input, tau: Input) -> PyResult<Py<PyAny>> {
+    bond_prices(py, &self.inner, r_t, tau)
   }
 }
 
-/// Hull-White (1990) zero-coupon bond on a market curve: `HullWhiteBond.from_curve(curve, ...)`, or
-/// `__init__` with the projected `P^M(0, t)`, `P^M(0, T)` and `f^M(0, t)`.
-#[pyclass(name = "HullWhiteBond", unsendable)]
+/// Hull–White zero-coupon bond from a discount curve or a projection at a single maturity.
+#[pyclass(dict, module = "stochastic_rs", name = "HullWhiteBond", frozen)]
 pub struct PyHullWhiteBond {
   inner: crate::bonds::hull_white::HullWhite,
-  r_t: f64,
-  tau: f64,
 }
 
 #[pymethods]
 impl PyHullWhiteBond {
-  /// Direct constructor — pass the curve projection numerics if you
-  /// already have them. Most users want `from_curve` instead.
+  /// With projections the supplied tau is the only supported horizon.
   #[new]
-  #[pyo3(signature = (r_t, alpha, sigma, t, tau, p0_at_t, p0_at_maturity, f0_at_t))]
   fn new(
-    r_t: f64,
     alpha: f64,
     sigma: f64,
     t: f64,
@@ -79,55 +105,48 @@ impl PyHullWhiteBond {
     p0_at_maturity: f64,
     f0_at_t: f64,
   ) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      if alpha <= 0.0 || sigma <= 0.0 {
-        return Err(PyValueError::new_err("alpha and sigma must be > 0"));
-      }
-      if tau < 0.0 {
-        return Err(PyValueError::new_err("tau must be >= 0"));
-      }
-      Ok(Self {
-        inner: crate::bonds::hull_white::HullWhite::from_projection(
-          alpha,
-          sigma,
-          t,
-          p0_at_t,
-          p0_at_maturity,
-          f0_at_t,
-          tau,
-        ),
-        r_t,
-        tau,
-      })
-    })?
-  }
-
-  /// Projects a calibrated [`DiscountCurve`] onto the closed form's time points, the instantaneous
-  /// forward `f^M(0, t)` by central differences.
-  #[staticmethod]
-  #[pyo3(signature = (curve, r_t, alpha, sigma, t, tau))]
-  fn from_curve(
-    curve: &PyDiscountCurve,
-    r_t: f64,
-    alpha: f64,
-    sigma: f64,
-    t: f64,
-    tau: f64,
-  ) -> PyResult<Self> {
-    if alpha <= 0.0 || sigma <= 0.0 {
-      return Err(PyValueError::new_err("alpha and sigma must be > 0"));
-    }
-    if tau < 0.0 {
-      return Err(PyValueError::new_err("tau must be >= 0"));
+    check_reversion(alpha, sigma)?;
+    if !(t.is_finite()
+      && t >= 0.0
+      && tau.is_finite()
+      && tau >= 0.0
+      && f0_at_t.is_finite()
+      && [p0_at_t, p0_at_maturity]
+        .into_iter()
+        .all(|p| p.is_finite() && p > 0.0))
+    {
+      return Err(PyValueError::new_err(
+        "use finite projections with nonnegative times and positive discount factors",
+      ));
     }
     Ok(Self {
-      inner: crate::bonds::hull_white::HullWhite::from_curve(&curve.inner, alpha, sigma, t, tau),
-      r_t,
-      tau,
+      inner: crate::bonds::hull_white::HullWhite::from_projection(
+        alpha,
+        sigma,
+        t,
+        p0_at_t,
+        p0_at_maturity,
+        f0_at_t,
+        tau,
+      ),
     })
   }
 
-  fn price(&self) -> f64 {
-    self.inner.zero_coupon_price(self.r_t, self.tau)
+  /// Retain the curve for repricing at any horizon, with evaluation time t in years.
+  #[staticmethod]
+  #[pyo3(signature = (curve, alpha, sigma, t=0.0))]
+  fn from_curve(curve: &PyDiscountCurve, alpha: f64, sigma: f64, t: f64) -> PyResult<Self> {
+    check_reversion(alpha, sigma)?;
+    if !(t.is_finite() && t >= 0.0) {
+      return Err(PyValueError::new_err("t must be finite and nonnegative"));
+    }
+    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+      inner: crate::bonds::hull_white::HullWhite::from_curve(&curve.inner, alpha, sigma, t, 0.0),
+    })
+  }
+
+  /// Discount one unit at tau years for the current short rate r_t.
+  fn price(&self, py: Python<'_>, r_t: Input, tau: Input) -> PyResult<Py<PyAny>> {
+    bond_prices(py, &self.inner, r_t, tau)
   }
 }

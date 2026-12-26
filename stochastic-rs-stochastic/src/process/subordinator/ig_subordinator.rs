@@ -230,7 +230,7 @@ impl<T: FloatExt> PathSampler<T> for IgSubordinatorSampler<T> {
 #[cfg(doctest)]
 pub struct IgIsTheUnitSubordinator;
 
-py_process_1d!(PyIGSubordinator, IgSubordinator,
+py_process_1d!(PyIGSubordinator, IgSubordinator, "IgSubordinator",
   sig: (delta, gamma_, n, x0=None, t=None, seed=None, dtype=None),
   params: (delta: f64, gamma_: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

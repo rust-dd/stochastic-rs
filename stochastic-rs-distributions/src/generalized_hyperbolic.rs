@@ -541,7 +541,7 @@ mod small_order;
 #[cfg(test)]
 mod tests;
 
-py_distribution!(PyGeneralizedHyperbolic, SimdGeneralizedHyperbolic,
-  sig: (lambda, alpha, beta, delta, mu, seed=None, dtype=None),
-  params: (lambda: f64, alpha: f64, beta: f64, delta: f64, mu: f64)
+py_distribution!(PyGeneralizedHyperbolic, "GeneralizedHyperbolic", SimdGeneralizedHyperbolic,
+  sig: (lambda_, alpha, beta, delta, mu, seed=None, dtype=None),
+  params: (lambda_: f64, alpha: f64, beta: f64, delta: f64, mu: f64)
 );

@@ -331,7 +331,7 @@ impl<T: FloatExt> PathSampler<T> for CirSampler<T> {
   }
 }
 
-py_process_1d!(PyCir, Cir,
+py_process_1d!(PyCir, Cir, "Cir",
   sig: (theta, mu, sigma, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

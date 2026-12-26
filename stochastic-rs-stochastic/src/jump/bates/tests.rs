@@ -8,7 +8,7 @@ use crate::euler::EulerSystem;
 use crate::euler::HestonSpec;
 use crate::euler::JumpSizes;
 
-fn make_bates(drift: Drift<f64>) -> Bates<f64> {
+fn make_bates(drift: Drift<f64>) -> Bates<f64, SimdNormal<f64>> {
   Bates::new(
     drift,
     1.0,
@@ -168,5 +168,32 @@ fn the_lognormal_law_launches_the_log_price_families_with_the_process_compensato
       })
     );
     assert_eq!(bates.device_fallback(), None);
+  }
+}
+
+#[test]
+fn log_price_requires_a_positive_spot_at_construction_and_on_update() {
+  let make = |spot| {
+    Bates::new(
+      Drift::Mu(0.0),
+      0.0,
+      0.0,
+      0.04,
+      1.0,
+      0.2,
+      0.0,
+      LogNormalJump::new(0.0_f64, 0.1),
+      8,
+      spot,
+      0.04,
+      None,
+      VarianceBoundary::FullTruncation,
+      Unseeded,
+    )
+  };
+  for spot in [0.0, -1.0] {
+    assert!(std::panic::catch_unwind(|| make(spot)).is_err());
+    assert!(std::panic::catch_unwind(|| make(1.0).with_s0(spot)).is_err());
+    assert_eq!(make_bates(Drift::Mu(0.0)).with_s0(spot).s0(), spot);
   }
 }
