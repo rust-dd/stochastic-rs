@@ -6,8 +6,18 @@ use criterion::criterion_group;
 use criterion::criterion_main;
 use ndarray::Array1;
 use ndarray::array;
+use rand_distr::Distribution;
+use stochastic_rs::distributions::normal::SimdNormal;
 use stochastic_rs::quant::curves::DiscountCurve;
 use stochastic_rs::quant::curves::InterpolationMethod;
+use stochastic_rs::quant::portfolio::momentum::AssetModelEstimate;
+use stochastic_rs::quant::portfolio::momentum::WeightScheme;
+use stochastic_rs::quant::portfolio::momentum::build_portfolio;
+use stochastic_rs::quant::portfolio::momentum::build_portfolio_target;
+use stochastic_rs::quant::portfolio::momentum::compute_scores;
+use stochastic_rs::quant::portfolio::optimizers::OptimizerConfig;
+use stochastic_rs::quant::portfolio::optimizers::optimize_with_method;
+use stochastic_rs::quant::portfolio::types::OptimizerMethod;
 use stochastic_rs::quant::risk::CurveShift;
 use stochastic_rs::quant::risk::Scenario;
 use stochastic_rs::quant::risk::Shock;
@@ -18,6 +28,7 @@ use stochastic_rs::quant::risk::gaussian_var;
 use stochastic_rs::quant::risk::historical_var;
 use stochastic_rs::quant::risk::max_drawdown;
 use stochastic_rs::quant::risk::var::PnlOrLoss;
+use stochastic_rs::simd_rng::SimdRng;
 
 fn pnl_samples(n: usize, mean: f64, sigma: f64) -> Array1<f64> {
   let mut s: u64 = 0xDEAD_BEEF;
@@ -167,12 +178,107 @@ fn bench_stress_test(c: &mut Criterion) {
   });
 }
 
+fn bench_portfolio(c: &mut Criterion) {
+  let mu = [0.03, 0.07, 0.05, 0.08, 0.12, 0.10];
+  let vols = [0.09, 0.15, 0.10, 0.12, 0.21, 0.18];
+  let cov: Vec<Vec<_>> = vols
+    .iter()
+    .enumerate()
+    .map(|(i, v)| {
+      vols
+        .iter()
+        .enumerate()
+        .map(|(j, w)| v * w * if i == j { 1.0 } else { 0.25 })
+        .collect()
+    })
+    .collect();
+
+  // Shared and independent shocks give the same 0.25 pairwise correlation as the covariance input.
+  let mut rng = SimdRng::from_seed(42);
+  let normal = SimdNormal::<f64>::new(0.0, 1.0);
+  let common = std::array::from_fn::<_, 252, _>(|_| normal.sample(&mut rng));
+  let returns: Vec<Vec<_>> = mu
+    .iter()
+    .zip(vols)
+    .map(|(mean, vol)| {
+      common
+        .iter()
+        .map(|shock| {
+          let z = 0.5 * shock + 0.75_f64.sqrt() * normal.sample(&mut rng);
+          mean / 252.0 + vol * z / 252.0_f64.sqrt()
+        })
+        .collect()
+    })
+    .collect();
+  let config = OptimizerConfig::default();
+  let mut group = c.benchmark_group("portfolio");
+  group.sample_size(20);
+  for (name, method, short) in [
+    ("markowitz", OptimizerMethod::Markowitz, false),
+    ("markowitz_long_short", OptimizerMethod::Markowitz, true),
+    ("mean_cvar", OptimizerMethod::MeanCvar, false),
+    ("mean_cvar_long_short", OptimizerMethod::MeanCvar, true),
+    ("inverse_vol", OptimizerMethod::InverseVol, false),
+    ("risk_parity", OptimizerMethod::RiskParity, false),
+    ("hrp", OptimizerMethod::Hrp, false),
+    ("black_litterman", OptimizerMethod::BlackLitterman, false),
+  ] {
+    group.bench_function(name, |b| {
+      let solve = || {
+        optimize_with_method(
+          method,
+          &mu,
+          &cov,
+          None,
+          Some(&returns),
+          0.08,
+          0.02,
+          0.05,
+          short,
+          &config,
+        )
+      };
+      let result = solve();
+      assert_eq!(result.weights.len(), mu.len());
+      assert!(result.volatility > 0.0 && result.expected_return.is_finite());
+      b.iter(solve)
+    });
+  }
+
+  let assets: Vec<_> = mu
+    .iter()
+    .zip(vols)
+    .enumerate()
+    .map(|(i, (&mean, vol))| {
+      AssetModelEstimate::new(format!("asset-{i}"), mean, vol, "gbm", 252, 0.1)
+    })
+    .collect();
+  let scores = compute_scores(&assets, 0.02);
+  group.bench_function("momentum_target", |b| {
+    let solve =
+      || build_portfolio_target(&scores, 0.08, 0.02, &returns, OptimizerMethod::Markowitz);
+    assert!(!solve().long_positions.is_empty());
+    b.iter(solve)
+  });
+  group.bench_function("momentum_rank", |b| {
+    let rank = || build_portfolio(&scores, 2, 2, WeightScheme::ScoreWeighted, None);
+    let result = rank();
+    assert_eq!(
+      (result.long_positions.len(), result.short_positions.len()),
+      (2, 2)
+    );
+    b.iter(rank)
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_var,
   bench_es,
   bench_drawdown,
   bench_bucket_dv01,
-  bench_stress_test
+  bench_stress_test,
+  bench_portfolio
 );
 criterion_main!(benches);

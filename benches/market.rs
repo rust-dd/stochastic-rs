@@ -9,7 +9,10 @@ use criterion::criterion_main;
 use jiff::civil::Date;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
+use stochastic_rs::quant::curves::BootstrapInstrument;
+use stochastic_rs::quant::curves::BootstrapSpec;
 use stochastic_rs::quant::curves::InterpolationMethod;
+use stochastic_rs::quant::curves::bootstrap;
 use stochastic_rs::quant::market::DepositRateHelper;
 use stochastic_rs::quant::market::FraRateHelper;
 use stochastic_rs::quant::market::Handle;
@@ -117,9 +120,44 @@ fn bench_quote_update_propagation(c: &mut Criterion) {
   });
 }
 
+fn bench_curve_bootstrap(c: &mut Criterion) {
+  let mut group = c.benchmark_group("bootstrap");
+  let mut instruments = vec![BootstrapInstrument::Deposit {
+    maturity: 0.5,
+    rate: 0.03_f64,
+  }];
+  let swaps = [
+    (1.0, 0.032),
+    (2.0, 0.035),
+    (5.0, 0.04),
+    (10.0, 0.042),
+    (30.0, 0.043),
+  ];
+  instruments.extend(swaps.map(|(maturity, rate)| BootstrapInstrument::Swap {
+    maturity,
+    rate,
+    frequency: Frequency::SemiAnnual,
+  }));
+  for (name, method) in [
+    ("cubic_spline", InterpolationMethod::CubicSplineOnZeroRates),
+    ("monotone_convex", InterpolationMethod::MonotoneConvex),
+  ] {
+    let spec = BootstrapSpec::new(&instruments, method);
+    group.bench_function(name, |b| {
+      let curve = bootstrap(spec).unwrap();
+      for (t, rate) in swaps {
+        assert!((curve.par_rate(t, Frequency::SemiAnnual) - rate).abs() < 1e-10);
+      }
+      b.iter(|| bootstrap(spec).unwrap())
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_reactive_bootstrap,
-  bench_quote_update_propagation
+  bench_quote_update_propagation,
+  bench_curve_bootstrap
 );
 criterion_main!(benches);
