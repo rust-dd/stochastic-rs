@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "criterion",
  "jiff 1.1.1",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-ai"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -3109,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-copulas"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "anyhow",
  "gauss-quad",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-core"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "ndarray",
  "pyo3",
@@ -3135,7 +3135,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-distributions"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "faer",
  "faer-ext",
@@ -3155,14 +3155,14 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-metal-kernels"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "metal-oxide-device",
 ]
 
 [[package]]
 name = "stochastic-rs-py"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "ndarray",
  "numpy",
@@ -3178,7 +3178,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-quant"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "basin",
  "faer",
@@ -3206,7 +3206,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-stats"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "basin",
  "linreg",
@@ -3224,7 +3224,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-stochastic"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "criterion",
  "cudarc",
