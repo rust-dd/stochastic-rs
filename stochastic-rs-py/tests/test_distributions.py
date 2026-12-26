@@ -203,4 +203,3 @@ def test_error_translation_is_quiet(capfd):
     with pytest.raises(ValueError, match="sigma"):
         sr.Normal(0.0, -1.0)
     assert "panicked" not in capfd.readouterr().err
-

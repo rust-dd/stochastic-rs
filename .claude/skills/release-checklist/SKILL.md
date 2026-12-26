@@ -260,8 +260,7 @@ Windows and sdist legs and then publishes them itself:
 ```
 
 So there is no `twine`, no TestPyPI hop, and nothing to run locally.
-Every leg builds with the default feature set — the linalg stack is the
-pure-Rust `faer`, so there is no per-platform BLAS wiring. Note that
+Each platform builds a stable ABI wheel with `pyo3/abi3-py311` and a separate native CPython 3.14t wheel. The Linux jobs use native x86-64 and ARM runners. Each artifact is installed and imported on both Python variants before publication. The linear algebra stack uses pure Rust through `faer`. Note that
 `stochastic-rs-py` has no `python` feature: it enables the library crates'
 internal `python` features itself, and maturin (>= 1.9.4) sets
 `PYO3_BUILD_EXTENSION_MODULE` for its cargo call.
@@ -271,7 +270,9 @@ A local wheel for debugging one platform, from the repo root as CI does
 `license-files`):
 
 ```bash
-maturin build --release --locked --strip
+maturin build --release --locked --strip --features pyo3/abi3-py311 -i python3.11
+maturin build --release --locked --strip -i python3.14t
+python stochastic-rs-py/scripts/check_wheel.py target/wheels --both
 ```
 
 **Platform coverage is settled — do not re-add Intel macOS.** The macOS

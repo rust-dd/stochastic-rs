@@ -206,4 +206,3 @@ def test_failed_calls_preserve_domain_errors():
     ]:
         with pytest.raises(ValueError):
             call()
-
