@@ -1,10 +1,14 @@
 """Configuration, value equality and pickle support for native types."""
 
 from copy import deepcopy
+from datetime import date
 from functools import wraps
 from inspect import signature
 from math import isnan
 from reprlib import Repr
+from threading import RLock
+
+_install_lock = RLock()
 
 _short = Repr()
 _short.maxother = 100
@@ -132,7 +136,10 @@ def _state(obj):
         fields = {k: getattr(obj, k) for k in cls.__signature__.parameters}
         return cls, "", (), fields, ()
     if "_factory" in vars(obj):
-        return (*obj._factory, getattr(obj, "_updates", ()))
+        if name in _UPDATES:
+            with obj._update_lock:
+                return (*obj._factory, tuple(obj._updates))
+        return (*obj._factory, ())
     # Native result objects returned by a fit bypass Python __init__.
     keys = cls.__signature__.parameters
     if keys and all(hasattr(obj, k) for k in keys):
@@ -181,9 +188,16 @@ def _parameters(sig, args, kwargs):
     return {k: _copy(bound.arguments[k]) for k in sig.parameters if k in bound.arguments}
 
 
+def _set_factory(obj, factory):
+    if type(obj).__name__ in _UPDATES:
+        obj._update_lock = RLock()
+        obj._updates = []
+    obj._factory = factory
+
+
 def _initializer(cls, sig):
     def initialize(self, *args, **kwargs):
-        self._factory = (cls, "", (), _parameters(sig, args, kwargs))
+        _set_factory(self, (cls, "", (), _parameters(sig, args, kwargs)))
 
     return initialize
 
@@ -197,28 +211,62 @@ def _static(cls, method, function):
         if method == "load" and hasattr(cls, "train"):
             result._trained = True
         elif isinstance(result, cls):
-            result._factory = (cls, method, (), _parameters(sig, args, kwargs))
+            _set_factory(result, (cls, method, (), _parameters(sig, args, kwargs)))
         return result
 
     return staticmethod(create)
 
 
+def _update_argument(value):
+    saved = _copy(value)
+    # The native calendar reads civil fields. Resolve date subclass properties before locking.
+    if isinstance(saved, date) and type(saved) is not date:
+        return date(saved.year, saved.month, saved.day)
+    return saved
+
+
 def _operation(cls, method, update):
     function = getattr(cls, method)
+    if update:
+        sig = signature(function)
+
+        @wraps(function)
+        def change(self, *args, **kwargs):
+            bound = sig.bind(self, *args, **kwargs)
+            pos = tuple(_update_argument(v) for v in bound.args[1:])
+            kw = {k: _update_argument(v) for k, v in bound.kwargs.items()}
+            # Passing the snapshot also prevents a nested Calendar changing between
+            # its copy and the ScheduleBuilder taking its own native clone.
+            with self._update_lock:
+                result = function(self, *pos, **kw)
+                self._updates.append((method, pos, kw))
+                return result
+
+        return change
 
     @wraps(function)
     def call(self, *args, **kwargs):
-        result = function(self, *args, **kwargs)
-        if update:
-            self.__dict__.setdefault("_updates", []).append((method, _copy(args), _copy(kwargs)))
-        elif type(result).__module__ == "stochastic_rs":
-            result._factory = (self, method, _copy(args), _copy(kwargs))
+        if cls.__name__ in _UPDATES:
+            # build() consumes a ScheduleBuilder and must see a complete update.
+            with self._update_lock:
+                result = function(self, *args, **kwargs)
+        else:
+            result = function(self, *args, **kwargs)
+        if type(result).__module__ == "stochastic_rs":
+            _set_factory(result, (self, method, _copy(args), _copy(kwargs)))
         return result
 
     return call
 
 
 def install(native):
+    with _install_lock:
+        if not getattr(native, "_protocols_installed", False):
+            _install(native)
+            native._protocols_installed = True
+
+
+def _install(native):
     for name in native.__all__:
         cls = getattr(native, name)
         if not isinstance(cls, type):
