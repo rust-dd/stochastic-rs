@@ -108,6 +108,13 @@ CASES = {
     "LeverageSurface": _leverage,
     "LevyCalibrator": lambda: sr.LevyCalibrator([_slice()], 100, 0.01, 0, "vg"),
     "MarketSlice": _slice,
+    "FmVol": lambda: sr.FmVol(np.sin(np.arange(32)), np.linspace(0, 1, 32), 1.0),
+    "GbmMalliavinGreeks": lambda: sr.GbmMalliavinGreeks(0.2, 128, 9, seed=3),
+    "HestonMalliavinGreeks": lambda: sr.HestonMalliavinGreeks(*HESTON, 128, 9, seed=3),
+    "MtPayoff": lambda: sr.MtPayoff("digital_put_2d", strikes=[100, 100]),
+    "MtGreeks": lambda: sr.MtGreeks(
+        [(100.0, 0.04, 1.0, 0.04, 0.0, 0.0)] * 2, np.eye(2), 0.0, 1.0, 9, 0.01, 32, seed=3
+    ),
     "McBarrierPricer": lambda: sr.McBarrierPricer(0.2, 130, "up_out", n_paths=32, n_steps=8, seed=3),
     "McEstimate": lambda: sr.McEstimate(0.5, 0.01, 256),
     "Merton1976Pricer": lambda: sr.Merton1976Pricer(0.25, 1, 0.4),

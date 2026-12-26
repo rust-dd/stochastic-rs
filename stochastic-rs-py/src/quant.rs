@@ -121,6 +121,11 @@ pub(super) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
   m.add_class::<PyDoubleBarrierPricer>()?;
   m.add_class::<PyMcBarrierPricer>()?;
   m.add_class::<PyMcEstimate>()?;
+  m.add_class::<stochastic_rs_quant::python::PyFmVol>()?;
+  m.add_class::<stochastic_rs_quant::python::PyGbmMalliavinGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyHestonMalliavinGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyMtGreeks>()?;
+  m.add_class::<stochastic_rs_quant::python::PyMtPayoff>()?;
   m.add_class::<PyKirkSpreadPricer>()?;
   m.add_class::<PyImpliedVolSurface>()?;
   m.add_class::<PySviCalibrator>()?;
