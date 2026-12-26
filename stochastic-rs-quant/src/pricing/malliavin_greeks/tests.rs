@@ -5,6 +5,19 @@ use super::*;
 use crate::pricing::heston::HestonParams;
 
 #[test]
+fn gbm_driver_is_independent_of_the_currency_unit() {
+  let driver = |s| {
+    GbmMalliavinGreeks::new(0.2, s, s, 0.05, 0.01, 1.0, 16, 17)
+      .with_seed(Deterministic::new(2718))
+      .simulate()
+      .1
+  };
+  let reference = driver(1.);
+  assert!(reference.iter().any(|w| w.abs() > 0.1));
+  assert_eq!(driver(2.0_f64.powi(-90)), reference);
+}
+
+#[test]
 fn gbm_delta_positive_for_call() {
   let greeks = GbmMalliavinGreeks {
     s: 100.0,
