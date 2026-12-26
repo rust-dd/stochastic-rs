@@ -260,6 +260,15 @@ fn bsm_and_sabr(c: &mut Criterion) {
         .sum::<f64>()
     })
   });
+  // Keep the summed row for comparison. Independent strikes avoid a dependency on the previous sum.
+  group.bench_function("hagan_vol_9_independent", |b| {
+    b.iter(|| {
+      let params = black_box(&params);
+      for &k in black_box(&STRIKES) {
+        black_box(hagan_implied_vol(k, S, 1.0, params));
+      }
+    })
+  });
   group.bench_function("price_call_9", |b| {
     b.iter(|| {
       STRIKES
