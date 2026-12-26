@@ -24,12 +24,15 @@ env:
 jobs:
   build:
     name: CUDA test archive
-    if: github.event_name != 'pull_request' || github.event.label.name == 'cuda'
+    if: github.event.label.name == 'cuda' && github.head_ref == 'test/rc6-notebook-coverage' && github.base_ref == 'release/v3-rc6' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
     # 22.04, not latest: the archive must load on the GPU image, whose glibc may be older.
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 411257e231ccc493ec6757173ee0fe0ca8b9ca6a
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -70,14 +73,147 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  wheel:
+    name: Verify the CUDA wheel and notebook CPU controls
+    if: github.event.label.name == 'cuda' && github.head_ref == 'test/rc6-notebook-coverage' && github.base_ref == 'release/v3-rc6' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 411257e231ccc493ec6757173ee0fe0ca8b9ca6a
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: notebook-cuda
+      - name: Build from the release lockfile
+        run: |
+          python -m pip install 'maturin>=1.9.4,<2' numpy
+          maturin build --release --locked --features cuda -i python --out dist --compatibility linux
+          python -m pip install --no-deps dist/*.whl
+          python -m pip download --only-binary=:all: -d packages numpy pytest
+          python -I stochastic-rs-py/python_smoke.py
+      - name: Check both notebooks with the CPU control
+        env:
+          CHECK_BACKEND: cpu
+        run: |
+          cat > check_notebooks.py <<'PY'
+          """Check both notebook model lists against the installed package."""
+          import json
+          import math
+          import os
+          from pathlib import Path
+          import textwrap
+          
+          import numpy as np
+          import stochastic_rs as sr
+          
+          def source(path, n):
+              return "".join(json.loads(Path("notebooks", path).read_text(encoding="utf-8"))["cells"][n]["source"])
+          
+          device = os.environ.get("CHECK_BACKEND", "cuda")
+          assert device in ("cuda", "cpu")
+          print("Device", sr.probe_device(device), flush=True)
+          if device == "cuda":
+              assert {"f32", "f64"} <= set(sr.probe_device(device)["precisions"])
+          
+          paths = "colab_cpu_vs_cuda_paths.ipynb"
+          for dtype in ("f32", "f64"):
+              gallery_src = source(paths, 5)
+              assert gallery_src.count('DTYPE = "f32"') == gallery_src.count('DEVICE = "cuda"') == 1
+              gallery_src = gallery_src.replace('DTYPE = "f32"', f'DTYPE = "{dtype}"').replace('DEVICE = "cuda"', f'DEVICE = "{device}"')
+              before, after = gallery_src.split("usable = []", 1)
+              ns = {}
+              exec(before, ns)
+              all_rows = ns["GALLERY"][:]
+              assert len(all_rows) == 78
+              exec("usable = []" + after, ns)
+              rows = ns["GALLERY"]
+              assert rows and (device != "cpu" or len(rows) == 78)
+              failed = []
+              for row in all_rows:
+                  if row not in rows:
+                      reason = row.build(device).device_fallback()
+                      assert reason, row.label
+                      failed.append((row.label, reason))
+              print("GALLERY", dtype, device, len(rows), "ready of", len(all_rows), "fallback", failed, flush=True)
+              assert any("GBM " in row.label for row in rows)
+              # The unmodified notebook checks shape, dtype and finiteness on four paths.
+              # Check another independent batch and the actual timing function on each family.
+              exec(source(paths, 8).split("if control:")[0], ns)
+              for row in rows:
+                  a = ns["component"](row.build("cpu").sample_par(32), row.comp)
+                  b = ns["component"](row.build(device).sample_par(32), row.comp)
+                  assert a.shape == b.shape and len(a) == 32, row.label
+              for family in ns["FAMILIES"]:
+                  row = next(r for r in rows if r.family == family)
+                  ms = [ns["timed"](row, d, 256) for d in ("cpu",device)]
+                  assert all(math.isfinite(x) and x > 0 for x in ms), (family,ms)
+              print("BATCH", dtype, device, len(rows), "rows.", len(ns["FAMILIES"]), "families timed", flush=True)
+          
+          fou_src = source("colab_cuda_check.ipynb", 9)
+          ns = {"sr":sr, "np":np}
+          exec(textwrap.dedent(fou_src[fou_src.index("    import time\n    def time_fou"):].split("    gpu_ms, gpu =")[0]),ns)
+          _, cpu = ns["time_fou"]("cpu")
+          _, gpu = ns["time_fou"](device)
+          assert np.isfinite(cpu).all() and np.isfinite(gpu).all()
+          assert cpu.shape == gpu.shape == (2000,512) and cpu.dtype == gpu.dtype == np.float32
+          assert cpu[:,-1].std() > 0 and gpu[:,-1].std() > 0
+          print("FOU", device, gpu.shape, gpu.dtype, float(cpu[:,-1].mean()), float(gpu[:,-1].mean()))
+          PY
+          python -I -u check_notebooks.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-cuda
+          path: |
+            dist/*.whl
+            packages/*.whl
+            check_notebooks.py
+          if-no-files-found: error
+          retention-days: 1
+
+  hscm:
+    name: Run both ignored Heston tests
+    if: github.event.label.name == 'cuda' && github.head_ref == 'test/rc6-notebook-coverage' && github.base_ref == 'release/v3-rc6' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 411257e231ccc493ec6757173ee0fe0ca8b9ca6a
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: hscm-ignored
+      - name: Full calibration and price bounds
+        run: |
+          cargo test --release --locked -p stochastic-rs-quant --lib heston_stoch_corr::tests:: -- --ignored | tee hscm.log
+          grep -F '2 passed; 0 failed' hscm.log
+
   test:
     name: CUDA tests (T4)
-    needs: build
-    if: github.event_name != 'pull_request' || github.event.label.name == 'cuda'
+    needs: [build, wheel, hscm]
+    if: github.event.label.name == 'cuda' && github.head_ref == 'test/rc6-notebook-coverage' && github.base_ref == 'release/v3-rc6' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1
     runs-on: gpu-t4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 411257e231ccc493ec6757173ee0fe0ca8b9ca6a
+          persist-credentials: false
       - name: Install nextest
         uses: taiki-e/install-action@v2
         with:
@@ -97,7 +233,35 @@ jobs:
           ldd --version | head -n 1
           ldconfig -p | grep -E 'libcuda\.so' || echo 'no libcuda in the linker cache'
           ls -l cuda-libs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-cuda
+          path: checks
+      - name: Check Python against both precisions on the T4
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/cuda-libs
+          CHECK_BACKEND: cuda
+        run: |
+          python -m pip install --no-index --find-links checks/packages --upgrade numpy pytest checks/dist/*.whl
+          python -I -u checks/check_notebooks.py
+      - name: Run the CUDA tutorial and replay tests
+        if: ${{ !cancelled() }}
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/cuda-libs
+        run: |
+          python -I -m pytest -v -rs stochastic-rs-py/tests/test_website_examples.py::test_colab_cuda_examples stochastic-rs-py/tests/test_stochastic.py stochastic-rs-py/tests/test_review_regressions.py::test_device_sampling_advances_and_replays stochastic-rs-py/tests/test_heston_hull_white_2f.py::test_device_queries_and_the_device_keyword -k 'cuda or (device and not test_device_sampling_advances_and_replays)' --junitxml=checks/pytest.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          tests = ET.parse("checks/pytest.xml").findall(".//testcase")
+          passed = [x.attrib["name"] for x in tests if x.find("skipped") is None]
+          assert "test_colab_cuda_examples" in passed, passed
+          assert sum("test_device_sampling_advances_and_replays" in name and "cuda" in name for name in passed) == 19, passed
+          PY
       - name: Run the CUDA tests
+        if: ${{ !cancelled() }}
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}/cuda-libs
           # Every device_law test and the lib tests the cuda feature adds, less the host-only
