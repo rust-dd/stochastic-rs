@@ -82,6 +82,17 @@ py_process_methods!(
   py_hybrid_dispatch,
   |p| Some(&[5, p.n][..]),
   {
+    fn __traverse__(
+      &self,
+      visit: pyo3::class::gc::PyVisit<'_>,
+    ) -> Result<(), pyo3::class::gc::PyTraverseError> {
+      use crate::python_gc::PythonCallback;
+      match &self.qe {
+        Some(qe) => py_dispatch!(qe, |p| visit.call(p.theta_r.python_callback())),
+        None => py_dispatch!(self, |p| visit.call(p.theta_r.python_callback())),
+      }
+    }
+
     /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".
     #[new]
     #[pyo3(signature = (kappa, theta, sigma, theta_r, a, sigma1, sigma2, b, rho, n, s0, v0, r0=None, t=None, seed=None, dtype=None, device=None, scheme="euler", *, boundary=None))]

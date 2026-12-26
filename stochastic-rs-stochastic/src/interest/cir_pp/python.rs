@@ -12,6 +12,7 @@ pub struct PyCirPlusPlus {
 }
 
 py_process_methods!(PyCirPlusPlus, array1, py_device_dispatch, {
+  callbacks: [phi],
   #[new]
   #[pyo3(signature = (kappa, theta, sigma, phi, n, x0=None, t=None, boundary=None, seed=None, dtype=None, device=None))]
   fn new(

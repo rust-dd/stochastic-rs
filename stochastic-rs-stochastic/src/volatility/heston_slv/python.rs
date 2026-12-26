@@ -84,6 +84,7 @@ pub struct PyHestonSlv {
 }
 
 py_process_methods!(PyHestonSlv, pair, py_dispatch, {
+  callbacks: [leverage],
   /// `leverage` is `L(t, s)`: a callable, a `(spots, times, values)` triple of arrays, or an
   /// object with those attributes such as a `LeverageSurface`; `eta` scales the vol-of-vol.
   /// Euler variance boundary. Choose "full_truncation" (default), "absorption" or "reflect".

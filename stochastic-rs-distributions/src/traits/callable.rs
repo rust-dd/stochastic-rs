@@ -506,6 +506,12 @@ pub struct CallableDist<T: FloatExt> {
 
 #[cfg(feature = "python")]
 impl<T: FloatExt> CallableDist<T> {
+  /// Borrow the native reference during Python's cyclic GC traversal.
+  #[doc(hidden)]
+  pub fn callable(&self) -> &pyo3::Py<pyo3::PyAny> {
+    &self.callable
+  }
+
   pub fn new(callable: pyo3::Py<pyo3::PyAny>) -> Self {
     Self {
       callable,

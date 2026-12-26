@@ -33,6 +33,7 @@ py_typed_process!(
     boundary: Option<crate::python_params::PyVarianceBoundary>,
   ),
   shape: |p| Some(&[p.x.n][..]),
+  callbacks: [phi],
   build: |F, src| {
     let factor =
       |values| factor::<F, _>(values, n, t, crate::python_params::boundary(boundary), &src);

@@ -94,6 +94,7 @@ macro_rules! py_typed_process {
    sig: ($($sig:tt)*),
    params: ($($param:ident : $ty:ty),* $(,)?),
    shape: |$p:ident| $shape:expr,
+   $(callbacks: [$($callback:ident),+],)?
    build: |$float:ident, $source:ident| $make:expr $(,)?
   ) => {
     $(#[$doc])*
@@ -108,6 +109,7 @@ macro_rules! py_typed_process {
     }
 
     py_process_methods!($py_name, py_device_dispatch, |$p| $shape, {
+      $(callbacks: [$($callback),+],)?
       #[new]
       #[pyo3(signature = ($($sig)*, seed=None, dtype=None, device=None))]
       fn new(

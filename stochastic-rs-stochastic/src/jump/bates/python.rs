@@ -15,6 +15,7 @@ pub struct PyBates {
 }
 
 py_process_methods!(PyBates, pair, py_dispatch, {
+  callbacks: [jumps.law],
   #[new]
   #[pyo3(signature = (lambda_, k, alpha, beta, sigma, rho, distribution, n, mu=None, b=None, r=None, r_f=None, *, s0, v0, t=None, boundary=None, seed=None, dtype=None))]
   fn new(

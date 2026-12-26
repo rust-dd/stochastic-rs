@@ -375,6 +375,7 @@ pub struct PyAdg {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyAdg, py_dispatch, |p| Some(&[p.xn, p.n][..]), {
+  callbacks: [k, theta, phi, b, c],
   #[new]
   #[pyo3(signature = (k, theta, sigma, phi, b, c, n, xn, x0, t=None, seed=None, dtype=None))]
   fn new(

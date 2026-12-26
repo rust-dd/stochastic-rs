@@ -335,6 +335,7 @@ pub struct PyLevyDiffusion {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyLevyDiffusion, array1, py_dispatch, {
+  callbacks: [jumps.law],
   #[new]
   #[pyo3(signature = (gamma_, sigma, distribution, lambda_, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(

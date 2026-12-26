@@ -55,6 +55,8 @@ pub mod process;
 #[doc(hidden)]
 pub mod python_device;
 #[cfg(feature = "python")]
+mod python_gc;
+#[cfg(feature = "python")]
 mod python_kernel;
 #[cfg(feature = "python")]
 #[doc(hidden)]

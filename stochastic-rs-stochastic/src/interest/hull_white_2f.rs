@@ -235,6 +235,7 @@ pub struct PyHullWhite2F {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyHullWhite2F, pair, py_device_dispatch, {
+  callbacks: [theta],
   // `theta` is the drift-target curve and `a` the mean-reversion speed, the names every other
   // short-rate class here gives them.
   #[new]

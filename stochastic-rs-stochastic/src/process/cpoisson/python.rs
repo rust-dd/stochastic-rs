@@ -29,6 +29,7 @@ py_process_methods!(
     .as_ref()
     .map(|shape| &shape[..]),
   {
+    callbacks: [distribution],
     #[new]
     #[pyo3(signature = (distribution, lambda_, n=None, t_max=None, seed=None, dtype=None))]
     fn new(

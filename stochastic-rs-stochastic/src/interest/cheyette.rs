@@ -363,6 +363,7 @@ pub struct PyCheyette {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyCheyette, pair, py_dispatch, {
+  callbacks: [f0, sigma],
   /// `f0(t)` is the initial forward curve, `sigma(t, x)` the local
   /// volatility of the state; both are Python callables.
   #[new]

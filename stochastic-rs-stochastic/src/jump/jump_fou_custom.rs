@@ -454,6 +454,7 @@ pub struct PyJumpFOUCustom {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyJumpFOUCustom, array1, py_dispatch, {
+  callbacks: [jump_times, jump_sizes],
   #[new]
   #[pyo3(signature = (hurst, theta, mu, sigma, jump_times, jump_sizes, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(

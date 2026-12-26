@@ -341,6 +341,7 @@ py_process_methods!(
     .as_ref()
     .map(|shape| &shape[..]),
   {
+    callbacks: [jumps_distribution, customjt.distribution],
     #[new]
     #[pyo3(signature = (jumps_distribution, jump_times_distribution, n=None, t_max=None, seed=None, dtype=None))]
     fn new(

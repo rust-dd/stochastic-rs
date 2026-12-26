@@ -287,6 +287,7 @@ pub struct PyHoLee {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyHoLee, array1, py_device_dispatch, {
+  callbacks: [drift],
   #[new]
   #[pyo3(signature = (sigma, n, forward_curve=None, theta=None, t=None, seed=None, dtype=None, device=None))]
   fn new(

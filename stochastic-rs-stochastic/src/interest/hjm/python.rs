@@ -11,6 +11,7 @@ pub struct PyHjm {
 }
 
 py_process_methods!(PyHjm, py_dispatch, |p| Some(&[3, p.n][..]), {
+  callbacks: [a, b, p, q, v, alpha, sigma],
   #[new]
   #[pyo3(signature = (a, b, p, q, v, alpha, sigma, n, r0=None, p0=None, f0=None, t=None, seed=None, dtype=None))]
   fn new(

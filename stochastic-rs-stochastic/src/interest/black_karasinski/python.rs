@@ -13,6 +13,7 @@ pub struct PyBlackKarasinski {
 }
 
 py_process_methods!(PyBlackKarasinski, array1, py_device_dispatch, {
+  callbacks: [theta],
   #[new]
   #[pyo3(signature = (theta, a, sigma, n, r0=None, t=None, seed=None, dtype=None, device=None))]
   fn new(

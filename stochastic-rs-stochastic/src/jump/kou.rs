@@ -330,6 +330,7 @@ pub struct PyKou {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyKou, array1, py_dispatch, {
+  callbacks: [jumps.law],
   #[new]
   #[pyo3(signature = (alpha, sigma, lambda_, theta, distribution, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(

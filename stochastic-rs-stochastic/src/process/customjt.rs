@@ -89,6 +89,7 @@ pub struct PyCustomJt {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyCustomJt, events, py_dispatch, {
+  callbacks: [distribution],
   #[new]
   #[pyo3(signature = (distribution, n=None, t_max=None, seed=None, dtype=None))]
   fn new(

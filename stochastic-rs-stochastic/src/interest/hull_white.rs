@@ -339,6 +339,7 @@ pub struct PyHullWhite {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyHullWhite, array1, py_device_dispatch, {
+  callbacks: [theta],
   #[new]
   #[pyo3(signature = (theta, alpha, sigma, n, x0=None, t=None, seed=None, dtype=None, device=None))]
   fn new(

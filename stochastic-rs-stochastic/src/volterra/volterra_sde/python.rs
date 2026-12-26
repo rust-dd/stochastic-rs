@@ -15,6 +15,7 @@ py_typed_process!(
     t: Option<f64>,
   ),
   shape: |p| Some(&[p.n][..]),
+  callbacks: [drift, diffusion],
   build: |F, src| {
     VolterraSde::new(
       Kernel::<F>::parse(kernel)?,

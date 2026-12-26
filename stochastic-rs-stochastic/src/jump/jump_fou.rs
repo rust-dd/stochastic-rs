@@ -352,6 +352,7 @@ pub struct PyJumpFou {
 
 #[cfg(feature = "python")]
 py_process_methods!(PyJumpFou, array1, py_dispatch, {
+  callbacks: [jumps.law],
   #[new]
   #[pyo3(signature = (hurst, theta, mu, sigma, distribution, lambda_, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(
