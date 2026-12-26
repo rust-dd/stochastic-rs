@@ -58,7 +58,10 @@ pub(super) fn between_pillars<T: RealExt>(log_linear: bool, left: T, right: T, w
 /// $D(t) = e^{-r(t)\\,t}$ with $r$ linear between the pillars' zero rates $r_i = -\ln D_i / t_i$
 /// and flat below the first; NaN for `t < 0`.
 pub fn linear_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
-  let points = after_origin(points);
+  linear_positive(after_origin(points), t)
+}
+
+fn linear_positive<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
   if let Some(known) = off_grid(points, t).or_else(|| flat_short_end(points, t)) {
     return known;
   }
@@ -75,7 +78,10 @@ pub fn linear_on_zero_rates<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
 /// $\ln D(t)$ linear between pillars and from $(0, 1)$, so the forward rate is piecewise
 /// constant; NaN for `t < 0`.
 pub fn log_linear_on_discount_factors<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
-  let points = after_origin(points);
+  log_linear_positive(after_origin(points), t)
+}
+
+fn log_linear_positive<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
   if let Some(known) = off_grid(points, t).or_else(|| flat_short_end(points, t)) {
     return known;
   }
@@ -108,6 +114,19 @@ pub(super) struct Interpolator<T, P> {
 
 pub(super) type Trial<'a, T> = Interpolator<T, &'a [CurvePoint<T>]>;
 
+impl<T: RealExt> Interpolator<T, Vec<CurvePoint<T>>> {
+  pub(super) fn discount_factor(&self, t: T) -> T {
+    // DiscountCurve::new already removed the origin from the immutable pillars.
+    self.interpolate(self.points(), t)
+  }
+}
+
+impl<T: RealExt> Trial<'_, T> {
+  pub(super) fn discount_factor(&self, t: T) -> T {
+    self.interpolate(after_origin(self.points()), t)
+  }
+}
+
 impl<T: RealExt, P: AsRef<[CurvePoint<T>]>> Interpolator<T, P> {
   pub(super) fn new(points: P, method: InterpolationMethod) -> Self {
     Self {
@@ -125,18 +144,16 @@ impl<T: RealExt, P: AsRef<[CurvePoint<T>]>> Interpolator<T, P> {
     self.method
   }
 
-  pub(super) fn discount_factor(&self, t: T) -> T {
-    let points = self.points();
+  fn interpolate(&self, points: &[CurvePoint<T>], t: T) -> T {
     match self.method {
-      InterpolationMethod::LinearOnZeroRates => linear_on_zero_rates(points, t),
-      InterpolationMethod::LogLinearOnDiscountFactors => log_linear_on_discount_factors(points, t),
+      InterpolationMethod::LinearOnZeroRates => linear_positive(points, t),
+      InterpolationMethod::LogLinearOnDiscountFactors => log_linear_positive(points, t),
       InterpolationMethod::CubicSplineOnZeroRates => self.cubic(points, t),
-      InterpolationMethod::MonotoneConvex => monotone_convex(points, t),
+      InterpolationMethod::MonotoneConvex => monotone_positive(points, t),
     }
   }
 
   fn cubic(&self, points: &[CurvePoint<T>], t: T) -> T {
-    let points = after_origin(points);
     if let Some(known) = off_grid(points, t).or_else(|| flat_short_end(points, t)) {
       return known;
     }
@@ -206,7 +223,10 @@ fn natural_spline<T: RealExt>(points: &[CurvePoint<T>]) -> Box<[Knot<T>]> {
 /// Hagan & West's monotone convex forward curve (2006, §4 and appendix) from the origin
 /// $\tau_0 = 0$, where $-\ln D = 0$; one pillar is a flat zero rate; NaN for `t < 0`.
 pub fn monotone_convex<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
-  let points = after_origin(points);
+  monotone_positive(after_origin(points), t)
+}
+
+fn monotone_positive<T: RealExt>(points: &[CurvePoint<T>], t: T) -> T {
   if let Some(known) = off_grid(points, t) {
     return known;
   }

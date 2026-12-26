@@ -215,6 +215,7 @@ impl<T: RealExt> DiscountCurve<T> {
 
 #[cfg(test)]
 mod tests {
+  use super::super::interpolation::interpolate_discount_factor;
   use super::super::types::CurvePoint;
   use super::*;
 
@@ -234,6 +235,33 @@ mod tests {
       },
     ];
     DiscountCurve::new(pts, InterpolationMethod::LogLinearOnDiscountFactors)
+  }
+
+  #[test]
+  fn a_curve_and_a_trial_with_an_origin_give_the_same_discounts() {
+    let points = [
+      CurvePoint::new(-0.0, 0.9),
+      CurvePoint::new(0.5, 0.99),
+      CurvePoint::new(1.0, 0.97),
+      CurvePoint::new(2.0, 0.93),
+    ];
+    for method in [
+      InterpolationMethod::LinearOnZeroRates,
+      InterpolationMethod::LogLinearOnDiscountFactors,
+      InterpolationMethod::CubicSplineOnZeroRates,
+      InterpolationMethod::MonotoneConvex,
+    ] {
+      for n in 0..=points.len() {
+        let trial = &points[..n];
+        let curve = DiscountCurve::new(trial.iter().rev().copied().collect(), method);
+        for t in [f64::NAN, -1.0, -0.0, 0.25, 0.5, 0.75, 1.5, 2.0, 3.0] {
+          assert_eq!(
+            curve.discount_factor(t).to_bits(),
+            interpolate_discount_factor(trial, t, method).to_bits()
+          );
+        }
+      }
+    }
   }
 
   #[test]
