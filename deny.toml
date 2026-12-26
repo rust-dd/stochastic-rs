@@ -16,7 +16,7 @@ confidence-threshold = 0.9
 
 # psm uses this LLVM archive writer at build time. Recheck its license on an upgrade.
 [[licenses.exceptions]]
-crate = "ar_archive_writer@=0.5.5"
+crate = "ar_archive_writer@0.5.5"
 allow = ["Apache-2.0 WITH LLVM-exception"]
 
 # The crate omits a license field; its LICENSE is MIT with upstream notices that the MIT terms already require keeping.
