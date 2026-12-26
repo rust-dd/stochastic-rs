@@ -7,6 +7,7 @@ use num_complex::Complex64;
 use stochastic_rs_distributions::special::norm_cdf;
 
 use super::MAX_DEPTH;
+use super::PanelKind;
 use super::Panels;
 use super::Walk;
 use super::integrate_on;
@@ -153,7 +154,21 @@ where
       r.scale = scale;
       &mut r.body
     });
-    let (body, end) = walk(scaled, start / scale, BODY_TOLERANCE, reach / scale, leaves);
+    // Only the probability integrals have a 1/u kernel and a logarithmic head.
+    // Lewis uses 1/(u² + 1/4) and keeps its usual refinement schedule.
+    let kind = if self.head_floor.is_some() {
+      PanelKind::Probability
+    } else {
+      PanelKind::Standard
+    };
+    let (body, end) = walk(
+      scaled,
+      start / scale,
+      BODY_TOLERANCE,
+      reach / scale,
+      kind,
+      leaves,
+    );
     if poisoned.get() || body.is_nan() {
       return f64::NAN;
     }
@@ -214,6 +229,7 @@ where
         hi - HEAD_WIDTH,
         hi,
         HEAD_TOLERANCE,
+        PanelKind::Standard,
         MAX_DEPTH,
         &mut leaves,
       );
@@ -271,6 +287,7 @@ where
           start.ln(),
           end,
           NEAR_TOLERANCE,
+          PanelKind::Standard,
           MAX_DEPTH,
           &mut leaves,
         )

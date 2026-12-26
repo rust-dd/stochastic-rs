@@ -19,6 +19,55 @@ fn price(v0: f64, k: f64, sigma: f64, tau: f64) -> f64 {
     .price_call(100.0, k, 0.05, 0.0, tau)
 }
 
+/// On [9, 25] the first two refinements of the share integral nearly agree by chance.
+/// Reference values from 30-digit inversion of the two Heston probabilities.
+#[test]
+fn long_dated_calls_resolve_a_misleading_early_panel() {
+  use crate::pricing::fourier::GilPelaezPricer;
+  use crate::pricing::fourier::HestonFourier;
+
+  for (params, k, r, q, t, expected) in [
+    (
+      [
+        0.09669899524803054,
+        1.7127467392819913,
+        0.24150243904478286,
+        1.594816277867473,
+        -0.34573129684803194,
+      ],
+      137.90728600530312,
+      0.04907133689392838,
+      0.049520694714014345,
+      6.681936390144466,
+      22.18183980331456,
+    ),
+    (
+      [
+        0.30443538535424275,
+        0.8074851218574459,
+        0.27576212854238025,
+        1.1995857339820308,
+        -0.3511250604548267,
+      ],
+      199.72166504559692,
+      0.010018038427080577,
+      0.013938282208071888,
+      7.611885483689128,
+      21.784024239362555,
+    ),
+  ] {
+    let p = HestonParams::from_array(params);
+    let price = HestonPricer::new(p).price_call(100.0, k, r, q, t);
+    let gp = GilPelaezPricer::price_call(&HestonFourier::new(p), 100.0, k, r, q, t);
+    for actual in [price, gp] {
+      assert!(
+        (actual - expected).abs() < 1e-11,
+        "{k}: {actual} vs {expected}"
+      );
+    }
+  }
+}
+
 /// 30-digit mpmath inversions of the same integrand to `∞`; the tail only decays past
 /// `φ ~ 1/√(vτ)`, so a fixed upper limit under-prices the short-dated rows by 15-35%.
 #[test]

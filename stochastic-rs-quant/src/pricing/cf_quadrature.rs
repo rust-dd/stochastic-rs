@@ -73,6 +73,12 @@ impl<P> Walk<'_, P> {
   }
 }
 
+#[derive(Clone, Copy)]
+enum PanelKind {
+  Standard,
+  Probability,
+}
+
 /// One panel, bisected until the rule's last level difference meets `target`, which halves with
 /// each bisection so the sub-panels' budget still sums to it; also the bisection depth used.
 fn refine<F>(
@@ -80,13 +86,14 @@ fn refine<F>(
   lo: f64,
   hi: f64,
   target: f64,
+  kind: PanelKind,
   depth: u32,
   leaves: &mut Option<&mut Panels>,
 ) -> (f64, u32)
 where
   F: Fn(f64) -> f64,
 {
-  let (integral, difference, levels, size) = tanh_sinh::integrate(f, lo, hi, target);
+  let (integral, difference, levels, size) = tanh_sinh::integrate(f, lo, hi, target, kind);
   if difference <= target.max(ROUNDING * size) || depth == 0 {
     if let Some(leaves) = leaves {
       leaves.0.push((lo, hi, levels));
@@ -94,8 +101,8 @@ where
     return (integral, 0);
   }
   let mid = 0.5 * (lo + hi);
-  let (left, dl) = refine(f, lo, mid, 0.5 * target, depth - 1, leaves);
-  let (right, dr) = refine(f, mid, hi, 0.5 * target, depth - 1, leaves);
+  let (left, dl) = refine(f, lo, mid, 0.5 * target, kind, depth - 1, leaves);
+  let (right, dr) = refine(f, mid, hi, 0.5 * target, kind, depth - 1, leaves);
   (left + right, 1 + dl.max(dr))
 }
 
@@ -105,12 +112,19 @@ pub(crate) fn integrate_to_convergence<F>(f: F, a: f64, tol: f64) -> f64
 where
   F: Fn(f64) -> f64,
 {
-  walk(f, a, tol, f64::INFINITY, None).0
+  walk(f, a, tol, f64::INFINITY, PanelKind::Standard, None).0
 }
 
 /// `(∫, end)` from `a`: until the envelope bounds the tail or, given a finite `reach`, to it
 /// whatever the envelope says, so that a price's panels move only with `reach`.
-fn walk<F>(f: F, a: f64, tol: f64, reach: f64, mut leaves: Option<&mut Panels>) -> (f64, f64)
+fn walk<F>(
+  f: F,
+  a: f64,
+  tol: f64,
+  reach: f64,
+  kind: PanelKind,
+  mut leaves: Option<&mut Panels>,
+) -> (f64, f64)
 where
   F: Fn(f64) -> f64,
 {
@@ -141,7 +155,7 @@ where
     peak.set(0.0);
     // A panel run past the reach holds turns of phase its levels pass without resolving.
     let hi = (lo + width).min(reach);
-    let (panel, depth_used) = refine(&watched, lo, hi, tol, MAX_DEPTH, &mut leaves);
+    let (panel, depth_used) = refine(&watched, lo, hi, tol, kind, MAX_DEPTH, &mut leaves);
     if poisoned.get() {
       return (f64::NAN, lo);
     }
@@ -220,7 +234,15 @@ mod tests {
       (-a * x).exp() * (w * (w * x + phase).sin() - a * (w * x + phase).cos()) / (a * a + w * w)
     };
     let f = |x: f64| (w * x + phase).cos() * (-a * x).exp();
-    let (got, _) = refine(&f, 24.0, 56.0, 1e-10, MAX_DEPTH, &mut None);
+    let (got, _) = refine(
+      &f,
+      24.0,
+      56.0,
+      1e-10,
+      PanelKind::Standard,
+      MAX_DEPTH,
+      &mut None,
+    );
     let want = primitive(56.0) - primitive(24.0);
     assert!((got - want).abs() < 1e-10, "{got} vs {want}");
   }
@@ -269,7 +291,7 @@ mod tests {
   /// `walk` run as `mode` says, the record and replay an inversion's body takes.
   fn walked(f: impl Fn(f64) -> f64, mode: &mut Walk<'_, Panels>) -> f64 {
     mode.run(
-      |leaves| walk(&f, 0.0, 1e-8, f64::INFINITY, leaves).0,
+      |leaves| walk(&f, 0.0, 1e-8, f64::INFINITY, PanelKind::Standard, leaves).0,
       |panels| integrate_on(&f, panels),
     )
   }
