@@ -1,15 +1,17 @@
 //! The shared `check`, `guard!` and `ReproBits` of the eleven directory submodules; all compile
 //! into the one `reproducibility_all_processes` test binary.
 
+use ndarray::Array;
 use ndarray::Array1;
-use ndarray::Array2;
-use ndarray::Array3;
+use ndarray::Dimension;
 use num_complex::Complex;
 use rayon::ThreadPoolBuilder;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_stochastic::correlation::heston_stoch_corr::HestonStochCorrPaths;
 use stochastic_rs_stochastic::interest::hjm::HjmPaths;
 use stochastic_rs_stochastic::process::CompoundPaths;
+use stochastic_rs_stochastic::traits::FloatExt;
 use stochastic_rs_stochastic::traits::ProcessExt;
 use stochastic_rs_stochastic::volatility::double_heston::DoubleHestonPaths;
 use stochastic_rs_stochastic::volatility::heston_hull_white_2f::HestonHullWhite2FPaths;
@@ -52,21 +54,15 @@ pub(crate) trait ReproBits {
   fn repro_bits(&self) -> Vec<u64>;
 }
 
-impl ReproBits for Array1<f64> {
+impl<D: Dimension> ReproBits for Array<f64, D> {
   fn repro_bits(&self) -> Vec<u64> {
     self.iter().map(|x| x.to_bits()).collect()
   }
 }
 
-impl ReproBits for Array2<f64> {
+impl<D: Dimension> ReproBits for Array<f32, D> {
   fn repro_bits(&self) -> Vec<u64> {
-    self.iter().map(|x| x.to_bits()).collect()
-  }
-}
-
-impl ReproBits for Array3<f64> {
-  fn repro_bits(&self) -> Vec<u64> {
-    self.iter().map(|x| x.to_bits()).collect()
+    self.iter().map(|x| u64::from(x.to_bits())).collect()
   }
 }
 
@@ -85,7 +81,7 @@ impl ReproBits for Vec<Array1<f64>> {
   }
 }
 
-impl<const K: usize> ReproBits for [Array1<f64>; K] {
+impl<O: ReproBits, const K: usize> ReproBits for [O; K] {
   fn repro_bits(&self) -> Vec<u64> {
     self.iter().flat_map(|a| a.repro_bits()).collect()
   }
@@ -187,27 +183,65 @@ where
      different parameters, not a weaker assertion"
   );
 
-  for &m in &[M_ONE_PER_CHUNK, M_MULTI_PER_CHUNK] {
-    let run = |threads: usize| -> Vec<Vec<u64>> {
-      pool(threads)
-        .install(|| make(Deterministic::new(SEED)).sample_par(m))
-        .iter()
-        .map(|o| o.repro_bits())
-        .collect()
+  let one = pool(1);
+  let eight = pool(8);
+  for m in [M_ONE_PER_CHUNK, M_MULTI_PER_CHUNK] {
+    let run = |threads: &rayon::ThreadPool| {
+      threads.install(|| {
+        let process = make(Deterministic::new(SEED));
+        let paths = process.sample_par(m);
+        assert_eq!(paths.len(), m, "{name}: sample_par({m})");
+        let bits = paths.iter().map(ReproBits::repro_bits).collect::<Vec<_>>();
+        (bits, process.sample().repro_bits())
+      })
     };
-    let r1 = run(1);
-    let r8 = run(8);
+    let (a, next_a) = run(&one);
+    let (b, next_b) = run(&eight);
+    assert_eq!(a, b, "{name}: sample_par({m}) changed with the pool size");
     assert_eq!(
-      r1.len(),
-      m,
-      "{name}: sample_par({m}) returned {} paths, expected {m}",
-      r1.len()
-    );
-    assert_eq!(
-      r1, r8,
-      "{name}: sample_par({m}) diverged between 1 and 8 rayon threads"
+      next_a, next_b,
+      "{name}: stream diverged after sample_par({m})"
     );
   }
+}
+
+pub(crate) fn check_stream<T: FloatExt, P: ProcessExt<T>>(
+  make: impl Fn(Deterministic) -> P,
+  seed: impl Fn(&P) -> &Deterministic,
+  seeds_per_batch: impl Fn(usize) -> usize,
+) where
+  P::Output: ReproBits,
+{
+  let one = pool(1);
+  let eight = pool(8);
+  let paths = make(Deterministic::new(SEED));
+  let mapped = make(Deterministic::new(SEED));
+  let expected = Deterministic::new(SEED);
+  for m in [0, 1, 63, 64, 65, 129] {
+    let batch = one.install(|| paths.sample_par(m));
+    let bits = eight.install(|| mapped.sample_map(m, ReproBits::repro_bits));
+    assert_eq!(batch.len(), m);
+    assert_eq!(bits.len(), m);
+    for (i, (path, row)) in batch.iter().zip(bits).enumerate() {
+      assert_eq!(path.repro_bits(), row, "path {i} of {m}");
+    }
+    for _ in 0..seeds_per_batch(m) {
+      expected.next_seed();
+    }
+    assert_eq!(
+      seed(&paths).current(),
+      expected.current(),
+      "sample_par({m})"
+    );
+    assert_eq!(
+      seed(&mapped).current(),
+      expected.current(),
+      "sample_map({m})"
+    );
+  }
+  let next = make(expected).sample().repro_bits();
+  assert_eq!(one.install(|| paths.sample().repro_bits()), next);
+  assert_eq!(eight.install(|| mapped.sample().repro_bits()), next);
 }
 
 /// One `#[test]` named `$test_fn` that checks `$display`, built by the seed-taking `$make`.

@@ -42,6 +42,7 @@ use stochastic_rs_stochastic::params::Drift;
 use stochastic_rs_stochastic::params::VarianceBoundary;
 
 use super::common::N;
+use super::common::check_stream;
 use super::common::guard;
 use super::common::variant;
 
@@ -417,3 +418,12 @@ guard!(wishart, "Wishart", |s| Wishart::new(
   Some(1.0),
   s
 ));
+
+#[test]
+fn gbm_odd_grid_f32_stream() {
+  check_stream::<f32, _>(
+    |s| Gbm::new(0.05, 0.2, 33, 100.0, Some(1.0), s),
+    |process| process.seed(),
+    |m| m.min(64),
+  );
+}
