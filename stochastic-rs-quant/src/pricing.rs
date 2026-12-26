@@ -1,7 +1,7 @@
 //! Option pricers: closed forms, Fourier inversion, finite differences, trees and Monte Carlo.
 //!
 //! $$
-//! V_0=\mathbb E^{\mathbb Q}\!\left[e^{-\int_0^T r_tdt}\,\Pi(X_T)\right]
+//! V_0=\mathbb E^{\mathbb Q}\\!\left\[e^{-\int_0^T r_tdt}\\,\Pi(X_T)\right\]
 //! $$
 //!
 pub mod asian;
@@ -25,6 +25,7 @@ pub mod execution_cost;
 pub mod exotic;
 pub mod finite_difference;
 pub mod fourier;
+pub mod g2pp;
 pub mod heston;
 pub mod heston_adi;
 pub mod heston_malliavin;
@@ -49,6 +50,10 @@ pub mod variance_swap;
 
 pub use autocallable::AutocallablePricer;
 pub use autocallable::KnockInStyle;
+pub use barrier::BarrierPricer;
+pub use barrier::BarrierType;
+pub use barrier::DoubleBarrierPricer;
+pub use barrier::McBarrierPricer;
 pub use basket::ArithmeticBasketLevyPricer;
 pub use basket::BasketAverageType;
 pub use basket::GeometricBasketPricer;
@@ -83,18 +88,27 @@ pub use fourier::FrftCarrMadanPricer;
 pub use fourier::GilPelaezPricer;
 pub use fourier::HestonFourier;
 pub use fourier::HkdeFourier;
+pub use fourier::HkdeParams;
 pub use fourier::KouFourier;
 pub use fourier::LewisPricer;
 pub use fourier::MertonJdFourier;
+pub use fourier::RoughHeston;
+pub use fourier::RoughHestonCf;
+pub use fourier::RoughHestonParams;
+pub use fourier::SvjParams;
 pub use fourier::VarianceGammaFourier;
+pub use g2pp::G2ppParams;
+pub use g2pp::G2ppPricer;
 pub use heston::HestonParams;
 pub use heston::HestonPricer;
 pub use heston_stoch_corr::HestonStochCorrPricer;
 pub use kirk::KirkSpreadPricer;
+pub use lookback::LookbackPricer;
 pub use rainbow::McRainbowPricer;
 pub use rainbow::RainbowPayoff;
 pub use rainbow::StulzRainbowPricer;
 pub use rbergomi::RBergomiPricer;
+pub use sabr::SabrParams;
 pub use sabr::SabrPricer;
 pub use slv::FokkerPlanckCalibration;
 pub use slv::FokkerPlanckDensity;

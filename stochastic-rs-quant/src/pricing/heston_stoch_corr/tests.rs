@@ -120,7 +120,7 @@ fn carr_madan_price_is_positive() {
 }
 
 /// The no-arbitrage band `(S e^{−qτ} − K e^{−rτ})⁺ ≤ C ≤ S e^{−qτ}` to 1e-6 relative on nine
-/// queries down to `K = 0.01`, where the `K^{−α}` prefactor amplifies any inversion error 316-fold.
+/// queries down to `K = 0.01`, covering both integration contours.
 #[test]
 fn call_respects_no_arbitrage_bounds() {
   let m = paper_model();
@@ -527,5 +527,18 @@ mod construction_validation {
     let mut p = ok();
     p[1] = -2.0;
     let _ = build(p);
+  }
+}
+
+#[test]
+fn changing_the_currency_unit_scales_the_price() {
+  let model = paper_model();
+  for k in [0.01, 95.0, 100.0, 105.0] {
+    let call = |scale: f64| model.price_call_carr_madan(100.0 * scale, k * scale, 0.03, 0.01, 0.25);
+    let price = call(1.0);
+    assert!(price > 0.0);
+    for scale in [2.0_f64.powi(-20), 2.0_f64.powi(10)] {
+      assert_eq!(call(scale) / scale, price);
+    }
   }
 }

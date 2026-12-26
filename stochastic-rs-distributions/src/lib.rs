@@ -1,8 +1,10 @@
 //! SIMD-sampled [laws](https://stochastic.rust-dd.com/docs/distributions#choosing-a-distribution)
-//! with closed forms through [`DistributionExt`], and the scalar [`traits`].
+//! and [`DistributionExt`]. [Stability](https://stochastic.rust-dd.com/docs/stability)
 
-// A broken intra-doc link fails the build instead of warning.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(rustdoc::broken_intra_doc_links)]
+#![deny(clippy::exhaustive_structs)]
+#![warn(missing_docs)]
 
 #[macro_use]
 mod macros;

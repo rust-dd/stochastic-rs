@@ -2,18 +2,18 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + L(t, S_t)\sqrt{V_t}\,S_t\,dW_t^S\\
-//! dV_t &= \kappa(\theta - V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW_t^V,
-//! \qquad d\langle W^S, W^V\rangle_t = \rho\,dt
+//! dS_t &= \mu S_t\\,dt + L(t, S_t)\sqrt{V_t}\\,S_t\\,dW_t^S\\\\
+//! dV_t &= \kappa(\theta - V_t)\\,dt + \eta\sigma\sqrt{V_t}\\,dW_t^V,
+//! \qquad d\langle W^S, W^V\rangle_t = \rho\\,dt
 //! \end{aligned}
 //! $$
 //!
-//! It always steps by full truncation, reporting `V⁺`; `HestonLog` and quant's calibration run it:
+//! The default is full truncation. For this choice the log-spot and the signed variance step as
 //!
 //! $$
-//! S_{n+1} = S_n \exp\bigl((\mu - \tfrac12 L^2 V_n^+)\Delta t + L\sqrt{V_n^+}\,\Delta W\bigr),\quad
+//! S_{n+1} = S_n \exp\bigl((\mu - \tfrac12 L^2 V_n^+)\Delta t + L\sqrt{V_n^+}\\,\Delta W\bigr),\quad
 //! \tilde V_{n+1} = \tilde V_n + \kappa(\theta - V_n^+)\Delta t +
-//! \eta\sigma\sqrt{V_n^+}\,\Delta B,\quad L = L(t_n, S_n),\quad V_n^+ = \max(\tilde V_n, 0)
+//! \eta\sigma\sqrt{V_n^+}\\,\Delta B,\quad L = L(t_n, S_n),\quad V_n^+ = \max(\tilde V_n, 0)
 //! $$
 //!
 //! Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
@@ -44,6 +44,7 @@ use crate::traits::ProcessExt;
 /// Every field has a matching `with_*` builder setter, e.g.
 /// `HestonSlv::default().with_eta(0.5).with_leverage(surface)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HestonSlv<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial spot.
   pub s0: T,
@@ -67,6 +68,8 @@ pub struct HestonSlv<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub n: usize,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
+  /// Defaults to full truncation, which keeps negative intermediate states.
+  pub boundary: VarianceBoundary,
   /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
   pub seed: S,
   /// The sampling backend: [`Cpu`] by default, a device handle after
@@ -114,6 +117,7 @@ impl<T: FloatExt, S: SeedExt> HestonSlv<T, S> {
       leverage: leverage.into(),
       n,
       t,
+      boundary: VarianceBoundary::default(),
       seed,
     }
   }
@@ -236,7 +240,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonSlv<T, S, B> {
     self
   }
 
-  /// Replace the leverage function.
+  /// Set the leverage `L(t, S)` evaluated at the start of each step, keeping `eta` fixed.
   pub fn with_leverage(mut self, leverage: impl Into<Fn2D<T>>) -> Self {
     self.leverage = leverage.into();
     self
@@ -256,7 +260,14 @@ impl<T: FloatExt, S: SeedExt, B> HestonSlv<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Apply a variance boundary after each Euler step. Defaults to full truncation.
+  #[must_use]
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
+  }
+
+  /// Seed the spot and variance draws while keeping the leverage function and mixing fraction.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -282,7 +293,7 @@ impl<T: FloatExt, S: SeedExt, B> HestonSlv<T, S, B> {
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] HestonSlv<T, S> { s0, v0, kappa, theta, sigma, rho, mu, eta, leverage, n, t, seed } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] HestonSlv<T, S> { s0, v0, kappa, theta, sigma, rho, mu, eta, leverage, n, t, boundary, seed } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 2>
   for HestonSlv<T, S, B>
@@ -295,13 +306,15 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       "HestonSlv: a launch carries a leverage written as an expression; sample through \
        `ProcessExt`, which keeps a closure or a grid on the host"
     );
-    crate::euler::EulerSpec::HestonSlv {
+    crate::euler::HestonSpec::HestonSlv {
+      boundary: self.boundary,
       mu: self.mu,
       kappa: self.kappa,
       theta: self.theta,
       sigma: self.sigma_mixed(),
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -375,6 +388,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
       sigma_mixed: self.sigma_mixed(),
       rho: self.rho,
       dt,
+      boundary: self.boundary,
       leverage: &self.leverage,
       n1: SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(&self.seed),
       n2: SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(&self.seed),
@@ -447,6 +461,7 @@ pub struct HestonSlvSampler<'a, T: FloatExt> {
   sigma_mixed: T,
   rho: T,
   dt: T,
+  boundary: VarianceBoundary,
   leverage: &'a Fn2D<T>,
   n1: Seeded<SimdNormal<T>>,
   n2: Seeded<SimdNormal<T>>,
@@ -476,21 +491,28 @@ impl<T: FloatExt> HestonSlvSampler<'_, T> {
 
     let dt = self.dt;
     let half = T::from_f64_fast(0.5);
-    let boundary = VarianceBoundary::FullTruncation;
     let mut carried = v[0];
-    for i in 1..self.n {
-      let t_prev = T::from_usize_(i - 1) * dt;
-      let v_prev = boundary.observed(carried);
-      let sqrt_v = v_prev.sqrt();
-      let l = self.leverage.call(t_prev, s[i - 1]);
+    self.boundary.for_each_step(
+      1..self.n,
+      #[inline(always)]
+      |i, boundary| {
+        let t_prev = T::from_usize_(i - 1) * dt;
+        let v_prev = boundary.observed(carried);
+        let sqrt_v = v_prev.sqrt();
+        // Keep the native call in the loop even when the expression interpreter is out of line.
+        let l = match self.leverage {
+          Fn2D::Native(f) => f(t_prev, s[i - 1]),
+          other => other.call(t_prev, s[i - 1]),
+        };
 
-      let log_inc = (self.mu - half * l * l * v_prev) * dt + l * sqrt_v * dws[i - 1];
-      s[i] = s[i - 1] * log_inc.exp();
+        let log_inc = (self.mu - half * l * l * v_prev) * dt + l * sqrt_v * dws[i - 1];
+        s[i] = s[i - 1] * log_inc.exp();
 
-      let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma_mixed);
-      carried = boundary.square_root_step(carried, kappa, theta, sigma, dt, dwv[i - 1]);
-      v[i] = boundary.observed(carried);
-    }
+        let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma_mixed);
+        carried = boundary.square_root_step(carried, kappa, theta, sigma, dt, dwv[i - 1]);
+        v[i] = boundary.observed(carried);
+      },
+    );
   }
 }
 

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs;
 use std::path::Path;
 
@@ -19,6 +20,7 @@ use candle_nn::VarMap;
 use ndarray::Array2;
 use ndarray::Axis;
 use rand::seq::SliceRandom;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::SimdRng;
 
 use super::dataset::train_test_split_indices;
@@ -44,6 +46,7 @@ use super::spec::check_ascending;
 const META_FILE: &str = "metadata.txt";
 const WEIGHTS_FILE: &str = "weights.safetensors";
 
+/// Feed-forward surrogate mapping a batch of model parameters to implied volatility grids.
 pub struct StochVolNn {
   spec: StochVolModelSpec,
   device: Device,
@@ -53,14 +56,30 @@ pub struct StochVolNn {
   output_scaler: Option<StandardScaler>,
 }
 
+impl fmt::Debug for StochVolNn {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("StochVolNn")
+      .field("device", &crate::device::describe(&self.device))
+      .field("input_dim", &self.spec.input_dim())
+      .field("hidden_dim", &self.spec.hidden_dim)
+      .field("output_dim", &self.spec.output_dim())
+      .finish_non_exhaustive()
+  }
+}
+
 impl StochVolNn {
-  /// The initial weights are a function of `(spec, seed)` on every device.
-  pub fn new(spec: StochVolModelSpec, device: &Device, seed: u64) -> Result<Self> {
+  /// Draws two streams from `seed` for the weights and biases, in the same order on every device.
+  pub fn new(spec: StochVolModelSpec, device: &Device, seed: &impl SeedExt) -> Result<Self> {
+    let model = Self::build(spec, device)?;
+    seed_weights(&model.varmap, device, seed)?;
+    Ok(model)
+  }
+
+  fn build(spec: StochVolModelSpec, device: &Device) -> Result<Self> {
     let varmap = VarMap::new();
     let vs = VarBuilder::from_varmap(&varmap, DType::F32, device);
     let model = FeedForwardNet::new(vs, spec.input_dim(), spec.hidden_dim, spec.output_dim())?;
     let param_scaler = BoundedScaler::new(spec.param_lb.clone(), spec.param_ub.clone());
-    seed_weights(&varmap, device, seed)?;
     Ok(Self {
       spec,
       device: device.clone(),
@@ -71,15 +90,17 @@ impl StochVolNn {
     })
   }
 
+  /// Parameter bounds and the output grid paired with these weights.
   pub fn spec(&self) -> &StochVolModelSpec {
     &self.spec
   }
 
+  /// Fits the network and records the error on both sides of the data split.
   pub fn train(
     &mut self,
     params: &Array2<f32>,
     surfaces: &Array2<f32>,
-    config: &TrainConfig,
+    config: &TrainConfig<impl SeedExt>,
   ) -> Result<TrainReport> {
     if params.nrows() != surfaces.nrows() {
       bail!("params and surfaces must have the same number of rows");
@@ -100,8 +121,9 @@ impl StochVolNn {
       bail!("test_ratio must be in [0,1)");
     }
 
+    let seed = config.random_seed.clone().reserve_seeds(1);
     let (train_idx, test_idx) =
-      train_test_split_indices(params.nrows(), config.test_ratio, config.random_seed);
+      train_test_split_indices(params.nrows(), config.test_ratio, SimdRng::from_seed(seed));
     let x_train = params.select(Axis(0), &train_idx);
     let y_train = surfaces.select(Axis(0), &train_idx);
     let x_test = params.select(Axis(0), &test_idx);
@@ -125,7 +147,7 @@ impl StochVolNn {
 
     let mut report = TrainReport { epochs: Vec::new() };
     let mut order: Vec<usize> = (0..x_train_scaled.nrows()).collect();
-    let mut rng = SimdRng::from_seed(config.random_seed ^ 0xABCD_1234_EF98_7654);
+    let mut rng = SimdRng::from_seed(seed ^ 0xABCD_1234_EF98_7654);
 
     for epoch in 1..=config.epochs {
       if config.shuffle {
@@ -158,6 +180,7 @@ impl StochVolNn {
     Ok(report)
   }
 
+  /// Returns implied volatilities in maturity-major order for one parameter vector.
   pub fn predict_surface(&self, params: &[f32]) -> Result<Vec<f32>> {
     let scaler = self
       .output_scaler
@@ -242,6 +265,7 @@ impl StochVolNn {
     )
   }
 
+  /// Each input row is one parameter vector and each output row a flattened surface.
   pub fn predict_surfaces(&self, params: &Array2<f32>) -> Result<Array2<f32>> {
     let scaler = self
       .output_scaler
@@ -264,6 +288,7 @@ impl StochVolNn {
     scaler.inverse_transform(&arr)
   }
 
+  /// Writes the model weights and their grid specification to the supplied directory.
   pub fn save<P: AsRef<Path>>(&self, dir: P) -> Result<()> {
     let scaler = self
       .output_scaler
@@ -283,6 +308,7 @@ impl StochVolNn {
     Ok(())
   }
 
+  /// Restores the weights and grid specification on the requested device.
   pub fn load<P: AsRef<Path>>(expected_model_id: &str, dir: P, device: &Device) -> Result<Self> {
     let dir = dir.as_ref();
     let meta_path = dir.join(META_FILE);
@@ -319,7 +345,7 @@ impl StochVolNn {
       bail!("surface scaler metadata width does not match the grid");
     }
 
-    let mut model = Self::new(spec, device, 0)?;
+    let mut model = Self::build(spec, device)?;
     model.output_scaler = Some(StandardScaler { mean, std });
     model
       .varmap

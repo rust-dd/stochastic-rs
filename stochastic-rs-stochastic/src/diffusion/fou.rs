@@ -1,7 +1,7 @@
 //! [`Ou`](crate::diffusion::ou::Ou) driven by fractional Gaussian noise.
 //!
 //! $$
-//! dX_t=\theta(\mu-X_t)\,dt+\sigma\,dB_t^H
+//! dX_t=\theta(\mu-X_t)\\,dt+\sigma\\,dB_t^H
 //! $$
 //!
 //! `interest::fvasicek::Fvasicek` holds a `Fou` as `a` = `theta`, `b` = `mu`, on a child seed.
@@ -354,7 +354,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
 backend_switch!([T: FloatExt, S: SeedExt] Fou<T, S> { hurst, theta, mu, sigma, n, x0, t, seed } via fgn euler);
 
-py_process_1d!(PyFou, Fou,
+py_process_1d!(PyFou, Fou, "Fou",
   sig: (hurst, theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (hurst: f64, theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

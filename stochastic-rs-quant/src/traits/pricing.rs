@@ -7,15 +7,25 @@ use crate::OptionType;
 /// Returned by the pricers' `greeks(…)` and [`GreeksExt::greeks`]: NaN for a Greek a pricer does
 /// not expose, and for every Greek at `tau = 0`, where an expired option has a value only.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Greeks {
+  /// Change in value per unit change in the underlying price.
   pub delta: f64,
+  /// Second derivative of the value with respect to spot.
   pub gamma: f64,
+  /// Sensitivity to a unit change in volatility.
   pub vega: f64,
+  /// Change in value as calendar time advances.
   pub theta: f64,
+  /// Sensitivity to a unit change in the interest rate.
   pub rho: f64,
+  /// Mixed second derivative with respect to spot and volatility.
   pub vanna: f64,
+  /// Time sensitivity of delta.
   pub charm: f64,
+  /// Second derivative of value with respect to volatility.
   pub volga: f64,
+  /// Time sensitivity of vega.
   pub veta: f64,
 }
 
@@ -26,6 +36,33 @@ impl Default for Greeks {
 }
 
 impl Greeks {
+  /// Build a full set of sensitivities in the order of [`Self::COMPONENT_NAMES`].
+  /// Use [`Self::nan`] and assign individual fields for a partial set.
+  #[allow(clippy::too_many_arguments)]
+  pub const fn new(
+    delta: f64,
+    gamma: f64,
+    vega: f64,
+    theta: f64,
+    rho: f64,
+    vanna: f64,
+    charm: f64,
+    volga: f64,
+    veta: f64,
+  ) -> Self {
+    Self {
+      delta,
+      gamma,
+      vega,
+      theta,
+      rho,
+      vanna,
+      charm,
+      volga,
+      veta,
+    }
+  }
+
   /// All-NaN sentinel — used as the Greeks of a pricer that exposes nothing.
   pub const fn nan() -> Self {
     Self {
@@ -41,19 +78,19 @@ impl Greeks {
     }
   }
 
-  /// Component order of [`as_array`](Self::as_array), stable for positional access (`out[0]` is
-  /// delta).
-  pub const COMPONENT_NAMES: [&'static str; 9] = [
+  /// Names in the order returned by [`Self::components`].
+  pub const COMPONENT_NAMES: &'static [&'static str] = &[
     "delta", "gamma", "vega", "theta", "rho", "vanna", "charm", "volga", "veta",
   ];
 
-  /// Flatten into the canonical 9-element array matching
-  /// [`COMPONENT_NAMES`](Self::COMPONENT_NAMES).
-  pub fn as_array(&self) -> [f64; 9] {
-    [
+  /// Iterate over names and values in declaration order, including unavailable (NaN) values.
+  pub fn components(
+    self,
+  ) -> impl ExactSizeIterator<Item = (&'static str, f64)> + DoubleEndedIterator + Clone {
+    Self::COMPONENT_NAMES.iter().copied().zip([
       self.delta, self.gamma, self.vega, self.theta, self.rho, self.vanna, self.charm, self.volga,
       self.veta,
-    ]
+    ])
   }
 }
 
@@ -158,14 +195,14 @@ fn mean_or_nan(estimate: Option<McEstimate<f64>>) -> f64 {
 }
 
 #[cfg(test)]
-mod greeks_array_tests {
+mod greeks_tests {
   use stochastic_rs_stochastic::mc::McEstimate;
 
   use super::Greeks;
   use super::GreeksExt;
 
   #[test]
-  fn as_array_matches_component_names_order() {
+  fn components_support_iteration_from_both_ends() {
     let g = Greeks {
       delta: 0.5,
       gamma: 0.1,
@@ -177,21 +214,18 @@ mod greeks_array_tests {
       volga: 0.6,
       veta: -0.02,
     };
-    let arr = g.as_array();
-    assert_eq!(arr.len(), Greeks::COMPONENT_NAMES.len());
-    assert_eq!(arr[0], g.delta);
-    assert_eq!(arr[8], g.veta);
+    let mut components = g.components();
+    assert_eq!(components.len(), Greeks::COMPONENT_NAMES.len());
+    assert_eq!(components.next(), Some(("delta", g.delta)));
+    assert_eq!(components.next_back(), Some(("veta", g.veta)));
+    assert_eq!(components.len(), Greeks::COMPONENT_NAMES.len() - 2);
   }
 
   struct DeltaOnly;
 
   impl GreeksExt for DeltaOnly {
     fn delta(&self) -> Option<McEstimate<f64>> {
-      Some(McEstimate {
-        mean: 0.5,
-        std_err: 0.01,
-        n_samples: 100,
-      })
+      Some(McEstimate::new(0.5, 0.01, 100))
     }
   }
 

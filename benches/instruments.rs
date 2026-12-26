@@ -1,7 +1,9 @@
-use chrono::NaiveDate;
+use std::hint::black_box;
+
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -15,8 +17,11 @@ use stochastic_rs::quant::curves::InterpolationMethod;
 use stochastic_rs::quant::curves::MultiCurve;
 use stochastic_rs::quant::instruments::BasisSwap;
 use stochastic_rs::quant::instruments::FixedRateBond;
+use stochastic_rs::quant::instruments::InterestRateOptionKind;
 use stochastic_rs::quant::instruments::SwaptionDirection;
 use stochastic_rs::quant::instruments::VanillaInterestRateSwap;
+use stochastic_rs::quant::pricing::G2ppParams;
+use stochastic_rs::quant::pricing::G2ppPricer;
 
 fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
   let times = array![0.0, max_t / 4.0, max_t / 2.0, 3.0 * max_t / 4.0, max_t];
@@ -29,8 +34,8 @@ fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
 }
 
 fn bench_bond_analytics(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
     .build();
@@ -57,17 +62,15 @@ fn bench_bond_analytics(c: &mut Criterion) {
 }
 
 fn bench_swap_valuation(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let fixed_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
-      .frequency(Frequency::SemiAnnual)
-      .rule(DateGenerationRule::Forward)
-      .build();
-  let float_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2054, 1, 15).unwrap())
-      .frequency(Frequency::Quarterly)
-      .rule(DateGenerationRule::Forward)
-      .build();
+  let valuation = Date::constant(2024, 1, 15);
+  let fixed_schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
+    .frequency(Frequency::SemiAnnual)
+    .rule(DateGenerationRule::Forward)
+    .build();
+  let float_schedule = ScheduleBuilder::new(valuation, Date::constant(2054, 1, 15))
+    .frequency(Frequency::Quarterly)
+    .rule(DateGenerationRule::Forward)
+    .build();
   let swap = VanillaInterestRateSwap::new(
     SwaptionDirection::Payer,
     &fixed_schedule,
@@ -94,16 +97,15 @@ fn bench_swap_valuation(c: &mut Criterion) {
 }
 
 fn bench_basis_swap_valuation(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let pay_schedule = ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2034, 1, 15).unwrap())
+  let valuation = Date::constant(2024, 1, 15);
+  let pay_schedule = ScheduleBuilder::new(valuation, Date::constant(2034, 1, 15))
     .frequency(Frequency::Quarterly)
     .rule(DateGenerationRule::Forward)
     .build();
-  let receive_schedule =
-    ScheduleBuilder::new(valuation, NaiveDate::from_ymd_opt(2034, 1, 15).unwrap())
-      .frequency(Frequency::SemiAnnual)
-      .rule(DateGenerationRule::Forward)
-      .build();
+  let receive_schedule = ScheduleBuilder::new(valuation, Date::constant(2034, 1, 15))
+    .frequency(Frequency::SemiAnnual)
+    .rule(DateGenerationRule::Forward)
+    .build();
   let basis = BasisSwap::new(
     &pay_schedule,
     &receive_schedule,
@@ -134,8 +136,39 @@ fn bench_basis_swap_valuation(c: &mut Criterion) {
   });
 }
 
+fn bench_g2pp_europeans(c: &mut Criterion) {
+  let model = G2ppPricer::new(G2ppParams::new(0.1, 0.3, 0.01, 0.015, -0.65, 0.025));
+  let times = std::array::from_fn::<_, 10, _>(|i| 1.5 + 0.5 * i as f64);
+  let accruals = [0.5; 10];
+  let mut group = c.benchmark_group("instruments_g2pp");
+  group.bench_function("swaption_1y5y", |b| {
+    b.iter(|| {
+      model.price_swaption(
+        SwaptionDirection::Payer,
+        black_box(0.025),
+        1.0,
+        &times,
+        &accruals,
+      )
+    })
+  });
+  group.bench_function("cap_1y5y", |b| {
+    b.iter(|| {
+      model.price_cap_floor(
+        InterestRateOptionKind::Cap,
+        black_box(0.025),
+        1.0,
+        &times,
+        &accruals,
+      )
+    })
+  });
+  group.finish();
+}
+
 criterion_group!(
   benches,
+  bench_g2pp_europeans,
   bench_bond_analytics,
   bench_swap_valuation,
   bench_basis_swap_valuation

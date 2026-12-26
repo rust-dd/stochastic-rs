@@ -17,7 +17,7 @@
 //! }
 //!
 //! // Swap engines without touching the instrument:
-//! let params = HestonParams { v0: 0.04, kappa: 1.5, theta: 0.04, sigma: 0.3, rho: -0.6 };
+//! let params = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.6);
 //! let heston = AnalyticHestonEngine::with_constants(100.0, 0.05, 0.0, params);
 //! let r2 = heston.calculate(&opt);
 //! assert!(r2.npv() > 0.0);
@@ -87,9 +87,13 @@ impl<I: Instrument + ?Sized> InstrumentExt for I {}
 /// The default [`PricingResult`]: closed-form engines fill `npv` and `greeks`, Monte Carlo engines
 /// `error_estimate` as well.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct StandardResult {
+  /// Discounted value of the instrument at the valuation date.
   pub npv: f64,
+  /// Sensitivities returned with the valuation, when available.
   pub greeks: Option<Greeks>,
+  /// Numerical uncertainty reported by the pricing engine, when available.
   pub error_estimate: Option<f64>,
 }
 

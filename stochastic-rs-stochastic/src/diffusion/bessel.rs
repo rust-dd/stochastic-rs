@@ -1,11 +1,11 @@
 //! Squared Bessel BESQ(δ), then Bessel BES(δ), its square root in law, and CIR as a scaled BESQ.
 //!
 //! $$
-//! dX_t=\delta\,dt+2\sqrt{|X_t|}\,dW_t
+//! dX_t=\delta\\,dt+2\sqrt{|X_t|}\\,dW_t
 //! $$
 //!
 //! $$
-//! dX_t=\frac{\delta-1}{2X_t}\,dt+dW_t
+//! dX_t=\frac{\delta-1}{2X_t}\\,dt+dW_t
 //! $$
 //!
 //! [`Cir`](crate::diffusion::cir::Cir) (`theta` = κ, `mu` = θ, `sigma` = σ) as a scaled BESQ `Z`.
@@ -37,6 +37,7 @@ use crate::traits::ProcessExt;
 /// BES(δ), sampled as the square root of the Euler BESQ(δ) recursion, since the drift
 /// `(δ−1)/(2X)` is singular at zero; the law identity is exact, the scheme has BESQ's O(dt) bias.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bessel<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Dimension δ (see [`SquaredBessel::delta`] — the same δ ≥ 2 threshold
   /// keeps the process strictly positive).
@@ -117,7 +118,7 @@ impl<T: FloatExt, S: SeedExt, B> Bessel<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Applies to the squared process before the path takes its square root.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
@@ -320,7 +321,7 @@ impl<T: FloatExt> PathSampler<T> for BesselSampler<T> {
   }
 }
 
-py_process_1d!(PyBessel, Bessel,
+py_process_1d!(PyBessel, Bessel, "Bessel",
   sig: (delta, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (delta: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

@@ -2,13 +2,13 @@
 //!
 //! $$
 //! \frac RS = \frac{\max_k Y_k - \min_k Y_k}{s},\quad Y_k = \sum_{i \le k}(X_i - \bar X),\qquad
-//! \log\Bigl(\frac RS - E\Bigl[\frac RS\Bigr]_{iid} + \sqrt{\pi n_w / 2}\Bigr) \sim H \log n_w
+//! \log\Bigl(\frac RS - E\Bigl\[\frac RS\Bigr\]_{iid} + \sqrt{\pi n_w / 2}\Bigr) \sim H \log n_w
 //! $$
 //!
 //! $$
-//! E\Bigl[\frac RS\Bigr]_{iid} = \frac{n - \tfrac12}{n}\,c_n \sum_{i=1}^{n-1}\sqrt{\frac{n-i}{i}},
-//! \qquad c_n = \frac{\Gamma((n-1)/2)}{\sqrt\pi\,\Gamma(n/2)}\ (n \le 340),\qquad
-//! c_n = \sqrt{\frac{2}{n\pi}}\ (n > 340)
+//! E\Bigl\[\frac RS\Bigr\]\_{iid} = \frac{n - \tfrac12}{n}\\,c\_n \sum\_{i=1}^{n-1}\sqrt{\frac{n-i}{i}},
+//! \qquad c\_n = \frac{\Gamma((n-1)/2)}{\sqrt\pi\\,\Gamma(n/2)}\ (n \le 340),\qquad
+//! c\_n = \sqrt{\frac{2}{n\pi}}\ (n > 340)
 //! $$
 //!
 //! `R/S` averages the `⌊N / n_w⌋` chunks of a window, `s` a chunk's biased standard deviation.
@@ -28,10 +28,12 @@ use super::to_f64_vec;
 use super::weighted_linreg;
 use crate::StatsError;
 use crate::input::reject_constant;
+use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
 
 /// Rescaled-range Hurst estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RescaledRange {
   /// Apply the Anis-Lloyd (1976) bias correction.
   pub anis_lloyd: bool,
@@ -59,9 +61,45 @@ impl Default for RescaledRange {
 }
 
 impl RescaledRange {
+  /// Estimates persistence from the scaling of the rescaled range.
   #[must_use]
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Applies the Anis–Lloyd finite-sample correction to the rescaled range.
+  #[must_use]
+  pub fn with_anis_lloyd(mut self, anis_lloyd: bool) -> Self {
+    self.anis_lloyd = anis_lloyd;
+    self
+  }
+
+  /// Differences a walk before estimation. Use `false` for stationary increments.
+  #[must_use]
+  pub fn with_take_differences(mut self, take_differences: bool) -> Self {
+    self.take_differences = take_differences;
+    self
+  }
+
+  /// Sets the smallest window in the log-log regression.
+  #[must_use]
+  pub fn with_min_window(mut self, min_window: usize) -> Self {
+    self.min_window = min_window;
+    self
+  }
+
+  /// Caps the regression window. Pass `None` to choose it from the sample length.
+  #[must_use]
+  pub fn with_max_window(mut self, max_window: Option<usize>) -> Self {
+    self.max_window = max_window;
+    self
+  }
+
+  /// Sets the number of log-spaced window sizes to try.
+  #[must_use]
+  pub fn with_n_windows(mut self, n_windows: usize) -> Self {
+    self.n_windows = n_windows;
+    self
   }
 }
 
@@ -113,6 +151,7 @@ impl<T: FloatExt> HurstEstimator<T> for RescaledRange {
 
     let xs_raw = to_f64_vec::<T>(x);
     reject_constant(&xs_raw, "constant series")?;
+    let (xs_raw, _) = unit_scaled(xs_raw);
     let xs: Vec<f64> = if self.take_differences {
       xs_raw.windows(2).map(|w| w[1] - w[0]).collect()
     } else {

@@ -1,6 +1,5 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use stochastic_rs_distributions::python::value_error_on_panic;
 
 use crate::risk::var::PnlOrLoss;
 use crate::risk::var::VarMethod;
@@ -32,7 +31,7 @@ fn parse_method_and_orientation(
 }
 
 /// Value-at-Risk with Gaussian / historical / Monte-Carlo methods.
-#[pyclass(name = "VaR", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "VaR")]
 pub struct PyVaR {
   value: f64,
   method: String,
@@ -45,14 +44,16 @@ impl PyVaR {
   #[new]
   #[pyo3(signature = (samples, confidence=0.99, method="historical", orientation="pnl"))]
   fn new<'py>(
-    samples: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    samples: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
     confidence: f64,
     method: &str,
     orientation: &str,
   ) -> PyResult<Self> {
     let (m, pol) = parse_method_and_orientation(method, orientation)?;
-    let value = value_error_on_panic(|| {
-      crate::risk::var::value_at_risk(samples.as_array(), confidence, pol, m)
+    let samples = samples.as_array().to_owned();
+    let value = super::query::detached(py, || {
+      crate::risk::var::value_at_risk(samples.view(), confidence, pol, m)
     })?
     .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(Self {
@@ -72,7 +73,8 @@ impl PyVaR {
   }
 }
 
-#[pyclass(name = "ExpectedShortfall", unsendable)]
+/// Average loss in the tail beyond the selected confidence level.
+#[pyclass(dict, module = "stochastic_rs", name = "ExpectedShortfall")]
 pub struct PyExpectedShortfall {
   value: f64,
 }
@@ -82,14 +84,16 @@ impl PyExpectedShortfall {
   #[new]
   #[pyo3(signature = (samples, confidence=0.99, method="historical", orientation="pnl"))]
   fn new<'py>(
-    samples: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    samples: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
     confidence: f64,
     method: &str,
     orientation: &str,
   ) -> PyResult<Self> {
     let (m, pol) = parse_method_and_orientation(method, orientation)?;
-    let value = value_error_on_panic(|| {
-      crate::risk::expected_shortfall::expected_shortfall(samples.as_array(), confidence, pol, m)
+    let samples = samples.as_array().to_owned();
+    let value = super::query::detached(py, || {
+      crate::risk::expected_shortfall::expected_shortfall(samples.view(), confidence, pol, m)
     })?
     .map_err(|e| PyValueError::new_err(e.to_string()))?;
     Ok(Self { value })
@@ -101,7 +105,8 @@ impl PyExpectedShortfall {
   }
 }
 
-#[pyclass(name = "DrawdownStats", unsendable)]
+/// Drawdown series, magnitude and duration relative to running equity peaks.
+#[pyclass(dict, module = "stochastic_rs", name = "DrawdownStats")]
 pub struct PyDrawdownStats {
   inner: crate::risk::drawdown::DrawdownStats<f64>,
 }
@@ -109,10 +114,16 @@ pub struct PyDrawdownStats {
 #[pymethods]
 impl PyDrawdownStats {
   #[new]
-  fn new<'py>(equity: numpy::PyReadonlyArray1<'py, f64>) -> pyo3::PyResult<Self> {
-    crate::risk::drawdown::DrawdownStats::from_equity(equity.as_array())
-      .map(|inner| Self { inner })
-      .map_err(|e| PyValueError::new_err(e.to_string()))
+  fn new<'py>(
+    py: Python<'py>,
+    equity: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+  ) -> pyo3::PyResult<Self> {
+    let equity = equity.as_array().to_owned();
+    super::query::detached(py, || {
+      crate::risk::drawdown::DrawdownStats::from_equity(equity.view())
+    })?
+    .map(|inner| Self { inner })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
   }
 
   #[getter]

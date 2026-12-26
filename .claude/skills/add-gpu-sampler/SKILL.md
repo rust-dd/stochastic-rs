@@ -127,7 +127,7 @@ test instead:
   with a usable message rather than a panic.
 - For a **CPU-side** backend like `Accelerate`, thread-count-independent
   seed consumption is testable and is tested —
-  `tests/deterministic_parallelism_accelerate.rs`.
+  `tests/it/deterministic_parallelism_accelerate.rs`.
 
 ## 4. The three capability traits
 
@@ -308,9 +308,9 @@ kernel:
   `.with_backend(handle)` for a backend-generic process, in four forms
   (`via euler` / `via fgn euler` / `via phantom` / `via sheet`). Invoke it
   rather than hand-writing them.
-- `tests/deterministic_parallelism_accelerate.rs` — what a
+- `tests/it/deterministic_parallelism_accelerate.rs` — what a
   reproducibility test for a host-side backend looks like.
-- `tests/try_sample_matches_sample.rs` — the fallible surface
+- `tests/it/try_sample_matches_sample.rs` — the fallible surface
   (`ProcessExt::try_sample` / `try_sample_par`) agreeing with the
   panicking one on the host.
 

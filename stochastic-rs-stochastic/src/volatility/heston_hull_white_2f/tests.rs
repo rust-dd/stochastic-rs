@@ -460,7 +460,7 @@ fn the_euler_device_family_steps_as_the_host_does_bit_for_bit() {
     ([-0.3, 0.0, -0.01, 0.02], [-0.25, 0.4, -0.1, 0.02]),
     ([0.0, 1e-4, 0.05, 0.0], [0.3, -0.9, 0.2, -0.1]),
   ] {
-    let (host, _) = model.euler_step(0.033, dt, state, dz);
+    let (host, _) = model.euler_step(0.033, dt, state, dz, model.boundary());
     let spec = Euler::euler_spec(&model);
     let device = family_step(Family::HestonHullWhite2F, state, spec, 0.033, 0.0, dz);
     assert_eq!(device, host);

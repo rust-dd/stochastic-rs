@@ -1,7 +1,7 @@
 //! Kimura / Wright–Fisher diffusion of a frequency on [0, 1], with selection drift `a X (1 − X)`.
 //!
 //! $$
-//! dX_t=aX_t(1-X_t)\,dt+\sigma\sqrt{X_t(1-X_t)}\,dW_t
+//! dX_t=aX_t(1-X_t)\\,dt+\sigma\sqrt{X_t(1-X_t)}\\,dW_t
 //! $$
 //!
 
@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Kimura / Wright–Fisher diffusion
 /// dX_t = a X_t (1 - X_t) dt + sigma sqrt(X_t (1 - X_t)) dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Kimura<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift-rate coefficient a (Wright–Fisher selection/growth rate) in
   /// `aX_t(1-X_t)dt`.
@@ -221,7 +222,7 @@ impl<T: FloatExt> PathSampler<T> for KimuraSampler<T> {
   }
 }
 
-py_process_1d!(PyKimura, Kimura,
+py_process_1d!(PyKimura, Kimura, "Kimura",
   sig: (a, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (a: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

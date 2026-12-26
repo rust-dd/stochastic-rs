@@ -1,7 +1,7 @@
 //! Two Brownian motions correlated by `rho`: the running sums of a correlated Gaussian pair.
 //!
 //! $$
-//! dX_t=L\,dW_t,\quad LL^\top=\Sigma
+//! dX_t=L\\,dW_t,\quad LL^\top=\Sigma
 //! $$
 //!
 
@@ -11,43 +11,31 @@ use stochastic_rs_core::simd_rng::Unseeded;
 
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
+use crate::precondition::check_n;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Pair of Brownian paths built from correlated Gaussian increments.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cbms<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Instantaneous correlation between the two Brownian components.
-  pub rho: T,
-  /// Number of discrete time points in each path.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  rho: T,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Cbms<T, S> {
   /// Panics unless `n >= 2`, a given `t` is positive and finite, `-1 <= rho <= 1`, and `rho` is
   /// finite.
   pub fn new(rho: T, n: usize, t: Option<T>, seed: S) -> Self {
-    assert!(
-      rho.is_finite(),
-      "rho must satisfy `rho.is_finite()`, got rho = {rho:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(
-      (-T::one()..=T::one()).contains(&rho),
-      "rho must satisfy `(-T::one()..=T::one()).contains(&rho)`, got rho = {rho:?}"
-    );
+    Self::check_rho(rho);
+    check_n(n);
+    check_t(t);
 
     Self {
       backend: Cpu,
@@ -57,6 +45,60 @@ impl<T: FloatExt, S: SeedExt> Cbms<T, S> {
       seed,
       cgns: Cgns::new(rho, n - 1, t, Unseeded),
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> Cbms<T, S, B> {
+  parameter_getters! {
+    /// Instantaneous correlation between the two Brownian components.
+    rho: T,
+
+    /// Number of discrete time points in each path.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  fn check_rho(rho: T) {
+    require!(rho.is_finite(), rho);
+  }
+
+  /// Rebuilds the paired noise. Panics unless `rho` is finite and in `[-1, 1]`.
+  #[must_use]
+  pub fn with_rho(mut self, rho: T) -> Self {
+    Self::check_rho(rho);
+    self.cgns = Cgns::new(rho, self.n - 1, self.t, Unseeded);
+    self.rho = rho;
+    self
+  }
+
+  /// Sets the number of grid points. Panics unless `n >= 2`.
+  #[must_use]
+  pub fn with_points(mut self, n: usize) -> Self {
+    check_n(n);
+    self.n = n;
+    self.cgns = Cgns::new(self.rho, self.n - 1, self.t, Unseeded);
+    self
+  }
+
+  /// Sets the horizon. Panics if a supplied value is nonpositive or non-finite.
+  #[must_use]
+  pub fn with_horizon(mut self, t: Option<T>) -> Self {
+    check_t(t);
+    self.t = t;
+    self.cgns = Cgns::new(self.rho, self.n - 1, self.t, Unseeded);
+    self
+  }
+
+  /// Replaces the sampling seed.
+  #[must_use]
+  pub fn with_seed(mut self, seed: S) -> Self {
+    self.seed = seed;
+    self
   }
 }
 
@@ -194,7 +236,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for CbmsSampler<T, S> {
   }
 }
 
-py_process_2x1d!(PyCbms, Cbms,
+py_process_2x1d!(PyCbms, Cbms, "Cbms",
   sig: (rho, n, t=None, seed=None, dtype=None),
   params: (rho: f64, n: usize, t: Option<f64>),
   device

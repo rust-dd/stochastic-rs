@@ -124,8 +124,8 @@ macro_rules! euler_truncations {
       bind ob = pick(geq(scheme2, lit(2.0)), abs(b), positive(b));
       bind v1 = a + theta1 * (mu1 - oa) * $dt + sigma1 * sqrt(oa) * dw;
       bind v2 = b + theta2 * (mu2 - ob) * $dt + sigma2 * sqrt(ob) * dq;
-      pick(leq(scheme1, lit(0.0)), v1, pick(geq(scheme1, lit(2.0)), abs(v1), positive(v1))),
-      pick(leq(scheme2, lit(0.0)), v2, pick(geq(scheme2, lit(2.0)), abs(v2), positive(v2)))
+      variance_carry(v1, scheme1),
+      variance_carry(v2, scheme2)
     }
     report {
       bind ob = pick(geq(scheme2, lit(2.0)), abs(b), positive(b));

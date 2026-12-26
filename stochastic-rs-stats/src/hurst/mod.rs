@@ -9,7 +9,7 @@
 //! use stochastic_rs_stochastic::traits::ProcessExt;
 //!
 //! let signal = Fbm::new(0.7_f64, 256, Some(1.0), Deterministic::new(7)).sample();
-//! let h = stochastic_rs_stats::fractal_dim::Higuchi { kmax: 32 }
+//! let h = stochastic_rs_stats::fractal_dim::Higuchi::new(32)
 //!     .estimate(signal.view())  // HurstEstimator::estimate → HurstFit
 //!     .unwrap()
 //!     .hurst;
@@ -53,6 +53,7 @@ pub trait HurstEstimator<T: FloatExt> {
 /// Point estimate plus method-specific diagnostics for the Hurst
 /// exponent.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HurstFit<T: FloatExt = f64> {
   /// Point estimate of the Hurst exponent.
   pub hurst: T,
@@ -67,6 +68,21 @@ pub struct HurstFit<T: FloatExt = f64> {
 }
 
 impl<T: FloatExt> HurstFit<T> {
+  /// A custom [`HurstEstimator`] can report an unclamped estimate and omit the standard error.
+  pub const fn new(
+    hurst: T,
+    std_err: Option<T>,
+    nobs: usize,
+    diagnostic: HurstDiagnostic<T>,
+  ) -> Self {
+    Self {
+      hurst,
+      std_err,
+      nobs,
+      diagnostic,
+    }
+  }
+
   /// Fractional Gaussian noise at this `hurst`; chain `.with_backend(handle)` for a device. Panics
   /// where `Fgn::new` does, so on a `hurst` outside `[0, 1]`, which an unclamped `2 − D` can give.
   pub fn to_fgn<S: SeedExt>(&self, n: usize, t: Option<T>, seed: S) -> Fgn<T, S, Cpu> {
@@ -107,7 +123,10 @@ pub enum HurstDiagnostic<T: FloatExt> {
   },
   /// The fractal dimension `D` behind `H = 2 − D`, from [`crate::fractal_dim::Higuchi`] or
   /// [`crate::fractal_dim::Variogram`] through [`HurstEstimator`].
-  FractalDim { d: T },
+  FractalDim {
+    /// Estimated fractal dimension used to infer roughness.
+    d: T,
+  },
   /// No diagnostic available.
   None,
 }

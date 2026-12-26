@@ -1,7 +1,7 @@
 //! Inverse Gaussian law, sampled by the Michael–Schucany–Haas transformation with multiple roots.
 //!
 //! $$
-//! f(x)=\sqrt{\frac{\lambda}{2\pi x^3}}\exp\!\left(-\frac{\lambda(x-\mu)^2}{2\mu^2 x}\right),\ x>0
+//! f(x)=\sqrt{\frac{\lambda}{2\pi x^3}}\exp\\!\left(-\frac{\lambda(x-\mu)^2}{2\mu^2 x}\right),\ x>0
 //! $$
 //!
 //! Reference: Michael et al. (1976), Am. Stat. 30(2), 88-90, DOI 10.1080/00031305.1976.10479147.
@@ -285,7 +285,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdInverseGauss<T> {
   }
 }
 
-py_distribution!(PyInverseGauss, SimdInverseGauss,
+py_distribution!(PyInverseGauss, "InverseGauss", SimdInverseGauss,
   sig: (mu, lambda_, seed=None, dtype=None),
   params: (mu: f64, lambda_: f64)
 );

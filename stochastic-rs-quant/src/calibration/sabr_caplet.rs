@@ -8,7 +8,7 @@
 //! $$
 //!
 //! Reference: Hagan et al. (2002), Wilmott Mag., 84–108
-//! Reference: Obłój (2008), Wilmott Mag.
+//! Reference: Obłój (2008), Wilmott Mag., arXiv:0708.0998
 
 use std::convert::Infallible;
 
@@ -19,6 +19,7 @@ use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::Regularization;
+use crate::calibration::finite_or_nan;
 use crate::calibration::nelder_mead_fit;
 use crate::calibration::start_vertex;
 use crate::instruments::option::ShiftedSabrVolatility;
@@ -29,13 +30,20 @@ use crate::traits::ToModel;
 
 /// The caplet smile's Hagan parameters and the displacement they were calibrated under.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SabrCapletParams {
+  /// Parameters shared by the caplet smile.
   pub sabr: SabrParams,
   /// Displacement of forward and strikes; `sabr` is in shifted coordinates when it is nonzero.
   pub shift: f64,
 }
 
 impl SabrCapletParams {
+  /// A displacement of zero gives the unshifted Hagan smile.
+  pub const fn new(sabr: SabrParams, shift: f64) -> Self {
+    Self { sabr, shift }
+  }
+
   /// The first reason these cannot start a fit: `SabrParams::new`'s checks, then a finite shift.
   fn violation(&self) -> Option<String> {
     let shift = self.shift;
@@ -66,17 +74,16 @@ impl Calibrated<SabrCapletParams> {
 
 /// Nelder–Mead fit of one expiry's Black-76 vol smile.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SabrCapletCalibrator {
+  /// Forward rate underlying the quoted caplet.
   pub forward: f64,
   /// Expiry in years.
   pub tau: f64,
-  pub strikes: Vec<f64>,
-  /// Black-76 implied vols, one per strike.
-  pub market_vols: Vec<f64>,
-  /// Weights on the squared vol errors, one per strike; `None` weighs each strike 1.
-  pub weights: Option<Vec<f64>>,
-  /// Seeds `(α, ν, ρ)` and fixes `β` and the shift.
-  pub start: SabrCapletParams,
+  pub(crate) strikes: Vec<f64>,
+  pub(crate) market_vols: Vec<f64>,
+  pub(crate) weights: Option<Vec<f64>>,
+  pub(crate) start: SabrCapletParams,
   /// Nelder–Mead: `max_iterations` (default 600), `tolerance` its spread; pull `(α, ρ, ν)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -113,6 +120,27 @@ impl SabrCapletCalibrator {
     }
   }
 
+  checked_inputs! {
+    |p| {
+      let mut next = Self::new(p.forward, p.tau, p.strikes, p.market_vols, p.start);
+      if let Some(weights) = p.weights {
+        next = next.with_weights(weights);
+      }
+      next.with_options(p.options)
+    };
+    /// Exercise levels in the same order as the quoted instruments.
+    strikes: Vec<f64> => with_strikes as [f64],
+    /// Black-76 implied vols, one per strike.
+    market_vols: Vec<f64> => with_market_vols as [f64],
+    /// Seeds `(α, ν, ρ)` and fixes `β` and the shift.
+    start: SabrCapletParams => with_start,
+  }
+
+  /// Weights on the squared vol errors, one per strike; `None` weighs each strike 1.
+  pub fn weights(&self) -> Option<&[f64]> {
+    self.weights.as_deref()
+  }
+
   /// Panics unless there is one weight per strike, each finite and non-negative.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Self {
     assert!(
@@ -128,6 +156,7 @@ impl SabrCapletCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -258,7 +287,7 @@ impl SabrCapletCost {
     SabrParams {
       alpha: x[0].abs().max_or_nan(1e-8),
       beta: self.beta,
-      rho: x[2].clamp(-0.9999, 0.9999),
+      rho: finite_or_nan(x[2]).clamp(-0.9999, 0.9999),
       nu: x[1].abs().max_or_nan(1e-8),
     }
   }

@@ -11,6 +11,7 @@
 use std::convert::Infallible;
 
 use basin::CostFunction;
+use stochastic_rs_distributions::RealExt;
 
 use crate::QuantError;
 use crate::calibration::Calibrated;
@@ -28,6 +29,7 @@ use crate::traits::ToShortRateModel;
 
 /// Single European swaption quote entered as a market Black-76 volatility.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SwaptionQuote {
   /// Time from valuation to exercise in years.
   pub tau: f64,
@@ -41,6 +43,27 @@ pub struct SwaptionQuote {
   pub direction: SwaptionDirection,
   /// Optional quote weight; defaults to 1.0 if `None`.
   pub weight: Option<f64>,
+}
+
+impl SwaptionQuote {
+  /// Time and tenor are in years. A missing weight gives this quote unit weight.
+  pub const fn new(
+    tau: f64,
+    tenor: f64,
+    black_vol: f64,
+    fixed_accrual: f64,
+    direction: SwaptionDirection,
+    weight: Option<f64>,
+  ) -> Self {
+    Self {
+      tau,
+      tenor,
+      black_vol,
+      fixed_accrual,
+      direction,
+      weight,
+    }
+  }
 }
 
 /// `InvalidQuote` for a `tau`, tenor or accrual not finite and `> 0`, a vol or weight not finite
@@ -153,6 +176,7 @@ pub(crate) fn weighted_sse(quotes: &[SwaptionQuote], market: &[f64], model: &[f6
 
 /// Hull–White parameters; the tree inputs only shape the model `to_short_rate_model` returns.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HullWhiteParams {
   /// Mean reversion speed $a$.
   pub mean_reversion: f64,
@@ -165,6 +189,16 @@ pub struct HullWhiteParams {
 }
 
 impl HullWhiteParams {
+  /// The fit varies mean reversion and volatility, keeping the tree rates fixed.
+  pub const fn new(mean_reversion: f64, sigma: f64, initial_rate: f64, theta: f64) -> Self {
+    Self {
+      mean_reversion,
+      sigma,
+      initial_rate,
+      theta,
+    }
+  }
+
   fn fields(&self) -> [(&'static str, f64); 4] {
     [
       ("mean_reversion", self.mean_reversion),
@@ -184,13 +218,16 @@ impl ToShortRateModel for Calibrated<HullWhiteParams> {
 }
 
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's decomposition on `curve`.
+/// The objective, history and fit all use `max(|x|, 1e-6)` for each fitted parameter.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HullWhiteSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  /// Notional used consistently for all quotes.
-  pub notional: f64,
-  pub start: HullWhiteParams,
+  pub(crate) notional: f64,
+  pub(crate) start: HullWhiteParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -219,6 +256,18 @@ impl<'a> HullWhiteSwaptionCalibrator<'a> {
     }
   }
 
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.start)
+    };
+    /// Notional used consistently for all quotes.
+    notional: f64 => with_notional,
+    /// Hull–White parameters used to start the optimizer.
+    start: HullWhiteParams => with_start,
+  }
+
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -246,7 +295,7 @@ impl crate::traits::Calibrator for HullWhiteSwaptionCalibrator<'_> {
     let step = |x: f64| start_vertex(x, 1.5);
     let simplex = vec![vec![a0, s0], vec![step(a0), s0], vec![a0, step(s0)]];
     nelder_mead_fit(problem.clone(), simplex, &self.options, 400, |x| {
-      let (mean_reversion, sigma) = (x[0].abs(), x[1].abs());
+      let [mean_reversion, sigma] = HullWhiteCost::params(x);
       let (market, model) = problem.price_series(mean_reversion, sigma);
       let params = HullWhiteParams {
         mean_reversion,
@@ -267,6 +316,10 @@ struct HullWhiteCost {
 }
 
 impl HullWhiteCost {
+  fn params(x: &[f64]) -> [f64; 2] {
+    [x[0], x[1]].map(|v| v.abs().max_or_nan(1e-6))
+  }
+
   fn curve(&self) -> DiscountCurve<f64> {
     self.curve_points.rebuild()
   }
@@ -304,8 +357,7 @@ impl CostFunction for HullWhiteCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let a = x[0].abs().max(1e-6);
-    let sigma = x[1].abs().max(1e-6);
+    let [a, sigma] = Self::params(x);
     let (market_prices, model_prices) = self.price_series(a, sigma);
     let loss = weighted_sse(&self.quotes, &market_prices, &model_prices);
     let penalty = self
@@ -346,237 +398,7 @@ pub(crate) fn serialize_curve(curve: &DiscountCurve<f64>) -> CurveSnapshot {
 }
 
 #[cfg(test)]
-mod tests {
-  use ndarray::Array1;
+mod cost_tests;
 
-  use super::*;
-  use crate::curves::InterpolationMethod;
-  use crate::traits::CalibrationResult;
-  use crate::traits::Calibrator;
-
-  const START: HullWhiteParams = HullWhiteParams {
-    mean_reversion: 0.1,
-    sigma: 0.01,
-    initial_rate: 0.03,
-    theta: 0.002,
-  };
-
-  fn curve() -> DiscountCurve<f64> {
-    DiscountCurve::from_zero_rates(
-      Array1::from_vec(vec![0.5, 1.0, 5.0, 10.0]).view(),
-      Array1::from_vec(vec![0.03; 4]).view(),
-      InterpolationMethod::LogLinearOnDiscountFactors,
-    )
-  }
-
-  fn quotes() -> Vec<SwaptionQuote> {
-    [(1.0, 2.0, 0.22), (2.0, 3.0, 0.20)]
-      .into_iter()
-      .map(|(tau, tenor, black_vol)| SwaptionQuote {
-        tau,
-        tenor,
-        black_vol,
-        fixed_accrual: 0.5,
-        direction: SwaptionDirection::Payer,
-        weight: None,
-      })
-      .collect()
-  }
-
-  /// A heavy pull on the mean reversion pins it at the anchor; the volatility
-  /// stays free to fit the quotes.
-  #[test]
-  fn anchor_on_mean_reversion_pins_it() {
-    let (curve, quotes) = (curve(), quotes());
-    let plain = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START)
-      .calibrate(None)
-      .expect("calibration runs");
-    let pull = Regularization::new(vec![0.3, 0.01], vec![1e6, 0.0]);
-    let pulled = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START)
-      .with_options(CalibrationOptions::default().with_regularization(pull))
-      .calibrate(None)
-      .expect("calibration runs");
-    let a = pulled.params.mean_reversion;
-    assert!((a - 0.3).abs() < 1e-2, "a {a}");
-    assert!(pulled.params.sigma > 0.0 && plain.params.sigma > 0.0);
-  }
-
-  #[test]
-  fn the_result_carries_the_tree_inputs_it_was_given() {
-    let (curve, quotes) = (curve(), quotes());
-    let result = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START)
-      .calibrate(None)
-      .expect("calibration runs");
-    let model = result.to_short_rate_model();
-    assert_eq!((model.initial_rate, model.theta), (0.03, 0.002));
-    assert_eq!(model.sigma, result.params.sigma);
-  }
-
-  #[test]
-  fn the_recorded_trail_ends_at_the_fit() {
-    let (curve, quotes) = (curve(), quotes());
-    let calibrator = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START);
-    let plain = calibrator.calibrate(None).unwrap();
-    let recorded = calibrator
-      .clone()
-      .with_options(CalibrationOptions::default().with_record_history(true))
-      .calibrate(None)
-      .unwrap();
-    assert!(plain.history().is_empty());
-    assert_eq!(recorded.params, plain.params);
-    assert_eq!(recorded.history.len(), recorded.iterations.unwrap() + 1);
-    let last = recorded.history.last().unwrap();
-    assert_eq!(
-      (last.iteration, last.params),
-      (recorded.iterations.unwrap(), recorded.params)
-    );
-    assert_eq!(last.loss.get(crate::LossMetric::Rmse), recorded.rmse());
-  }
-
-  /// At `σ = 1e-14` every price is zero and the cost is flat in both parameters.
-  #[test]
-  fn a_start_on_the_volatility_floor_still_reaches_the_fit() {
-    let (curve, quotes) = (curve(), quotes());
-    let calibrator = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START);
-    let reference = calibrator.calibrate(None).unwrap();
-    let floor = HullWhiteParams {
-      sigma: 1e-14,
-      ..START
-    };
-    let fit = calibrator.calibrate(Some(floor)).unwrap();
-    assert!(reference.converged && fit.converged, "{:?}", fit.message);
-    assert!(
-      fit.rmse() < 1e-6 * quotes.len() as f64,
-      "rmse {}",
-      fit.rmse()
-    );
-  }
-
-  #[test]
-  fn rmse_and_max_error_are_unweighted_price_errors() {
-    let (curve, mut quotes) = (curve(), quotes());
-    quotes[0].weight = Some(4.0);
-    quotes[1].weight = Some(0.25);
-    let fit = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START)
-      .calibrate(None)
-      .unwrap();
-    let unweighted: Vec<_> = quotes
-      .iter()
-      .map(|quote| SwaptionQuote {
-        weight: None,
-        ..quote.clone()
-      })
-      .collect();
-    let cost = HullWhiteCost {
-      quotes: unweighted,
-      curve_points: serialize_curve(&curve),
-      notional: 1.0,
-      regularization: None,
-    };
-    let (market, model) = cost.price_series(fit.params.mean_reversion, fit.params.sigma);
-    assert_eq!(fit.rmse(), crate::loss::rmse(&market, &model));
-    let worst = market.iter().zip(&model).map(|(m, q)| (m - q).abs());
-    assert_eq!(fit.max_error, Some(worst.fold(0.0, f64::max)));
-  }
-
-  #[test]
-  fn bad_data_is_an_error() {
-    let (curve, mut quotes) = (curve(), quotes());
-    let fit = |quotes: &[SwaptionQuote], start: Option<HullWhiteParams>, options| {
-      HullWhiteSwaptionCalibrator::new(quotes, &curve, 1.0, START)
-        .with_options(options)
-        .calibrate(start)
-        .unwrap_err()
-    };
-    let defaults = CalibrationOptions::default;
-    let empty = fit(&[], None, defaults());
-    assert!(
-      matches!(empty, QuantError::InsufficientData { got: 0, .. }),
-      "{empty}"
-    );
-    let nan_start = Some(HullWhiteParams {
-      sigma: f64::NAN,
-      ..START
-    });
-    let start = fit(&quotes, nan_start, defaults());
-    assert!(
-      matches!(start, QuantError::InvalidInput { what: "start", .. }),
-      "{start}"
-    );
-    let pull = Regularization::uniform(vec![0.1, 0.01, 0.0], 1.0);
-    let reg = fit(&quotes, None, defaults().with_regularization(pull));
-    assert!(
-      matches!(
-        reg,
-        QuantError::DimensionMismatch {
-          expected: 2,
-          got: 3,
-          ..
-        }
-      ),
-      "{reg}"
-    );
-    let patience = fit(&quotes, None, defaults().with_patience(5));
-    assert_eq!(patience, QuantError::Unsupported { what: "patience" });
-    quotes[1].black_vol = f64::NAN;
-    let quote = fit(&quotes, None, defaults());
-    assert!(
-      matches!(quote, QuantError::InvalidQuote { index: 1, .. }),
-      "{quote}"
-    );
-  }
-
-  /// The forward turns negative past three years, so the 2y × 3y swap rate is about −3 %.
-  #[test]
-  fn a_quote_whose_swap_rate_is_negative_has_no_black_price_and_is_refused() {
-    let curve = DiscountCurve::from_zero_rates(
-      Array1::from_vec(vec![1.0, 3.0, 5.0]).view(),
-      Array1::from_vec(vec![0.02, 0.02, -0.01]).view(),
-      InterpolationMethod::LogLinearOnDiscountFactors,
-    );
-    let quotes = quotes();
-    let err = HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, START)
-      .calibrate(None)
-      .unwrap_err();
-    assert!(
-      matches!(&err, QuantError::InvalidQuote { index: 1, reason } if reason.contains("fair_rate")),
-      "{err}"
-    );
-  }
-
-  #[test]
-  #[should_panic(expected = "invalid start: theta must satisfy `theta.is_finite()`")]
-  fn a_non_finite_start_in_new_panics() {
-    let (curve, quotes) = (curve(), quotes());
-    let start = HullWhiteParams {
-      theta: f64::INFINITY,
-      ..START
-    };
-    HullWhiteSwaptionCalibrator::new(&quotes, &curve, 1.0, start);
-  }
-
-  #[test]
-  fn a_quote_whose_swap_rate_is_nan_is_refused_as_well() {
-    let curve = DiscountCurve::from_zero_rates(
-      Array1::from_vec(vec![1.0, 3.0, 5.0]).view(),
-      Array1::from_vec(vec![0.02, f64::NAN, 0.02]).view(),
-      InterpolationMethod::LogLinearOnDiscountFactors,
-    );
-    let err = validate_swaption_quotes(&quotes(), &curve).unwrap_err();
-    assert!(
-      matches!(&err, QuantError::InvalidQuote { reason, .. } if reason.contains("fair_rate")),
-      "{err}"
-    );
-  }
-
-  #[test]
-  fn an_accrual_that_implies_an_absurd_schedule_is_refused_before_it_is_walked() {
-    let mut quotes = quotes();
-    quotes[1].fixed_accrual = 1e-10;
-    let err = validate_swaption_quotes(&quotes, &curve()).unwrap_err();
-    assert!(
-      matches!(&err, QuantError::InvalidQuote { index: 1, reason } if reason.contains("fixed_accrual")),
-      "{err}"
-    );
-  }
-}
+#[cfg(test)]
+mod tests;

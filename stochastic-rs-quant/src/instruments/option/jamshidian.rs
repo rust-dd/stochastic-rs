@@ -1,8 +1,8 @@
 //! Jamshidian decomposition of Hull-White European swaptions:
 //!
 //! $$
-//! V_{\mathrm{payer}}(0)=\sum_{i=1}^{n} c_i\,\mathrm{ZBP}(0,T_0,T_i,X_i),\qquad
-//! \sum_{i=1}^{n} c_i\,P(T_0,T_i;r^\star)=N
+//! V_{\mathrm{payer}}(0)=\sum_{i=1}^{n} c_i\\,\mathrm{ZBP}(0,T_0,T_i,X_i),\qquad
+//! \sum_{i=1}^{n} c_i\\,P(T_0,T_i;r^\star)=N
 //! $$
 //!
 //! with zero-coupon-bond puts (payer) or calls (receiver) at `X_i = A(T₀, T_i)e^{−B(T₀, T_i)r*}`.
@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Hull-White swaption by Jamshidian, the notional repaid with the last coupon; at `tau = 0` the
 /// swap's value floored at 0, NaN for a negative or NaN `tau` or no root `r*`; panics on a bad leg.
+// One argument per term of the swaption and of the Hull–White model.
 #[allow(clippy::too_many_arguments)]
 pub fn price_jamshidian_hull_white<T: RealExt>(
   direction: SwaptionDirection,
@@ -29,6 +30,43 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
   sigma: T,
   curve: &DiscountCurve<T>,
 ) -> T {
+  jamshidian_valuation(
+    direction,
+    strike,
+    notional,
+    tau,
+    coupon_times,
+    accrual_factors,
+    mean_reversion,
+    sigma,
+    curve,
+  )
+  .npv
+}
+
+/// Present value and exercise boundary from a Jamshidian decomposition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct JamshidianValuation<T: RealExt> {
+  /// Discounted value of the swaption.
+  pub npv: T,
+  /// Short rate at which the swap is at par. Absent at expiry or if no root was found.
+  pub critical_rate: Option<T>,
+}
+
+// The slice-based entry point also prices borrowed schedules without copying them.
+#[allow(clippy::too_many_arguments)]
+fn jamshidian_valuation<T: RealExt>(
+  direction: SwaptionDirection,
+  strike: T,
+  notional: T,
+  tau: T,
+  coupon_times: &[T],
+  accrual_factors: &[T],
+  mean_reversion: T,
+  sigma: T,
+  curve: &DiscountCurve<T>,
+) -> JamshidianValuation<T> {
   assert!(
     !coupon_times.is_empty(),
     "at least one coupon time is required"
@@ -39,7 +77,10 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
     "coupon_times and accrual_factors must have equal length"
   );
   if tau.is_nan() || tau < T::zero() {
-    return T::nan();
+    return JamshidianValuation {
+      npv: T::nan(),
+      critical_rate: None,
+    };
   }
   for &t in coupon_times {
     assert!(t >= tau, "coupon times must be on or after `tau`");
@@ -65,15 +106,29 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
       SwaptionDirection::Payer => notional - bond,
       SwaptionDirection::Receiver => bond - notional,
     };
-    return swap.max_or_nan(T::zero());
+    return JamshidianValuation {
+      npv: swap.max_or_nan(T::zero()),
+      critical_rate: None,
+    };
   }
+
+  // Subtraction loses about log2(1/|x|) bits near zero. Use expm1 before it loses
+  // more than a third of the significand, retaining the usual arithmetic elsewhere.
+  let cancellation_limit = T::machine_epsilon().cbrt();
+  let decay = |x: T| {
+    if x.abs() < cancellation_limit {
+      -(-x).exp_m1()
+    } else {
+      T::one() - (-x).exp()
+    }
+  };
 
   let b_fn = |t_from: T, t_to: T| -> T {
     let tau = t_to - t_from;
     if a.abs() < T::from_f64_fast(1e-14) {
       tau
     } else {
-      (T::one() - (-a * tau).exp()) / a
+      decay(a * tau) / a
     }
   };
 
@@ -93,15 +148,13 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
     let b_val = b_fn(t_from, t_to);
     let f_val = f_market(t_from);
     let two_a = T::from_f64_fast(2.0) * a;
-    let variance = if a.abs() < T::from_f64_fast(1e-14) {
-      sigma * sigma * t_from * b_val * b_val
+    // The bond exponent subtracts half the log variance, including at a = 0.
+    let half_variance = if a.abs() < T::from_f64_fast(1e-14) {
+      T::from_f64_fast(0.5) * sigma * sigma * t_from * b_val * b_val
     } else {
-      sigma * sigma / (T::from_f64_fast(4.0) * a)
-        * (T::one() - (-two_a * t_from).exp())
-        * b_val
-        * b_val
+      sigma * sigma / (T::from_f64_fast(4.0) * a) * decay(two_a * t_from) * b_val * b_val
     };
-    (p_to / p_from) * (b_val * f_val - variance).exp()
+    (p_to / p_from) * (b_val * f_val - half_variance).exp()
   };
 
   let mut r_star = f_market(t0);
@@ -128,7 +181,10 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
     }
   }
   if !solved {
-    return T::nan();
+    return JamshidianValuation {
+      npv: T::nan(),
+      critical_rate: None,
+    };
   }
 
   let p0 = curve.discount_factor(t0);
@@ -145,12 +201,15 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
     let variance_p = if a.abs() < T::from_f64_fast(1e-14) {
       sigma * sigma * t0 * b_i * b_i
     } else {
-      sigma * sigma * (T::one() - (-two_a * t0).exp()) / two_a * b_i * b_i
+      sigma * sigma * decay(two_a * t0) / two_a * b_i * b_i
     };
     let sigma_p = variance_p.sqrt();
 
     if !(x_i > T::zero() && p0 > T::zero()) {
-      return T::nan();
+      return JamshidianValuation {
+        npv: T::nan(),
+        critical_rate: Some(r_star),
+      };
     }
     let contribution = if sigma_p <= T::zero() {
       let put_intrinsic = (x_i * p0 - p_ti).max_or_nan(T::zero());
@@ -180,12 +239,15 @@ pub fn price_jamshidian_hull_white<T: RealExt>(
     total += contribution;
   }
 
-  total
+  JamshidianValuation {
+    npv: total,
+    critical_rate: Some(r_star),
+  }
 }
 
-/// Thin wrapper around [`price_jamshidian_hull_white`] that stores the swaption
-/// description alongside the Hull-White parameters.
+/// European swaption and the Hull–White parameters for its Jamshidian decomposition.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JamshidianHullWhiteSwaption<T: RealExt> {
   /// Payoff direction.
   pub direction: SwaptionDirection,
@@ -199,14 +261,13 @@ pub struct JamshidianHullWhiteSwaption<T: RealExt> {
   pub coupon_times: Vec<T>,
   /// Fixed-leg accrual factors $\delta_i$.
   pub accrual_factors: Vec<T>,
-  /// Hull-White mean reversion $a$.
-  pub mean_reversion: T,
-  /// Hull-White volatility $\sigma$.
-  pub sigma: T,
+  pub(crate) mean_reversion: T,
+  pub(crate) sigma: T,
 }
 
 impl<T: RealExt> JamshidianHullWhiteSwaption<T> {
   /// Panics unless `mean_reversion` is finite and `sigma` finite and not negative.
+  // One argument per term of the swaption and of the Hull–White model.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     direction: SwaptionDirection,
@@ -239,9 +300,31 @@ impl<T: RealExt> JamshidianHullWhiteSwaption<T> {
     }
   }
 
+  checked_inputs! {
+    |p| Self::new(
+      p.direction,
+      p.strike,
+      p.notional,
+      p.tau,
+      p.coupon_times,
+      p.accrual_factors,
+      p.mean_reversion,
+      p.sigma,
+    );
+    /// Hull-White mean reversion $a$.
+    mean_reversion: T => with_mean_reversion,
+    /// Hull-White volatility $\sigma$.
+    sigma: T => with_sigma,
+  }
+
   /// Present value given the initial discount curve.
-  pub fn price(&self, curve: &DiscountCurve<T>) -> T {
-    price_jamshidian_hull_white(
+  pub fn npv(&self, curve: &DiscountCurve<T>) -> T {
+    self.valuation(curve).npv
+  }
+
+  /// Present value and the short rate defining the exercise boundary.
+  pub fn valuation(&self, curve: &DiscountCurve<T>) -> JamshidianValuation<T> {
+    jamshidian_valuation(
       self.direction,
       self.strike,
       self.notional,

@@ -2,8 +2,8 @@
 //! `[0, T]`:
 //!
 //! $$
-//! V_0 = \sup_{\tau \in \mathcal T} E^{\mathbb Q}\!\big[e^{-r\tau} h(S_\tau)\big],
-//! \qquad \mathcal T = \{t_{e_1}, \ldots, t_{e_K}\}
+//! V_0 = \sup_{\tau \in \mathcal T} E^{\mathbb Q}\\!\big\[e^{-r\tau} h(S_\tau)\big\],
+//! \qquad \mathcal T = \\{t_{e_1}, \ldots, t_{e_K}\\}
 //! $$
 //!
 //! Reference: Longstaff & Schwartz (2001), Rev. Financ. Stud. 14, 113–147, DOI 10.1093/rfs/14.1.113
@@ -23,23 +23,39 @@ use crate::traits::ProcessExt;
 /// Bermudan pricer on a `(n_paths, n_steps + 1)` path matrix (column 0 the initial price),
 /// exercised at the strictly increasing columns `exercise_steps`, typically ending at `n_steps`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BermudanLsmPricer {
-  /// Risk-free rate (constant).
-  pub r: f64,
-  /// Total maturity in years.
-  pub tau: f64,
-  /// Number of polynomial basis functions for the regression.
-  pub n_basis: usize,
+  r: f64,
+  tau: f64,
+  n_basis: usize,
 }
 
 impl BermudanLsmPricer {
-  /// Panics unless `n_basis >= 2`, the constant and at least one power of the spot.
+  /// Panics unless `r` is finite, `tau` finite and `> 0`, and `n_basis >= 2` (the constant and at
+  /// least one power of the spot).
   pub fn new(r: f64, tau: f64, n_basis: usize) -> Self {
+    assert!(
+      r.is_finite(),
+      "r must satisfy `r.is_finite()`, got r = {r:?}"
+    );
+    assert!(
+      tau.is_finite() && tau > 0.0,
+      "tau must satisfy `tau.is_finite() && tau > 0.0`, got tau = {tau:?}"
+    );
     assert!(
       n_basis >= 2,
       "n_basis must satisfy `n_basis >= 2`, got n_basis = {n_basis:?}"
     );
     Self { r, tau, n_basis }
+  }
+
+  checked_inputs! {
+    /// Risk-free rate (constant).
+    r: f64 => with_r,
+    /// Total maturity in years.
+    tau: f64 => with_tau,
+    /// Number of polynomial basis functions for the regression.
+    n_basis: usize => with_n_basis,
   }
 
   /// Price a Bermudan option. `exercise_steps` lists the *column indices*
@@ -117,16 +133,17 @@ impl BermudanLsmPricer {
       total += pv;
       total_sq += pv * pv;
     }
-    McEstimate {
-      mean: total / n_paths as f64,
-      std_err: std_err_from_sums(total, total_sq, n_paths),
-      n_samples: n_paths,
-    }
+    McEstimate::new(
+      total / n_paths as f64,
+      std_err_from_sums(total, total_sq, n_paths),
+      n_paths,
+    )
   }
 }
 
 /// `n_paths` [`GbmLog`] paths as an `(n_paths, n_steps + 1)` matrix, the spot in column `0`, drawn
 /// from a child of `seed`, which advances; panics if `n_steps` is zero.
+// The GBM's parameters, the grid and the seed.
 #[allow(clippy::too_many_arguments)]
 pub fn generate_gbm_paths(
   s0: f64,
@@ -258,6 +275,42 @@ mod tests {
   #[should_panic(expected = "n_basis must satisfy `n_basis >= 2`, got n_basis = 1")]
   fn a_regression_on_one_basis_function_is_refused() {
     let _ = BermudanLsmPricer::new(0.05, 1.0, 1);
+  }
+
+  #[test]
+  #[should_panic(expected = "r must satisfy `r.is_finite()`, got r = NaN")]
+  fn a_nan_rate_is_refused() {
+    let _ = BermudanLsmPricer::new(f64::NAN, 1.0, 3);
+  }
+
+  #[test]
+  #[should_panic(expected = "r must satisfy `r.is_finite()`, got r = inf")]
+  fn an_infinite_rate_is_refused() {
+    let _ = BermudanLsmPricer::new(f64::INFINITY, 1.0, 3);
+  }
+
+  #[test]
+  #[should_panic(expected = "tau must satisfy `tau.is_finite() && tau > 0.0`, got tau = 0.0")]
+  fn a_zero_maturity_is_refused() {
+    let _ = BermudanLsmPricer::new(0.05, 0.0, 3);
+  }
+
+  #[test]
+  #[should_panic(expected = "tau must satisfy `tau.is_finite() && tau > 0.0`, got tau = -1.0")]
+  fn a_negative_maturity_is_refused() {
+    let _ = BermudanLsmPricer::new(0.05, -1.0, 3);
+  }
+
+  #[test]
+  #[should_panic(expected = "tau must satisfy `tau.is_finite() && tau > 0.0`, got tau = NaN")]
+  fn a_nan_maturity_is_refused() {
+    let _ = BermudanLsmPricer::new(0.05, f64::NAN, 3);
+  }
+
+  #[test]
+  #[should_panic(expected = "tau must satisfy `tau.is_finite() && tau > 0.0`, got tau = inf")]
+  fn an_infinite_maturity_is_refused() {
+    let _ = BermudanLsmPricer::new(0.05, f64::INFINITY, 3);
   }
 
   #[test]

@@ -20,6 +20,7 @@ use crate::traits::HypothesisTest;
 
 /// Configuration for [`chi_square_gof_test`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ChiSquareGofConfig {
   /// Significance level. Default `0.05`.
   pub alpha: f64,
@@ -31,8 +32,19 @@ impl Default for ChiSquareGofConfig {
   }
 }
 
+impl ChiSquareGofConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// Pearson chi-square goodness-of-fit test (null: the given pmf), decided by its p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ChiSquareGofTest {
   /// The $\chi^2$ statistic.
   pub statistic: f64,

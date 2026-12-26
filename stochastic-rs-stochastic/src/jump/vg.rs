@@ -22,7 +22,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Brownian motion with drift evaluated on a gamma clock.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Vg<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift θ in subordinated time (the module display's θ, multiplying the gamma increment
   /// `G_t`): a skewness parameter, not a mean-reversion level, which a Lévy process lacks.
@@ -129,7 +131,7 @@ impl<T: FloatExt, S: SeedExt, B> Vg<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed both the gamma clock and the Brownian increments for subsequent paths.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -313,7 +315,7 @@ impl<T: FloatExt> PathSampler<T> for VgSampler<T> {
   }
 }
 
-py_process_1d!(PyVg, Vg,
+py_process_1d!(PyVg, Vg, "Vg",
   sig: (mu, sigma, nu, n, x0=None, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, nu: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

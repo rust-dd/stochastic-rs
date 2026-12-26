@@ -7,6 +7,7 @@
 use std::convert::Infallible;
 
 use basin::CostFunction;
+use stochastic_rs_distributions::RealExt;
 
 use super::hw_swaption::CurveSnapshot;
 use super::hw_swaption::MarketSwaption;
@@ -32,9 +33,8 @@ use crate::lattice::short_rate::BlackKarasinskiTreeModel;
 use crate::lattice::short_rate::G2ppTreeModel;
 use crate::traits::ToShortRateModel;
 
-mod g2pp_european;
-
-use g2pp_european::g2pp_european_swaption;
+pub use crate::pricing::g2pp::G2ppParams;
+use crate::pricing::g2pp::g2pp_european_swaption;
 
 /// Tree horizon, step count and the one-exercise swaption snapped to it.
 fn tree_swaption(
@@ -82,6 +82,7 @@ fn assert_tree_inputs(notional: f64, steps_per_year: usize) {
 
 /// Black–Karasinski parameters; the two rates shape the tree the fit prices on and stay fixed.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BlackKarasinskiParams {
   /// Mean reversion of the log-rate.
   pub mean_reversion: f64,
@@ -94,6 +95,16 @@ pub struct BlackKarasinskiParams {
 }
 
 impl BlackKarasinskiParams {
+  /// Both fixed rates are in rate units, before the tree takes their logarithms.
+  pub const fn new(mean_reversion: f64, sigma: f64, initial_rate: f64, long_run_rate: f64) -> Self {
+    Self {
+      mean_reversion,
+      sigma,
+      initial_rate,
+      long_run_rate,
+    }
+  }
+
   /// `InvalidInput { what: "start" }` unless every field is finite and both rates positive.
   fn check(&self) -> Result<(), QuantError> {
     let rates = [
@@ -125,13 +136,15 @@ impl ToShortRateModel for Calibrated<BlackKarasinskiParams> {
 
 /// Black–Karasinski `(a, σ)` of `d ln r = a (ln θ − ln r) dt + σ dW` against a swaption grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BlackKarasinskiSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  pub notional: f64,
-  /// Tree levels per year.
-  pub steps_per_year: usize,
-  pub start: BlackKarasinskiParams,
+  pub(crate) notional: f64,
+  pub(crate) steps_per_year: usize,
+  pub(crate) start: BlackKarasinskiParams,
   /// Nelder–Mead: `max_iterations` (default 400), `tolerance` its spread; pull `(a, σ)`, and
   /// `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -158,6 +171,20 @@ impl<'a> BlackKarasinskiSwaptionCalibrator<'a> {
     }
   }
 
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.steps_per_year, p.start)
+    };
+    /// Principal used to scale the cash flows.
+    notional: f64 => with_notional,
+    /// Tree levels per year.
+    steps_per_year: usize => with_steps_per_year,
+    /// Model parameters used to start the tree calibration.
+    start: BlackKarasinskiParams => with_start,
+  }
+
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -196,7 +223,7 @@ impl crate::traits::Calibrator for BlackKarasinskiSwaptionCalibrator<'_> {
     let step = |x: f64| start_vertex(x, 1.5);
     let simplex = vec![vec![a0, s0], vec![step(a0), s0], vec![a0, step(s0)]];
     nelder_mead_fit(problem.clone(), simplex, &self.options, 400, |x| {
-      let (mean_reversion, sigma) = (x[0].abs().max(1e-6), x[1].abs().max(1e-6));
+      let (mean_reversion, sigma) = (x[0].abs().max_or_nan(1e-6), x[1].abs().max_or_nan(1e-6));
       let (market, model) = problem.price_series(mean_reversion, sigma);
       let params = BlackKarasinskiParams {
         mean_reversion,
@@ -220,22 +247,28 @@ struct BlackKarasinskiCost {
 }
 
 impl BlackKarasinskiCost {
+  /// The market's prices and the model's, NaN where `a` or `σ` is not finite: the tree refuses it,
+  /// and the simplex reads the NaN cost as no model.
   fn price_series(&self, a: f64, sigma: f64) -> (Vec<f64>, Vec<f64>) {
     let curve = self.curve_points.rebuild();
-    let model = BlackKarasinskiTreeModel::new(BlackKarasinskiParams {
-      mean_reversion: a,
-      sigma,
-      initial_rate: self.initial_rate,
-      long_run_rate: self.long_run_rate,
+    let model = (a.is_finite() && sigma.is_finite()).then(|| {
+      BlackKarasinskiTreeModel::new(BlackKarasinskiParams {
+        mean_reversion: a,
+        sigma,
+        initial_rate: self.initial_rate,
+        long_run_rate: self.long_run_rate,
+      })
     });
     let mut model_prices = Vec::with_capacity(self.quotes.len());
     let mut market_prices = Vec::with_capacity(self.quotes.len());
     for quote in &self.quotes {
       let market = market_swaption(quote, &curve, self.notional);
-      let (horizon, steps, swaption) =
-        tree_swaption(quote, &market, self.notional, self.steps_per_year);
-      let tree = BlackKarasinskiTree::new(model.clone(), horizon, steps);
-      model_prices.push(swaption.npv(&tree));
+      let price = model.as_ref().map_or(f64::NAN, |model| {
+        let (horizon, steps, swaption) =
+          tree_swaption(quote, &market, self.notional, self.steps_per_year);
+        swaption.npv(&BlackKarasinskiTree::new(model.clone(), horizon, steps))
+      });
+      model_prices.push(price);
       market_prices.push(market.market_price);
     }
     (market_prices, model_prices)
@@ -248,7 +281,7 @@ impl CostFunction for BlackKarasinskiCost {
   type Error = Infallible;
 
   fn cost(&self, x: &Self::Param) -> Result<f64, Self::Error> {
-    let (a, sigma) = (x[0].abs().max(1e-6), x[1].abs().max(1e-6));
+    let (a, sigma) = (x[0].abs().max_or_nan(1e-6), x[1].abs().max_or_nan(1e-6));
     let (market, model) = self.price_series(a, sigma);
     let penalty = self
       .regularization
@@ -256,18 +289,6 @@ impl CostFunction for BlackKarasinskiCost {
       .map_or(0.0, |reg| reg.penalty(&[a, sigma]));
     Ok(weighted_sse(&self.quotes, &market, &model) + penalty)
   }
-}
-
-/// G2++ `(a, b, σ, η, ρ)` and the shift `phi` the fit prices on and keeps fixed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct G2ppParams {
-  pub mean_reversion_x: f64,
-  pub mean_reversion_y: f64,
-  pub sigma_x: f64,
-  pub sigma_y: f64,
-  pub rho: f64,
-  /// Constant shift φ with both factors started at zero; fixed during the fit.
-  pub phi: f64,
 }
 
 impl G2ppParams {
@@ -293,11 +314,14 @@ impl ToShortRateModel for Calibrated<G2ppParams> {
 
 /// G2++ `(a, b, σ, η, ρ)` against a swaption grid priced by Brigo & Mercurio's exact European.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppSwaptionCalibrator<'a> {
+  /// Market observations entering the calibration objective.
   pub quotes: &'a [SwaptionQuote],
+  /// Term structure used to discount the calibration instruments.
   pub curve: &'a DiscountCurve<f64>,
-  pub notional: f64,
-  pub start: G2ppParams,
+  pub(crate) notional: f64,
+  pub(crate) start: G2ppParams,
   /// Nelder–Mead: `max_iterations` (default 1000), `tolerance` its relative spread; pull
   /// `(a, b, σ, η, ρ)`, and `patience` is `Unsupported`.
   pub options: CalibrationOptions,
@@ -322,6 +346,18 @@ impl<'a> G2ppSwaptionCalibrator<'a> {
     }
   }
 
+  checked_inputs! {
+    |p| Self {
+      options: p.options,
+      ..Self::new(p.quotes, p.curve, p.notional, p.start)
+    };
+    /// Principal used to scale the cash flows.
+    notional: f64 => with_notional,
+    /// Model parameters used to start the tree calibration.
+    start: G2ppParams => with_start,
+  }
+
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -389,10 +425,10 @@ impl G2ppCost {
   /// clamp would leave the simplex a flat face to collapse on.
   fn params(&self, x: &[f64]) -> G2ppParams {
     G2ppParams {
-      mean_reversion_x: x[0].abs().max(1e-6),
-      mean_reversion_y: x[1].abs().max(1e-6),
-      sigma_x: x[2].abs().max(1e-6),
-      sigma_y: x[3].abs().max(1e-6),
+      mean_reversion_x: x[0].abs().max_or_nan(1e-6),
+      mean_reversion_y: x[1].abs().max_or_nan(1e-6),
+      sigma_x: x[2].abs().max_or_nan(1e-6),
+      sigma_y: x[3].abs().max_or_nan(1e-6),
       rho: periodic_map(x[4], -0.999, 0.999),
       phi: self.phi,
     }
@@ -410,7 +446,7 @@ impl G2ppCost {
         market.fair_rate,
         quote.tau,
         &market.coupon_times,
-        market.accrual,
+        |_| market.accrual,
       );
       model_prices.push(self.notional * model);
       market_prices.push(market.market_price);

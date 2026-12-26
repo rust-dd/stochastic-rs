@@ -1,6 +1,7 @@
 use std::panic::UnwindSafe;
 use std::panic::catch_unwind;
 
+use super::BATCH_RHO_MAX;
 use super::HestonCekfConsistencyBounds;
 use super::HestonCekfCorrection;
 use super::HestonCekfFilterConfig;
@@ -8,11 +9,15 @@ use super::HestonNmleCekfConfig;
 use super::HestonNmleCekfCorrection;
 use super::HestonNmleCekfParams;
 use super::batch::cekf_pass;
+use super::batch::distance_left;
+use super::batch::moves;
 use super::filter::filter_heston_cekf_batch;
 use super::filter_heston_cekf;
 use super::fit_heston_nmle_cekf;
 use super::test_support::simulate_heston_prices;
 use crate::StatsError;
+use crate::heston_mle::fit_heston_nmle_with_delta;
+use crate::traits::RealExt;
 
 fn panic_text(f: impl FnOnce() + UnwindSafe) -> String {
   let payload = catch_unwind(f).expect_err("the call accepted an invalid configuration");
@@ -424,4 +429,142 @@ fn a_refit_without_mean_reversion_ends_the_batch() {
       stage: "batch variance path"
     }
   );
+}
+
+/// With `param_damping = 0.01` the first damped move is `0.025`, under `tol`, of a refit that
+/// moves the parameters by `1.7` of their size.
+#[test]
+fn a_small_damping_does_not_converge_on_its_first_pass() {
+  let (prices, _) = simulate_heston_prices(360, 1.0 / 252.0, 53);
+  let config = HestonNmleCekfConfig {
+    tol: 0.05,
+    param_damping: 0.01,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config).unwrap();
+  assert_eq!((fit.iterations, fit.converged), (12, false));
+  assert_eq!(fit.message, "iteration cap reached");
+}
+
+/// On pass 14 the damped move is `5.7e-3`, in `[0.7 tol, tol)`, and the refit of that point moves
+/// it by `1.1e-2` of its size: the fit runs on to its cap, where the bound it rests on is named.
+#[test]
+fn a_damped_move_under_tol_is_no_convergence() {
+  let (prices, _) = simulate_heston_prices(2000, 1.0 / 252.0, 0xce4f + 26);
+  let config = HestonNmleCekfConfig {
+    max_iters: 16,
+    tol: 6.8e-3,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config).unwrap();
+  assert_eq!((fit.iterations, fit.converged), (16, false));
+  assert_eq!(fit.message, "stopped at the bound of rho");
+}
+
+/// At pass 77 the refit moves this fit by `9.6e-7` of itself with `5.9e-6` still to go: it runs on
+/// until each move over one minus its rate is under `tol`, and 500 further passes stay within it.
+#[test]
+fn a_settled_fit_is_within_tol_of_where_500_further_passes_end() {
+  let (prices, _) = simulate_heston_prices(2000, 1.0 / 252.0, 0xce4f + 47);
+  let config = HestonNmleCekfConfig {
+    max_iters: 480,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config.clone()).unwrap();
+  assert!(fit.iterations < 480, "{}", fit.iterations);
+  let at = HestonNmleCekfParams::from(fit.params);
+  let further = HestonNmleCekfConfig {
+    max_iters: 500,
+    tol: f64::MIN_POSITIVE,
+    initial_params: at,
+    ..config
+  };
+  let end = fit_heston_nmle_cekf(prices.view(), further).unwrap();
+  let moved = moves(at, HestonNmleCekfParams::from(end.params)).map(f64::abs);
+  assert!(f64::max_or_nan_fold(moved) < 1e-6, "{moved:?}");
+}
+
+/// The refit of this fit holds `rho` on the batch's own bound, with `sigma` at 2.4 against the
+/// simulation's 0.28: the fit names the bound and is not converged.
+#[test]
+fn a_fit_whose_refit_holds_rho_on_its_bound_names_the_bound() {
+  let (prices, _) = simulate_heston_prices(500, 1.0 / 252.0, 0xce4f + 26);
+  let config = HestonNmleCekfConfig {
+    max_iters: 40,
+    tol: 0.02,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), config.clone()).unwrap();
+  assert!(!fit.converged, "{} after {}", fit.message, fit.iterations);
+  assert_eq!(fit.message, "stopped at the bound of rho");
+  let at = HestonNmleCekfParams::from(fit.params);
+  let (path, _) = cekf_pass(prices.view(), at, &config).unwrap();
+  let refit = fit_heston_nmle_with_delta(prices.view(), path.view(), config.r, config.delta);
+  let refit = HestonNmleCekfParams::from(refit.unwrap()).projected_batch();
+  assert_eq!(refit.rho, -BATCH_RHO_MAX);
+}
+
+/// The refit of this path's sixth iterate finds no mean reversion: at the cap the fit keeps that
+/// iterate and says so, and with passes left the batch has no next iterate.
+#[test]
+fn a_refit_that_fails_at_the_cap_leaves_a_capped_fit() {
+  let (prices, _) = simulate_heston_prices(250, 1.0 / 252.0, 0xce4f + 32);
+  let capped = HestonNmleCekfConfig {
+    max_iters: 6,
+    ..HestonNmleCekfConfig::default()
+  };
+  let fit = fit_heston_nmle_cekf(prices.view(), capped).unwrap();
+  assert_eq!((fit.iterations, fit.converged), (6, false));
+  assert_eq!(fit.message, "iteration cap reached");
+  assert_eq!(
+    fit_heston_nmle_cekf(prices.view(), HestonNmleCekfConfig::default()).unwrap_err(),
+    StatsError::Numerical {
+      stage: "batch variance path"
+    }
+  );
+}
+
+/// A move over one minus its rate is what a linear rate leaves; a rate off `(−1, 1)`, a parameter
+/// that starts to move and a NaN are no estimate, and a parameter at rest is settled.
+#[test]
+fn the_distance_left_needs_a_contracting_rate_of_each_parameter() {
+  let only = |first: f64| [first, 0.0, 0.0, 0.0];
+  assert_eq!(distance_left(only(0.0), only(0.0), 0.7), 0.0);
+  assert_eq!(distance_left(only(0.5), only(0.25), 0.5), 0.5);
+  assert_eq!(distance_left(only(0.5), only(-0.25), 0.75), 0.25);
+  assert_eq!(
+    distance_left([0.5, 0.0, -0.125, 0.0], [0.25, 0.0, 0.0, 0.0], 0.5),
+    0.5
+  );
+  for now in [0.5, -0.5, 1.0, f64::NAN] {
+    assert!(distance_left(only(0.5), only(now), 0.7).is_nan(), "{now}");
+  }
+  assert!(distance_left(only(0.0), only(1e-9), 0.7).is_nan());
+  assert!(distance_left(only(0.5), [0.25, 0.0, 0.0, f64::NAN], 0.7).is_nan());
+  // A damping of zero never moves the iterate: its refits repeat, at rate one.
+  assert!(distance_left(only(0.5), only(0.5), 0.0).is_nan());
+}
+
+/// A refit that is not a number in one parameter keeps its NaN; a move is a share of `kappa`,
+/// `theta` and `sigma` and absolute for `rho`, each with its sign.
+#[test]
+fn the_moves_keep_a_nan_and_scale_by_the_parameter() {
+  let at = HestonNmleCekfParams {
+    kappa: 4.0,
+    theta: 0.0625,
+    sigma: 0.5,
+    rho: -0.5,
+  };
+  assert_eq!(moves(at, at), [0.0; 4]);
+  for nan in [f64::NAN, -f64::NAN] {
+    assert!(moves(at, HestonNmleCekfParams { rho: nan, ..at })[3].is_nan());
+    assert!(moves(at, HestonNmleCekfParams { kappa: nan, ..at })[0].is_nan());
+  }
+  let to = HestonNmleCekfParams {
+    kappa: 5.0,
+    theta: 0.046875,
+    sigma: 0.25,
+    rho: -0.25,
+  };
+  assert_eq!(moves(at, to), [0.25, -0.25, -0.5, 0.25]);
 }

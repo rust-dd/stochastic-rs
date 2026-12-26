@@ -96,8 +96,8 @@ macro_rules! euler_multifactor {
     lift { drift ($pv) diffusion ($pv2) shock (dz) },
 
   /// Heston stochastic-local volatility: the log-spot by Euler–Maruyama under the leverage `pv`,
-  /// the variance under full truncation and the vol-of-vol `η σ` the host folds into `sigma`.
-  120 => HestonSlv { mu, kappa, theta, sigma, rho }
+  /// with the mixed vol-of-vol `η σ` the host folds into `sigma`.
+  120 => HestonSlv { mu, kappa, theta, sigma, rho, boundary }
     state (s, v)
     noise (dw, dz)
     step {
@@ -105,15 +105,15 @@ macro_rules! euler_multifactor {
       bind db = rho * dw + sqrt(negate(rho * rho - lit(1.0))) * dz;
       bind l = $pv;
       s * exp((mu - l * l * vp * lit(0.5)) * $dt + l * sqrt(vp) * dw),
-      v + kappa * (theta - vp) * $dt + sigma * sqrt(vp) * db
+      variance_carry(v + kappa * (theta - vp) * $dt + sigma * sqrt(vp) * db, boundary)
     }
     report { s, positive(v) },
 
-  /// Heston's log-spot on two-factor Hull-White rates by Euler under full truncation; `l` is the
+  /// Heston's log-spot on two-factor Hull-White rates by Euler. `l` is the
   /// lower factor of the `(x, v, r, u)` correlation, and the spot reads the rate's trapezoid.
   132 => HestonHullWhite2F {
     kappa, theta, sigma, a, b, sigma1, sigma2, l00, l10, l11, l20, l21, l22, l30, l31, l32, l33,
-    s0
+    s0, boundary
   }
     state (y, v, r, w)
     noise (dz0, dz1, dz2, dz3)
@@ -126,7 +126,7 @@ macro_rules! euler_multifactor {
       bind dv = kappa * (theta - vp) * $dt + sigma * sqrt(vp) * ev;
       bind rn = r + ($ct + w - a * r) * $dt + sigma1 * er;
       y + (r + rn) * lit(0.5) * $dt - vp * lit(0.5) * $dt + sqrt(vp) * ex,
-      v + dv,
+      variance_carry(v + dv, boundary),
       rn,
       w - b * w * $dt + sigma2 * ew
     }
@@ -161,6 +161,23 @@ macro_rules! euler_multifactor {
       w - b * w * $dt + sigma2 * (l21 * dzr + l22 * dz3)
     }
     report { s0 * exp(y), v, r, w },
+
+  /// Abi Jaber (C.3)–(C.4). The drift sees signed variance and all factors share the same shock.
+  134 => LiftedHeston { mu, kappa, nu, rho }
+    state (s, v)
+    noise (dw, dq)
+    step {
+      bind vp = positive(v);
+      bind db = rho * dw + sqrt(positive(negate(rho * rho - lit(1.0)))) * dq;
+      s * exp((mu - vp * lit(0.5)) * $dt + sqrt(vp) * db),
+      $ct + $lv
+    }
+    report { s, v }
+    lift {
+      drift (negate(kappa * v))
+      diffusion (nu * sqrt(positive(v)))
+      shock (dw)
+    },
     }
   };
 }

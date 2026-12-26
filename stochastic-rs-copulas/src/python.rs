@@ -1,160 +1,50 @@
-//! PyO3 wrappers: classes for the Clayton, Gumbel, Frank, Independence, BB1, BB7 and 2-D empirical
-//! copulas; functions for the vine fit, the goodness-of-fit test, ranks and the τ–ρ maps.
+//! Python classes for bivariate, empirical and multivariate copulas.
 
 #![cfg(feature = "python")]
 
+use numpy::AllowTypeChange;
 use numpy::IntoPyArray;
-use numpy::PyReadonlyArray2;
+use numpy::PyArrayLike2;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::Unseeded;
+use stochastic_rs_distributions::python::value_error_on_panic;
 
 use crate::error::CopulaError;
 use crate::traits::BivariateExt;
+
+mod bivariate;
+pub use bivariate::*;
+mod multivariate;
+pub use multivariate::*;
+
+type Matrix<'py> = PyArrayLike2<'py, f64, AllowTypeChange>;
+type Samples<'py> = Bound<'py, numpy::PyArray2<f64>>;
+type Vector<'py> = Bound<'py, numpy::PyArray1<f64>>;
 
 fn err_to_py(e: CopulaError) -> PyErr {
   PyValueError::new_err(e.to_string())
 }
 
-macro_rules! py_bivariate {
-  ($py_name:ident, $inner_path:path, $name_str:literal, $try_new:expr, $from_tau:expr) => {
-    #[pyclass(name = $name_str, unsendable)]
-    pub struct $py_name {
-      inner: $inner_path,
-      pending_tau: Option<f64>,
-    }
-
-    #[pymethods]
-    impl $py_name {
-      #[new]
-      #[pyo3(signature = (theta=None, tau=None))]
-      fn new(theta: Option<f64>, tau: Option<f64>) -> PyResult<Self> {
-        let inner = match (theta, tau) {
-          (Some(t), _) => ($try_new)(t).map_err(err_to_py)?,
-          (None, Some(k)) => ($from_tau)(k).map_err(err_to_py)?,
-          (None, None) => <$inner_path>::default(),
-        };
-        Ok(Self {
-          inner,
-          pending_tau: tau,
-        })
-      }
-
-      fn theta(&self) -> Option<f64> {
-        BivariateExt::theta(&self.inner)
-      }
-
-      fn tau(&self) -> Option<f64> {
-        self.pending_tau.or_else(|| BivariateExt::tau(&self.inner))
-      }
-
-      /// Replaces the tau set last, as the model's tau now follows theta.
-      fn set_theta(&mut self, theta: f64) -> PyResult<()> {
-        BivariateExt::validate_theta(&self.inner, theta).map_err(err_to_py)?;
-        BivariateExt::set_theta(&mut self.inner, theta);
-        self.pending_tau = None;
-        Ok(())
-      }
-
-      fn set_tau(&mut self, tau: f64) {
-        self.pending_tau = Some(tau);
-      }
-
-      /// Solve for theta from the tau set last (Kendall inversion).
-      fn compute_theta(&mut self) -> PyResult<f64> {
-        let tau = self
-          .pending_tau
-          .or_else(|| BivariateExt::tau(&self.inner))
-          .ok_or_else(|| PyValueError::new_err("set tau first"))?;
-        let theta = BivariateExt::theta_from_tau(&self.inner, tau).map_err(err_to_py)?;
-        BivariateExt::set_theta(&mut self.inner, theta);
-        Ok(theta)
-      }
-
-      /// A successful fit replaces the tau set last with the fitted model's.
-      fn fit<'py>(&mut self, x: PyReadonlyArray2<'py, f64>) -> PyResult<()> {
-        BivariateExt::fit(&mut self.inner, x.as_array()).map_err(err_to_py)?;
-        self.pending_tau = None;
-        Ok(())
-      }
-
-      fn pdf<'py>(
-        &self,
-        py: Python<'py>,
-        x: PyReadonlyArray2<'py, f64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
-        let out = BivariateExt::pdf(&self.inner, x.as_array()).map_err(err_to_py)?;
-        Ok(out.into_pyarray(py))
-      }
-
-      fn cdf<'py>(
-        &self,
-        py: Python<'py>,
-        x: PyReadonlyArray2<'py, f64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
-        let out = BivariateExt::cdf(&self.inner, x.as_array()).map_err(err_to_py)?;
-        Ok(out.into_pyarray(py))
-      }
-
-      #[pyo3(signature = (n, seed=None))]
-      fn sample<'py>(
-        &self,
-        py: Python<'py>,
-        n: usize,
-        seed: Option<u64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-        stochastic_rs_distributions::python::runtime_error_on_panic(
-          || -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-            let arr = match seed {
-              Some(s) => BivariateExt::sample(&self.inner, n, &Deterministic::new(s)),
-              None => BivariateExt::sample(&self.inner, n, &Unseeded),
-            }
-            .map_err(err_to_py)?;
-            Ok(arr.into_pyarray(py))
-          },
-        )?
-      }
-    }
-  };
+fn compute<T: Send>(
+  py: Python<'_>,
+  f: impl FnOnce() -> Result<T, CopulaError> + Send,
+) -> PyResult<T> {
+  py.detach(|| value_error_on_panic(f))?.map_err(err_to_py)
 }
 
-py_bivariate!(
-  PyClayton,
-  crate::bivariate::clayton::Clayton,
-  "Clayton",
-  crate::bivariate::clayton::Clayton::try_new,
-  crate::bivariate::clayton::Clayton::from_tau
-);
-py_bivariate!(
-  PyGumbel,
-  crate::bivariate::gumbel::Gumbel,
-  "Gumbel",
-  crate::bivariate::gumbel::Gumbel::try_new,
-  crate::bivariate::gumbel::Gumbel::from_tau
-);
-py_bivariate!(
-  PyFrank,
-  crate::bivariate::frank::Frank,
-  "Frank",
-  crate::bivariate::frank::Frank::try_new,
-  crate::bivariate::frank::Frank::from_tau
-);
-py_bivariate!(
-  PyIndependence,
-  crate::bivariate::independence::Independence,
-  "Independence",
-  |t: f64| {
-    let c = crate::bivariate::independence::Independence::new();
-    c.validate_theta(t).map(|()| c)
-  },
-  |k: f64| {
-    let c = crate::bivariate::independence::Independence::new();
-    c.theta_from_tau(k).map(|_| c)
-  }
-);
+fn evaluate<'py>(
+  py: Python<'py>,
+  x: Matrix<'py>,
+  f: impl FnOnce(ndarray::ArrayView2<'_, f64>) -> Result<ndarray::Array1<f64>, CopulaError> + Send,
+) -> PyResult<Vector<'py>> {
+  let data = x.as_array().to_owned();
+  Ok(compute(py, || f(data.view()))?.into_pyarray(py))
+}
 
-#[pyclass(name = "EmpiricalCopula2D", unsendable)]
+/// Estimate a bivariate copula from paired observations and their empirical ranks.
+#[pyclass(name = "EmpiricalCopula2D", module = "stochastic_rs", dict)]
 pub struct PyEmpiricalCopula2D {
   inner: crate::empirical::EmpiricalCopula2D,
 }
@@ -164,12 +54,15 @@ impl PyEmpiricalCopula2D {
   /// Build a 2D empirical copula from two equal-length series via rank-transform.
   #[new]
   fn new<'py>(
-    x: numpy::PyReadonlyArray1<'py, f64>,
-    y: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    x: numpy::PyArrayLike1<'py, f64, AllowTypeChange>,
+    y: numpy::PyArrayLike1<'py, f64, AllowTypeChange>,
   ) -> pyo3::PyResult<Self> {
+    let (a, b) = (x.as_array().to_owned(), y.as_array().to_owned());
     Ok(Self {
-      inner: crate::empirical::EmpiricalCopula2D::new(x.as_array(), y.as_array())
-        .map_err(err_to_py)?,
+      inner: compute(py, || {
+        crate::empirical::EmpiricalCopula2D::new(a.view(), b.view())
+      })?,
     })
   }
 
@@ -184,13 +77,13 @@ impl PyEmpiricalCopula2D {
     n: usize,
     seed: Option<u64>,
   ) -> pyo3::PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      match seed {
+    let rows = py.detach(|| {
+      stochastic_rs_distributions::python::runtime_error_on_panic(|| match seed {
         Some(s) => self.inner.sample(n, &Deterministic::new(s)),
         None => self.inner.sample(n, &Unseeded),
-      }
-      .into_pyarray(py)
-    })
+      })
+    })?;
+    Ok(rows.into_pyarray(py))
   }
 }
 
@@ -198,9 +91,10 @@ impl PyEmpiricalCopula2D {
 #[pyfunction]
 pub fn kendall_tau_matrix<'py>(
   py: Python<'py>,
-  data: numpy::PyReadonlyArray2<'py, f64>,
+  data: Matrix<'py>,
 ) -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-  let out = crate::correlation::kendall_tau(data.as_array()).map_err(err_to_py)?;
+  let data = data.as_array().to_owned();
+  let out = compute(py, || crate::correlation::kendall_tau(data.view()))?;
   Ok(out.into_pyarray(py))
 }
 
@@ -209,149 +103,23 @@ pub fn kendall_tau_matrix<'py>(
 #[pyfunction]
 pub fn tau_matrix_to_corr_matrix<'py>(
   py: Python<'py>,
-  tau: numpy::PyReadonlyArray2<'py, f64>,
+  tau: Matrix<'py>,
 ) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
   let out = crate::correlation::tau_matrix_to_corr_matrix(tau.as_array());
   out.into_pyarray(py)
 }
 
+/// Map Kendall’s tau to the correlation parameter of an elliptical copula.
 #[pyfunction]
 pub fn tau_to_corr(tau: f64) -> f64 {
   crate::correlation::tau_to_corr(tau)
 }
 
+/// Map an elliptical copula correlation to Kendall’s tau.
 #[pyfunction]
 pub fn corr_to_tau(rho: f64) -> f64 {
   crate::correlation::corr_to_tau(rho)
 }
-
-macro_rules! py_two_parameter {
-  ($py_name:ident, $inner_path:path, $name_str:literal) => {
-    #[pyclass(name = $name_str, unsendable)]
-    pub struct $py_name {
-      inner: $inner_path,
-      pending_tau: Option<f64>,
-    }
-
-    #[pymethods]
-    impl $py_name {
-      #[new]
-      #[pyo3(signature = (theta=None, delta=None, tau=None))]
-      fn new(theta: Option<f64>, delta: Option<f64>, tau: Option<f64>) -> PyResult<Self> {
-        let delta = delta.unwrap_or_else(|| <$inner_path>::default().delta());
-        let inner = match (theta, tau) {
-          (Some(t), _) => <$inner_path>::try_new(t, delta).map_err(err_to_py)?,
-          (None, Some(k)) => <$inner_path>::from_tau(k, delta).map_err(err_to_py)?,
-          (None, None) => {
-            <$inner_path>::check_delta(delta).map_err(err_to_py)?;
-            let mut inner = <$inner_path>::default();
-            inner.set_delta(delta);
-            inner
-          }
-        };
-        Ok(Self {
-          inner,
-          pending_tau: tau,
-        })
-      }
-
-      fn theta(&self) -> Option<f64> {
-        BivariateExt::theta(&self.inner)
-      }
-
-      fn delta(&self) -> f64 {
-        self.inner.delta()
-      }
-
-      fn tau(&self) -> Option<f64> {
-        self.pending_tau.or_else(|| BivariateExt::tau(&self.inner))
-      }
-
-      /// Replaces the tau set last, as the model's tau now follows theta.
-      fn set_theta(&mut self, theta: f64) -> PyResult<()> {
-        BivariateExt::validate_theta(&self.inner, theta).map_err(err_to_py)?;
-        BivariateExt::set_theta(&mut self.inner, theta);
-        self.pending_tau = None;
-        Ok(())
-      }
-
-      fn set_delta(&mut self, delta: f64) -> PyResult<()> {
-        <$inner_path>::check_delta(delta).map_err(err_to_py)?;
-        self.inner.set_delta(delta);
-        Ok(())
-      }
-
-      fn set_tau(&mut self, tau: f64) {
-        self.pending_tau = Some(tau);
-      }
-
-      /// Solve for theta from the tau set last, at the current delta.
-      fn compute_theta(&mut self) -> PyResult<f64> {
-        let tau = self
-          .pending_tau
-          .or_else(|| BivariateExt::tau(&self.inner))
-          .ok_or_else(|| PyValueError::new_err("set tau first"))?;
-        let theta = BivariateExt::theta_from_tau(&self.inner, tau).map_err(err_to_py)?;
-        BivariateExt::set_theta(&mut self.inner, theta);
-        Ok(theta)
-      }
-
-      /// Maximum-likelihood fit of both parameters; a successful fit replaces the tau set last with
-      /// the fitted model's.
-      fn fit<'py>(&mut self, x: PyReadonlyArray2<'py, f64>) -> PyResult<()> {
-        BivariateExt::fit(&mut self.inner, x.as_array()).map_err(err_to_py)?;
-        self.pending_tau = None;
-        Ok(())
-      }
-
-      fn pdf<'py>(
-        &self,
-        py: Python<'py>,
-        x: PyReadonlyArray2<'py, f64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
-        let out = BivariateExt::pdf(&self.inner, x.as_array()).map_err(err_to_py)?;
-        Ok(out.into_pyarray(py))
-      }
-
-      fn cdf<'py>(
-        &self,
-        py: Python<'py>,
-        x: PyReadonlyArray2<'py, f64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray1<f64>>> {
-        let out = BivariateExt::cdf(&self.inner, x.as_array()).map_err(err_to_py)?;
-        Ok(out.into_pyarray(py))
-      }
-
-      /// `(lower, upper)` tail-dependence coefficients.
-      fn tail_dependence(&self) -> PyResult<(f64, f64)> {
-        let t = BivariateExt::tail_dependence(&self.inner).map_err(err_to_py)?;
-        Ok((t.lower, t.upper))
-      }
-
-      #[pyo3(signature = (n, seed=None))]
-      fn sample<'py>(
-        &self,
-        py: Python<'py>,
-        n: usize,
-        seed: Option<u64>,
-      ) -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-        stochastic_rs_distributions::python::runtime_error_on_panic(
-          || -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
-            let arr = match seed {
-              Some(s) => BivariateExt::sample(&self.inner, n, &Deterministic::new(s)),
-              None => BivariateExt::sample(&self.inner, n, &Unseeded),
-            }
-            .map_err(err_to_py)?;
-            Ok(arr.into_pyarray(py))
-          },
-        )?
-      }
-    }
-  };
-}
-
-py_two_parameter!(PyBb1, crate::bivariate::bb1::Bb1, "Bb1");
-py_two_parameter!(PyBb7, crate::bivariate::bb7::Bb7, "Bb7");
 
 fn parse_family(name: &str) -> PyResult<crate::bivariate::BivariateFamily> {
   use crate::bivariate::BivariateFamily;
@@ -390,7 +158,7 @@ fn pair_description(pair: &crate::multivariate::dvine::PairCopula) -> (String, V
 #[pyo3(signature = (u, structure="dvine", criterion="aic", families=None))]
 pub fn fit_vine<'py>(
   py: Python<'py>,
-  u: PyReadonlyArray2<'py, f64>,
+  u: Matrix<'py>,
   structure: &str,
   criterion: &str,
   families: Option<Vec<String>>,
@@ -428,9 +196,9 @@ pub fn fit_vine<'py>(
     None => BivariateFamily::VINE_CANDIDATES.to_vec(),
   };
   let data = u.as_array().to_owned();
-  let fit = py
-    .detach(|| fit_vine(data.view(), structure, &families, criterion))
-    .map_err(err_to_py)?;
+  let fit = compute(py, || {
+    fit_vine(data.view(), structure, &families, criterion)
+  })?;
   let trees: &[Vec<crate::multivariate::dvine::PairCopula>] = match &fit.vine {
     RVine::D(d) => d.pair_copulas(),
     RVine::C(c) => c.pair_copulas(),
@@ -476,7 +244,7 @@ pub fn fit_vine<'py>(
 pub fn copula_gof<'py>(
   py: Python<'py>,
   family: &str,
-  u: PyReadonlyArray2<'py, f64>,
+  u: Matrix<'py>,
   replications: usize,
   seed: u64,
   alpha: f64,
@@ -493,10 +261,9 @@ pub fn copula_gof<'py>(
           gof_cramer_von_mises(
             &copula,
             data.view(),
-            GofConfig {
-              replications,
-              alpha,
-            },
+            GofConfig::default()
+              .with_replications(replications)
+              .with_alpha(alpha),
             &Deterministic::new(seed),
             |c, x| c.fit(x),
           )
@@ -526,7 +293,9 @@ pub fn copula_gof<'py>(
 #[pyfunction]
 pub fn pseudo_observations<'py>(
   py: Python<'py>,
-  x: PyReadonlyArray2<'py, f64>,
+  x: Matrix<'py>,
 ) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
-  crate::gof::pseudo_observations(x.as_array()).into_pyarray(py)
+  let data = x.as_array().to_owned();
+  py.detach(|| crate::gof::pseudo_observations(data.view()))
+    .into_pyarray(py)
 }

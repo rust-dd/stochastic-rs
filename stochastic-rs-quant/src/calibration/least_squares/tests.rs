@@ -1,17 +1,19 @@
+use super::in_box::tests::folded;
+use super::in_box::tests::outward;
 use super::*;
 use crate::calibration::CalibrationOptions;
 
-struct Rosenbrock {
+pub(super) struct Rosenbrock {
   x: Array1<f64>,
   calls: Cell<usize>,
-  fail_at: Option<usize>,
+  pub(super) fail_at: Option<usize>,
   reject_outside_domain: bool,
   nonfinite_trials: Cell<usize>,
   accepted: Vec<Array1<f64>>,
 }
 
 impl Rosenbrock {
-  fn new() -> Self {
+  pub(super) fn new() -> Self {
     Self {
       x: Array1::from_vec(vec![-1.2, 1.0]),
       calls: Cell::new(0),
@@ -111,7 +113,7 @@ fn the_report_builds_the_calibrated_fit() {
       problem.x.to_vec(),
       &[1.0, 2.0],
       &[1.5, 2.0],
-      &LossMetric::ALL,
+      LossMetric::ALL,
       vec![],
     )
     .unwrap();
@@ -173,9 +175,9 @@ fn evaluation_budget_is_not_convergence() {
     },
   );
   assert!(!report.converged, "{report:?}");
-  assert_eq!(report.reason, TerminationReason::MaxCostEvals);
+  assert_eq!(report.reason, SolverStop::EvaluationBudget);
   assert_eq!(report.message(), "evaluation budget exhausted");
-  assert_eq!(report.evaluations, 3);
+  assert_eq!(report.evaluations - report.checked, 3);
   assert!(problem.x.iter().all(|v| v.is_finite()));
 }
 
@@ -189,11 +191,11 @@ fn an_iteration_cap_below_the_budget_stops_the_fit() {
   let (capped, report) = minimize(Rosenbrock::new(), options(Some(2)));
   assert!(free_report.converged);
   assert!(!report.converged, "{report:?}");
-  assert_eq!(report.reason, TerminationReason::MaxIter);
+  assert_eq!(report.reason, SolverStop::IterationCap);
   assert!(report.evaluations < free_report.evaluations);
   assert!(distance_to_optimum(capped.x.view()) > distance_to_optimum(free.x.view()));
   let fit = report
-    .calibrated(capped.x.to_vec(), &[1.0], &[1.0], &LossMetric::ALL, vec![])
+    .calibrated(capped.x.to_vec(), &[1.0], &[1.0], LossMetric::ALL, vec![])
     .unwrap();
   assert!(fit.iterations.unwrap() <= 2, "{:?}", fit.iterations);
   assert!(fit.iterations.unwrap() < report.evaluations);
@@ -206,9 +208,9 @@ fn failed_trial_restores_the_last_accepted_parameters() {
   problem.fail_at = Some(2);
   let (problem, report) = minimize(problem, LmOptions::default());
   assert!(!report.converged);
-  assert_eq!(report.reason, TerminationReason::SolverFailed);
+  assert_eq!(report.reason, SolverStop::Failed);
   assert_eq!(report.message(), "solver failed");
-  assert_eq!(report.evaluations, 2);
+  assert_eq!(report.evaluations - report.checked, 2);
   assert_eq!(problem.params(), initial);
 }
 
@@ -232,7 +234,7 @@ fn nonfinite_residual_is_not_convergence() {
   problem.x[0] = f64::NAN;
   let (_, report) = minimize(problem, LmOptions::default());
   assert!(!report.converged);
-  assert_eq!(report.reason, TerminationReason::SolverFailed);
+  assert_eq!(report.reason, SolverStop::Failed);
 }
 
 #[test]
@@ -264,6 +266,7 @@ fn a_pull_appends_its_rows_and_their_scaled_jacobian() {
     slopes: RefCell::new(None),
     sizes: RefCell::new(Array1::zeros(2)),
     flat: Cell::new(false),
+    checked_here: Cell::new(false),
     regularization: Some(Regularization::new(vec![0.5, 2.0], vec![4.0, 9.0])),
   };
   let x = Array1::from_vec(vec![-1.2, 1.0]);
@@ -306,7 +309,7 @@ fn distance_to_optimum(x: ArrayView1<f64>) -> f64 {
   distance.dot(&distance).sqrt()
 }
 
-struct Flat;
+pub(super) struct Flat;
 
 impl LeastSquaresProblem for Flat {
   fn set_params(&mut self, _: ArrayView1<f64>) {}
@@ -485,6 +488,14 @@ fn a_fit_resting_on_a_bound_with_its_minimum_outside_the_box_is_converged() {
   }
 }
 
+/// `solve_reseated` restarts a converged pass on the iterations left under its cap.
+#[test]
+fn a_pass_converging_on_its_first_trial_has_spent_no_iteration() {
+  let (_, report) = stopped(Map::Clamp, 0.0, -0.5);
+  assert!(report.solver_converged(), "{report:?}");
+  assert_eq!((report.evaluations > 1, report.iterations), (true, 0));
+}
+
 /// basin's one step from `x = 14.5` ends past −700, where the logistic slope has underflowed.
 #[test]
 fn a_jacobian_that_is_flat_at_the_stop_is_a_flat_objective() {
@@ -533,4 +544,48 @@ fn a_problem_its_trail_and_the_checks_read_views() {
   trail.stage(&options, &[1.0, 1.0], &[1.5, 1.25], &(), rows.row(0));
   trail.accept();
   assert_eq!(trail.into_entries()[0].residuals, rows.row(0));
+}
+
+/// basin's pivoted QR rounds these trajectories: counts that move are a numerical change to review
+/// and record in MIGRATION.md, not to re-pin.
+#[test]
+fn two_pivoted_qr_fits_keep_their_iteration_and_evaluation_counts() {
+  let counts = |start, a| {
+    let (_, report) = minimize_in_box(folded(start, a), LmOptions::default(), outward);
+    (report.iterations, report.evaluations, report.converged)
+  };
+  assert_eq!(counts([0.0, 0.0], 0.5), (1, 5, true));
+  assert_eq!(counts([1.0, 0.0], -0.5), (20, 25, true));
+}
+
+/// Repricing changes neither the solve's budget nor the accepted trail, including
+/// the last successful point before a failed or rejected trial.
+#[test]
+fn repricing_keeps_the_solver_stop_and_the_accepted_trail() {
+  for (cap, patience, failure) in [(Some(2), 100, None), (None, 1, None), (None, 100, Some(5))] {
+    let start = || {
+      let mut problem = Rosenbrock::new();
+      problem.fail_at = failure;
+      problem
+    };
+    let options = LmOptions {
+      patience,
+      max_iterations: cap,
+      ..LmOptions::default()
+    };
+    let (raw, eager) = minimize(start(), options.clone());
+    let mut solution = solve(start(), options);
+    assert_eq!(solution.problem().x, raw.x);
+    let (fitted, report) = solution.repriced(&[1.0], |_| &[1.0]);
+    assert!(report.converged && report.stationarity.is_nan());
+    assert_eq!(report.reason, eager.reason);
+    assert_eq!(report.iterations, eager.iterations);
+    assert_eq!(report.evaluations, fitted.calls.get());
+    assert_eq!(
+      report.evaluations - report.checked,
+      eager.evaluations - eager.checked
+    );
+    assert_eq!(fitted.accepted, raw.accepted);
+    assert_eq!(fitted.x, raw.x);
+  }
 }

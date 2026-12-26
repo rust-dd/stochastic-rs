@@ -6,8 +6,8 @@
 //! $$
 //!
 //! Kirk's approximation for a nonzero strike is [`super::kirk`].
-//! Reference: Margrabe (1978), J. Finance 33
-//! Reference: Kirk (1995), "Correlation in the Energy Markets"
+//! Reference: Margrabe (1978), J. Finance 33(1), 177–186, DOI 10.1111/j.1540-6261.1978.tb03397.x
+//! Reference: Kirk (1995), "Correlation in the Energy Markets", Managing Energy Price Risk, 71–78
 
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -60,13 +60,11 @@ pub(crate) fn assert_two_asset_model(sigma1: f64, sigma2: f64, rho: f64) {
 /// assert!(itm > atm, "the right to exchange gains value as S1 rises");
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct MargrabePricer {
-  /// Volatility of asset 1.
-  pub sigma1: f64,
-  /// Volatility of asset 2.
-  pub sigma2: f64,
-  /// Correlation between log-returns.
-  pub rho: f64,
+  sigma1: f64,
+  sigma2: f64,
+  rho: f64,
 }
 
 impl MargrabePricer {
@@ -79,6 +77,15 @@ impl MargrabePricer {
       sigma2,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Volatility of asset 1.
+    sigma1: f64 => with_sigma1,
+    /// Volatility of asset 2.
+    sigma2: f64 => with_sigma2,
+    /// Correlation between log-returns.
+    rho: f64 => with_rho,
   }
 
   /// Combined exchange variance
@@ -186,6 +193,7 @@ impl McSpreadPricer {
 }
 
 impl<S: SeedExt> McSpreadPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> McSpreadPricer<S2> {
     McSpreadPricer {
       sigma1: self.sigma1,
@@ -198,6 +206,8 @@ impl<S: SeedExt> McSpreadPricer<S> {
 
   /// Either leg at one query point from one simulation; NaN for a NaN query, `tau < 0` or a spot
   /// that is not positive before expiry.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price_option(
     &self,
     s1: f64,
@@ -241,6 +251,8 @@ impl<S: SeedExt> McSpreadPricer<S> {
   }
 
   /// Price the spread call $\max(S_1-S_2-K,0)$ at one query point.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price_call(
     &self,
     s1: f64,
@@ -255,6 +267,8 @@ impl<S: SeedExt> McSpreadPricer<S> {
   }
 
   /// Price the spread put $\max(K-(S_1-S_2),0)$ at one query point.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn price_put(
     &self,
     s1: f64,

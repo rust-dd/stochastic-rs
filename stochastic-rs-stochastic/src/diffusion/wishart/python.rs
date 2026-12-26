@@ -1,102 +1,64 @@
 use super::*;
 
+/// Sample Wishart paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Wishart", module = "stochastic_rs", dict)]
 pub struct PyWishart {
-  inner: Option<Wishart<f64>>,
-  seeded: Option<Wishart<f64, stochastic_rs_core::simd_rng::Deterministic>>,
+  inner_f32: Option<Wishart<f32>>,
+  inner_f64: Option<Wishart<f64>>,
+  seeded_f32: Option<Wishart<f32, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f64: Option<Wishart<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
-#[pyo3::prelude::pymethods]
-impl PyWishart {
-  /// Wishart process with degree `alpha`, drift `b`, volatility `a` and
-  /// initial matrix `x0` (all `d × d` arrays), `n` grid points over `[0, t]`.
-  #[new]
-  #[pyo3(signature = (alpha, b, a, x0, n, t=None, seed=None))]
-  fn new(
-    alpha: f64,
-    b: numpy::PyReadonlyArray2<'_, f64>,
-    a: numpy::PyReadonlyArray2<'_, f64>,
-    x0: numpy::PyReadonlyArray2<'_, f64>,
-    n: usize,
-    t: Option<f64>,
-    seed: Option<u64>,
-  ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| {
-      let (b, a, x0) = (
-        b.as_array().to_owned(),
-        a.as_array().to_owned(),
-        x0.as_array().to_owned(),
-      );
-      match seed {
-        Some(s) => Self {
-          inner: None,
-          seeded: Some(Wishart::new(
-            alpha,
-            b,
-            a,
-            x0,
-            n,
-            t,
-            stochastic_rs_core::simd_rng::Deterministic::new(s),
-          )),
-        },
-        None => Self {
-          inner: Some(Wishart::new(alpha, b, a, x0, n, t, Unseeded)),
-          seeded: None,
-        },
-      }
-    })
-  }
-
-  /// One `(n, d, d)` array of matrices along the grid.
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  /// `m` independent paths as a list of `(n, d, d)` arrays.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-      py_dispatch_f64!(self, |inner| {
-        let paths: Vec<pyo3::Py<pyo3::PyAny>> = inner
-          .sample_par(m)
-          .into_iter()
-          .map(|p| p.into_pyarray(py).into_py_any(py).unwrap())
-          .collect();
-        paths.into_py_any(py).unwrap()
+py_process_methods!(
+  PyWishart,
+  py_dispatch,
+  |p| Some(&[p.n, p.x0.nrows(), p.x0.ncols()][..]),
+  {
+    /// Wishart process with degree `alpha`, drift `b`, volatility `a` and
+    /// initial matrix `x0` (all `d × d` arrays), `n` grid points over `[0, t]`.
+    #[new]
+    #[pyo3(signature = (alpha, b, a, x0, n, t=None, seed=None, dtype=None))]
+    fn new(
+      alpha: f64,
+      b: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
+      a: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
+      x0: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
+      n: usize,
+      t: Option<f64>,
+      seed: Option<u64>,
+      dtype: Option<stochastic_rs_core::python::Dtype>,
+    ) -> pyo3::PyResult<Self> {
+      stochastic_rs_distributions::python::value_error_on_panic(|| {
+        py_build!(dtype, seed, |F, src| Wishart::new(
+          alpha as F,
+          b.as_array().mapv(|x| x as F),
+          a.as_array().mapv(|x| x as F),
+          x0.as_array().mapv(|x| x as F),
+          n,
+          t.map(|x| x as F),
+          src
+        ))
       })
-    })
-  }
+    }
 
-  /// Closed-form mean `E[X_t]` as a `(d, d)` array.
-  fn mean<'py>(&self, py: pyo3::Python<'py>, t: f64) -> pyo3::Py<pyo3::PyAny> {
-    use numpy::IntoPyArray;
-    use pyo3::IntoPyObjectExt;
-    py_dispatch_f64!(self, |inner| inner
-      .mean(t)
-      .into_pyarray(py)
-      .into_py_any(py)
-      .unwrap())
+    /// Mean of the matrix at time t.
+    fn mean(&self, py: pyo3::Python<'_>, t: f64) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+      py_dispatch!(self, |p| crate::python_paths::one(py, || p.mean(t as _)))
+    }
+    /// Matrix Laplace transform for a symmetric argument v.
+    fn laplace_transform(
+      &self,
+      py: pyo3::Python<'_>,
+      v: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
+      t: f64,
+    ) -> pyo3::PyResult<f64> {
+      stochastic_rs_distributions::python::runtime_error_on_panic(|| {
+        py_dispatch!(self, |p| {
+          let v = v.as_array().mapv(|x| x as _);
+          py.detach(|| crate::python_paths::scalar(p.laplace_transform(&v, t as _)))
+        })
+      })
+    }
   }
-
-  /// Laplace transform `E[exp(Tr(v X_t))]` for a symmetric `v` in the
-  /// convergence domain (every negative semidefinite `v` qualifies).
-  fn laplace_transform(&self, v: numpy::PyReadonlyArray2<'_, f64>, t: f64) -> f64 {
-    let v = v.as_array().to_owned();
-    py_dispatch_f64!(self, |inner| inner.laplace_transform(&v, t))
-  }
-}
+);

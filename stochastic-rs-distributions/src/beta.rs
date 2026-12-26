@@ -371,7 +371,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdBeta<T> {
 #[cfg(test)]
 mod tests;
 
-py_distribution!(PyBeta, SimdBeta,
+py_distribution!(PyBeta, "Beta", SimdBeta,
   sig: (alpha, beta, seed=None, dtype=None),
   params: (alpha: f64, beta: f64)
 );

@@ -26,21 +26,29 @@ use crate::qmle::path_spread;
 use crate::qmle::quasi_log_likelihood;
 use crate::stationarity::common::unit_scaled;
 use crate::traits::FloatExt;
+use crate::traits::RealExt;
 
 /// Posterior means and equal-tailed 95 % intervals in the names of [`Ou`] and [`Cir`]: `theta` the
 /// speed, `mu` the level.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BayesianDiffusionFit {
   /// Over the QMLE's speed it grows with the span `θT` of the path: 0.5–0.7 at up to 8, 0.78 at
   /// 20, 0.91 at 38, 0.98–1.00 from 200.
   pub theta_mean: f64,
+  /// Posterior mean of the long-run level.
   pub mu_mean: f64,
+  /// Posterior mean of the diffusion scale.
   pub sigma_mean: f64,
+  /// Interval estimate for the mean-reversion speed.
   pub theta_ci: (f64, f64),
+  /// Interval estimate for the long-run level.
   pub mu_ci: (f64, f64),
+  /// Interval estimate for the diffusion scale.
   pub sigma_ci: (f64, f64),
   /// Over the chain after burn-in.
   pub acceptance_rate: f64,
+  /// Diffusion law assumed for the observed series.
   pub kind: DiffusionKind,
 }
 
@@ -91,7 +99,7 @@ pub fn fit_diffusion_bayesian<T: FloatExt>(
   proposal_scale: [f64; 3],
   n_samples: usize,
   burn_in: usize,
-  seed: u64,
+  seed: &impl SeedExt,
 ) -> Result<BayesianDiffusionFit, StatsError> {
   assert_dt(dt);
   // At unit scale, as the QMLE: the chain's steps and its prior then hold in any unit of the path.
@@ -211,7 +219,7 @@ fn mean(v: &[f64]) -> f64 {
 
 /// Equal-tailed 95 % credible interval (2.5 % / 97.5 % empirical quantiles).
 fn credible_interval(v: &mut [f64]) -> (f64, f64) {
-  v.sort_by(f64::total_cmp);
+  v.sort_by(f64::nan_last);
   let n = v.len();
   let lo = v[((0.025 * n as f64) as usize).min(n - 1)];
   let hi = v[((0.975 * n as f64) as usize).min(n - 1)];
@@ -249,7 +257,7 @@ mod tests {
         [0.08, 0.08, 0.04],
         20_000,
         4_000,
-        chain_seed,
+        &Deterministic::new(chain_seed),
       )
       .unwrap();
       assert!(
@@ -294,7 +302,7 @@ mod tests {
           [0.08, 0.08, 0.04],
           8_000,
           2_000,
-          chain_seed,
+          &Deterministic::new(chain_seed),
         )
         .unwrap();
         res.mu_ci.0 <= mt && mt <= res.mu_ci.1 && res.sigma_ci.0 <= st && st <= res.sigma_ci.1
@@ -321,7 +329,16 @@ mod tests {
     let path = truth.sample();
     let ou = DiffusionKind::OrnsteinUhlenbeck;
     let dt = 100.0 / 9_999.0;
-    let fit = fit_diffusion_bayesian(path.view(), dt, ou, [0.08, 0.08, 0.04], 400, 100, 7).unwrap();
+    let fit = fit_diffusion_bayesian(
+      path.view(),
+      dt,
+      ou,
+      [0.08, 0.08, 0.04],
+      400,
+      100,
+      &Deterministic::new(7),
+    )
+    .unwrap();
     assert_eq!(fit.kind, ou);
     assert!(
       (fit.theta_mean - 5.0).abs() < 1.5,
@@ -362,7 +379,7 @@ mod tests {
       [0.1, 0.1, 0.1],
       100,
       10,
-      1,
+      &Deterministic::new(1),
     );
     assert_eq!(
       fit.unwrap_err(),
@@ -380,7 +397,7 @@ mod tests {
       [0.1, 0.1, 0.1],
       100,
       10,
-      1,
+      &Deterministic::new(1),
     );
     assert_eq!(
       fit.unwrap_err(),

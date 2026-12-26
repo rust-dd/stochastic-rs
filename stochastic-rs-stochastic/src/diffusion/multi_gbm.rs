@@ -1,15 +1,15 @@
 //! `k` GBMs on the correlated Brownian motion of [`crate::noise::mcgns::Mcgns`]; output `k × n`.
 //!
 //! $$
-//! dS^{(i)}_t = \mu_i S^{(i)}_t\,dt + \sigma_i S^{(i)}_t\,dW^{(i)}_t,\qquad
-//! d\langle W^{(i)}, W^{(j)}\rangle_t = \rho_{ij}\,dt,
+//! dS^{(i)}\_t = \mu\_i S^{(i)}\_t\\,dt + \sigma\_i S^{(i)}\_t\\,dW^{(i)}\_t,\qquad
+//! d\langle W^{(i)}, W^{(j)}\rangle\_t = \rho\_{ij}\\,dt,
 //! $$
 //!
 //! Stepped by log-Euler, which is exact in law on the grid.
 //!
 //! $$
 //! S^{(i)}_{t+\Delta t} = S^{(i)}_t\exp\bigl((\mu_i - \tfrac12\sigma_i^2)\Delta t +
-//! \sigma_i\,\Delta W^{(i)}_t\bigr)
+//! \sigma_i\\,\Delta W^{(i)}_t\bigr)
 //! $$
 //!
 //! Reference: Glasserman (2003), Springer, §3.2.3, DOI 10.1007/978-0-387-21617-1
@@ -22,30 +22,25 @@ use stochastic_rs_core::simd_rng::Unseeded;
 use crate::device::Cpu;
 use crate::noise::mcgns::Mcgns;
 use crate::precondition::assert_entries;
+use crate::precondition::check_n;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Geometric Brownian motions driven by correlated Gaussian increments.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultiGbm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Drifts $\mu_i$, one per asset.
-  pub mu: Array1<T>,
-  /// Volatilities $\sigma_i$, one per asset.
-  pub sigma: Array1<T>,
-  /// Instantaneous correlation matrix ρ of the driving Brownian motions.
-  pub rho: Array2<T>,
-  /// Number of grid points per path, the first being `x0`.
-  pub n: usize,
-  /// Initial levels $S^{(i)}_0$, one per asset.
-  pub x0: Array1<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  mu: Array1<T>,
+  sigma: Array1<T>,
+  rho: Array2<T>,
+  n: usize,
+  x0: Array1<T>,
+  t: Option<T>,
+  seed: S,
   driver: Mcgns<T, S>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> MultiGbm<T, S> {
@@ -60,14 +55,74 @@ impl<T: FloatExt, S: SeedExt> MultiGbm<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert_entries("mu", "mu[i].is_finite()", &mu, |v| v.is_finite());
-    assert_entries("sigma", "sigma[i].is_finite()", &sigma, |v| v.is_finite());
-    assert_entries("rho", "rho[(i, j)].is_finite()", &rho, |v| v.is_finite());
-    assert_entries("x0", "x0[i].is_finite()", &x0, |v| v.is_finite());
+    check_t(t);
+    Self::check_mu(&mu);
+    Self::check_sigma(&sigma);
+    Self::check_rho(&rho);
+    Self::check_x0(&x0);
+    Self::check_dimensions(&mu, &sigma, &rho, &x0);
+    check_n(n);
+    Self::check_nonnegative(&sigma);
+    let driver = Mcgns::new(rho.clone(), n.saturating_sub(1), t, seed.clone());
+    Self {
+      backend: Cpu,
+      mu,
+      sigma,
+      rho,
+      n,
+      x0,
+      t,
+      seed,
+      driver,
+    }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> MultiGbm<T, S, B> {
+  parameter_getters! {
+    /// Drifts $\mu_i$, one per asset.
+    mu: &Array1<T>,
+
+    /// Volatilities $\sigma_i$, one per asset.
+    sigma: &Array1<T>,
+
+    /// Instantaneous correlation matrix ρ of the driving Brownian motions.
+    rho: &Array2<T>,
+
+    /// Number of grid points per path, the first being `x0`.
+    n: usize,
+
+    /// Initial levels $S^{(i)}_0$, one per asset.
+    x0: &Array1<T>,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  fn check_mu(mu: &Array1<T>) {
+    assert_entries("mu", "mu[i].is_finite()", mu, |v| v.is_finite());
+  }
+
+  fn check_sigma(sigma: &Array1<T>) {
+    assert_entries("sigma", "sigma[i].is_finite()", sigma, |v| v.is_finite());
+  }
+
+  fn check_rho(rho: &Array2<T>) {
+    assert_entries("rho", "rho[(i, j)].is_finite()", rho, |v| v.is_finite());
+  }
+
+  fn check_x0(x0: &Array1<T>) {
+    assert_entries("x0", "x0[i].is_finite()", x0, |v| v.is_finite());
+  }
+
+  fn check_nonnegative(sigma: &Array1<T>) {
+    assert_entries("sigma", "sigma[i] >= T::zero()", sigma, |s| s >= T::zero());
+  }
+
+  fn check_dimensions(mu: &Array1<T>, sigma: &Array1<T>, rho: &Array2<T>, x0: &Array1<T>) {
     assert!(
       rho.nrows() >= 1,
       "rho.nrows() must satisfy `rho.nrows() >= 1`, got rho.nrows() = {:?}",
@@ -88,24 +143,83 @@ impl<T: FloatExt, S: SeedExt> MultiGbm<T, S> {
       "x0.len() must satisfy `x0.len() == rho.nrows()`, got x0.len() = {:?}",
       x0.len()
     );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert_entries("sigma", "sigma[i] >= T::zero()", &sigma, |s| s >= T::zero());
-    let driver = Mcgns::new(rho.clone(), n.saturating_sub(1), t, seed.clone());
-    Self {
-      backend: Cpu,
-      mu,
-      sigma,
-      rho,
-      n,
-      x0,
-      t,
-      seed,
-      driver,
-    }
   }
-}
 
-impl<T: FloatExt, S: SeedExt, B> MultiGbm<T, S, B> {
+  /// Replaces all asset inputs together, allowing a different basket size. The same
+  /// dimension, finiteness and correlation checks as [`Self::new`] apply.
+  #[must_use]
+  pub fn with_assets(self, mu: Array1<T>, sigma: Array1<T>, rho: Array2<T>, x0: Array1<T>) -> Self
+  where
+    B: crate::euler::EulerBackend<T>,
+  {
+    MultiGbm::new(mu, sigma, rho, self.n, x0, self.t, self.seed).with_backend(self.backend)
+  }
+
+  /// Sets one finite drift per asset. Panics on invalid values or length.
+  #[must_use]
+  pub fn with_mu(mut self, mu: Array1<T>) -> Self {
+    Self::check_mu(&mu);
+    Self::check_dimensions(&mu, &self.sigma, &self.rho, &self.x0);
+    self.mu = mu;
+    self
+  }
+
+  /// Sets one finite nonnegative volatility per asset. Panics on invalid values or length.
+  #[must_use]
+  pub fn with_sigma(mut self, sigma: Array1<T>) -> Self {
+    Self::check_sigma(&sigma);
+    Self::check_dimensions(&self.mu, &sigma, &self.rho, &self.x0);
+    Self::check_nonnegative(&sigma);
+    self.sigma = sigma;
+    self
+  }
+
+  /// Rebuilds the driver. Panics unless the supplied correlation matrix fits the basket
+  /// and satisfies [`Mcgns::new`].
+  #[must_use]
+  pub fn with_rho(mut self, rho: Array2<T>) -> Self {
+    Self::check_rho(&rho);
+    Self::check_dimensions(&self.mu, &self.sigma, &rho, &self.x0);
+    self.driver = self.driver.with_rho(rho.clone());
+    self.rho = rho;
+    self
+  }
+
+  /// Sets one finite initial value per asset. Panics on invalid values or length.
+  #[must_use]
+  pub fn with_x0(mut self, x0: Array1<T>) -> Self {
+    Self::check_x0(&x0);
+    Self::check_dimensions(&self.mu, &self.sigma, &self.rho, &x0);
+    self.x0 = x0;
+    self
+  }
+
+  /// Sets the number of grid points. Panics unless `n >= 2`.
+  #[must_use]
+  pub fn with_points(mut self, n: usize) -> Self {
+    check_n(n);
+    self.n = n;
+    self.driver = self.driver.with_increments(n - 1);
+    self
+  }
+
+  /// Sets the horizon. Panics if a supplied value is nonpositive or non-finite.
+  #[must_use]
+  pub fn with_horizon(mut self, t: Option<T>) -> Self {
+    check_t(t);
+    self.t = t;
+    self.driver = self.driver.with_horizon(t);
+    self
+  }
+
+  /// Replaces the sampling seed.
+  #[must_use]
+  pub fn with_seed(mut self, seed: S) -> Self {
+    self.driver = self.driver.with_seed(seed.clone());
+    self.seed = seed;
+    self
+  }
+
   /// Number of assets `k`.
   pub fn assets(&self) -> usize {
     self.rho.nrows()

@@ -50,7 +50,7 @@ fn heston_slv_step_is_the_log_euler_scheme_under_the_program_leverage() {
   let next = step_program(
     Family::HestonSlv,
     [s, v, 0.0, 0.0],
-    &[mu, kappa, theta, sigma, rho],
+    &[mu, kappa, theta, sigma, rho, 0.0],
     dt,
     0.0,
     l,

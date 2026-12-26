@@ -2,7 +2,7 @@
 //! delta and ATM conventions, and the Vanna–Volga smile from ATM, risk reversal and butterfly.
 //!
 //! $$
-//! F = S \cdot e^{(r_d - r_f)\,\tau}
+//! F = S \cdot e^{(r_d - r_f)\\,\tau}
 //! $$
 
 pub mod currency;

@@ -1,11 +1,42 @@
-use super::*;
-use basin::CostFunction;
-use basin::Gradient;
+use std::convert::Infallible;
 
+use basin::BoxBounds;
+use basin::ConstraintDescription;
+use basin::ConstraintSet;
+use basin::Constraints;
+use basin::ConvergenceTest;
+use basin::CostFunction;
+use basin::Executor;
+use basin::FirstOrderState;
+use basin::Gradient;
+use basin::Termination;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SimdRng;
+use stochastic_rs_core::simd_rng::Unseeded;
+
+use super::*;
 use crate::LossMetric;
+use crate::OptionType;
 use crate::QuantError;
 use crate::pricing::sabr::SabrParams;
 use crate::traits::Calibrator;
+
+#[test]
+fn basin_hops_replay_the_configured_stream_on_every_fit() {
+  let quotes = SabrSmileQuotes::new(0.5, 0.2, 0.01, 0.002);
+  let default =
+    SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes).with_basin_hopping_iters(3, 3);
+  let first_draw = |s| SimdRng::from_seed(s).next_f64();
+  assert_eq!(default.hopping_rng().next_f64(), first_draw(3));
+  let custom = default.with_seed(Deterministic::new(17));
+  let first = custom.calibrate(None).unwrap();
+  let next = custom.calibrate(None).unwrap();
+  assert_eq!(first.diagnostics, next.diagnostics);
+  assert_eq!(custom.seed.current(), 17);
+  assert_eq!(custom.hopping_rng().next_f64(), first_draw(17));
+  let fresh = custom.with_seed(Unseeded).calibrate(None).unwrap();
+  assert!(fresh.diagnostics.objective.is_finite());
+}
 
 fn bounded_problem() -> objective::SabrSmileProblem {
   objective::SabrSmileProblem {
@@ -60,7 +91,7 @@ fn a_hop_replaces_a_start_whose_cost_is_nan() {
   let problem = bounded_problem();
   let corner = [1.0, 1.0, 1.0, 1.0, 10.0, -0.99];
   assert!(problem.cost(&corner.to_vec()).unwrap().is_nan());
-  let (_, best) = objective::basin_hopping_opt(corner, 20, 1.0, &problem);
+  let (_, best) = objective::basin_hopping_opt(corner, 20, 1.0, &problem, SimdRng::from_seed(3));
   assert!(best.is_finite(), "{best}");
 }
 
@@ -89,7 +120,7 @@ fn bounded_sabr_low_spot_calibration_returns_consistent_results() {
       .with_strike_bounds(0.02, 0.08)
       .with_basin_hopping_iters(iterations, iterations);
     let result = calibrator.calibrate(None).unwrap();
-    let k = result.diagnostics;
+    let k = result.diagnostics.strikes;
     let x = vec![
       k.k_rr_call,
       k.k_rr_put,
@@ -102,13 +133,16 @@ fn bounded_sabr_low_spot_calibration_returns_consistent_results() {
     problem.s = calibrator.s();
     problem.bounds_lo[..4].fill(calibrator.strike_lo);
     problem.bounds_hi[..4].fill(calibrator.strike_hi);
-    for i in 0..x.len() {
-      assert!((problem.bounds_lo[i]..=problem.bounds_hi[i]).contains(&x[i]));
+    let bounds = problem.bounds_lo.iter().zip(&problem.bounds_hi);
+    for ((lo, hi), xi) in bounds.zip(&x) {
+      assert!((lo..=hi).contains(&xi));
     }
     let objective = problem.cost(&x).unwrap();
     assert!(objective.is_finite());
-    assert_eq!(result.message, Some(format!("objective {objective:e}")));
+    assert_eq!(result.diagnostics.objective, objective);
     assert_eq!(result.converged, objective < calibrator.success_tol);
+    let named = result.message.as_deref() == Some("converged");
+    assert_eq!(result.converged, named, "{:?}", result.message);
   }
 }
 
@@ -137,6 +171,51 @@ fn a_start_seeds_nu_and_rho() {
   );
 }
 
+/// With no hop the fit is its start, inside the box and short of a root: a step along one variable
+/// lowers the objective.
+#[test]
+fn a_fit_short_of_a_root_inside_its_box_is_not_stationary() {
+  let quotes = SabrSmileQuotes {
+    tau: 0.5,
+    sigma_atm: 0.2,
+    sigma_rr: 0.01,
+    sigma_bf: 0.002,
+  };
+  let fit = SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes)
+    .with_basin_hopping_iters(0, 0)
+    .calibrate(None)
+    .unwrap();
+  assert!(!fit.converged, "{:?}", fit.message);
+  assert_eq!(fit.message.as_deref(), Some("not stationary"));
+}
+
+/// No objective is under a `success_tol` of 0: the fit at the root passes the first-order check and
+/// is still no convergence.
+#[test]
+fn a_stationary_fit_that_fails_the_residual_test_stopped_without_convergence() {
+  let quotes = SabrSmileQuotes {
+    tau: 0.5,
+    sigma_atm: 0.2,
+    sigma_rr: 0.01,
+    sigma_bf: 0.002,
+  };
+  let calibrator = SabrSmileCalibrator::new(1.0, 0.02, 0.01, 1.0, quotes);
+  let fit = calibrator.calibrate(None).unwrap();
+  assert!(fit.converged, "{:?}", fit.message);
+  assert_eq!(fit.message.as_deref(), Some("converged"));
+  let strict = calibrator.with_success_tol(0.0).calibrate(None).unwrap();
+  assert_eq!(
+    (strict.params.nu, strict.params.rho),
+    (fit.params.nu, fit.params.rho)
+  );
+  assert_eq!(strict.diagnostics, fit.diagnostics);
+  assert!(!strict.converged, "{:?}", strict.message);
+  assert_eq!(
+    strict.message.as_deref(),
+    Some("stopped without convergence")
+  );
+}
+
 fn norm_pdf(x: f64) -> f64 {
   (-0.5 * x * x).exp() / std::f64::consts::TAU.sqrt()
 }
@@ -162,7 +241,19 @@ fn rmse_is_the_root_mean_square_of_the_three_quote_errors_in_vol() {
     .with_basin_hopping_iters(0, 0)
     .calibrate(None)
     .unwrap();
-  let (k, p) = (fit.diagnostics, fit.params);
+  let (k, p) = (fit.diagnostics.strikes, fit.params);
+  let x = [
+    k.k_rr_call,
+    k.k_rr_put,
+    k.k_bf_call,
+    k.k_bf_put,
+    p.nu,
+    p.rho,
+  ];
+  assert_eq!(
+    fit.diagnostics.objective,
+    bounded_problem().cost(&x.to_vec()).unwrap()
+  );
   let f = forward_fx(s, quotes.tau, r_d, r_f);
   let vol = |strike: f64| hagan_implied_vol(strike, f, quotes.tau, &p);
   let sigma_ref = quotes.sigma_atm + quotes.sigma_bf;
@@ -420,8 +511,8 @@ fn a_strike_for_an_uncomputable_delta_is_nan_not_a_bracket_edge() {
     rho: -0.3,
     nu: 0.5,
   };
-  assert!(strike_for_delta(100.0, 0.02, 0.01, -1.0, params, 0.25, 1.0).is_nan());
-  assert!(strike_for_delta(100.0, 0.02, 0.01, 1.0, params, 0.25, 1.0).is_finite());
+  assert!(strike_for_delta(100.0, 0.02, 0.01, -1.0, params, 0.25, OptionType::Call).is_nan());
+  assert!(strike_for_delta(100.0, 0.02, 0.01, 1.0, params, 0.25, OptionType::Call).is_finite());
 }
 
 /// A strangle strike where Hagan's volatility is negative costs NaN, as a parameter set Hagan's
@@ -437,6 +528,69 @@ fn a_negative_hagan_volatility_at_a_strangle_strike_costs_nan() {
   };
   let start = [1.1, 0.9, 1.1, 0.9, 10.0, -0.99];
   assert!(problem.cost(&start.to_vec()).unwrap().is_nan());
-  let (_, best) = objective::basin_hopping_opt(start, 20, 1.0, &problem);
+  let (_, best) = objective::basin_hopping_opt(start, 20, 1.0, &problem, SimdRng::from_seed(3));
   assert!(best.is_finite(), "{best}");
+}
+
+/// `10⁶ + ½·Σ 3ⁱ(xᵢ − 1)²` over a box that holds `x₀` at `0.5`: near the minimum a step lowers
+/// the cost by less than `10ε·10⁶` while the gradient is still large.
+struct Offset {
+  low: Vec<f64>,
+  high: Vec<f64>,
+}
+
+impl Offset {
+  fn weights() -> impl Iterator<Item = f64> {
+    (0..6).map(|i| 3f64.powi(i))
+  }
+}
+
+impl CostFunction for Offset {
+  type Param = Vec<f64>;
+  type Output = f64;
+  type Error = Infallible;
+
+  fn cost(&self, x: &Vec<f64>) -> Result<f64, Infallible> {
+    let bowl = Self::weights().zip(x).map(|(w, x)| w * (x - 1.0).powi(2));
+    Ok(1e6 + 0.5 * bowl.sum::<f64>())
+  }
+}
+
+impl Gradient for Offset {
+  type Gradient = Vec<f64>;
+
+  fn gradient(&self, x: &Vec<f64>) -> Result<Vec<f64>, Infallible> {
+    Ok(Self::weights().zip(x).map(|(w, x)| w * (x - 1.0)).collect())
+  }
+}
+
+impl Constraints for Offset {
+  type Set = ConstraintSet<BoxBounds<Vec<f64>>>;
+
+  fn constraints(&self) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
+    ConstraintSet::new().with_bounds(BoxBounds::new(Some(&self.low), Some(&self.high)))
+  }
+}
+
+#[test]
+fn the_local_search_stops_on_its_gradient_or_cost_change_test_alone() {
+  let problem = Offset {
+    low: vec![0.0; 6],
+    high: vec![0.5, 2.0, 2.0, 2.0, 2.0, 2.0],
+  };
+  let start = (0..6).map(|i| 0.1 + 0.3 * i as f64).collect::<Vec<_>>();
+  let state = FirstOrderState::new(start);
+  let result = Executor::new(problem, objective::local_search(), state)
+    .max_iter(100)
+    .run()
+    .unwrap();
+  let Termination::Converged(met) = &result.report.termination else {
+    panic!("{:?}", result.report.termination);
+  };
+  let ours = [
+    ConvergenceTest::BoundClippedGradient,
+    ConvergenceTest::AbsoluteCostChange,
+  ];
+  let mut tests = met.criteria().iter().map(|criterion| &criterion.test);
+  assert!(tests.all(|test| ours.contains(test)), "{met:?}");
 }

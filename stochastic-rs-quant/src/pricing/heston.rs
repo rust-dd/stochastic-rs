@@ -1,7 +1,7 @@
 //! Heston's (1993) stochastic-volatility model, priced semi-closed-form by Fourier inversion.
 //!
 //! $$
-//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\dv_t&=\kappa(\theta-v_t)dt+\xi\sqrt{v_t}dW_t^v,\ d\langle W^S,W^v\rangle_t=\rho dt\end{aligned}
+//! \begin{aligned}dS_t&=\mu S_tdt+\sqrt{v_t}S_tdW_t^S\\\\dv_t&=\kappa(\theta-v_t)dt+\xi\sqrt{v_t}dW_t^v,\ d\langle W^S,W^v\rangle_t=\rho dt\end{aligned}
 //! $$
 //!
 use std::f64::consts::FRAC_1_PI;
@@ -43,7 +43,7 @@ thread_local! {
 /// use stochastic_rs_quant::pricing::heston::HestonPricer;
 /// use stochastic_rs_quant::traits::ModelPricer;
 ///
-/// let params = HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.3, rho: -0.7 };
+/// let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7);
 /// let model = HestonPricer::new(params);
 /// let atm = model.price_call(100.0, 100.0, 0.05, 0.02, 0.75);
 /// let otm = model.price_call(100.0, 120.0, 0.05, 0.02, 0.75);
@@ -75,10 +75,12 @@ impl HestonPricer {
     self
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HestonParams {
     self.params
   }
 
+  /// Volatility risk premium used to change the variance drift.
   pub fn vol_risk_premium(&self) -> f64 {
     self.lambda
   }
@@ -114,6 +116,8 @@ impl HestonPricer {
 
   /// Black volatility implied by `c_price` under the carry `b = r - q`, whatever the model's
   /// parameters; NaN for a price outside the no-arbitrage bounds.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,
     c_price: f64,
@@ -233,10 +237,10 @@ impl HestonPricer {
     let mean = self.u(j) * w;
     let kappa = (k / s).ln() - (r - q) * tau;
     // The phase is `φκ`, `κ = ln(K/F)`: `φ ln F` and `φ ln K` apart round to 1e-8 rad at `φ = 1e7`.
-    let kernel = |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi);
     let inversion = Inversion {
-      chf_part: |phi: f64| kernel(phi) * self.f_and_d(j, phi, tau).0,
-      control_part: |phi: f64| kernel(phi) * gaussian(phi, mean, w),
+      kernel: |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi),
+      chf_part: |phi: f64, kernel: Complex64| kernel * self.f_and_d(j, phi, tau).0,
+      control_part: |phi: f64, kernel: Complex64| kernel * gaussian(phi, mean, w),
       control_frequency: mean - kappa,
       head_floor: Some(self.head_floor(j, tau)),
       reach: || reach,
@@ -258,15 +262,15 @@ impl HestonPricer {
     let (w, slope) = self.control(j, tau);
     let u = self.u(j);
     let kappa = (k / s).ln() - (r - q) * tau;
-    let kernel = |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi);
     let inversion = Inversion {
-      chf_part: |phi: f64| {
+      kernel: |phi: f64| Complex64::new(0.0, -phi * kappa).exp() / Complex64::new(0.0, phi),
+      chf_part: |phi: f64, kernel: Complex64| {
         let (f, big_d) = self.f_and_d(j, phi, tau);
-        kernel(phi) * big_d * f
+        kernel * big_d * f
       },
-      control_part: |phi: f64| {
+      control_part: |phi: f64, kernel: Complex64| {
         let exponent_slope = Complex64::new(-0.5 * phi * phi, u * phi) * slope;
-        kernel(phi) * gaussian(phi, u * w, w) * exponent_slope
+        kernel * gaussian(phi, u * w, w) * exponent_slope
       },
       control_frequency: u * w - kappa,
       head_floor: Some(self.head_floor(j, tau)),

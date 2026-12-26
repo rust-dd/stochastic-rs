@@ -1,7 +1,7 @@
 //! Cauchy law, sampled by inversion of its cdf.
 //!
 //! $$
-//! f(x)=\frac{1}{\pi\gamma\left[1+\left(\frac{x-x_0}{\gamma}\right)^2\right]}
+//! f(x)=\frac{1}{\pi\gamma\left\[1+\left(\frac{x-x_0}{\gamma}\right)^2\right\]}
 //! $$
 //!
 //! Reference: Devroye, L. (1986), Springer, §II.2, DOI 10.1007/978-1-4613-8643-8.
@@ -235,7 +235,7 @@ impl<T: SimdFloatExt> crate::traits::DistributionExt for SimdCauchy<T> {
   }
 }
 
-py_distribution!(PyCauchy, SimdCauchy,
+py_distribution!(PyCauchy, "Cauchy", SimdCauchy,
   sig: (x0, gamma_, seed=None, dtype=None),
   params: (x0: f64, gamma_: f64)
 );

@@ -7,11 +7,10 @@ use crate::calendar::Frequency;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 
-use super::interpolation;
+use super::interpolation::Interpolator;
 use super::types::Compounding;
 use super::types::CurvePoint;
 use super::types::InterpolationMethod;
-use crate::total_order::ascending;
 use crate::traits::RealExt;
 
 /// A calibrated discount curve built from (time, discount_factor) pairs.
@@ -19,13 +18,12 @@ use crate::traits::RealExt;
 /// Supports arbitrary interpolation methods and compounding conventions.
 #[derive(Debug, Clone)]
 pub struct DiscountCurve<T: RealExt> {
-  points: Vec<CurvePoint<T>>,
-  method: InterpolationMethod,
+  inner: Interpolator<T, Vec<CurvePoint<T>>>,
 }
 
 impl<T: RealExt> DiscountCurve<T> {
   /// A curve through `points`, sorted by time, without a `t = 0` pillar (it is 1 there); panics
-  /// unless every time is finite and not negative and no two are equal.
+  /// unless each time is finite, not negative and unique, and each discount factor finite and > 0.
   pub fn new(points: Vec<CurvePoint<T>>, method: InterpolationMethod) -> Self {
     if let Some(p) = points.iter().find(|p| !p.time.is_finite()) {
       panic!(
@@ -39,9 +37,18 @@ impl<T: RealExt> DiscountCurve<T> {
         p.time
       );
     }
+    if let Some(p) = points
+      .iter()
+      .find(|p| !(p.discount_factor.is_finite() && p.discount_factor > T::zero()))
+    {
+      panic!(
+        "points must satisfy `p.discount_factor.is_finite() && p.discount_factor > T::zero()` for every p, got p.discount_factor = {:?}",
+        p.discount_factor
+      );
+    }
     let mut pts = points;
     pts.retain(|p| p.time > T::zero());
-    pts.sort_by(|a, b| ascending(&a.time, &b.time));
+    pts.sort_by(|a, b| a.time.nan_last(&b.time));
     if let Some(w) = pts.windows(2).find(|w| w[0].time == w[1].time) {
       panic!(
         "points must satisfy `a.time != b.time` for every pair, got time = {:?} twice",
@@ -49,8 +56,7 @@ impl<T: RealExt> DiscountCurve<T> {
       );
     }
     Self {
-      points: pts,
-      method,
+      inner: Interpolator::new(pts, method),
     }
   }
 
@@ -91,30 +97,28 @@ impl<T: RealExt> DiscountCurve<T> {
 
   /// Number of calibrated points on the curve.
   pub fn len(&self) -> usize {
-    self.points.len()
+    self.points().len()
   }
 
   /// Whether the curve has no points.
   pub fn is_empty(&self) -> bool {
-    self.points.is_empty()
+    self.points().is_empty()
   }
 
   /// Reference to the underlying calibrated points.
   pub fn points(&self) -> &[CurvePoint<T>] {
-    &self.points
+    self.inner.points()
   }
 
   /// How the curve interpolates between its pillars.
   pub fn method(&self) -> InterpolationMethod {
-    self.method
+    self.inner.method()
   }
 
-  /// Discount factor at `t`, 1 for `t <= 0`; before the first pillar as the method's function says.
+  /// Discount factor at `t`: 1 at `t = 0`, NaN before it or at a NaN `t`, and before the first
+  /// pillar as the method's function says.
   pub fn discount_factor(&self, t: T) -> T {
-    if t <= T::zero() {
-      return T::one();
-    }
-    interpolation::interpolate_discount_factor(&self.points, t, self.method)
+    self.inner.discount_factor(t)
   }
 
   /// Continuously compounded zero rate at `t`; NaN at a non-positive `t`.
@@ -125,12 +129,12 @@ impl<T: RealExt> DiscountCurve<T> {
     -self.discount_factor(t).ln() / t
   }
 
-  /// Zero rate at time `t` under a given compounding convention.
+  /// Zero rate at time `t` under a given compounding convention; NaN at a non-positive `t`.
   pub fn zero_rate_with_compounding(&self, t: T, compounding: Compounding) -> T {
     compounding.zero_rate(self.discount_factor(t), t)
   }
 
-  /// Continuously compounded forward rate between `t1` and `t2`; NaN unless `t2 > t1`.
+  /// Continuously compounded forward rate between `t1` and `t2`; NaN unless `t2 > t1 >= 0`.
   ///
   /// $$
   /// f(t_1, t_2) = -\frac{\ln D(t_2) - \ln D(t_1)}{t_2 - t_1}
@@ -144,7 +148,7 @@ impl<T: RealExt> DiscountCurve<T> {
     -(d2.ln() - d1.ln()) / (t2 - t1)
   }
 
-  /// Simple (money-market) forward rate between `t1` and `t2`; NaN unless `t2 > t1`.
+  /// Simple (money-market) forward rate between `t1` and `t2`; NaN unless `t2 > t1 >= 0`.
   ///
   /// $$
   /// F(t_1, t_2) = \frac{1}{t_2 - t_1}\left(\frac{D(t_1)}{D(t_2)} - 1\right)
@@ -161,7 +165,7 @@ impl<T: RealExt> DiscountCurve<T> {
   /// Par swap rate for `maturity` at `frequency`; NaN unless `maturity` is finite and positive.
   ///
   /// $$
-  /// S(T) = \frac{1 - D(T)}{\sum_{i=1}^{n} \delta_i\, D(t_i)}
+  /// S(T) = \frac{1 - D(T)}{\sum_{i=1}^{n} \delta_i\\, D(t_i)}
   /// $$
   pub fn par_rate(&self, maturity: T, frequency: Frequency) -> T {
     let per_year = T::from_f64_fast(frequency.periods_per_year() as f64);
@@ -182,12 +186,12 @@ impl<T: RealExt> DiscountCurve<T> {
     (T::one() - self.discount_factor(t_n)) / annuity
   }
 
-  /// Extract zero rates at the given maturities.
+  /// [`zero_rate`](Self::zero_rate) at each maturity: NaN at a non-positive one.
   pub fn zero_rates(&self, maturities: ArrayView1<T>) -> Array1<T> {
     Array1::from_vec(maturities.iter().map(|&t| self.zero_rate(t)).collect())
   }
 
-  /// Extract discount factors at the given maturities.
+  /// [`discount_factor`](Self::discount_factor) at each maturity: NaN before the origin.
   pub fn discount_factors(&self, maturities: ArrayView1<T>) -> Array1<T> {
     Array1::from_vec(
       maturities
@@ -211,6 +215,7 @@ impl<T: RealExt> DiscountCurve<T> {
 
 #[cfg(test)]
 mod tests {
+  use super::super::interpolation::interpolate_discount_factor;
   use super::super::types::CurvePoint;
   use super::*;
 
@@ -233,6 +238,33 @@ mod tests {
   }
 
   #[test]
+  fn a_curve_and_a_trial_with_an_origin_give_the_same_discounts() {
+    let points = [
+      CurvePoint::new(-0.0, 0.9),
+      CurvePoint::new(0.5, 0.99),
+      CurvePoint::new(1.0, 0.97),
+      CurvePoint::new(2.0, 0.93),
+    ];
+    for method in [
+      InterpolationMethod::LinearOnZeroRates,
+      InterpolationMethod::LogLinearOnDiscountFactors,
+      InterpolationMethod::CubicSplineOnZeroRates,
+      InterpolationMethod::MonotoneConvex,
+    ] {
+      for n in 0..=points.len() {
+        let trial = &points[..n];
+        let curve = DiscountCurve::new(trial.iter().rev().copied().collect(), method);
+        for t in [f64::NAN, -1.0, -0.0, 0.25, 0.5, 0.75, 1.5, 2.0, 3.0] {
+          assert_eq!(
+            curve.discount_factor(t).to_bits(),
+            interpolate_discount_factor(trial, t, method).to_bits()
+          );
+        }
+      }
+    }
+  }
+
+  #[test]
   fn discount_factor_below_one_for_positive_rate() {
     let c = flat_curve();
     assert!(c.discount_factor(1.0) < 1.0);
@@ -244,5 +276,43 @@ mod tests {
     let c = flat_curve();
     let r = c.zero_rate(1.0);
     assert!((r - 0.05).abs() < 1e-10, "zero rate {r} != 0.05");
+  }
+
+  fn with_pillar(discount_factor: f64) -> DiscountCurve<f64> {
+    let mut points = flat_curve().points().to_vec();
+    points[1].discount_factor = discount_factor;
+    DiscountCurve::new(points, InterpolationMethod::LogLinearOnDiscountFactors)
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "points must satisfy `p.discount_factor.is_finite() && p.discount_factor > T::zero()` for every p, got p.discount_factor = NaN"
+  )]
+  fn a_nan_discount_factor_is_refused() {
+    with_pillar(f64::NAN);
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "points must satisfy `p.discount_factor.is_finite() && p.discount_factor > T::zero()` for every p, got p.discount_factor = inf"
+  )]
+  fn an_infinite_discount_factor_is_refused() {
+    with_pillar(f64::INFINITY);
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "points must satisfy `p.discount_factor.is_finite() && p.discount_factor > T::zero()` for every p, got p.discount_factor = 0.0"
+  )]
+  fn a_zero_discount_factor_is_refused() {
+    with_pillar(0.0);
+  }
+
+  #[test]
+  #[should_panic(
+    expected = "points must satisfy `p.discount_factor.is_finite() && p.discount_factor > T::zero()` for every p, got p.discount_factor = -0.5"
+  )]
+  fn a_negative_discount_factor_is_refused() {
+    with_pillar(-0.5);
   }
 }

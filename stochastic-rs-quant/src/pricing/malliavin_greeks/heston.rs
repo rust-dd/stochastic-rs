@@ -11,17 +11,23 @@ use stochastic_rs_stochastic::volatility::heston::Heston;
 
 use super::estimate;
 use super::undefined;
+use crate::OptionType;
+use crate::pricing::digital::expiry_indicator;
+use crate::pricing::digital::vanilla_payoff;
 use crate::pricing::heston::HestonParams;
 use crate::pricing::mc_stats::std_err_from_sums;
 use crate::traits::ProcessExt;
 
-/// Malliavin-weighted Greeks of a European call under Heston dynamics; every estimator is NaN for a
+mod conditional;
+
+/// Monte Carlo Greeks of a European call under Heston dynamics. Every estimator is NaN for a
 /// spot or horizon that is not finite and positive or a non-finite rate.
 #[derive(Debug, Clone)]
 pub struct HestonMalliavinGreeks<S: SeedExt = Unseeded> {
   /// Spot price.
   pub s: f64,
   pub(super) params: HestonParams,
+  pub(super) boundary: VarianceBoundary,
   /// Risk-free rate.
   pub r: f64,
   /// Strike price
@@ -37,8 +43,8 @@ pub struct HestonMalliavinGreeks<S: SeedExt = Unseeded> {
 }
 
 impl HestonMalliavinGreeks {
-  /// Panics unless `params` passes [`HestonParams::new`], `n_paths >= 1` and `n_steps >= 2`; the
-  /// estimators answer NaN for an `s`, `r` or `tau` off their domain.
+  /// Panics unless `params` passes [`HestonParams::new`], `kappa >= 0` for the Euler sampler,
+  /// `n_paths >= 1` and `n_steps >= 2`. Estimators return NaN for an invalid spot, rate or horizon.
   pub fn new(
     params: HestonParams,
     s: f64,
@@ -56,9 +62,16 @@ impl HestonMalliavinGreeks {
       n_steps >= 2,
       "n_steps must satisfy `n_steps >= 2`, got n_steps = {n_steps:?}"
     );
+    let params = params.checked();
+    assert!(
+      params.kappa >= 0.0,
+      "kappa must satisfy `kappa >= 0.0`, got kappa = {:?}",
+      params.kappa
+    );
     Self {
       s,
-      params: params.checked(),
+      params,
+      boundary: VarianceBoundary::default(),
       r,
       k,
       tau,
@@ -70,10 +83,12 @@ impl HestonMalliavinGreeks {
 }
 
 impl<S: SeedExt> HestonMalliavinGreeks<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> HestonMalliavinGreeks<S2> {
     HestonMalliavinGreeks {
       s: self.s,
       params: self.params,
+      boundary: self.boundary,
       r: self.r,
       k: self.k,
       tau: self.tau,
@@ -83,9 +98,16 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
     }
   }
 
-  pub(super) const EL_KHATIB_A_FLOOR: f64 = 1e-10;
-  pub(super) const EL_KHATIB_DU_EPS: f64 = 1e-3;
-  pub(super) const EL_KHATIB_VAR_FLOOR: f64 = 1e-12;
+  /// The variance rule used in every simulation and each side of the vega bump.
+  pub fn boundary(&self) -> VarianceBoundary {
+    self.boundary
+  }
+
+  /// Selects the Euler variance rule. The default is full truncation.
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
+  }
 
   pub(super) fn degenerate_query(&self) -> bool {
     let query = self.s > 0.0 && self.s.is_finite() && self.tau > 0.0 && self.tau.is_finite();
@@ -111,13 +133,13 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       self.n_steps,
       Some(self.tau),
       HestonPow::Sqrt,
-      // Absorption: the El Khatib tangent in `heston_el_khatib.rs` is that of the absorbed step.
-      VarianceBoundary::Absorption,
+      self.boundary,
       seed,
     )
   }
 
-  /// The simulated `(S_T, payoff, V_paths, W1_paths)`, `W1` the Brownian that drives the price.
+  /// Simulated `(S_T, payoff, variance, W1)`. The inferred stock driver W1 has zero increments
+  /// where zero variance or spot makes it unobservable. A NaN terminal spot or strike propagates.
   pub fn simulate(&self) -> (Array1<f64>, Array1<f64>, Array2<f64>, Array2<f64>) {
     if self.degenerate_query() {
       let nan = Array1::from_elem(self.n_paths, f64::NAN);
@@ -147,8 +169,8 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       w1_paths[[i, 0]] = 0.0;
       for k in 0..(self.n_steps - 1) {
         let s_prev = s_path[k];
-        let v_k = v_path[k].max(1e-12);
-        let dw1 = if s_prev.abs() > 1e-14 {
+        let v_k = v_path[k];
+        let dw1 = if s_prev != 0.0 && v_k != 0.0 {
           (s_path[k + 1] - s_prev - self.r * s_prev * dt) / (v_k.sqrt() * s_prev)
         } else {
           0.0
@@ -158,14 +180,14 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       }
 
       s_terminal[i] = s_path[self.n_steps - 1];
-      payoffs[i] = (s_terminal[i] - self.k).max(0.0);
+      payoffs[i] = vanilla_payoff(OptionType::Call, s_terminal[i], self.k);
     }
 
     (s_terminal, payoffs, v_paths, w1_paths)
   }
 
   /// Pathwise delta `E[e^{-rT} 1{S_T > K} S_T / S_0]`, exact for a vanilla since `∂S_T/∂S_0 =
-  /// S_T/S_0`; a non-smooth payoff needs [`delta`](Self::delta).
+  /// S_T/S_0`. [`Self::delta`] integrates over the last price step instead.
   pub fn delta_pathwise(&self) -> McEstimate<f64> {
     if self.degenerate_query() {
       return undefined();
@@ -179,8 +201,9 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
     for _ in 0..self.n_paths {
       let [s_path, _] = heston.sample();
       let s_t = s_path[self.n_steps - 1];
-      if s_t > self.k {
-        let contribution = discount * s_t / self.s;
+      let indicator = expiry_indicator(OptionType::Call, s_t, self.k);
+      if indicator != 0.0 {
+        let contribution = discount * s_t / self.s * indicator;
         sum += contribution;
         sum_sq += contribution * contribution;
       }
@@ -189,105 +212,19 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
     estimate(sum, sum_sq, self.n_paths)
   }
 
-  /// Malliavin delta from the adapted covariance weight `∫√V dW^S / (S_0 ∫V dt)` of `D_t S_T ≈ S_T
-  /// √V_t`, the Malliavin–Thalmaier engine's; El-Khatib's exact kernel is `delta_el_khatib`.
-  pub fn delta(&self) -> McEstimate<f64> {
-    if self.degenerate_query() {
-      return undefined();
-    }
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let discount = (-self.r * self.tau).exp();
-
-    let heston = self.process(self.params.v0, self.seed.clone());
-
-    let (mut sum, mut sum_sq) = (0.0, 0.0);
-
-    for _ in 0..self.n_paths {
-      let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
-
-      let mut numerator = 0.0;
-      let mut int_v = 0.0;
-
-      for k in 0..(self.n_steps - 1) {
-        let v_k = v_path[k].max(1e-12);
-        let sqrt_v_k = v_k.sqrt();
-        int_v += v_k * dt;
-
-        let s_prev = s_path[k];
-        let dw_s = if s_prev.abs() > 1e-14 {
-          (s_path[k + 1] - s_prev - self.r * s_prev * dt) / (sqrt_v_k * s_prev)
-        } else {
-          0.0
-        };
-        numerator += sqrt_v_k * dw_s;
-      }
-
-      let pi_delta = numerator / (self.s * int_v.max(1e-12));
-      let contribution = discount * payoff * pi_delta;
-      sum += contribution;
-      sum_sq += contribution * contribution;
-    }
-
-    estimate(sum, sum_sq, self.n_paths)
-  }
-
-  /// Malliavin gamma from the second-order covariance weight `π_Δ² − T / (S_0² ∫V dt)`.
-  pub fn gamma(&self) -> McEstimate<f64> {
-    if self.degenerate_query() {
-      return undefined();
-    }
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let discount = (-self.r * self.tau).exp();
-
-    let heston = self.process(self.params.v0, self.seed.clone());
-
-    let (mut sum, mut sum_sq) = (0.0, 0.0);
-
-    for _ in 0..self.n_paths {
-      let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
-
-      let mut numerator = 0.0;
-      let mut int_v = 0.0;
-
-      for k in 0..(self.n_steps - 1) {
-        let v_k = v_path[k].max(1e-12);
-        let sqrt_v_k = v_k.sqrt();
-        int_v += v_k * dt;
-
-        let s_prev = s_path[k];
-        let dw_s = if s_prev.abs() > 1e-14 {
-          (s_path[k + 1] - s_prev - self.r * s_prev * dt) / (sqrt_v_k * s_prev)
-        } else {
-          0.0
-        };
-        numerator += sqrt_v_k * dw_s;
-      }
-
-      let int_v_safe = int_v.max(1e-12);
-      let pi_delta = numerator / (self.s * int_v_safe);
-      let pi_gamma = pi_delta * pi_delta - self.tau / (self.s * self.s * int_v_safe);
-      let contribution = discount * payoff * pi_gamma;
-      sum += contribution;
-      sum_sq += contribution * contribution;
-    }
-
-    estimate(sum, sum_sq, self.n_paths)
-  }
-
   /// `∂V/∂v0` by a central bump of `v0` on common random numbers: each up path shares its
-  /// down path's stream, one draw of the estimator's seed.
+  /// down path's stream. No two-sided bump exists at zero, where the estimate is NaN.
   pub fn vega_v0(&self) -> McEstimate<f64> {
     if self.degenerate_query() {
       return undefined();
     }
     let dv = 0.002_f64.min(self.params.v0 * 0.1);
+    if dv == 0.0 {
+      return undefined();
+    }
     let discount = (-self.r * self.tau).exp();
     let m = self.n_paths as f64;
 
-    let mut sum_up = 0.0;
-    let mut sum_dn = 0.0;
     let (mut sum_diff, mut sum_diff_sq) = (0.0, 0.0);
 
     let seeds = self.seed.clone();
@@ -295,72 +232,21 @@ impl<S: SeedExt> HestonMalliavinGreeks<S> {
       let seed = seeds.next_seed();
 
       let heston_up = self.process(self.params.v0 + dv, Deterministic::new(seed));
-      let heston_dn = self.process((self.params.v0 - dv).max(1e-6), Deterministic::new(seed));
+      let heston_dn = self.process(self.params.v0 - dv, Deterministic::new(seed));
 
       let [s_up, _] = heston_up.sample();
       let [s_dn, _] = heston_dn.sample();
-      let up = (s_up[self.n_steps - 1] - self.k).max(0.0);
-      let dn = (s_dn[self.n_steps - 1] - self.k).max(0.0);
-      sum_up += up;
-      sum_dn += dn;
+      let up = vanilla_payoff(OptionType::Call, s_up[self.n_steps - 1], self.k);
+      let dn = vanilla_payoff(OptionType::Call, s_dn[self.n_steps - 1], self.k);
       sum_diff += up - dn;
       sum_diff_sq += (up - dn) * (up - dn);
     }
 
-    McEstimate {
-      mean: discount * (sum_up - sum_dn) / (m * 2.0 * dv),
-      std_err: discount / (2.0 * dv) * std_err_from_sums(sum_diff, sum_diff_sq, self.n_paths),
-      n_samples: self.n_paths,
-    }
-  }
-}
-
-impl<S: SeedExt> HestonMalliavinGreeks<S> {
-  /// Delta and gamma from one set of paths; [`Self::vega_v0`] bumps by finite difference on common
-  /// random numbers, which cannot share the Malliavin paths.
-  fn delta_gamma_single_pass(&self) -> (f64, f64) {
-    if self.degenerate_query() {
-      return (f64::NAN, f64::NAN);
-    }
-    let dt = self.tau / (self.n_steps - 1) as f64;
-    let discount = (-self.r * self.tau).exp();
-    let m = self.n_paths as f64;
-
-    let heston = self.process(self.params.v0, self.seed.clone());
-
-    let mut sum_delta = 0.0;
-    let mut sum_gamma = 0.0;
-
-    for _ in 0..self.n_paths {
-      let [s_path, v_path] = heston.sample();
-      let payoff = (s_path[self.n_steps - 1] - self.k).max(0.0);
-
-      let mut numerator = 0.0;
-      let mut int_v = 0.0;
-
-      for k in 0..(self.n_steps - 1) {
-        let v_k = v_path[k].max(1e-12);
-        let sqrt_v_k = v_k.sqrt();
-        int_v += v_k * dt;
-
-        let s_prev = s_path[k];
-        let dw_s = if s_prev.abs() > 1e-14 {
-          (s_path[k + 1] - s_prev - self.r * s_prev * dt) / (sqrt_v_k * s_prev)
-        } else {
-          0.0
-        };
-        numerator += sqrt_v_k * dw_s;
-      }
-
-      let int_v_safe = int_v.max(1e-12);
-      let pi_delta = numerator / (self.s * int_v_safe);
-      let pi_gamma = pi_delta * pi_delta - self.tau / (self.s * self.s * int_v_safe);
-      let disc_payoff = discount * payoff;
-      sum_delta += disc_payoff * pi_delta;
-      sum_gamma += disc_payoff * pi_gamma;
-    }
-
-    (sum_delta / m, sum_gamma / m)
+    McEstimate::new(
+      discount * sum_diff / (m * 2.0 * dv),
+      discount / (2.0 * dv) * std_err_from_sums(sum_diff, sum_diff_sq, self.n_paths),
+      self.n_paths,
+    )
   }
 }
 
@@ -383,8 +269,8 @@ impl<S: SeedExt> crate::traits::GreeksExt for HestonMalliavinGreeks<S> {
     let (delta, gamma) = self.delta_gamma_single_pass();
     let vega = self.vega_v0().mean;
     crate::traits::Greeks {
-      delta,
-      gamma,
+      delta: delta.mean,
+      gamma: gamma.mean,
       vega,
       theta: f64::NAN,
       rho: f64::NAN,

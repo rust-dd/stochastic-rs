@@ -1,3 +1,5 @@
+use stochastic_rs_core::simd_rng::Deterministic;
+
 use super::*;
 use crate::volatility::common::synthetic_surface_dataset;
 
@@ -15,7 +17,7 @@ fn trained() -> Result<StochVolNn> {
     vec![0.5, 1.0],
   )?;
   let (params, surfaces) = synthetic_surface_dataset(&lb, &ub, 64, N_T * N_K, 5);
-  let mut nn = StochVolNn::new(spec, &Device::Cpu, 5)?;
+  let mut nn = StochVolNn::new(spec, &Device::Cpu, &Deterministic::new(5))?;
   let cfg = TrainConfig {
     epochs: 3,
     ..TrainConfig::default()
@@ -35,15 +37,15 @@ fn surface_bridge_pairs_each_strike_with_its_own_column() -> Result<()> {
   let flat = nn.predict_surface(&params)?;
   let surface = nn.predict_implied_vol_surface(&params, 100.0, &[100.0; N_T])?;
   let want = [0.8, 0.9, 1.0, 1.1, 1.2].map(|k| k * 100.0);
-  assert_eq!(surface.strikes, want);
+  assert_eq!(surface.strikes(), want);
   for t in 0..N_T {
     for (j, strike) in nn.spec().strikes.iter().enumerate() {
       let k = surface
-        .strikes
+        .strikes()
         .iter()
         .position(|s| *s == strike * 100.0)
         .unwrap();
-      assert_eq!(surface.ivs[[t, k]], f64::from(flat[t * N_K + j]));
+      assert_eq!(surface.ivs()[[t, k]], f64::from(flat[t * N_K + j]));
     }
   }
   Ok(())
@@ -99,7 +101,7 @@ fn a_format_1_directory_is_rejected_with_a_retrain_message() -> Result<()> {
   let _ = fs::remove_dir_all(&dir);
   let message = format!(
     "{:#}",
-    result.err().expect("a format 1 directory must not load")
+    result.expect_err("a format 1 directory must not load")
   );
   assert!(
     message.contains("format 1")

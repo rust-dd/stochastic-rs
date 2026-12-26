@@ -8,6 +8,9 @@ use std::convert::Infallible;
 
 use basin::CostFunction;
 
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
+
 mod cvar;
 mod helpers;
 mod heuristic;
@@ -23,9 +26,17 @@ pub(super) fn run_nelder_mead<P>(
 where
   P: CostFunction<Param = Vec<f64>, Output = f64, Error = Infallible>,
 {
-  crate::calibration::run_nelder_mead(problem, simplex, max_iters, sd_tolerance, false).best
+  stochastic_rs_stats::optim::simplex::run_nelder_mead(
+    problem,
+    simplex,
+    max_iters,
+    sd_tolerance,
+    false,
+  )
+  .best
 }
 
+pub(super) use cvar::check_cvar_alpha;
 pub use cvar::empirical_cvar;
 pub use cvar::optimize_mean_cvar;
 pub use cvar::optimize_mean_cvar_long_short;
@@ -44,8 +55,11 @@ use crate::portfolio::types::empty_result;
 /// Optimizer configuration: `periods_per_year` annualises returns (default 252; 52 weekly, 12
 /// monthly, 365 calendar, 8760 hourly), `lambda` (default 10) weights the target term `λ(R − R*)²`.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct OptimizerConfig {
+  /// Number of observations used to annualize the statistic.
   pub periods_per_year: f64,
+  /// Risk penalty applied when balancing return against variance.
   pub lambda: f64,
 }
 
@@ -58,8 +72,28 @@ impl Default for OptimizerConfig {
   }
 }
 
+impl OptimizerConfig {
+  /// Choose the annualization factor. Panics unless it is finite and positive.
+  #[must_use]
+  pub fn with_periods_per_year(mut self, periods_per_year: f64) -> Self {
+    check_positive("periods_per_year", periods_per_year);
+    self.periods_per_year = periods_per_year;
+    self
+  }
+
+  /// Weight the squared return shortfall. Panics on a negative or non-finite penalty.
+  #[must_use]
+  pub fn with_lambda(mut self, lambda: f64) -> Self {
+    check_nonnegative("lambda", lambda);
+    self.lambda = lambda;
+    self
+  }
+}
+
 /// Runs the selected optimizer; `config` sets annualization (`periods_per_year`, default 252) and
 /// the mean-variance / mean-CVaR target-return penalty `lambda` (default 10).
+// The method, then every input any of the optimizers it dispatches to reads.
+#[allow(clippy::too_many_arguments)]
 pub fn optimize_with_method(
   method: OptimizerMethod,
   mu: &[f64],

@@ -5,6 +5,7 @@
 
 use ndarray::Array2;
 use ndarray::ArrayView2;
+use stochastic_rs_distributions::RealExt;
 
 use super::analytics::SmileAnalytics;
 use super::implied::ImpliedVolSurface;
@@ -13,11 +14,11 @@ use super::ssvi::SsviSurface;
 use super::svi::SviRawParams;
 use crate::OptionType;
 use crate::calibration::Calibrated;
-use crate::total_order::ascending;
 use crate::traits::ToModel;
 
 /// Result of the full vol-surface pipeline.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VolSurfaceResult {
   /// Implied volatility surface from market data
   pub iv_surface: ImpliedVolSurface,
@@ -34,18 +35,26 @@ pub struct VolSurfaceResult {
 }
 
 impl VolSurfaceResult {
-  /// `Some(true)` with no butterfly or calendar violation, `Some(false)` with one, and `None` when
-  /// no slice was checkable (`min_g` at its `+∞` seed): an empty grid passes both checks vacuously.
+  /// Invalid observations or a detected violation give `Some(false)`. Otherwise the verdict
+  /// is `None` if any grid is empty and `Some(true)` if every slice was checked.
   pub fn is_arbitrage_free(&self) -> Option<bool> {
-    let anything_checked = !self.butterfly_checks.is_empty()
-      && self
+    if !self.calendar_spread_free
+      || self
         .butterfly_checks
         .iter()
-        .all(|(_, min_g)| min_g.is_finite());
-    if !anything_checked {
+        .any(|&(free, g)| !free || g.is_nan() || g < 0.0)
+    {
+      return Some(false);
+    }
+    if self.butterfly_checks.is_empty()
+      || self
+        .butterfly_checks
+        .iter()
+        .any(|&(_, g)| g == f64::INFINITY)
+    {
       return None;
     }
-    Some(self.calendar_spread_free && self.butterfly_checks.iter().all(|(free, _)| *free))
+    Some(true)
   }
 
   /// Compute local volatility surface on a grid from the SSVI fit.
@@ -96,10 +105,10 @@ pub fn build_surface_from_model<M: ModelSurface + ?Sized>(
 /// let (s, k, r, tau) = (100.0, 100.0, 0.05, 1.0);
 /// let call = BsmPricer::new(0.2, BsmCoc::Bsm1973).price_call(s, k, r, 0.0, tau);
 /// let quotes = vec![OptionQuote::new(k, tau, call, OptionType::Call)];
-/// let calibrator = BsmCalibrator::new(s, r, 0.0, quotes).with_start(BsmParams { sigma: 0.3 });
+/// let calibrator = BsmCalibrator::new(s, r, 0.0, quotes).with_start(BsmParams::new(0.3));
 /// let result = calibrator.calibrate(None).unwrap();
 /// let surface = build_surface_from_calibration(&result, s, r, 0.0, &[k], &[tau]);
-/// assert_eq!(surface.iv_surface.ivs.dim(), (1, 1));
+/// assert_eq!(surface.iv_surface.ivs().dim(), (1, 1));
 /// ```
 pub fn build_surface_from_calibration<C: ToModel>(
   calibration: &C,
@@ -118,7 +127,7 @@ where
 
 /// Build SVI/SSVI fits and diagnostics from an existing implied vol surface.
 pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult {
-  let nt = iv_surface.maturities.len();
+  let nt = iv_surface.maturities().len();
 
   let svi_fits = iv_surface.fit_svi_slices();
   let ssvi_fit = iv_surface.fit_ssvi(None);
@@ -126,7 +135,7 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
 
   let analytics: Vec<SmileAnalytics<f64>> = svi_fits
     .iter()
-    .zip(iv_surface.maturities.iter())
+    .zip(iv_surface.maturities().iter())
     .map(|(svi, &tau)| super::analytics::svi_analytics(&svi.params, tau))
     .collect();
 
@@ -135,20 +144,42 @@ pub fn build_surface_from_iv(iv_surface: &ImpliedVolSurface) -> VolSurfaceResult
   let mut calendar_ks: Vec<f64> = Vec::new();
   let butterfly_checks: Vec<(bool, f64)> = (0..nt)
     .map(|j| {
+      // NaN marks a missing quote. A supplied vol must have a usable total variance.
+      let ivs = iv_surface.ivs().row(j);
+      let variances = iv_surface.total_variance().row(j);
+      if ivs
+        .iter()
+        .zip(variances)
+        .any(|(&iv, &w)| !iv.is_nan() && (!w.is_finite() || w <= 0.0))
+      {
+        return (false, f64::NAN);
+      }
       let slice = iv_surface.smile_slice(j);
-      let theta = slice.to_ssvi_slice().theta;
-      let ks: Vec<f64> = slice.log_moneyness.clone();
-      let result = super::arbitrage::check_butterfly_ssvi(&ssvi_surface.params, theta, &ks);
-      calendar_ks.extend(ks);
-      result
+      let ks = slice.log_moneyness();
+      calendar_ks.extend_from_slice(ks);
+      super::arbitrage::check_butterfly_ssvi(&ssvi_surface.params, slice.atm_total_variance(), ks)
     })
     .collect();
 
   // De-dupe & sort calendar k-grid for cheaper / deterministic checking.
-  calendar_ks.sort_by(ascending);
+  calendar_ks.sort_by(RealExt::nan_last);
   calendar_ks.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
 
-  let calendar_spread_free = ssvi_surface.is_calendar_spread_free(&calendar_ks);
+  // An empty smile has a placeholder ATM variance of zero. Compare only observed slices,
+  // including the pair on either side of a gap.
+  let calendar_spread_free = if !super::arbitrage::valid_maturities(iv_surface.maturities()) {
+    false
+  } else if butterfly_checks.iter().any(|&(_, g)| g == f64::INFINITY) {
+    let (thetas, maturities) = butterfly_checks
+      .iter()
+      .enumerate()
+      .filter(|(_, (_, g))| *g != f64::INFINITY)
+      .map(|(i, _)| (ssvi_surface.thetas[i], ssvi_surface.maturities[i]))
+      .unzip();
+    SsviSurface::new(ssvi_surface.params, thetas, maturities).is_calendar_spread_free(&calendar_ks)
+  } else {
+    ssvi_surface.is_calendar_spread_free(&calendar_ks)
+  };
 
   VolSurfaceResult {
     iv_surface: iv_surface.clone(),

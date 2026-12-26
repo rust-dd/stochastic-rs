@@ -54,13 +54,7 @@ fn main() {
 
   let bs_engine = AnalyticBsEngine::new(spot.clone(), vol.clone(), rate.clone(), div.clone());
 
-  let heston_params = HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.30,
-    rho: -0.7,
-  };
+  let heston_params = HestonParams::new(0.04, 1.5, 0.04, 0.30, -0.7);
   let heston_engine =
     AnalyticHestonEngine::new(spot.clone(), rate.clone(), div.clone(), heston_params);
 
@@ -103,21 +97,17 @@ fn main() {
     k_var_heston.sqrt() * 100.0
   );
 
-  let trs = TotalReturnSwap {
-    notional: 10_000_000.0,
-    s: spot_q.value(),
-    equity_drift_rate: rate_q.value(),
-    schedule: (1..=4)
-      .map(|i| TrsPeriod {
-        end_time: i as f64 * 0.25,
-        accrual: 0.25,
-        funding_rate: rate_q.value(),
-      })
+  let trs = TotalReturnSwap::new(
+    10_000_000.0,
+    spot_q.value(),
+    rate_q.value(),
+    (1..=4)
+      .map(|i| TrsPeriod::new(i as f64 * 0.25, 0.25, rate_q.value()))
       .collect(),
-    spread: 0.0,
-    direction: TrsDirection::ReceiveEquity,
-  };
-  let trs_v = trs.value_flat(rate_q.value());
+    0.0,
+    TrsDirection::ReceiveEquity,
+  );
+  let trs_v = trs.valuation_flat(rate_q.value());
   println!("Portfolio leg 3 — total return swap (1y, quarterly resets):");
   println!("  equity-leg PV  = {:>14.2}", trs_v.equity_leg_pv);
   println!("  funding-leg PV = {:>14.2}", trs_v.funding_leg_pv);
@@ -144,13 +134,13 @@ fn main() {
   );
   spot_q.set_value(100.0);
 
-  let fx_quotes = FxMarketQuotes {
-    atm: 0.10,
-    rr_25: -0.005,
-    bf_25: 0.0015,
-    atm_convention: AtmConvention::DeltaNeutralStraddle,
-    delta_convention: FxDeltaConvention::Forward,
-  };
+  let fx_quotes = FxMarketQuotes::new(
+    0.10,
+    -0.005,
+    0.0015,
+    AtmConvention::DeltaNeutralStraddle,
+    FxDeltaConvention::Forward,
+  );
   let fwd = 1.10;
   let smile = VannaVolgaSmile::build(fx_quotes, fwd, 0.5, 0.02);
   println!("FX vol smile (EUR/USD, 6m, Vanna-Volga):");
@@ -189,17 +179,16 @@ fn main() {
   println!("  VaR(95%) = {:.4}", var_95);
   println!("  VaR(99%) = {:.4}\n", var_99);
 
-  let exec = AlmgrenChrissParams {
-    side: Side::Sell,
-    total_shares: 50_000.0,
-    horizon: 1.0,
-    n_intervals: 20,
-    volatility: vol_q.value(),
-    gamma: 1e-7,
-    eta: 5e-6,
-    epsilon: 0.0,
-    lambda: 0.5,
-  };
+  let exec = AlmgrenChrissParams::new(
+    Side::Sell,
+    50_000.0,
+    1.0,
+    20,
+    vol_q.value(),
+    1e-7,
+    5e-6,
+    0.5,
+  );
   let liquidity_var_95 = liquidity_adjusted_var(
     ArrayView1::from(&pnl_arr),
     0.95,

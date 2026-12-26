@@ -21,7 +21,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Brownian paths on an equally spaced time grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Bm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,
@@ -208,7 +210,7 @@ impl<T: FloatExt> PathSampler<T> for BmSampler<T> {
   }
 }
 
-py_process_1d!(PyBm, Bm,
+py_process_1d!(PyBm, Bm, "Bm",
   sig: (n, t=None, seed=None, dtype=None),
   params: (n: usize, t: Option<f64>),
   device

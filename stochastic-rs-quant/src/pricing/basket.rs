@@ -1,7 +1,7 @@
 //! Basket options on `B = Σ wᵢSᵢ`: the geometric one in closed form, the arithmetic one by Levy's
 //! two-moment lognormal, and either average by Monte Carlo under any correlation.
 //!
-//! Reference: Levy (1992), J. Int. Money Finance 11
+//! Reference: Levy (1992), J. Int. Money Finance 11(5), 474–491, DOI 10.1016/0261-5606(92)90013-N
 //! Reference: Turnbull & Wakeman (1991), "A quick algorithm for pricing European average options"
 //! Reference: Hu et al. (2023), arXiv:2302.08041
 use ndarray::Array1;
@@ -72,7 +72,7 @@ fn assert_basket_query(
 ///
 /// $$
 /// G_T = \prod_{i=1}^n S_{i,T}^{w_i},\qquad
-/// \ln G_T \sim \mathcal N\!\big(\mu_G T, \sigma_G^2 T\big)
+/// \ln G_T \sim \mathcal N\\!\big(\mu_G T, \sigma_G^2 T\big)
 /// $$
 ///
 /// ```
@@ -91,14 +91,11 @@ fn assert_basket_query(
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct GeometricBasketPricer {
-  /// Basket weights `wᵢ`, a term of the contract; summing to one by convention, not enforced.
-  pub weights: Array1<f64>,
-  /// Annualised Black–Scholes volatility of each asset.
-  pub sigma: Array1<f64>,
-  /// Correlation matrix $\rho_{ij}$ ($n \times n$, symmetric, ones on
-  /// diagonal).
-  pub rho: Array2<f64>,
+  weights: Array1<f64>,
+  sigma: Array1<f64>,
+  rho: Array2<f64>,
 }
 
 impl GeometricBasketPricer {
@@ -111,6 +108,16 @@ impl GeometricBasketPricer {
       sigma,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Basket weights `wᵢ`, a term of the contract; summing to one by convention, not enforced.
+    weights: Array1<f64> => with_weights as Array1<f64>,
+    /// Annualised Black–Scholes volatility of each asset.
+    sigma: Array1<f64> => with_sigma as Array1<f64>,
+    /// Correlation matrix $\rho_{ij}$ ($n \times n$, symmetric, ones on
+    /// diagonal).
+    rho: Array2<f64> => with_rho as Array2<f64>,
   }
 
   /// Either leg: the payoff at `tau = 0`; NaN past expiry, for a spot or strike not positive before
@@ -202,8 +209,8 @@ impl GeometricBasketPricer {
 /// risk-neutral moments, both of which carry the query's rate, yields and spots.
 ///
 /// $$
-/// E\left[B\right] = \sum_i w_i S_{i,0} e^{(r-q_i)T},\qquad
-/// E\left[B^2\right] = \sum_{i,j} w_i w_j S_i S_j e^{((r-q_i) + (r-q_j) + \rho_{ij}\sigma_i\sigma_j)T}
+/// E\left\[B\right\] = \sum_i w_i S_{i,0} e^{(r-q_i)T},\qquad
+/// E\left\[B^2\right\] = \sum_{i,j} w_i w_j S_i S_j e^{((r-q_i) + (r-q_j) + \rho_{ij}\sigma_i\sigma_j)T}
 /// $$
 ///
 /// ```
@@ -222,14 +229,11 @@ impl GeometricBasketPricer {
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ArithmeticBasketLevyPricer {
-  /// Weights (need not sum to one) — a term of the contract, not a market
-  /// quote.
-  pub weights: Array1<f64>,
-  /// Annualised Black–Scholes volatility of each asset.
-  pub sigma: Array1<f64>,
-  /// Correlation matrix.
-  pub rho: Array2<f64>,
+  weights: Array1<f64>,
+  sigma: Array1<f64>,
+  rho: Array2<f64>,
 }
 
 impl ArithmeticBasketLevyPricer {
@@ -242,6 +246,16 @@ impl ArithmeticBasketLevyPricer {
       sigma,
       rho,
     }
+  }
+
+  checked_inputs! {
+    /// Weights (need not sum to one) — a term of the contract, not a market
+    /// quote.
+    weights: Array1<f64> => with_weights as Array1<f64>,
+    /// Annualised Black–Scholes volatility of each asset.
+    sigma: Array1<f64> => with_sigma as Array1<f64>,
+    /// Correlation matrix.
+    rho: Array2<f64> => with_rho as Array2<f64>,
   }
 
   /// Levy's (1992) two-moment lognormal: the payoff at `tau = 0`; NaN past expiry, for a spot or

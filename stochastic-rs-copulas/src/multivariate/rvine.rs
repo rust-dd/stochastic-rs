@@ -89,10 +89,17 @@ impl MultivariateExt for RVine {
     }
   }
 
-  fn check_fit(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
+  fn check_fit(&self) -> Result<(), CopulaError> {
     match self {
-      RVine::D(d) => d.check_fit(x),
-      RVine::C(c) => c.check_fit(x),
+      RVine::D(d) => d.check_fit(),
+      RVine::C(c) => c.check_fit(),
+    }
+  }
+
+  fn check_input(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
+    match self {
+      RVine::D(d) => d.check_input(x),
+      RVine::C(c) => c.check_input(x),
     }
   }
 

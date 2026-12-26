@@ -1,7 +1,12 @@
+use super::query::detached;
+use super::results::PyBlackKarasinskiSwaptionCalibrationResult;
+use super::results::PyG2ppSwaptionCalibrationResult;
+use super::results::PyHullWhiteSwaptionCalibrationResult;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use super::curves::PyDiscountCurve;
+use super::pricing_rates::parse_swaption_direction;
 use crate::QuantError;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::hw_swaption::HullWhiteParams;
@@ -12,8 +17,6 @@ use crate::calibration::tree_swaption::BlackKarasinskiSwaptionCalibrator;
 use crate::calibration::tree_swaption::G2ppParams;
 use crate::calibration::tree_swaption::G2ppSwaptionCalibrator;
 use crate::curves::DiscountCurve;
-use crate::instruments::option::types::SwaptionDirection;
-use crate::traits::CalibrationResult;
 use crate::traits::Calibrator;
 
 /// `(tau, tenor, black_vol, fixed_accrual, direction)` tuples, direction
@@ -22,15 +25,7 @@ fn parse_quotes(quotes: Vec<(f64, f64, f64, f64, String)>) -> PyResult<Vec<Swapt
   quotes
     .into_iter()
     .map(|(tau, tenor, black_vol, fixed_accrual, direction)| {
-      let direction = match direction.to_ascii_lowercase().as_str() {
-        "payer" | "p" => SwaptionDirection::Payer,
-        "receiver" | "r" => SwaptionDirection::Receiver,
-        other => {
-          return Err(PyValueError::new_err(format!(
-            "direction must be 'payer' or 'receiver', got '{other}'"
-          )));
-        }
-      };
+      let direction = parse_swaption_direction(&direction)?;
       Ok(SwaptionQuote {
         tau,
         tenor,
@@ -49,7 +44,7 @@ fn as_value_error(e: QuantError) -> PyErr {
 
 /// Hull–White `(a, σ)` against a swaption grid priced by Jamshidian's
 /// decomposition on the given discount curve.
-#[pyclass(name = "HullWhiteSwaptionCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "HullWhiteSwaptionCalibrator")]
 pub struct PyHullWhiteSwaptionCalibrator {
   quotes: Vec<SwaptionQuote>,
   curve: DiscountCurve<f64>,
@@ -60,14 +55,11 @@ pub struct PyHullWhiteSwaptionCalibrator {
 #[pymethods]
 impl PyHullWhiteSwaptionCalibrator {
   /// `quotes` are `(tau, tenor, black_vol, fixed_accrual, direction)`.
-  /// `initial_rate` and `theta` are the tree model's time-0 short rate and drift offset.
   #[new]
-  #[pyo3(signature = (quotes, curve, initial_rate, theta, notional=1.0))]
+  #[pyo3(signature = (quotes, curve, notional=1.0))]
   fn new(
     quotes: Vec<(f64, f64, f64, f64, String)>,
     curve: &PyDiscountCurve,
-    initial_rate: f64,
-    theta: f64,
     notional: f64,
   ) -> PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
@@ -75,33 +67,38 @@ impl PyHullWhiteSwaptionCalibrator {
         quotes: parse_quotes(quotes)?,
         curve: curve.inner.clone(),
         notional,
-        start: HullWhiteParams {
-          mean_reversion: 0.05,
-          sigma: 0.01,
-          initial_rate,
-          theta,
-        },
+        start: HullWhiteParams::new(0.05, 0.01, 0.0, 0.0),
       };
       this.calibrator();
       Ok(this)
     })?
   }
 
-  /// Returns `(mean_reversion, sigma, rmse, converged)`; `converged` is `false` at the iteration
-  /// cap and for a stagnated, collapsed, flat or nonfinite simplex.
+  /// Return the fitted parameters, errors and solver diagnostics.
   #[pyo3(signature = (initial_guess=None))]
-  fn calibrate(&self, initial_guess: Option<(f64, f64)>) -> PyResult<(f64, f64, f64, bool)> {
-    let start = initial_guess.map(|(mean_reversion, sigma)| HullWhiteParams {
-      mean_reversion,
-      sigma,
-      ..self.start
-    });
-    let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
-    Ok((
-      fit.params.mean_reversion,
-      fit.params.sigma,
-      fit.rmse(),
-      fit.converged,
+  fn calibrate(
+    &self,
+    py: Python<'_>,
+    initial_guess: Option<(f64, f64)>,
+  ) -> PyResult<PyHullWhiteSwaptionCalibrationResult> {
+    let fit = detached(py, || {
+      let start = initial_guess.map(|(mean_reversion, sigma)| {
+        HullWhiteParams::new(
+          mean_reversion,
+          sigma,
+          self.start.initial_rate,
+          self.start.theta,
+        )
+      });
+
+      self.calibrator().calibrate(start)
+    })?
+    .map_err(as_value_error)?;
+    let p = &fit.params;
+    Ok(PyHullWhiteSwaptionCalibrationResult::from_fit(
+      &fit,
+      p.mean_reversion,
+      p.sigma,
     ))
   }
 }
@@ -114,7 +111,11 @@ impl PyHullWhiteSwaptionCalibrator {
 
 /// Black–Karasinski `(a, σ)` against a swaption grid repriced on the
 /// log-rate trinomial tree.
-#[pyclass(name = "BlackKarasinskiSwaptionCalibrator", unsendable)]
+#[pyclass(
+  dict,
+  module = "stochastic_rs",
+  name = "BlackKarasinskiSwaptionCalibrator"
+)]
 pub struct PyBlackKarasinskiSwaptionCalibrator {
   quotes: Vec<SwaptionQuote>,
   curve: DiscountCurve<f64>,
@@ -130,7 +131,6 @@ impl PyBlackKarasinskiSwaptionCalibrator {
   /// `steps_per_year` sets the tree resolution.
   #[new]
   #[pyo3(signature = (quotes, curve, initial_rate, long_run_rate, notional=1.0, steps_per_year=8, max_iters=400))]
-  #[allow(clippy::too_many_arguments)]
   fn new(
     quotes: Vec<(f64, f64, f64, f64, String)>,
     curve: &PyDiscountCurve,
@@ -146,12 +146,7 @@ impl PyBlackKarasinskiSwaptionCalibrator {
         curve: curve.inner.clone(),
         notional,
         steps_per_year,
-        start: BlackKarasinskiParams {
-          mean_reversion: 0.1,
-          sigma: 0.2,
-          initial_rate,
-          long_run_rate,
-        },
+        start: BlackKarasinskiParams::new(0.1, 0.2, initial_rate, long_run_rate),
         options: CalibrationOptions::default().with_max_iterations(max_iters),
       };
       this.calibrator();
@@ -159,21 +154,31 @@ impl PyBlackKarasinskiSwaptionCalibrator {
     })?
   }
 
-  /// Returns `(mean_reversion, sigma, rmse, converged)`; `converged` is `false` at the iteration
-  /// cap and for a stagnated, collapsed, flat or nonfinite simplex.
+  /// Return the fitted parameters, errors and solver diagnostics.
   #[pyo3(signature = (initial_guess=None))]
-  fn calibrate(&self, initial_guess: Option<(f64, f64)>) -> PyResult<(f64, f64, f64, bool)> {
-    let start = initial_guess.map(|(mean_reversion, sigma)| BlackKarasinskiParams {
-      mean_reversion,
-      sigma,
-      ..self.start
-    });
-    let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
-    Ok((
-      fit.params.mean_reversion,
-      fit.params.sigma,
-      fit.rmse(),
-      fit.converged,
+  fn calibrate(
+    &self,
+    py: Python<'_>,
+    initial_guess: Option<(f64, f64)>,
+  ) -> PyResult<PyBlackKarasinskiSwaptionCalibrationResult> {
+    let fit = detached(py, || {
+      let start = initial_guess.map(|(mean_reversion, sigma)| {
+        BlackKarasinskiParams::new(
+          mean_reversion,
+          sigma,
+          self.start.initial_rate,
+          self.start.long_run_rate,
+        )
+      });
+
+      self.calibrator().calibrate(start)
+    })?
+    .map_err(as_value_error)?;
+    let p = &fit.params;
+    Ok(PyBlackKarasinskiSwaptionCalibrationResult::from_fit(
+      &fit,
+      p.mean_reversion,
+      p.sigma,
     ))
   }
 }
@@ -192,7 +197,7 @@ impl PyBlackKarasinskiSwaptionCalibrator {
 }
 
 /// G2++ `(a, b, σ, η, ρ)` against a swaption grid priced by Brigo & Mercurio's exact European.
-#[pyclass(name = "G2ppSwaptionCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "G2ppSwaptionCalibrator")]
 pub struct PyG2ppSwaptionCalibrator {
   quotes: Vec<SwaptionQuote>,
   curve: DiscountCurve<f64>,
@@ -219,14 +224,7 @@ impl PyG2ppSwaptionCalibrator {
         quotes: parse_quotes(quotes)?,
         curve: curve.inner.clone(),
         notional,
-        start: G2ppParams {
-          mean_reversion_x: 0.5,
-          mean_reversion_y: 0.05,
-          sigma_x: 0.01,
-          sigma_y: 0.005,
-          rho: -0.5,
-          phi: initial_rate,
-        },
+        start: G2ppParams::new(0.5, 0.05, 0.01, 0.005, -0.5, initial_rate),
         options: match max_iters {
           Some(cap) => CalibrationOptions::default().with_max_iterations(cap),
           None => CalibrationOptions::default(),
@@ -237,31 +235,28 @@ impl PyG2ppSwaptionCalibrator {
     })?
   }
 
-  /// Returns `(a, b, sigma, eta, rho, rmse, converged)`; `converged` is `false` at the iteration
-  /// cap and for a stagnated, collapsed, flat or nonfinite simplex.
+  /// Return the fitted parameters, errors and solver diagnostics.
   #[pyo3(signature = (initial_guess=None))]
   fn calibrate(
     &self,
+    py: Python<'_>,
     initial_guess: Option<[f64; 5]>,
-  ) -> PyResult<(f64, f64, f64, f64, f64, f64, bool)> {
-    let start = initial_guess.map(|[a, b, sigma, eta, rho]| G2ppParams {
-      mean_reversion_x: a,
-      mean_reversion_y: b,
-      sigma_x: sigma,
-      sigma_y: eta,
-      rho,
-      ..self.start
-    });
-    let fit = self.calibrator().calibrate(start).map_err(as_value_error)?;
+  ) -> PyResult<PyG2ppSwaptionCalibrationResult> {
+    let fit = detached(py, || {
+      let start = initial_guess
+        .map(|[a, b, sigma, eta, rho]| G2ppParams::new(a, b, sigma, eta, rho, self.start.phi));
+
+      self.calibrator().calibrate(start)
+    })?
+    .map_err(as_value_error)?;
     let p = &fit.params;
-    Ok((
+    Ok(PyG2ppSwaptionCalibrationResult::from_fit(
+      &fit,
       p.mean_reversion_x,
       p.mean_reversion_y,
       p.sigma_x,
       p.sigma_y,
       p.rho,
-      fit.rmse(),
-      fit.converged,
     ))
   }
 }

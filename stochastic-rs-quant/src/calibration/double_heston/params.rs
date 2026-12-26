@@ -34,12 +34,20 @@ pub(super) fn room_in_box(x: ArrayView1<f64>) -> Room {
 
 /// Double Heston model parameters: two independent Heston factors.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct DoubleHestonParams {
+  /// Parameters of the first variance factor.
   pub first: HestonParams,
+  /// Parameters of the second variance factor.
   pub second: HestonParams,
 }
 
 impl DoubleHestonParams {
+  /// The two variance factors in the same order as the optimizer’s parameter blocks.
+  pub const fn new(first: HestonParams, second: HestonParams) -> Self {
+    Self { first, second }
+  }
+
   /// Project parameters to satisfy admissibility: box constraints via periodic
   /// mapping plus per-factor Feller condition $2\kappa_j\theta_j\ge\sigma_j^2$.
   pub fn project_in_place(&mut self) {
@@ -49,6 +57,7 @@ impl DoubleHestonParams {
     }
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self

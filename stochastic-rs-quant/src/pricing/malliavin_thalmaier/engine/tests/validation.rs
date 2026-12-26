@@ -29,7 +29,7 @@ fn constructor_rejects_zero_paths() {
 #[test]
 fn correlated_stochastic_volatility_returns_a_recoverable_error() {
   let mut params = constant_volatility_params();
-  params.assets[0].xi = 0.3;
+  params.assets[0].sigma = 0.3;
   params.assets[0].rho = -0.7;
   let engine = MtGreeks::new(params, 0.01, 8).with_seed(Deterministic::new(0xc077_e1a7));
   let payoff = MtPayoff::DigitalPut2D {
@@ -39,11 +39,11 @@ fn correlated_stochastic_volatility_returns_a_recoverable_error() {
   let cross_error = engine.try_cross_gamma(&payoff, 0, 1).unwrap_err();
 
   assert!(
-    error.to_string().contains("xi == 0 or rho == 0"),
+    error.to_string().contains("sigma == 0 or rho == 0"),
     "unexpected error: {error}"
   );
   assert!(
-    cross_error.to_string().contains("xi == 0 or rho == 0"),
+    cross_error.to_string().contains("sigma == 0 or rho == 0"),
     "unexpected cross-Gamma error: {cross_error}"
   );
 }
@@ -51,7 +51,7 @@ fn correlated_stochastic_volatility_returns_a_recoverable_error() {
 #[test]
 fn stochastic_volatility_is_supported_when_price_noise_is_independent() {
   let mut params = constant_volatility_params();
-  params.assets[0].xi = 0.2;
+  params.assets[0].sigma = 0.2;
   params.assets[0].rho = 0.0;
   let engine = MtGreeks::new(params, 0.01, 64);
   let payoff = MtPayoff::DigitalPut2D {
@@ -71,8 +71,8 @@ fn stochastic_volatility_is_supported_when_price_noise_is_independent() {
 fn independent_stochastic_vol_delta_matches_conditional_benchmark() {
   let mut params = constant_volatility_params();
   params.cross_corr = Array2::<f64>::eye(2);
-  params.assets[0].xi = 0.18;
-  params.assets[1].xi = 0.14;
+  params.assets[0].sigma = 0.18;
+  params.assets[1].sigma = 0.14;
   params.assets[0].rho = 0.0;
   params.assets[1].rho = 0.0;
   params.n_steps = 17;
@@ -95,7 +95,7 @@ fn independent_stochastic_vol_delta_matches_conditional_benchmark() {
     let integrated = (0..2)
       .map(|asset| {
         (0..params.n_steps - 1)
-          .map(|step| paths.vols[[asset, step]] * dt)
+          .map(|step| paths.vols()[[asset, step]] * dt)
           .sum::<f64>()
       })
       .collect::<Vec<_>>();
@@ -132,6 +132,16 @@ fn cross_gamma_keeps_the_down_bump_positive_for_small_spots() {
       .try_cross_gamma(&payoff, 1, 0)
       .is_ok()
   );
+}
+
+#[test]
+fn digital_put_price_propagates_a_nan_in_either_strike() {
+  let engine =
+    MtGreeks::new(constant_volatility_params(), 0.01, 8).with_seed(Deterministic::new(42));
+  for strikes in [[f64::NAN, 100.0], [100.0, f64::NAN]] {
+    let payoff = MtPayoff::DigitalPut2D { strikes };
+    assert!(engine.price(&payoff).is_nan(), "{strikes:?}");
+  }
 }
 
 #[test]

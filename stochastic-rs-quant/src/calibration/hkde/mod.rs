@@ -2,18 +2,18 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= (r-q-\lambda\bar k)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + S_t(e^{J_t}-1)\,dN_t \\
-//! dv_t &= \kappa(\theta-v_t)\,dt + \sigma\sqrt{v_t}\,dW_t^v, \quad
-//! d\langle W^S,W^v\rangle_t = \rho\,dt
+//! dS_t &= (r-q-\lambda\bar k)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + S_t(e^{J_t}-1)\\,dN_t \\\\
+//! dv_t &= \kappa(\theta-v_t)\\,dt + \sigma\sqrt{v_t}\\,dW_t^v, \quad
+//! d\langle W^S,W^v\rangle_t = \rho\\,dt
 //! \end{aligned}
 //! $$
 //!
 //! $$
-//! f_J(y) = p\,\eta_1 e^{-\eta_1 y}\,\mathbb{1}_{y\ge 0}
-//!        + (1-p)\,\eta_2 e^{\eta_2 y}\,\mathbb{1}_{y<0},\qquad \eta_1>1,\ \eta_2>0.
+//! f\_J(y) = p\\,\eta\_1 e^{-\eta\_1 y}\\,\mathbb{1}\_{y\ge 0}
+//!        + (1-p)\\,\eta\_2 e^{\eta\_2 y}\\,\mathbb{1}\_{y<0},\qquad \eta\_1>1,\ \eta\_2>0.
 //! $$
 //!
-//! $$\phi_{\mathrm{Hkde}}(\xi,t) = \phi_{\mathrm{Hes}}(\xi,t)\,\phi_{\mathrm{Kou}}(\xi,t)$$
+//! $$\phi_{\mathrm{Hkde}}(\xi,t) = \phi_{\mathrm{Hes}}(\xi,t)\\,\phi_{\mathrm{Kou}}(\xi,t)$$
 //!
 //! $$
 //! \theta^{\*} = \arg\min_{\theta\in\Theta}
@@ -21,7 +21,7 @@
 //! $$
 //!
 //! $$
-//! w_j^{(n)} := \bigl(S_0\,\psi(d_1)\,\sqrt{T_n}\bigr)^{-1},\qquad
+//! w_j^{(n)} := \bigl(S_0\\,\psi(d_1)\\,\sqrt{T_n}\bigr)^{-1},\qquad
 //! d_1 = \frac{\log(S_0/K_j^{(n)}) + T_n\bigl(r_n-q_n+\tfrac12(\sigma_j^{(n)})^2\bigr)}
 //!            {\sigma_j^{(n)}\sqrt{T_n}},
 //! $$
@@ -38,6 +38,7 @@ mod loss;
 mod params;
 
 pub use calibrator::HkdeCalibrator;
+pub(crate) use loss::market_weight;
 
 use crate::calibration::Calibrated;
 use crate::pricing::fourier::HkdeParams;

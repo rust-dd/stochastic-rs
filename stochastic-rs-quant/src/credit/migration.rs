@@ -25,11 +25,13 @@ pub struct TransitionMatrix<T: RealExt> {
 }
 
 impl<T: RealExt> TransitionMatrix<T> {
-  /// Build from a row-stochastic matrix. The last state is treated as the
-  /// absorbing default state.
+  /// The last state represents default. Panics unless the transition matrix is square.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
-    assert_eq!(rows, cols, "transition matrix must be square");
+    assert!(
+      rows == cols,
+      "matrix must satisfy `rows == cols`, got rows = {rows}, cols = {cols}"
+    );
     Self { matrix }
   }
 
@@ -97,11 +99,13 @@ pub struct GeneratorMatrix<T: RealExt> {
 }
 
 impl<T: RealExt> GeneratorMatrix<T> {
-  /// Wrap an existing generator matrix. Rows must sum to zero, off-diagonal
-  /// entries are non-negative, and diagonal entries are non-positive.
+  /// Wraps a continuous-time generator. Panics unless the matrix is square.
   pub fn new(matrix: Array2<T>) -> Self {
     let (rows, cols) = matrix.dim();
-    assert_eq!(rows, cols, "generator matrix must be square");
+    assert!(
+      rows == cols,
+      "matrix must satisfy `rows == cols`, got rows = {rows}, cols = {cols}"
+    );
     Self { matrix }
   }
 
@@ -129,7 +133,7 @@ impl<T: RealExt> GeneratorMatrix<T> {
   }
 
   /// Jarrow–Lando–Turnbull embedding $Q=\log P=\sum_{k\ge 1}(-1)^{k+1}(P-I)^k/k$, convergent for
-  /// $\|P-I\|<1$; the result may break generator positivity (see [`Self::project_to_generator`]).
+  /// $\\|P-I\\|<1$; the result may break generator positivity (see [`Self::project_to_generator`]).
   pub fn from_yearly_transition(p: &TransitionMatrix<T>) -> Self {
     let n = p.states();
     let identity = identity_matrix(n);
@@ -388,13 +392,18 @@ mod tests {
 
   use super::*;
 
+  #[test]
+  #[should_panic(expected = "matrix must satisfy `rows == cols`, got rows = 1, cols = 2")]
+  fn rejects_a_rectangular_transition_matrix() {
+    let _ = TransitionMatrix::new(array![[0.8_f64, 0.2]]);
+  }
+
   /// `expm` of `Q = [[-α, α], [β, -β]]` at `α = 0.1`, `β = 0.05` against the closed form
   /// `(1/λ) [[β + α·e^{-λ}, α(1-e^{-λ})], [β(1-e^{-λ}), α + β·e^{-λ}]]`, `λ = α + β`.
   #[test]
-  fn expm_matches_scipy_2x2_generator() {
+  fn expm_of_a_two_state_generator_is_its_closed_form() {
     let q = array![[-0.1, 0.1], [0.05, -0.05]];
     let p = expm(&q);
-    // Reference: closed-form 2-state continuous-time Markov chain.
     let lam = 0.15;
     let e = (-lam_f64(lam)).exp();
     let expected = array![

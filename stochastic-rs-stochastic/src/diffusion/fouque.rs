@@ -1,8 +1,8 @@
 //! Fouque–Papanicolaou–Sircar slow–fast OU: `X` on the ordinary time scale, `Y` on the fast `1/ε`.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\,dW_t,\quad
-//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\,dZ_t
+//! dX_t=\kappa(\theta-X_t)dt+\varepsilon\\,dW_t,\quad
+//! dY_t=\tfrac{1}{\varepsilon}(\alpha-Y_t)dt+\tfrac{1}{\sqrt{\varepsilon}}\\,dZ_t
 //! $$
 //!
 //! As `ε → 0`, `Y` homogenizes to its long-run statistics.
@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 
 /// The slow–fast OU pair `dX = κ(θ − X) dt + ε dW`, `dY = (α − Y)/ε dt + dZ/√ε`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FouqueOu2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed of the slow factor `X_t`.
   pub kappa: T,
@@ -36,7 +37,7 @@ pub struct FouqueOu2D<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Initial value; `None` starts at zero.
   /// Of the slow factor; the fast one starts at `y0`.
   pub x0: Option<T>,
-  /// Initial value Y₀ of the fast factor.
+  /// Initial value Y₀ of the fast factor; `None` starts at zero.
   pub y0: Option<T>,
   /// Horizon of the path; `None` is a unit horizon.
   pub t: Option<T>,
@@ -284,7 +285,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FouqueOu2DSampler<T, S> {
   }
 }
 
-py_process_2x1d!(PyFouqueOU2D, FouqueOu2D,
+py_process_2x1d!(PyFouqueOU2D, FouqueOu2D, "FouqueOu2D",
   sig: (kappa, theta, epsilon, alpha, n, x0=None, y0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, theta: f64, epsilon: f64, alpha: f64, n: usize, x0: Option<f64>, y0: Option<f64>, t: Option<f64>),
   device

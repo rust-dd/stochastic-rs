@@ -1,59 +1,86 @@
-//! Adapted Whittle estimate of the roughness `H` of log-volatility from log realized variance.
+//! Adapted Whittle fit of volatility roughness from daily log realized variance.
 //!
 //! $$
-//! \hat H = \arg\min_{(H,\nu)} U_n(H,\nu), \quad
-//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\!\left[\log g_{H,\nu}(\lambda)
-//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right]\mathrm d\lambda
+//! (\hat H,\hat\nu) = \arg\min_{(H,\nu)} U_n(H,\nu), \quad
+//! U_n \approx \frac{1}{2\pi}\int_\psi^\pi\\!\left\[\log g_{H,\nu}(\lambda)
+//!       + \frac{I_n(\lambda)}{g_{H,\nu}(\lambda)}\right\]\mathrm d\lambda
 //!       + A^1_{H,\nu}(\psi) + A^2_{H,\nu}(\psi)
 //! $$
 //!
-//! §3.2's Paxson spectral sum, the low-frequency terms `A¹`, `A²` (eq. 16), L-BFGS-B from a grid.
+//! The signal averages log variance over each day. The search uses L-BFGS-B from a grid.
 //!
-//! Reference: Fukasawa, Takabatake & Westphal (2019), "Is Volatility Rough?", arXiv:1905.04852
+//! Reference: Fukasawa et al. (2019), §§2.2, 3.2, Appendices D, I, arXiv:1905.04852
+
+mod config;
 
 use std::convert::Infallible;
 use std::f64::consts::PI;
+use std::f64::consts::TAU;
+use std::sync::Arc;
 
-use basin::BoxConstraints;
+use basin::BoxBounds;
+use basin::ConstraintDescription;
+use basin::ConstraintSet;
+use basin::Constraints;
 use basin::CostFunction;
 use basin::Executor;
+use basin::FirstOrderState;
 use basin::Gradient;
-use basin::LbfgsState;
-use basin::Lbfgsb;
+use ndarray::Array1;
 use ndarray::ArrayView1;
+use ndrustfft::FftHandler;
+use ndrustfft::ndfft;
+use num_complex::Complex64;
 use stochastic_rs_distributions::special::gamma;
 
 use crate::StatsError;
 use crate::input::as_slice_or_copy;
 use crate::input::reject_constant;
 use crate::input::validate;
+use crate::optim::SolverStop;
+use crate::optim::certificate::Axis;
+use crate::optim::certificate::Stop;
+use crate::optim::certificate::beside;
+use crate::optim::lbfgsb;
 use crate::optim::more_thuente;
-use crate::optim::stopped_on_tolerance;
+
+/// Searches from the point of a gain the check finds beside an estimate, `fit_mle`'s count.
+const RESEATS: usize = 3;
 
 /// Estimation result from the adapted Whittle estimator.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct FukasawaFit {
+  /// Exponent governing the scaling of increments with time.
   pub hurst: f64,
+  /// Estimated scale of the volatility fluctuations.
   pub eta: f64,
+  /// Whittle contrast `U_n` per log RV increment (eq. 8).
   pub neg_log_lik: f64,
+  /// Number of observations contributing to the estimate.
   pub nobs: usize,
-  /// L-BFGS-B, from the grid's best point, stopped on a tolerance and not on its 200 iterations.
+  /// L-BFGS-B stopped on a tolerance inside the box. No step in `H` or `ν = η δ^H` gains
+  /// more than `1e-7` in `n U_n`, where `n = nobs − 1`.
   pub converged: bool,
+  /// `converged`, or why not: `not stationary`, `stopped at the bound of hurst` (or `nu`),
+  /// `iteration cap reached`, `no numerical progress`…
+  pub message: String,
 }
 
-/// Whittle config: intraday bars `m`, day fraction `δ`, numerical constants. The default is daily
-/// (`m = 1`, `δ = 1/250`), the high-bias case of Fukasawa Table 1; intraday RV wants `m ≥ 72`.
+/// For daily log RV from `m` returns the search spans `0.001 ≤ H ≤ 0.99` and, for `δ ≤ 1`,
+/// `0.1 δ^0.99 ≤ ν ≤ 10 δ^0.001`. For `δ > 1` the two powers exchange places.
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Whittle {
   /// Number of intraday observations per day.
   pub m: usize,
   /// Time interval per day in years.
   pub delta: f64,
-  /// Low-frequency cutoff used in the spectral-density integral.
+  /// Upper cutoff for the series at zero. Quadrature starts sooner if the expansion needs it.
   pub psi: f64,
-  /// Paxson truncation count `K` for the periodic spectral sum.
+  /// Paxson truncation count `K` for the periodic spectral sum, with at least one pair.
   pub k_trunc: usize,
-  /// Taylor order `J` for the `A²` correction term.
+  /// Taylor order `J` for the `A²` correction, capped at 20 because `nψ ≤ 1`.
   pub j_max: usize,
 }
 
@@ -83,24 +110,17 @@ impl Whittle {
     whittle
   }
 
-  /// Fukasawa–Takabatake–Westphal's fit to log RV; `Err` below 30 points, on a non-finite point or
-  /// objective, a constant series, or unless `m >= 1`, `0 < delta < ∞` and `0 < psi < π`.
+  /// Fits log RV. Returns `Err` for constant data, fewer than 30 points, a non-finite datum or
+  /// fit, or unless `m >= 1`, `0 < delta < ∞` and `0 < psi < π`.
   pub fn fit(&self, log_rv: ArrayView1<f64>) -> Result<FukasawaFit, StatsError> {
     self.check_config()?;
     let log_rv = as_slice_or_copy(log_rv);
     validate(&log_rv, 30)?;
     reject_constant(&log_rv, "constant series")?;
-    run_estimate(
-      &log_rv,
-      self.m,
-      self.delta,
-      self.psi,
-      self.k_trunc,
-      self.j_max,
-    )
+    run_estimate(&log_rv, *self)
   }
 
-  /// [`Whittle::new`]'s checks and `psi`'s, which `fit` answers for a struct literal.
+  /// Direct field edits are checked again by `fit`, which returns a typed error.
   fn check_config(&self) -> Result<(), StatsError> {
     let Self { m, delta, psi, .. } = *self;
     let invalid = |name, value, constraint| {
@@ -126,177 +146,227 @@ impl Whittle {
   #[track_caller]
   pub(crate) fn assert_config(&self) {
     let Self { m, delta, psi, .. } = *self;
-    assert!(m >= 1, "m must satisfy `m >= 1`, got m = {m:?}");
-    assert!(
-      delta.is_finite(),
-      "delta must satisfy `delta.is_finite()`, got delta = {delta:?}"
-    );
-    assert!(
-      delta > 0.0,
-      "delta must satisfy `delta > 0.0`, got delta = {delta:?}"
-    );
-    assert!(
-      psi > 0.0 && psi < PI,
-      "psi must satisfy `0.0 < psi < {PI:?}`, got psi = {psi:?}"
-    );
+    config::assert_m(m);
+    config::assert_delta(delta);
+    config::assert_psi(psi);
   }
 }
 
-/// `C_H = Γ(2H+1) sin(πH) / (2π)`.
+const H_MIN: f64 = 0.001;
+
+const H_MAX: f64 = 0.99;
+
 fn c_h(h: f64) -> f64 {
-  let pi = std::f64::consts::PI;
-  gamma(2.0 * h + 1.0) * (pi * h).sin() / (2.0 * pi)
+  gamma(2.0 * h + 1.0) * (PI * h).sin() / TAU
 }
 
-/// Approximate spectral density of the observation process (eq. 14).
-fn spectral_density(lambda: f64, h: f64, v: f64, m: usize, k_trunc: usize) -> f64 {
-  let pi = std::f64::consts::PI;
-  let ch = c_h(h);
-  let alpha = 1.0 + 2.0 * h;
-
-  let mut sum = lambda.abs().powf(-alpha);
-  for k in 1..=k_trunc {
-    let kf = k as f64;
-    sum +=
-      (2.0 * pi * kf + lambda).abs().powf(-alpha) + (2.0 * pi * kf - lambda).abs().powf(-alpha);
-  }
-
-  let sin_half = (lambda / 2.0).sin();
-  let signal = v * v * ch * 4.0 * sin_half * sin_half * sum;
-
-  let half = lambda / 2.0;
-  let ell = 2.0 * half.sin().powi(2) / pi;
-  let noise = 2.0 / m as f64 * ell;
-
-  signal + noise
-}
-
-fn periodogram(y: &[f64], n_freq: usize) -> Vec<f64> {
-  let n = y.len();
-  let nf = n as f64;
-  let pi2 = 2.0 * std::f64::consts::PI;
-  (1..=n_freq)
-    .map(|j| {
-      let lam = pi2 * j as f64 / nf;
-      let mut cr = 0.0;
-      let mut ci = 0.0;
-      for (t, &yt) in y.iter().enumerate() {
-        let phase = lam * t as f64;
-        cr += yt * phase.cos();
-        ci += yt * phase.sin();
-      }
-      (cr * cr + ci * ci) / (pi2 * nf)
-    })
-    .collect()
-}
-
-fn autocovariance(y: &[f64]) -> Vec<f64> {
-  let n = y.len();
-  (0..n)
-    .map(|tau| {
-      let s: f64 = (0..n - tau).map(|t| y[t] * y[t + tau]).sum();
-      s / n as f64
-    })
-    .collect()
-}
-
-fn correction_a1(psi: f64, h: f64, v: f64, m: usize) -> f64 {
-  let pi = std::f64::consts::PI;
-  let ch = c_h(h);
-  let v2ch = v * v * ch;
-  if v2ch < 1e-30 || psi < 1e-30 {
-    return 0.0;
-  }
-  let log_term = psi * v2ch.ln() - (1.0 + 2.0 * h) * psi * (psi.ln() - 1.0);
-  let noise_corr = 2.0 * psi.powf(2.0 + 2.0 * h) / (m as f64 * v2ch * (2.0 + 2.0 * h));
-  (log_term + noise_corr) / (2.0 * pi)
-}
-
-fn a_hv(tau: usize, psi: f64, h: f64, v: f64, j_max: usize) -> f64 {
-  let pi = std::f64::consts::PI;
-  let v2ch = v * v * c_h(h);
-  if v2ch < 1e-30 {
-    return 0.0;
-  }
-  let tau_psi = tau as f64 * psi;
-  let tau_psi_sq = tau_psi * tau_psi;
-  let base_exp = 2.0 + 2.0 * h;
-  let psi_base = psi.powf(base_exp);
-
-  let mut sum = 0.0;
-  let mut coeff = 1.0_f64;
-  let mut psi_pow = psi_base;
-
-  for j in 0..=j_max {
-    if j > 0 {
-      coeff *= -tau_psi_sq / ((2 * j - 1) as f64 * (2 * j) as f64);
-      psi_pow *= psi * psi;
-    }
-    let exponent = base_exp + 2.0 * j as f64;
-    let term = coeff * psi_pow / (exponent * v2ch);
-    sum += term;
-    if j > 0 && term.abs() < 1e-30 {
-      break;
-    }
-  }
-  sum / (2.0 * pi)
-}
-
-fn correction_a2(gamma_buf: &[f64], psi: f64, h: f64, v: f64, j_max: usize) -> f64 {
-  let pi = std::f64::consts::PI;
-  let a0 = a_hv(0, psi, h, v, j_max);
-  let mut sum = a0 * gamma_buf[0];
-  for (tau, &g_tau) in gamma_buf.iter().enumerate().skip(1) {
-    sum += 2.0 * a_hv(tau, psi, h, v, j_max) * g_tau;
-  }
-  sum / (2.0 * pi)
-}
-
-fn whittle_objective(
-  pgram: &[f64],
+/// Even binomial expansion of the nonzero aliases in u = λ/(2π). For |u| ≤ 1/2 and
+/// a = 3 + 2H ≤ 5, the first omitted pair is bounded by 2·binom(76,4) / 2^72.
+struct Spectrum {
+  aliases: [f64; 36],
   h: f64,
-  v: f64,
-  m: usize,
-  n: usize,
-  psi: f64,
-  k_trunc: usize,
-) -> f64 {
-  let pi = std::f64::consts::PI;
-  let nf = n as f64;
-  let mut sum = 0.0;
-  let mut count = 0;
-  for j in 1..=pgram.len() {
-    let lam = 2.0 * pi * j as f64 / nf;
-    if lam < psi {
-      continue;
+  ch: f64,
+}
+
+impl Spectrum {
+  fn new(h: f64, k_trunc: usize) -> Self {
+    let a = 3.0 + 2.0 * h;
+    let mut aliases = [0.0; 36];
+    let mut end = 1.0;
+    for k in 1..=k_trunc.max(1) {
+      end = k as f64;
+      let mut term = end.powf(-a);
+      let inv = end.recip().powi(2);
+      let negligible = aliases[0] + term == aliases[0];
+      for c in &mut aliases {
+        *c += term;
+        term *= inv;
+      }
+      if negligible {
+        break;
+      }
     }
-    let g = spectral_density(lam, h, v, m, k_trunc);
-    if g > 1e-20 {
-      sum += g.ln() + pgram[j - 1] / g;
-      count += 1;
+    // Integrate each power of k in the alias sum from K and K+1, averaging as in §3.2.
+    for k in [end, end + 1.0] {
+      let mut term = 0.5 * k.powf(1.0 - a);
+      let inv = k.recip().powi(2);
+      for (j, c) in aliases.iter_mut().enumerate() {
+        *c += term / (a - 1.0 + 2.0 * j as f64);
+        term *= inv;
+      }
+    }
+    let mut factor = 2.0 * TAU.powf(-a);
+    for (j, c) in aliases.iter_mut().enumerate() {
+      let i = 2.0 * j as f64;
+      *c *= factor;
+      factor *= (a + i) * (a + i + 1.0) / ((i + 1.0) * (i + 2.0));
+    }
+    Self {
+      aliases,
+      h,
+      ch: c_h(h),
     }
   }
-  if count > 0 {
-    sum / count as f64
-  } else {
-    f64::INFINITY
+
+  fn signal(&self, lambda: f64, difference: f64) -> f64 {
+    let u2 = (lambda / TAU).powi(2);
+    let sum = self.aliases.iter().rev().fold(0.0, |s, c| s * u2 + c);
+    // Evaluate the zero alias separately so the pole never meets the fourth-order zero.
+    let sinc = difference / lambda;
+    self.ch * (sinc.powi(4) * lambda.powf(1.0 - 2.0 * self.h) + difference.powi(4) * sum)
   }
+}
+
+/// Coefficients of x^(2j) in I_n(ψx) from the product of Fourier series at ±ψx. This is
+/// Appendix I's sum over autocovariances with the lag sum done first, in O(nJ + J²).
+fn periodogram_series(y: &Array1<f64>, psi: f64, j_max: usize) -> Array1<f64> {
+  // nψ ≤ 1, so even the first omitted cosine term at order 20 is at most 1/42!.
+  let order = j_max.min(20);
+  let mut moments = Array1::<f64>::zeros(2 * order + 1);
+  for (t, &value) in y.iter().enumerate() {
+    let mut term = value;
+    let phase = t as f64 * psi;
+    for (i, moment) in moments.iter_mut().enumerate() {
+      *moment += term;
+      term *= phase / (i + 1) as f64;
+    }
+  }
+  Array1::from_shape_fn(order + 1, |j| {
+    let sum = (0..=2 * j).map(|i| {
+      let product = moments[i] * moments[2 * j - i];
+      if (i + j).is_multiple_of(2) {
+        product
+      } else {
+        -product
+      }
+    });
+    sum.sum::<f64>() / (TAU * y.len() as f64)
+  })
+}
+
+/// §3.2's A¹ and A², with the ratio of differenced noise to signal at ψ factored out.
+fn corrections(series: &Array1<f64>, psi: f64, h: f64, v2ch: f64, m: usize) -> (f64, f64) {
+  let power = psi.powf(2.0 * h);
+  let ratio = psi * power / (m as f64 * PI * v2ch);
+  let log = v2ch.ln() + (1.0 - 2.0 * h) * (psi.ln() - 1.0);
+  let a1 = psi * (log + ratio / (2.0 + 2.0 * h)) / TAU;
+  let terms = series.iter().enumerate().map(|(j, coefficient)| {
+    let p = 2.0 * (j as f64 + h);
+    coefficient * (p.recip() - ratio / (p + 1.0 + 2.0 * h))
+  });
+  (a1, power * terms.sum::<f64>() / (TAU * v2ch))
+}
+
+/// Positive half of the 10-point Gauss–Legendre rule on [-1, 1].
+const GAUSS: [(f64, f64); 5] = [
+  (0.14887433898163122, 0.29552422471475287),
+  (0.4333953941292472, 0.26926671930999635),
+  (0.6794095682990244, 0.21908636251598204),
+  (0.8650633666889845, 0.1494513491505806),
+  (0.9739065285171717, 0.06667134430868814),
+];
+
+struct Node {
+  lambda: f64,
+  difference: f64,
+  noise: f64,
+  periodogram: f64,
+  weight: f64,
+}
+
+/// One panel per Fourier interval, bisecting the first towards ψ to resolve the pole of 1/g.
+fn quadrature(y: &Array1<f64>, m: usize, psi: f64) -> Vec<Node> {
+  let size = y.len().next_multiple_of(2);
+  let width = TAU / size as f64;
+  let mut nodes = Vec::with_capacity(5 * size);
+  let mut add = |lambda: f64, weight: f64, transform: Complex64| {
+    let difference = 2.0 * (0.5 * lambda).sin();
+    nodes.push(Node {
+      lambda,
+      difference,
+      noise: difference.powi(2) / (m as f64 * PI),
+      periodogram: transform.norm_sqr() / (TAU * y.len() as f64),
+      weight: weight / TAU,
+    });
+  };
+  let mut right = width;
+  while right > psi {
+    let left = (0.5 * right).max(psi);
+    let half = 0.5 * (right - left);
+    for (x, w) in GAUSS {
+      for lambda in [left + half * (1.0 - x), left + half * (1.0 + x)] {
+        let terms = y
+          .iter()
+          .enumerate()
+          .map(|(t, &v)| Complex64::from_polar(v, lambda * t as f64));
+        add(lambda, w * half, terms.sum());
+      }
+    }
+    right = left;
+  }
+  // One phase shift supplies both Gauss nodes in every panel by I_n(-λ) = I_n(λ).
+  let fft = FftHandler::new(size);
+  let mut input = Array1::<Complex64>::zeros(size);
+  let mut output = input.clone();
+  for (x, w) in GAUSS {
+    let shift = 0.5 * width * (1.0 - x);
+    for (t, &v) in y.iter().enumerate() {
+      input[t] = Complex64::from_polar(v, -shift * t as f64);
+    }
+    ndfft(&input, &mut output, &fft, 0);
+    for j in 1..size / 2 {
+      let weight = w * 0.5 * width;
+      add(j as f64 * width + shift, weight, output[j]);
+      add((j + 1) as f64 * width - shift, weight, output[size - j - 1]);
+    }
+  }
+  nodes
 }
 
 #[derive(Clone)]
 struct WhittleProblem {
-  pgram: Vec<f64>,
-  gamma: Vec<f64>,
+  nodes: Arc<[Node]>,
+  series: Array1<f64>,
   m: usize,
   n: usize,
   psi: f64,
   k_trunc: usize,
-  j_max: usize,
   lower: Vec<f64>,
   upper: Vec<f64>,
 }
 
 impl WhittleProblem {
+  fn new(y: &Array1<f64>, config: Whittle) -> Self {
+    let Whittle {
+      m,
+      delta,
+      psi,
+      k_trunc,
+      j_max,
+    } = config;
+    let (a, b) = (delta.powf(H_MIN), delta.powf(H_MAX));
+    let lower = vec![H_MIN, 0.1 * a.min(b)];
+    let upper = vec![H_MAX, 10.0 * a.max(b)];
+    // The reciprocal expansion requires noise/signal ≪ 1 even at the smallest ν and H.
+    // Move the split left as needed and integrate the entire remaining interval numerically.
+    let safe = f64::EPSILON.sqrt() * m as f64 * PI * c_h(H_MIN) * lower[1].powi(2);
+    let psi = psi
+      .min(1e-5)
+      .min(1.0 / y.len() as f64)
+      .min(safe)
+      .max(f64::MIN_POSITIVE);
+    Self {
+      nodes: quadrature(y, m, psi).into(),
+      series: periodogram_series(y, psi, j_max),
+      m,
+      n: y.len(),
+      psi,
+      k_trunc,
+      lower,
+      upper,
+    }
+  }
+
   fn clamp(&self, params: &[f64]) -> Vec<f64> {
     params
       .iter()
@@ -306,27 +376,54 @@ impl WhittleProblem {
   }
 
   fn eval(&self, params: &[f64]) -> f64 {
-    // The spectral parameterization remains restricted during line searches.
     let params = self.clamp(params);
-    self.objective(params[0], params[1])
+    self.at_h(params[0])(params[1])
   }
 
-  fn objective(&self, h: f64, v: f64) -> f64 {
-    if h <= 0.0 || h >= 1.0 || v <= 0.0 {
-      return f64::INFINITY;
+  /// The grid reuses one shape across ν, including the same corrections as the refinement.
+  fn at_h(&self, h: f64) -> impl Fn(f64) -> f64 + '_ {
+    let spectrum = Spectrum::new(h, self.k_trunc);
+    let shape = Array1::from_iter(
+      self
+        .nodes
+        .iter()
+        .map(|p| spectrum.signal(p.lambda, p.difference)),
+    );
+    move |v| {
+      let v2 = v * v;
+      let (a1, a2) = corrections(&self.series, self.psi, h, v2 * spectrum.ch, self.m);
+      let integral = self.nodes.iter().zip(&shape).map(|(p, signal)| {
+        let g = v2 * signal + p.noise;
+        p.weight * g.ln() + p.periodogram * (p.weight / g)
+      });
+      let value = integral.sum::<f64>() + a1 + a2;
+      if value.is_finite() {
+        value
+      } else {
+        f64::INFINITY
+      }
     }
-    let base = whittle_objective(&self.pgram, h, v, self.m, self.n, self.psi, self.k_trunc);
-    if !base.is_finite() {
-      return f64::INFINITY;
+  }
+
+  fn grid_start(&self) -> Option<[f64; 2]> {
+    let (low, high) = (self.lower[1].ln(), self.upper[1].ln());
+    let mut best = None;
+    let mut cost = f64::INFINITY;
+    for i in 0..=50 {
+      let h = H_MIN + (H_MAX - H_MIN) * (i as f64 / 50.0);
+      let objective = self.at_h(h);
+      for j in 0..=60 {
+        let v = (low + (high - low) * (j as f64 / 60.0))
+          .exp()
+          .clamp(self.lower[1], self.upper[1]);
+        let value = objective(v);
+        if value < cost {
+          best = Some([h, v]);
+          cost = value;
+        }
+      }
     }
-    let a1 = correction_a1(self.psi, h, v, self.m);
-    let a2 = correction_a2(&self.gamma, self.psi, h, v, self.j_max);
-    let result = base + a1 + a2;
-    if result.is_finite() {
-      result
-    } else {
-      f64::INFINITY
-    }
+    best
   }
 }
 
@@ -363,97 +460,93 @@ impl Gradient for WhittleProblem {
   }
 }
 
-impl BoxConstraints for WhittleProblem {
-  fn lower(&self) -> &Self::Param {
-    &self.lower
-  }
+impl Constraints for WhittleProblem {
+  type Set = ConstraintSet<BoxBounds<Vec<f64>>>;
 
-  fn upper(&self) -> &Self::Param {
-    &self.upper
+  fn constraints(&self) -> <Self::Set as ConstraintDescription>::Borrowed<'_> {
+    ConstraintSet::new().with_bounds(BoxBounds::new(Some(&self.lower), Some(&self.upper)))
   }
 }
 
-fn run_lbfgs(problem: &WhittleProblem, h_init: f64, v_init: f64) -> (f64, f64, f64, bool) {
-  let init = vec![h_init, v_init];
-  let solver = Lbfgsb::with_line_search(more_thuente())
-    .with_absolute_projected_gradient_tolerance(f64::EPSILON.sqrt())
-    .with_absolute_cost_change_tolerance(f64::EPSILON);
-  let state = LbfgsState::new(init, 10);
-  let result = Executor::new(problem.clone(), solver, state)
+/// One L-BFGS-B search of at most 200 iterations from `start`: its best point, the objective
+/// there and why it stopped.
+fn run_lbfgs(problem: &WhittleProblem, start: &[f64]) -> (Vec<f64>, f64, SolverStop) {
+  let state = FirstOrderState::new(start.to_vec());
+  let result = Executor::new(problem.clone(), lbfgsb(more_thuente()), state)
     .max_iter(200)
     .run()
-    .expect("Whittle objective is infallible");
-  let converged = stopped_on_tolerance(result.reason);
-  let best = problem.clamp(result.best_param());
-  (best[0], best[1], problem.eval(&best), converged)
+    .expect("the Whittle box is ordered and its objective infallible");
+  let stop = SolverStop::from(&result.report.termination);
+  // A search that met no finite objective leaves the start, which the caller reports.
+  let start = start.to_vec();
+  let best = problem.clamp(result.state.best().map_or(&start, |(best, _)| best));
+  let cost = problem.eval(&best);
+  (best, cost, stop)
 }
 
-fn run_estimate(
-  log_rv: &[f64],
-  m: usize,
-  delta: f64,
-  psi: f64,
-  k_trunc: usize,
-  j_max: usize,
-) -> Result<FukasawaFit, StatsError> {
-  let n = log_rv.len();
-  let y: Vec<f64> = (1..n).map(|i| log_rv[i] - log_rv[i - 1]).collect();
-  let ny = y.len();
-  let n_freq = ny / 2;
-  let pgram = periodogram(&y, n_freq);
-
-  let mut best_h = 0.1;
-  let mut best_v = 1.0;
-  let mut best_nll = f64::INFINITY;
-
-  let n_v = 60;
-  let v_lo_grid = 0.02_f64;
-  let v_hi_grid = 10.0_f64;
-  let log_ratio = (v_hi_grid / v_lo_grid).ln();
-
-  for h_idx in 1..50 {
-    let h = h_idx as f64 * 0.01;
-    for v_idx in 0..n_v {
-      let v = v_lo_grid * (log_ratio * v_idx as f64 / (n_v - 1) as f64).exp();
-      let nll = whittle_objective(&pgram, h, v, m, ny, psi, k_trunc);
-      if nll < best_nll {
-        best_nll = nll;
-        best_h = h;
-        best_v = v;
-      }
-    }
+/// The stop of a search that ended at `at`, an end of the box ahead of any other, and the point of
+/// a gain past the bar that the walks of a converged search read in Whittle log-likelihood.
+fn verdict(problem: &WhittleProblem, at: &[f64], search: SolverStop) -> (Stop, Option<Vec<f64>>) {
+  let held = |i: &usize| at[*i] <= problem.lower[*i] || at[*i] >= problem.upper[*i];
+  if search != SolverStop::Converged {
+    let stop = (0..2).find(held).map_or(Stop::Search(search), Stop::bound);
+    return (stop, None);
   }
-
-  let gamma_hat = autocovariance(&y);
-  let problem = WhittleProblem {
-    pgram,
-    gamma: gamma_hat,
-    m,
-    n: ny,
-    psi,
-    k_trunc,
-    j_max,
-    lower: vec![0.005, 0.01],
-    upper: vec![0.495, 12.0],
+  let count = problem.n;
+  let axes = (0..2).map(|i| Axis {
+    low: problem.lower[i],
+    high: problem.upper[i],
+    scale: 1.0 + at[i].abs(),
+  });
+  let axes = axes.collect::<Vec<_>>();
+  let cost = |p: &[f64]| Some(count as f64 * problem.eval(p)).filter(|cost| cost.is_finite());
+  let read = beside(cost, at, &axes, count);
+  // A bound that a walk gains off is named ahead of one the estimate only rests on.
+  let stop = match read.stop(held(&read.along)) {
+    Stop::Bound(i) => Stop::Bound(i),
+    stop => (0..2).find(held).map_or(stop, Stop::bound),
   };
-  let (h_r, v_r, nll_r, converged) = run_lbfgs(&problem, best_h, best_v);
-  if nll_r < best_nll {
-    best_nll = nll_r;
-    best_h = h_r;
-    best_v = v_r;
-  }
-  if !best_nll.is_finite() {
+  (stop, (read.gain > read.bar()).then_some(read.best))
+}
+
+fn run_estimate(log_rv: &[f64], config: Whittle) -> Result<FukasawaFit, StatsError> {
+  let y = Array1::from_iter(log_rv.windows(2).map(|p| p[1] - p[0]));
+  let problem = WhittleProblem::new(&y, config);
+  let start = problem.grid_start().ok_or(StatsError::Numerical {
+    stage: "whittle objective",
+  })?;
+  let (mut at, mut cost, search) = run_lbfgs(&problem, &start);
+  if !cost.is_finite() {
     return Err(StatsError::Numerical {
       stage: "whittle objective",
     });
   }
-  let eta = best_v / delta.powf(best_h);
+  let (mut stop, mut gain) = verdict(&problem, &at, search);
+  // A step beside the estimate gains: the search runs again from that step's point, and the
+  // lower objective stays.
+  for _ in 0..RESEATS {
+    let Some(from) = gain else { break };
+    let (next, lower, search) = run_lbfgs(&problem, &from);
+    if lower >= cost {
+      break;
+    }
+    (at, cost) = (next, lower);
+    (stop, gain) = verdict(&problem, &at, search);
+  }
+  let (hurst, v) = (at[0], at[1]);
+  let eta = v / config.delta.powf(hurst);
+  if !eta.is_finite() {
+    return Err(StatsError::Numerical {
+      stage: "whittle scale",
+    });
+  }
   Ok(FukasawaFit {
-    hurst: best_h,
+    hurst,
     eta,
-    neg_log_lik: best_nll,
-    nobs: n,
-    converged,
+    neg_log_lik: cost,
+    nobs: log_rv.len(),
+    converged: stop.converged(),
+    message: stop.message(&["hurst", "nu"]),
   })
 }
 

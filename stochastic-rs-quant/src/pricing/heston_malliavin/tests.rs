@@ -4,6 +4,7 @@ use super::HestonMalliavinConfig;
 use super::HestonMalliavinEstimator;
 use super::HestonModel;
 use super::TerminalPayoff;
+use super::VanillaLeg;
 use super::VanillaPortfolio;
 use crate::OptionType;
 use crate::pricing::bsm::BsmCoc;
@@ -22,16 +23,16 @@ fn bsm_limit_model(rho: f64) -> HestonModel {
       sigma: 1e-300,
       rho,
     },
-    risk_free_rate: 0.03,
-    dividend_yield: 0.01,
+    r: 0.03,
+    q: 0.01,
     tau: 0.75,
   }
 }
 
-fn config(paths: usize, steps: usize, seed: u64) -> HestonMalliavinConfig<Deterministic> {
+fn config(n_paths: usize, n_steps: usize, seed: u64) -> HestonMalliavinConfig<Deterministic> {
   HestonMalliavinConfig {
-    paths,
-    steps,
+    n_paths,
+    n_steps,
     seed: Deterministic::new(seed),
     initial_variance_bump: 1e-4,
     minimum_relative_initial_variance_bump: 0.0,
@@ -46,13 +47,7 @@ fn config(paths: usize, steps: usize, seed: u64) -> HestonMalliavinConfig<Determ
 fn bsm(model: HestonModel, strike: f64) -> (BsmPricer, (f64, f64, f64, f64, f64)) {
   (
     BsmPricer::new(model.params.v0.sqrt(), BsmCoc::Merton1973),
-    (
-      model.s,
-      strike,
-      model.risk_free_rate,
-      model.dividend_yield,
-      model.tau,
-    ),
+    (model.s, strike, model.r, model.q, model.tau),
   )
 }
 
@@ -147,8 +142,8 @@ fn vertical_estimate_is_pathwise_linear_in_its_call_legs() {
       sigma: 0.45,
       rho: -0.65,
     },
-    risk_free_rate: 0.025,
-    dividend_yield: 0.012,
+    r: 0.025,
+    q: 0.012,
     tau: 0.5,
   };
   let simulation = config(80_000, 48, 991);
@@ -234,6 +229,31 @@ fn vanilla_payoffs_cover_calls_puts_and_signed_verticals() {
   assert_eq!(call_vertical.value(120.0), 20.0);
   assert_eq!(put_vertical.value(95.0), 15.0);
   assert_eq!(put_vertical.value(80.0), 20.0);
+  assert_eq!(call.value(90.0), 0.0);
+  assert_eq!(put.value(110.0), 0.0);
+  assert_eq!(call_vertical.value(90.0), 0.0);
+  assert_eq!(put_vertical.value(110.0), 0.0);
+  let short_call = VanillaLeg::new(OptionType::Call, 100.0, -1.0);
+  assert_eq!(short_call.value(90.0).to_bits(), (-0.0_f64).to_bits());
+}
+
+#[test]
+fn vanilla_legs_propagate_nan_terminal_spots() {
+  assert!(VanillaLeg::call(100.0).value(f64::NAN).is_nan());
+  assert!(VanillaLeg::put(100.0).value(f64::NAN).is_nan());
+}
+
+#[test]
+fn vanilla_portfolios_propagate_nan_terminal_spots_and_leg_values() {
+  for kind in [OptionType::Call, OptionType::Put] {
+    let spread = VanillaPortfolio::vertical(kind, 90.0, 110.0);
+    assert!(spread.value(f64::NAN).is_nan());
+    let bad_strike = VanillaPortfolio::vertical(kind, 90.0, f64::NAN);
+    assert!(bad_strike.value(100.0).is_nan());
+  }
+  let empty = VanillaPortfolio::new(Vec::new());
+  assert_eq!(empty.value(100.0), 0.0);
+  assert!(empty.value(f64::NAN).is_nan());
 }
 
 #[test]
@@ -243,17 +263,20 @@ fn near_unit_correlation_is_rejected_before_simulation() {
   let _ = HestonMalliavinEstimator::new(bsm_limit_model(0.999_999), config(2_000, 8, 9));
 }
 
+/// A field set off its domain and the panic `new` raises for it.
+type Breaks<C> = (fn(&mut C), &'static str);
+
 /// Each broken control panics in `new`, naming it.
 #[test]
 fn a_broken_config_panics_in_new() {
-  let cases: [(fn(&mut HestonMalliavinConfig<Deterministic>), &str); 9] = [
+  let cases: [Breaks<HestonMalliavinConfig<Deterministic>>; 9] = [
     (
-      |c| c.paths = 5,
-      "paths must satisfy `paths >= 4 && paths.is_multiple_of(2)`, got paths = 5",
+      |c| c.n_paths = 5,
+      "n_paths must satisfy `n_paths >= 4 && n_paths.is_multiple_of(2)`, got n_paths = 5",
     ),
     (
-      |c| c.steps = 0,
-      "steps must satisfy `steps >= 1`, got steps = 0",
+      |c| c.n_steps = 0,
+      "n_steps must satisfy `n_steps >= 1`, got n_steps = 0",
     ),
     (
       |c| c.initial_variance_bump = 0.0,
@@ -310,11 +333,11 @@ fn a_broken_model_parameter_panics_in_new() {
       sigma: 0.3,
       rho: -0.7,
     },
-    risk_free_rate: 0.03,
-    dividend_yield: 0.01,
+    r: 0.03,
+    q: 0.01,
     tau: 0.5,
   };
-  let cases: [(fn(&mut HestonModel), &str); 11] = [
+  let cases: [Breaks<HestonModel>; 11] = [
     (
       |m| m.s = -1.0,
       "s must satisfy `s.is_finite() && s > 0.0`, got s = -1.0",
@@ -348,12 +371,12 @@ fn a_broken_model_parameter_panics_in_new() {
       "rho must satisfy `rho.abs() < 1.0`, got rho = 1.0",
     ),
     (
-      |m| m.risk_free_rate = f64::NAN,
-      "risk_free_rate must satisfy `risk_free_rate.is_finite()`, got risk_free_rate = NaN",
+      |m| m.r = f64::NAN,
+      "r must satisfy `r.is_finite()`, got r = NaN",
     ),
     (
-      |m| m.dividend_yield = f64::INFINITY,
-      "dividend_yield must satisfy `dividend_yield.is_finite()`, got dividend_yield = inf",
+      |m| m.q = f64::INFINITY,
+      "q must satisfy `q.is_finite()`, got q = inf",
     ),
     (
       |m| m.tau = 0.0,

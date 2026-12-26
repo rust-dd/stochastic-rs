@@ -138,12 +138,8 @@ fn test_heston_calibrate_with_mle_seed() {
 
   let [s_ts, v_ts] = process.sample();
 
-  let calibrator = seeded_calibrator(true_params).with_mle_seed(HestonMleSeed {
-    s: s_ts,
-    v: v_ts,
-    r: Some(0.01),
-    ..HestonMleSeed::default()
-  });
+  let calibrator =
+    seeded_calibrator(true_params).with_mle_seed(HestonMleSeed::new(s_ts, v_ts).with_r(0.01));
 
   calibrator.calibrate(None).unwrap();
 }
@@ -179,14 +175,12 @@ fn test_heston_calibrate_with_pmle_seed() {
   );
   let [s_ts, v_ts] = process.sample();
 
-  let calibrator = seeded_calibrator(true_params).with_mle_seed(HestonMleSeed {
-    s: s_ts,
-    v: v_ts,
-    r: Some(0.01),
-    method: HestonMleSeedMethod::Pmle,
-    delta: Some(t / (n - 1) as f64),
-    nmle_cekf: None,
-  });
+  let calibrator = seeded_calibrator(true_params).with_mle_seed(
+    HestonMleSeed::new(s_ts, v_ts)
+      .with_method(HestonMleSeedMethod::Pmle)
+      .with_r(0.01)
+      .with_delta(t / (n - 1) as f64),
+  );
 
   calibrator.calibrate(None).unwrap();
 }
@@ -222,20 +216,19 @@ fn test_heston_calibrate_with_nmle_cekf_seed() {
   );
   let [s_ts, _v_ts] = process.sample();
 
-  let calibrator = seeded_calibrator(true_params).with_mle_seed(HestonMleSeed {
-    s: s_ts,
-    v: Array1::zeros(0),
-    r: Some(0.01),
-    method: HestonMleSeedMethod::NmleCekf,
-    delta: Some(t / (n - 1) as f64),
-    nmle_cekf: Some(HestonNmleCekfConfig {
-      max_iters: 6,
-      tol: 1e-5,
-      param_damping: 0.6,
-      initial_v0: v0,
-      ..HestonNmleCekfConfig::default()
-    }),
-  });
+  let calibrator = seeded_calibrator(true_params).with_mle_seed(
+    HestonMleSeed::new(s_ts, Array1::zeros(0))
+      .with_method(HestonMleSeedMethod::NmleCekf)
+      .with_r(0.01)
+      .with_delta(t / (n - 1) as f64)
+      .with_nmle_cekf_config(
+        HestonNmleCekfConfig::default()
+          .with_max_iters(6)
+          .with_tol(1e-5)
+          .with_param_damping(0.6)
+          .with_initial_v0(v0),
+      ),
+  );
 
   calibrator.calibrate(None).unwrap();
 }

@@ -24,9 +24,24 @@ pub fn mse(market: &[f64], model: &[f64]) -> f64 {
     / market.len() as f64
 }
 
-/// Root Mean Squared Error: RMSE = √MSE
+/// Keep the usual summation order. If squaring loses the scale, divide by the
+/// largest magnitude before squaring and restore the units after the square root.
+pub(crate) fn rms(values: impl Iterator<Item = f64> + Clone, count: usize) -> f64 {
+  let mean_square = values.clone().map(|x| x * x).sum::<f64>() / count as f64;
+  if mean_square.is_normal() || mean_square.is_nan() {
+    return mean_square.sqrt();
+  }
+  let scale = values.clone().map(f64::abs).fold(0.0, f64::max);
+  if scale == 0.0 || !scale.is_finite() {
+    return scale;
+  }
+  let squared = values.map(|x| (x / scale).powi(2)).sum::<f64>();
+  scale * (squared / count as f64).sqrt()
+}
+
+/// Root mean squared price error, in the same units as the observations.
 pub fn rmse(market: &[f64], model: &[f64]) -> f64 {
-  mse(market, model).sqrt()
+  rms(market.iter().zip(model).map(|(m, d)| m - d), market.len())
 }
 
 /// Mean percentage error `(100/N) Σ (market_i − model_i) / market_i`, NaN when any `market_i` is

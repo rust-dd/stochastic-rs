@@ -1,6 +1,7 @@
 use ndarray::Array1;
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::special::norm_cdf;
 
 use super::calibrator::clean_local_vol;
@@ -13,7 +14,6 @@ use crate::pricing::slv::FokkerPlanckMethod;
 use crate::pricing::slv::HestonSlvParams;
 use crate::pricing::slv::LeverageSurface;
 use crate::pricing::slv::ParticleMethod;
-use crate::total_order::ascending;
 use crate::traits::CalibrationResult;
 use crate::traits::Calibrator;
 use crate::traits::ModelPricer;
@@ -89,7 +89,7 @@ fn a_heston_surface_under_its_own_parameters_gives_unit_leverage_and_reprices() 
       }
     }
   }
-  central.sort_by(ascending);
+  central.sort_by(RealExt::nan_last);
   let median = central[central.len() / 2];
   let worst = central[central.len() - 1];
   assert!(
@@ -137,7 +137,7 @@ fn the_fokker_planck_route_gives_unit_leverage_and_reprices() {
       }
     }
   }
-  central.sort_by(ascending);
+  central.sort_by(RealExt::nan_last);
   let median = central[central.len() / 2];
   let worst = central[central.len() - 1];
   assert!(
@@ -292,8 +292,8 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
   let strikes = Array1::linspace(80.0, 120.0, 9).to_vec();
   let maturities = vec![0.25, 0.5, 1.0];
   let calls = heston_surface(&strikes, &maturities);
-  let guess = HestonSlvFit {
-    params: HestonSlvParams {
+  let guess = HestonSlvFit::new(
+    HestonSlvParams {
       heston: HestonParams {
         v0: 0.05,
         kappa: 1.5,
@@ -303,10 +303,10 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
       },
       eta: 1.0,
     },
-    leverage: unit_leverage(),
-    r: R,
-    q: Q,
-  };
+    unit_leverage(),
+    R,
+    Q,
+  );
   let options = crate::calibration::CalibrationOptions::default().with_record_history(true);
   let result = HestonSlvCalibrator::new(S, R, Q, strikes, maturities, calls)
     .with_particle_method(method().with_particles(2_000))
@@ -324,6 +324,33 @@ fn the_heston_fit_runs_when_the_parameters_are_not_pinned() {
   assert_eq!((result.params.r, result.params.q), (R, Q));
   assert!(result.rmse().is_finite());
   assert!(!fit.history.is_empty() && result.history.is_empty());
+}
+
+#[test]
+fn an_invalid_particle_cloud_cannot_produce_a_converged_fit() {
+  let fit = |kappa| {
+    HestonSlvCalibrator::new(
+      S,
+      R,
+      Q,
+      vec![90.0, 100.0, 110.0],
+      vec![1.0],
+      Array2::from_shape_vec((1, 3), vec![14.0, 9.0, 5.0]).unwrap(),
+    )
+    .with_mixing(1.0)
+    .with_heston_params(HestonParams::new(0.04, kappa, 2.0, 0.4, -0.6))
+    .with_local_vol(Array2::from_elem((1, 3), 0.2))
+    .with_particle_method(
+      ParticleMethod::default()
+        .with_particles(64)
+        .with_steps_per_year(2)
+        .with_seed(Deterministic::new(42)),
+    )
+    .calibrate(None)
+  };
+  let valid = fit(2.0).unwrap();
+  assert!(valid.converged() && valid.rmse().is_finite());
+  assert!(matches!(fit(1e308), Err(QuantError::Numerical { .. })));
 }
 
 fn small_surface() -> HestonSlvCalibrator<Deterministic> {

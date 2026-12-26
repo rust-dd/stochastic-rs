@@ -31,7 +31,9 @@ All three surrogates predict an implied-volatility surface on one fixed grid: 11
 
 ## How they work
 
-Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The initial weights come from the crate's own seeded streams (`HestonNn::new(&device, seed)`), so a CPU training is reproducible for a given seed and data. At inference time:
+Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The constructor borrows a seed source for weights and biases. For reproducible CPU training on the same data, initialize each model with a fresh `&Deterministic::new(7)` and reuse the same `TrainConfig`. The default configuration uses `Deterministic::new(42)` for the split and shuffling. Use `.with_random_seed(Unseeded)` to draw a fresh split each run.
+
+### Inference
 
 1. Scale the parameters to `[-1, 1]` with the training box (`PARAM_LB` / `PARAM_UB`); values outside the box are not clamped.
 2. Forward-pass through the MLP.
@@ -42,9 +44,34 @@ Each surrogate maps model parameters to the implied-vol surface on the grid abov
 
 `HestonNn` is not generic. `load` takes a model directory plus a `candle_core::Device`, and `predict_surface` takes a fixed-size `[f32; INPUT_DIM]` parameter array (`INPUT_DIM = 5`). `predict_implied_vol_surface`, behind this crate's own `quant` feature, returns a full `ImpliedVolSurface`: pass the spot and the forward of every maturity — equal to the spot at zero rates — and the strikes are the model's `STRIKES` times the spot. No trained model ships with the crate, so the example trains a throwaway network on a synthetic target and reloads it from disk.
 
-<Tabs items={['Rust']}>
+<Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_ai_surrogate_inference.rs" />
+<RustExample path="tests/it/doctest_ai_surrogate_inference.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import tempfile
+import numpy as np
+import stochastic_rs as srs
+
+# Use a wheel built with the ai feature. The synthetic rows exercise the API.
+model = srs.HestonNn(seed=42)
+lower = np.array(model.param_lb)
+upper = np.array(model.param_ub)
+unit = np.random.default_rng(7).uniform(size=(64, model.input_dim))
+params = lower + unit * (upper - lower)
+axis = np.arange(1, model.output_dim + 1)
+basis = np.sin(np.outer(np.arange(1, 6), axis) * 0.11)
+surfaces = 0.2 + 0.02 * (unit - 0.5) @ basis
+model.train(params, surfaces, epochs=3, seed=7)
+
+point = list(lower + 0.4 * (upper - lower))
+surface = model.predict_surface(point)
+with tempfile.TemporaryDirectory() as directory:
+    model.save(directory)
+    restored = srs.HestonNn.load(directory)
+    np.testing.assert_allclose(restored.predict_surface(point), surface, atol=1e-5)
+```
 </Tab>
 </Tabs>
 
@@ -64,21 +91,19 @@ solved with Levenberg–Marquardt on the surrogate's **exact Jacobian** (reverse
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_ai_surrogate_calibration.rs" />
+<RustExample path="tests/it/doctest_ai_surrogate_calibration.rs" />
 </Tab>
 <Tab value="Python">
 ```python
-# maturin develop --features ai   (the wheels on PyPI leave candle out)
-import numpy as np
-import stochastic_rs as srs
-
-model = srs.HestonNn()                       # best available device
-report = model.train(params, surfaces, epochs=200)   # rows: [v0, rho, sigma, theta, kappa] → 88 IVs
-fit = srs.calibrate_surrogate(model, market_surface)  # LM on the exact network Jacobian
-# a surface on its own axes is checked against the grid and reordered; flat input is trusted as is
-fit = srs.calibrate_surrogate(model, market_surface, strikes=strikes, maturities=maturities, spot=100.0)
-print(fit["params"], fit["rmse"], fit["converged"], fit["in_bounds"])
-surface, jacobian = model.predict_surface_with_jacobian(fit["params"])
+# Continue with the trained model and surface above.
+grid = surface.reshape(len(model.maturities), len(model.strikes))[:, ::-1]
+fit = srs.calibrate_surrogate(
+    model, grid, strikes=sorted(100 * k for k in model.strikes),
+    maturities=model.maturities, spot=100.0,
+)
+print(fit.params, fit.rmse, fit.converged, fit.in_bounds)
+prediction, jacobian = model.predict_surface_with_jacobian(fit.params)
+assert jacobian.shape == (model.output_dim, model.input_dim)
 ```
 
 > Requires the `ai` feature. The example trains a tiny network on a synthetic surface so it runs without the bundled train sets; with a production surrogate, load it with `HestonNn::load` instead.
@@ -89,10 +114,16 @@ surface, jacobian = model.predict_surface_with_jacobian(fit["params"])
 
 candle runs on the CPU by default. The umbrella's `ai-metal` feature (macOS) compiles candle's Metal back-end; for CUDA, enable `candle-core/cuda` in your own manifest (candle's kernels need a CUDA toolkit to build, so the crate cannot carry that feature). `ai::device::best_available()` picks the fastest device at run time — pass it to any surrogate constructor instead of `Device::Cpu`. GPU reductions are not bitwise deterministic, so on Metal or CUDA the seed fixes the start, not the run.
 
-```rust
-use stochastic_rs::ai::device::best_available;
-use stochastic_rs::ai::volatility::heston::HestonNn;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/training_device.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-let device = best_available()?;               // Cuda / Metal / Cpu
-let mut model = HestonNn::new(&device, 42)?;  // trains and predicts on that device
+# Construction selects the best backend supported by the installed wheel and hardware.
+model = srs.HestonNn(seed=42)
 ```
+</Tab>
+</Tabs>

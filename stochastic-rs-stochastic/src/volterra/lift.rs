@@ -2,12 +2,12 @@
 //!
 //! $$
 //! \begin{aligned}
-//! X_{n+1} &= X_0 + \Bigl(\textstyle\int_0^{\delta t} K(u)\,du\Bigr) f(t_n, X_n) +
-//! \sum_{l=1}^{N'} w_l\, e^{-x_l \delta t}\,\bigl(H_l^{(n)} + J_l^{(n)}\bigr) +
-//! K(\delta t)\, g(t_n, X_n)\,\delta W_n \\
+//! X_{n+1} &= X_0 + \Bigl(\textstyle\int_0^{\delta t} K(u)\\,du\Bigr) f(t_n, X_n) +
+//! \sum_{l=1}^{N\'} w_l\\, e^{-x_l \delta t}\\,\bigl(H_l^{(n)} + J_l^{(n)}\bigr) +
+//! K(\delta t)\\, g(t_n, X_n)\\,\delta W_n \\\\
 //! H_l^{(n+1)} &= \tfrac{f(t_n,X_n)}{x_l}\bigl(1 - e^{-x_l \delta t}\bigr) +
-//! e^{-x_l \delta t}\, H_l^{(n)} \\
-//! J_l^{(n+1)} &= e^{-x_l \delta t}\bigl(g(t_n,X_n)\,\delta W_n + J_l^{(n)}\bigr)
+//! e^{-x_l \delta t}\\, H_l^{(n)} \\\\
+//! J_l^{(n+1)} &= e^{-x_l \delta t}\bigl(g(t_n,X_n)\\,\delta W_n + J_l^{(n)}\bigr)
 //! \end{aligned}
 //! $$
 //!
@@ -28,19 +28,18 @@ use crate::volterra::kernel::VolterraKernel;
 /// Kernel-generic single-path and batch Markov-lift stepper for
 /// $f,g$-driven Volterra SDEs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VolterraLift<T: FloatExt, K: VolterraKernel<T>> {
-  /// Kernel approximation (nodes + trait-normalised weights).
-  pub kernel: K,
-  /// Time-step size $\delta t$.
-  pub dt: T,
+  kernel: K,
+  dt: T,
   /// $e^{-x_l \delta t}$ for each node.
   pub(crate) exp_neg_x_dt: Array1<T>,
-  /// Pre-merged $w_l\, e^{-x_l \delta t}$, constant across steps, from [`VolterraKernel::weights`]
+  /// Pre-merged $w_l\\, e^{-x_l \delta t}$, constant across steps, from [`VolterraKernel::weights`]
   /// alone: they carry every normalising constant, so no further factor is applied anywhere.
   pub(crate) we: Array1<T>,
   /// Pre-computed $(1 - e^{-x_l \delta t})/x_l$ for the $H_l$ update.
   pub(crate) one_minus_e_over_x: Array1<T>,
-  /// Drift boundary weight $\int_0^{\delta t} K(u)\,du$ — see
+  /// Drift boundary weight $\int_0^{\delta t} K(u)\\,du$ — see
   /// [`VolterraKernel::integral_from_zero`].
   pub(crate) drift_boundary: T,
   /// Diffusion boundary weight $K(\delta t)$ — see
@@ -49,15 +48,27 @@ pub struct VolterraLift<T: FloatExt, K: VolterraKernel<T>> {
 }
 
 impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
+  parameter_getters! {
+    /// Kernel approximation (nodes + trait-normalised weights).
+    kernel: &K,
+
+    /// Time-step size $\delta t$.
+    dt: T,
+  }
+
   /// A stepper for `kernel` at step $\delta t$, built from [`VolterraKernel`]'s methods alone;
   /// panics unless `dt > 0`.
   #[must_use]
   pub fn new(kernel: K, dt: T) -> Self {
-    assert!(
-      dt > T::zero(),
-      "dt must satisfy `dt > T::zero()`, got dt = {dt:?}"
-    );
+    Self::check_dt(dt);
+    Self::from_kernel(kernel, dt)
+  }
 
+  fn check_dt(dt: T) {
+    require!(dt > T::zero(), dt);
+  }
+
+  fn from_kernel(kernel: K, dt: T) -> Self {
     let n_prime = kernel.degree();
     let nodes = kernel.nodes();
     let weights = kernel.weights();
@@ -83,6 +94,24 @@ impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
       kernel,
       dt,
     }
+  }
+
+  pub(super) fn device_fallback(&self) -> Option<&'static str> {
+    (self.exp_neg_x_dt.len() > crate::euler::LIFT_SLOTS)
+      .then_some("more kernel nodes than a device lift carries")
+  }
+
+  /// Recomputes the node tables and the boundary terms at the existing step size.
+  #[must_use]
+  pub fn with_kernel(self, kernel: K) -> Self {
+    Self::from_kernel(kernel, self.dt)
+  }
+
+  /// Panics unless `dt > 0`.
+  #[must_use]
+  pub fn with_dt(self, dt: T) -> Self {
+    Self::check_dt(dt);
+    Self::from_kernel(self.kernel, dt)
   }
 
   /// Integrate one path from the Brownian increments `dw` (length $n{-}1$). `f` and `g` receive
@@ -309,7 +338,7 @@ mod tests {
     }
   }
 
-  /// A pure exponential kernel with constant `f` and `g = 0` gives $f\,c\,(1 - e^{-\beta t})/\beta$
+  /// A pure exponential kernel with constant `f` and `g = 0` gives $f\\,c\\,(1 - e^{-\beta t})/\beta$
   /// with no fitting error, so the recursion must match to near machine precision.
   #[test]
   fn exponential_kernel_constant_drift_matches_closed_form() {

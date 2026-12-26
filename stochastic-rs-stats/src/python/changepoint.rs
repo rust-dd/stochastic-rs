@@ -1,25 +1,24 @@
-use numpy::PyReadonlyArray1;
 use pyo3::prelude::*;
 
 use super::stats_error;
 
-#[pyclass(name = "Cusum", unsendable)]
+/// CUSUM control chart with reference value `k` (half the smallest shift in
+/// SD units) and threshold `h`.
+#[pyclass(name = "Cusum", module = "stochastic_rs", dict)]
 pub struct PyCusum {
   inner: crate::econometrics::changepoint::ChangepointCusumResult,
 }
 
 #[pymethods]
 impl PyCusum {
-  /// CUSUM control chart with reference value `k` (half the smallest shift in
-  /// SD units) and threshold `h`.
   #[new]
-  fn new<'py>(series: PyReadonlyArray1<'py, f64>, k: f64, h: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+  fn new<'py>(py: Python<'py>, series: super::Series<'py>, k: f64, h: f64) -> pyo3::PyResult<Self> {
+    let series = series.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::econometrics::changepoint::cusum(series.as_array(), k, h)
-          .map_err(stats_error)?,
+        inner: crate::econometrics::changepoint::cusum(series.view(), k, h).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   fn upper<'py>(&self, py: Python<'py>) -> pyo3::Bound<'py, numpy::PyArray1<f64>> {
@@ -38,28 +37,30 @@ impl PyCusum {
   }
 }
 
-#[pyclass(name = "Pelt", unsendable)]
+/// PELT changepoint detection with mean-shift cost and `penalty` per
+/// changepoint. `min_size` enforces a minimum segment length.
+#[pyclass(name = "Pelt", module = "stochastic_rs", dict)]
 pub struct PyPelt {
   inner: crate::econometrics::changepoint::PeltResult,
 }
 
 #[pymethods]
 impl PyPelt {
-  /// PELT changepoint detection with mean-shift cost and `penalty` per
-  /// changepoint. `min_size` enforces a minimum segment length.
   #[new]
   #[pyo3(signature = (series, penalty, min_size=1))]
   fn new<'py>(
-    series: PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    series: super::Series<'py>,
     penalty: f64,
     min_size: usize,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    let series = series.as_array().to_owned();
+    super::compute(py, || {
       Ok(Self {
-        inner: crate::econometrics::changepoint::pelt(series.as_array(), penalty, min_size)
+        inner: crate::econometrics::changepoint::pelt(series.view(), penalty, min_size)
           .map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   #[getter]
@@ -74,7 +75,7 @@ impl PyPelt {
 }
 
 /// Spectral / periodogram bindings — Welch / Bartlett / Parzen periodograms via FFT.
-#[pyclass(name = "PeriodogramFFT", unsendable)]
+#[pyclass(name = "PeriodogramFft", module = "stochastic_rs", dict)]
 pub struct PyPeriodogramFFT {
   inner: crate::spectral::PeriodogramResult,
 }
@@ -84,16 +85,18 @@ impl PyPeriodogramFFT {
   /// FFT periodogram with default config (mean-detrend, Hann window, one-sided density).
   #[new]
   #[pyo3(signature = (signal, sampling_rate=1.0))]
-  fn new<'py>(signal: PyReadonlyArray1<'py, f64>, sampling_rate: f64) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
-      let cfg = crate::spectral::PeriodogramConfig {
-        sampling_rate,
-        ..crate::spectral::PeriodogramConfig::default()
-      };
+  fn new<'py>(
+    py: Python<'py>,
+    signal: super::Series<'py>,
+    sampling_rate: f64,
+  ) -> pyo3::PyResult<Self> {
+    let signal = signal.as_array().to_owned();
+    super::compute(py, || {
+      let cfg = crate::spectral::PeriodogramConfig::default().with_sampling_rate(sampling_rate);
       Ok(Self {
-        inner: crate::spectral::periodogram_fft(signal.as_array(), cfg).map_err(stats_error)?,
+        inner: crate::spectral::periodogram_fft(signal.view(), cfg).map_err(stats_error)?,
       })
-    })?
+    })
   }
 
   fn frequencies(&self) -> Vec<f64> {

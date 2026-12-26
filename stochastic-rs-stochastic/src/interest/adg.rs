@@ -10,8 +10,6 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
-#[cfg(feature = "python")]
-use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
@@ -25,7 +23,9 @@ use crate::traits::Fn1D;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Quadratic observation of independent mean-reverting latent factors.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Adg<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Time-dependent additive drift target function k(t) — the level each
   /// latent factor is pulled toward, analogous to Hull-White's θ(t).
@@ -363,107 +363,52 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> PathSampler<T>
 }
 
 #[cfg(feature = "python")]
+/// Sample Adg paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Adg", module = "stochastic_rs", dict)]
 pub struct PyAdg {
-  inner: Option<Adg<f64>>,
-  seeded: Option<Adg<f64, stochastic_rs_core::simd_rng::Deterministic>>,
+  inner_f32: Option<Adg<f32>>,
+  inner_f64: Option<Adg<f64>>,
+  seeded_f32: Option<Adg<f32, stochastic_rs_core::simd_rng::Deterministic>>,
+  seeded_f64: Option<Adg<f64, stochastic_rs_core::simd_rng::Deterministic>>,
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyAdg {
+py_process_methods!(PyAdg, py_dispatch, |p| Some(&[p.xn, p.n][..]), {
+  callbacks: [k, theta, phi, b, c],
   #[new]
-  #[pyo3(signature = (k, theta, sigma, phi, b, c, n, xn, x0, t=None, seed=None))]
+  #[pyo3(signature = (k, theta, sigma, phi, b, c, n, xn, x0, t=None, seed=None, dtype=None))]
   fn new(
-    k: pyo3::Py<pyo3::PyAny>,
-    theta: pyo3::Py<pyo3::PyAny>,
+    k: crate::python_params::Callable,
+    theta: crate::python_params::Callable,
     sigma: Vec<f64>,
-    phi: pyo3::Py<pyo3::PyAny>,
-    b: pyo3::Py<pyo3::PyAny>,
-    c: pyo3::Py<pyo3::PyAny>,
+    phi: crate::python_params::Callable,
+    b: crate::python_params::Callable,
+    c: crate::python_params::Callable,
     n: usize,
     xn: usize,
     x0: Vec<f64>,
     t: Option<f64>,
     seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| match seed {
-      Some(s) => Self {
-        inner: None,
-        seeded: Some(Adg::new(
-          Fn1D::Py(k),
-          Fn1D::Py(theta),
-          ndarray::Array1::from_vec(sigma),
-          Fn1D::Py(phi),
-          Fn1D::Py(b),
-          Fn1D::Py(c),
-          n,
-          xn,
-          ndarray::Array1::from_vec(x0),
-          t,
-          Deterministic::new(s),
-        )),
-      },
-      None => Self {
-        inner: Some(Adg::new(
-          Fn1D::Py(k),
-          Fn1D::Py(theta),
-          ndarray::Array1::from_vec(sigma),
-          Fn1D::Py(phi),
-          Fn1D::Py(b),
-          Fn1D::Py(c),
-          n,
-          xn,
-          ndarray::Array1::from_vec(x0),
-          t,
-          Unseeded,
-        )),
-        seeded: None,
-      },
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      py_build!(dtype, seed, |F, src| Adg::new(
+        Fn1D::Py(k.0),
+        Fn1D::Py(theta.0),
+        ndarray::Array1::from_iter(sigma.into_iter().map(|x| x as F)),
+        Fn1D::Py(phi.0),
+        Fn1D::Py(b.0),
+        Fn1D::Py(c.0),
+        n,
+        xn,
+        ndarray::Array1::from_iter(x0.into_iter().map(|x| x as F)),
+        t.map(|x| x as F),
+        src
+      ))
     })
   }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch_f64!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  /// `m` independent paths stacked into an `(m, factors, n)` array. The GIL is released
-  /// meanwhile; the Python callables re-acquire it per evaluation.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use ndarray::Array3;
-      use ndarray::Axis;
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch_f64!(self, |inner| {
-        let paths = py.detach(|| inner.sample_par(m));
-        let (rows, cols) = paths.first().map_or((0, 0), |p| p.dim());
-        let mut result = Array3::zeros((m, rows, cols));
-        for (i, path) in paths.iter().enumerate() {
-          result.index_axis_mut(Axis(0), i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      })
-    })
-  }
-}
+});
 
 #[cfg(test)]
 mod tests {

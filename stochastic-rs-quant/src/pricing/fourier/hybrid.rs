@@ -11,42 +11,35 @@ use super::factor_cd;
 use super::heston_cumulants;
 use crate::pricing::heston::HestonParams;
 
-/// The first `(name, value, predicate, holds)` that fails, worded as a constructor panic.
-fn first_violation(checks: &[(&str, f64, &str, bool)]) -> Option<String> {
-  let (name, value, predicate, _) = checks.iter().find(|check| !check.3)?;
-  Some(format!(
-    "{name} must satisfy `{predicate}`, got {name} = {value:?}"
-  ))
-}
-
 /// Hkde model parameters — Heston stochastic volatility augmented by a
 /// Kou double-exponential jump component.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HkdeParams {
-  /// Initial variance $v_0$.
-  pub v0: f64,
-  /// Mean-reversion speed $\kappa$.
-  pub kappa: f64,
-  /// Long-run variance $\theta$.
-  pub theta: f64,
-  /// Volatility of variance $\sigma$.
-  pub sigma: f64,
-  /// Correlation $\rho$ between the price and variance Brownian motions.
-  pub rho: f64,
-  /// Poisson jump intensity $\lambda$.
-  pub lambda: f64,
-  /// Probability $p$ of an upward jump.
-  pub p_up: f64,
-  /// Upward jump rate $\eta_1>1$.
-  pub eta1: f64,
-  /// Downward jump rate $\eta_2>0$.
-  pub eta2: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) sigma: f64,
+  pub(crate) rho: f64,
+  pub(crate) lambda: f64,
+  pub(crate) p_up: f64,
+  pub(crate) eta1: f64,
+  pub(crate) eta2: f64,
 }
 
 impl HkdeParams {
-  /// The first of [`HkdeFourier::new`]'s checks these values fail, in its panic's words.
-  pub(crate) fn violation(&self) -> Option<String> {
-    let Self {
+  /// Panics on invalid Heston parameters or non-finite or out-of-domain
+  /// Kou jump inputs (`λ ≥ 0, p ∈ [0, 1], η₁ > 1, η₂ > 0`).
+  #[track_caller]
+  pub fn new(heston: HestonParams, lambda: f64, p_up: f64, eta1: f64, eta2: f64) -> Self {
+    let HestonParams {
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+    } = heston;
+    Self {
       v0,
       kappa,
       theta,
@@ -56,59 +49,62 @@ impl HkdeParams {
       p_up,
       eta1,
       eta2,
-    } = *self;
-    first_violation(&[
-      (
-        "v0",
-        v0,
-        "v0.is_finite() && v0 >= 0.0",
-        v0.is_finite() && v0 >= 0.0,
-      ),
-      ("kappa", kappa, "kappa.is_finite()", kappa.is_finite()),
-      (
-        "theta",
-        theta,
-        "theta.is_finite() && theta >= 0.0",
-        theta.is_finite() && theta >= 0.0,
-      ),
-      ("kappa", kappa, "kappa * theta >= 0.0", kappa * theta >= 0.0),
-      (
-        "sigma",
-        sigma,
-        "sigma.is_finite() && sigma > 0.0",
-        sigma.is_finite() && sigma > 0.0,
-      ),
-      (
-        "rho",
-        rho,
-        "(-1.0..=1.0).contains(&rho)",
-        (-1.0..=1.0).contains(&rho),
-      ),
-      (
-        "lambda",
-        lambda,
-        "lambda.is_finite() && lambda >= 0.0",
-        lambda.is_finite() && lambda >= 0.0,
-      ),
-      (
-        "p_up",
-        p_up,
-        "(0.0..=1.0).contains(&p_up)",
-        (0.0..=1.0).contains(&p_up),
-      ),
-      (
-        "eta1",
-        eta1,
-        "eta1.is_finite() && eta1 > 1.0",
-        eta1.is_finite() && eta1 > 1.0,
-      ),
-      (
-        "eta2",
-        eta2,
-        "eta2.is_finite() && eta2 > 0.0",
-        eta2.is_finite() && eta2 > 0.0,
-      ),
-    ])
+    }
+    .checked()
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance $v_0$.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed $\kappa$.
+    kappa: f64 => with_kappa,
+    /// Long-run variance $\theta$.
+    theta: f64 => with_theta,
+    /// Volatility of variance $\sigma$.
+    sigma: f64 => with_sigma,
+    /// Correlation $\rho$ between the price and variance Brownian motions.
+    rho: f64 => with_rho,
+    /// Poisson jump intensity $\lambda$.
+    lambda: f64 => with_lambda,
+    /// Probability $p$ of an upward jump.
+    p_up: f64 => with_p_up,
+    /// Upward jump rate $\eta_1>1$.
+    eta1: f64 => with_eta1,
+    /// Downward jump rate $\eta_2>0$.
+    eta2: f64 => with_eta2,
+  }
+
+  fn heston(&self) -> HestonParams {
+    HestonParams::from_array([self.v0, self.kappa, self.theta, self.sigma, self.rho])
+  }
+
+  /// The jumps as a Kou model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.
+  fn jumps(&self) -> KouFourier {
+    KouFourier {
+      sigma: 0.0,
+      lambda: self.lambda,
+      p_up: self.p_up,
+      eta1: self.eta1,
+      eta2: self.eta2,
+    }
+  }
+
+  #[track_caller]
+  fn checked(self) -> Self {
+    if let Some(reason) = self.violation() {
+      panic!("{reason}");
+    }
+    self
+  }
+
+  /// The first of [`HkdeFourier::new`]'s checks these values fail, in its panic's words.
+  pub(crate) fn violation(&self) -> Option<String> {
+    self
+      .heston()
+      .violation()
+      // HKDE requires the upward moment even when its intensity is zero.
+      .or_else(|| self.jumps().jump_violation(true))
   }
 }
 
@@ -116,13 +112,13 @@ impl HkdeParams {
 /// rates `η₁`, `η₂` and up probability `p`.
 ///
 /// $$
-/// dS_t = (r-q)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + J_t\,S_t\,dN_t
+/// dS_t = (r-q)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + J_t\\,S_t\\,dN_t
 /// $$
 /// $$
-/// dv_t = \kappa(\theta-v_t)\,dt + \sigma\sqrt{v_t}\,dW_t^v
+/// dv_t = \kappa(\theta-v_t)\\,dt + \sigma\sqrt{v_t}\\,dW_t^v
 /// $$
 ///
-/// Reference: Kirkby, PROJ\_Option\_Pricing\_Matlab
+/// Reference: Kirkby, PROJ, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
 #[derive(Debug, Clone)]
 pub struct HkdeFourier {
   params: HkdeParams,
@@ -131,11 +127,11 @@ pub struct HkdeFourier {
 impl HkdeFourier {
   /// Panics unless every value is finite, `v0, θ, λ ≥ 0`, `σ > 0`, `ρ ∈ [−1, 1]`, `p ∈ [0, 1]`,
   /// `η1 > 1` and `η2 > 0`.
+  #[track_caller]
   pub fn new(params: HkdeParams) -> Self {
-    if let Some(reason) = params.violation() {
-      panic!("{reason}");
+    Self {
+      params: params.checked(),
     }
-    Self { params }
   }
 
   /// For the fit, whose trial point may sit outside the domain and must price NaN, not panic.
@@ -143,79 +139,53 @@ impl HkdeFourier {
     Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HkdeParams {
     self.params
-  }
-
-  fn heston(&self) -> HestonParams {
-    let HkdeParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-      ..
-    } = self.params;
-    HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    }
-  }
-
-  /// The jumps as a Kou model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.
-  fn jumps(&self) -> KouFourier {
-    KouFourier {
-      sigma: 0.0,
-      lambda: self.params.lambda,
-      p_up: self.params.p_up,
-      eta1: self.params.eta1,
-      eta2: self.params.eta2,
-    }
   }
 }
 
 impl FourierModelExt for HkdeFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let (c_heston, d_heston) = factor_cd(&self.heston(), t, xi);
-    let jumps = self.jumps();
+    let (c_heston, d_heston) = factor_cd(&self.params.heston(), t, xi);
+    let jumps = self.params.jumps();
     let drift = Complex64::i() * xi * jumps.compensator() * t;
     (c_heston + d_heston * self.params.v0 + drift + jumps.jump_exponent(xi) * t).exp()
   }
 
   /// The Heston factor and the compensated jumps are independent, so their cumulants add.
   fn cumulants(&self, t: f64) -> Cumulants {
-    heston_cumulants(&self.heston(), t).plus(self.jumps().cumulants(t))
+    heston_cumulants(&self.params.heston(), t).plus(self.params.jumps().cumulants(t))
   }
 }
 
 /// SVJ / Bates model parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SvjParams {
-  /// Initial variance $v_0$.
-  pub v0: f64,
-  /// Mean-reversion speed $\kappa$.
-  pub kappa: f64,
-  /// Long-run variance $\theta$.
-  pub theta: f64,
-  /// Volatility of variance $\sigma$.
-  pub sigma: f64,
-  /// Correlation $\rho$ between price and variance Brownian motions.
-  pub rho: f64,
-  /// Jump intensity $\lambda$ (Poisson arrival rate).
-  pub lambda: f64,
-  /// Mean log-jump size $\mu_J$.
-  pub mu_j: f64,
-  /// Jump-size volatility $\sigma_J$.
-  pub sigma_j: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa: f64,
+  pub(crate) theta: f64,
+  pub(crate) sigma: f64,
+  pub(crate) rho: f64,
+  pub(crate) lambda: f64,
+  pub(crate) mu_j: f64,
+  pub(crate) sigma_j: f64,
 }
 
 impl SvjParams {
-  /// The first of [`BatesFourier::new`]'s checks these values fail, in its panic's words.
-  pub(crate) fn violation(&self) -> Option<String> {
-    let Self {
+  /// Panics on invalid Heston parameters, non-finite lognormal jump inputs or negative
+  /// jump intensity or volatility.
+  #[track_caller]
+  pub fn new(heston: HestonParams, lambda: f64, mu_j: f64, sigma_j: f64) -> Self {
+    let HestonParams {
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+    } = heston;
+    Self {
       v0,
       kappa,
       theta,
@@ -224,48 +194,44 @@ impl SvjParams {
       lambda,
       mu_j,
       sigma_j,
-    } = *self;
-    first_violation(&[
-      (
-        "v0",
-        v0,
-        "v0.is_finite() && v0 >= 0.0",
-        v0.is_finite() && v0 >= 0.0,
-      ),
-      ("kappa", kappa, "kappa.is_finite()", kappa.is_finite()),
-      (
-        "theta",
-        theta,
-        "theta.is_finite() && theta >= 0.0",
-        theta.is_finite() && theta >= 0.0,
-      ),
-      ("kappa", kappa, "kappa * theta >= 0.0", kappa * theta >= 0.0),
-      (
-        "sigma",
-        sigma,
-        "sigma.is_finite() && sigma > 0.0",
-        sigma.is_finite() && sigma > 0.0,
-      ),
-      (
-        "rho",
-        rho,
-        "(-1.0..=1.0).contains(&rho)",
-        (-1.0..=1.0).contains(&rho),
-      ),
-      (
-        "lambda",
-        lambda,
-        "lambda.is_finite() && lambda >= 0.0",
-        lambda.is_finite() && lambda >= 0.0,
-      ),
-      ("mu_j", mu_j, "mu_j.is_finite()", mu_j.is_finite()),
-      (
-        "sigma_j",
-        sigma_j,
-        "sigma_j.is_finite() && sigma_j >= 0.0",
-        sigma_j.is_finite() && sigma_j >= 0.0,
-      ),
-    ])
+    }
+    .checked()
+  }
+
+  checked_inputs! {
+    |p| p.checked();
+    /// Initial variance $v_0$.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed $\kappa$.
+    kappa: f64 => with_kappa,
+    /// Long-run variance $\theta$.
+    theta: f64 => with_theta,
+    /// Volatility of variance $\sigma$.
+    sigma: f64 => with_sigma,
+    /// Correlation $\rho$ between price and variance Brownian motions.
+    rho: f64 => with_rho,
+    /// Jump intensity $\lambda$ (Poisson arrival rate).
+    lambda: f64 => with_lambda,
+    /// Mean log-jump size $\mu_J$.
+    mu_j: f64 => with_mu_j,
+    /// Jump-size volatility $\sigma_J$.
+    sigma_j: f64 => with_sigma_j,
+  }
+
+  #[track_caller]
+  fn checked(self) -> Self {
+    if let Some(reason) = self.violation() {
+      panic!("{reason}");
+    }
+    self
+  }
+
+  /// The first of [`BatesFourier::new`]'s checks these values fail, in its panic's words.
+  pub(crate) fn violation(&self) -> Option<String> {
+    self
+      .heston()
+      .violation()
+      .or_else(|| self.jumps().jump_violation())
   }
 }
 
@@ -274,11 +240,11 @@ impl SvjParams {
 /// Heston + Merton log-normal jumps:
 ///
 /// $$
-/// dS = (r-q)S\,dt + \sqrt{v}\,S\,dW^S + (e^J - 1)S\,dN_t,
-/// \quad dv = \kappa(\theta - v)\,dt + \sigma\sqrt{v}\,dW^v
+/// dS = (r-q)S\\,dt + \sqrt{v}\\,S\\,dW^S + (e^J - 1)S\\,dN_t,
+/// \quad dv = \kappa(\theta - v)\\,dt + \sigma\sqrt{v}\\,dW^v
 /// $$
 ///
-/// Reference: Bates (1996), "Jumps and Stochastic Volatility"
+/// Reference: Bates (1996), Rev. Financ. Stud. 9(1), 69–107, DOI 10.1093/rfs/9.1.69
 #[derive(Debug, Clone)]
 pub struct BatesFourier {
   params: SvjParams,
@@ -286,56 +252,48 @@ pub struct BatesFourier {
 
 impl BatesFourier {
   /// Panics unless every value is finite, `v0, θ, λ, σ_J ≥ 0`, `σ > 0` and `ρ ∈ [−1, 1]`.
+  #[track_caller]
   pub fn new(params: SvjParams) -> Self {
-    if let Some(reason) = params.violation() {
-      panic!("{reason}");
+    Self {
+      params: params.checked(),
     }
-    Self { params }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> SvjParams {
     self.params
   }
+}
+
+impl SvjParams {
+  /// Log characteristic function of ln(S/F), also for unvalidated calibration trials.
+  pub(crate) fn log_chf(&self, t: f64, xi: Complex64) -> Complex64 {
+    let (c, d) = factor_cd(&self.heston(), t, xi);
+    c + d * self.v0 + t * self.jumps().compensated_jump_exponent(xi)
+  }
 
   fn heston(&self) -> HestonParams {
-    let SvjParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-      ..
-    } = self.params;
-    HestonParams {
-      v0,
-      kappa,
-      theta,
-      sigma,
-      rho,
-    }
+    HestonParams::from_array([self.v0, self.kappa, self.theta, self.sigma, self.rho])
   }
 
   /// The jumps as a Merton model without diffusion: its compensator is `−λk̄`, `k̄ = E[e^J] − 1`.
   fn jumps(&self) -> MertonJdFourier {
     MertonJdFourier {
       sigma: 0.0,
-      lambda: self.params.lambda,
-      mu_j: self.params.mu_j,
-      sigma_j: self.params.sigma_j,
+      lambda: self.lambda,
+      mu_j: self.mu_j,
+      sigma_j: self.sigma_j,
     }
   }
 }
 
 impl FourierModelExt for BatesFourier {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
-    let (c_heston, d_heston) = factor_cd(&self.heston(), t, xi);
-    let jumps = self.jumps();
-    let drift = Complex64::i() * xi * jumps.compensator() * t;
-    (c_heston + d_heston * self.params.v0 + drift + jumps.jump_exponent(xi) * t).exp()
+    self.params.log_chf(t, xi).exp()
   }
 
   /// The Heston factor and the compensated jumps are independent, so their cumulants add.
   fn cumulants(&self, t: f64) -> Cumulants {
-    heston_cumulants(&self.heston(), t).plus(self.jumps().cumulants(t))
+    heston_cumulants(&self.params.heston(), t).plus(self.params.jumps().cumulants(t))
   }
 }

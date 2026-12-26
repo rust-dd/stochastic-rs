@@ -4,7 +4,9 @@ use num_complex::Complex64;
 
 use super::Cumulants;
 use super::FourierModelExt;
+use super::exp_remainder_over_square;
 use super::heston_cumulants;
+use super::mean_integrated_variance;
 use crate::pricing::heston::HestonParams;
 
 /// One Heston factor's `(C, D)` at `xi`, `chf = exp(C + D·v0)`.
@@ -32,24 +34,70 @@ pub(crate) fn riccati_cd(
   sigma2: f64,
   t: f64,
 ) -> (Complex64, Complex64) {
-  let d = (beta * beta + sigma2 * moment).sqrt();
-  let exp_dt = (-d * t).exp();
-  let decay = if d == Complex64::ZERO {
-    Complex64::from(t)
+  // Zero forcing gives C = D = 0 even when both terms in the denominator underflow at −i.
+  if moment == Complex64::ZERO && t.is_finite() {
+    return (Complex64::ZERO, Complex64::ZERO);
+  }
+  let discriminant = beta * beta + sigma2 * moment;
+  if sigma2 < f64::MIN_POSITIVE || (discriminant == Complex64::ZERO && beta.norm_sqr() == 0.0) {
+    // Either σ² or both terms of d² underflow. Use the linear Riccati limit.
+    let integral = |v, drift| -0.5 * moment * mean_integrated_variance(v, beta.re, drift, t);
+    return (integral(0.0, kappa_theta), integral(1.0, 0.0));
+  }
+  // On the inversion contours Re(d²) ≥ 0. The principal root needs no angle there.
+  let d = if discriminant.re > 0.0 {
+    let re = discriminant.re.midpoint(discriminant.norm()).sqrt();
+    Complex64::new(re, discriminant.im / (2.0 * re))
   } else {
-    (1.0 - exp_dt) / d
+    discriminant.sqrt()
   };
-  // `(β + d)(d − β) = σ²m`: where `Re β < 0` the sum cancels near `m = 0`; the quotient does not.
-  let beta_plus_d = if beta.re < 0.0 {
-    sigma2 * moment / (d - beta)
+  let w = -d * t;
+  let exp_dt = w.exp();
+  let (decay, t_minus_decay) = if w.norm_sqr() < 1e-4 {
+    // At short maturities C depends on t − (1 − exp(−dt))/d, of order dt².
+    let gap = -t * w * exp_remainder_over_square(w);
+    (t - gap, gap)
   } else {
-    beta + d
+    let decay = (1.0 - exp_dt) / d;
+    (decay, t - decay)
   };
-  let denom = beta_plus_d * decay + 2.0 * exp_dt;
 
-  let c_val = (kappa_theta / sigma2) * ((beta - d) * t - 2.0 * (0.5 * denom).ln());
-  let d_val = -moment * decay / denom;
+  // (d − β)(d + β) = σ²m. Rationalize whichever factor loses its leading digits.
+  let r_minus = if beta.re < 0.0 {
+    (beta - d) / sigma2
+  } else {
+    -moment / (beta + d)
+  };
+  let z = 0.5 * sigma2 * r_minus * decay;
+  let denom = if beta.re < 0.0 && z.re < -0.5 {
+    let beta_plus_d = sigma2 * moment / (d - beta);
+    exp_dt + 0.5 * beta_plus_d * decay
+  } else {
+    1.0 + z
+  };
 
+  let c_val = if z.norm_sqr() < 1e-6 {
+    // 1 − log(1 + z)/z through z⁵, with remainder at most |z|⁶/(7(1 − |z|)).
+    let tail = (2..=6)
+      .rev()
+      .fold(Complex64::ZERO, |p, n| 1.0 / f64::from(n) - z * p);
+    kappa_theta * r_minus * (t_minus_decay + decay * z * tail)
+  } else {
+    let log = if z.norm_sqr() < 0.25 {
+      Complex64::new(0.5 * (2.0 * z.re + z.norm_sqr()).ln_1p(), denom.arg())
+    } else {
+      denom.ln()
+    };
+    kappa_theta * (r_minus * t - 2.0 * log / sigma2)
+  };
+  let numerator = -0.5 * moment * decay;
+  let d_val = if denom.norm_sqr() < f64::MIN_POSITIVE {
+    // The reciprocal can overflow even when the ratio is finite.
+    let scale = denom.re.abs().max(denom.im.abs());
+    (numerator / scale) / (denom / scale)
+  } else {
+    numerator / denom
+  };
   (c_val, d_val)
 }
 
@@ -67,6 +115,7 @@ impl HestonFourier {
     }
   }
 
+  /// Parameters held by this model or returned by the fit.
   pub fn params(&self) -> HestonParams {
     self.params
   }
@@ -87,20 +136,20 @@ impl FourierModelExt for HestonFourier {
 /// Brownian motion ($\rho_j$), so the chf of $\ln(S_T/F_T)$ is a sum of two Heston exponents.
 /// $$
 /// \begin{aligned}
-/// dS_t &= (r-q)\,S_t\,dt + \sqrt{v_{1,t}}\,S_t\,dW_{1,t}^S + \sqrt{v_{2,t}}\,S_t\,dW_{2,t}^S \\
-/// dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\,dt + \sigma_1\sqrt{v_{1,t}}\,dW_{1,t}^v \\
-/// dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\,dt + \sigma_2\sqrt{v_{2,t}}\,dW_{2,t}^v
+/// dS_t &= (r-q)\\,S_t\\,dt + \sqrt{v_{1,t}}\\,S_t\\,dW_{1,t}^S + \sqrt{v_{2,t}}\\,S_t\\,dW_{2,t}^S \\\\
+/// dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\\,dt + \sigma_1\sqrt{v_{1,t}}\\,dW_{1,t}^v \\\\
+/// dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\\,dt + \sigma_2\sqrt{v_{2,t}}\\,dW_{2,t}^v
 /// \end{aligned}
 /// $$
 /// $$
-/// \phi_T(u) = \exp\!\left(\sum_{j=1}^{2}\bigl[C_j(u,T) + D_j(u,T)\,v_{j,0}\bigr]\right)
+/// \phi_T(u) = \exp\\!\left(\sum_{j=1}^{2}\bigl\[C_j(u,T) + D_j(u,T)\\,v_{j,0}\bigr\]\right)
 /// $$
 /// $$
 /// \begin{aligned}
-/// d_j &= \sqrt{(\kappa_j - i\rho_j\sigma_j u)^2 + \sigma_j^2(u^2 + iu)} \\
-/// g_j &= \frac{\kappa_j - i\rho_j\sigma_j u - d_j}{\kappa_j - i\rho_j\sigma_j u + d_j} \\
-/// D_j &= \frac{\kappa_j - i\rho_j\sigma_j u - d_j}{\sigma_j^2}\cdot\frac{1 - e^{-d_j T}}{1 - g_j e^{-d_j T}} \\
-/// C_j &= \frac{\kappa_j\theta_j}{\sigma_j^2}\left[(\kappa_j - i\rho_j\sigma_j u - d_j)T - 2\ln\!\left(\frac{1 - g_j e^{-d_j T}}{1 - g_j}\right)\right]
+/// d_j &= \sqrt{(\kappa_j - i\rho_j\sigma_j u)^2 + \sigma_j^2(u^2 + iu)} \\\\
+/// g_j &= \frac{\kappa_j - i\rho_j\sigma_j u - d_j}{\kappa_j - i\rho_j\sigma_j u + d_j} \\\\
+/// D_j &= \frac{\kappa_j - i\rho_j\sigma_j u - d_j}{\sigma_j^2}\cdot\frac{1 - e^{-d_j T}}{1 - g_j e^{-d_j T}} \\\\
+/// C_j &= \frac{\kappa_j\theta_j}{\sigma_j^2}\left\[(\kappa_j - i\rho_j\sigma_j u - d_j)T - 2\ln\\!\left(\frac{1 - g_j e^{-d_j T}}{1 - g_j}\right)\right\]
 /// \end{aligned}
 /// $$
 ///

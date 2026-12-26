@@ -1,3 +1,4 @@
+use super::DOMAIN_MARGIN;
 use super::types::LevyModel;
 use super::types::LevyModelType;
 use crate::OptionType;
@@ -7,6 +8,8 @@ use crate::pricing::cf_quadrature::Walk;
 use crate::pricing::fourier::LewisPricer;
 
 /// The call of the fit's own model by Lewis, as its `ModelPricer` prices it, run as `walk` says.
+// The model, the query and the quadrature walk the fit reuses.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fourier_call_price(
   model_type: LevyModelType,
   params: &[f64],
@@ -27,6 +30,8 @@ pub(super) fn fourier_call_price(
 }
 
 /// Price a European option (call or put) via put-call parity from the Fourier call price.
+// The model, the query and the quadrature walk the fit reuses.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fourier_option_price(
   model_type: LevyModelType,
   params: &[f64],
@@ -44,9 +49,6 @@ pub(super) fn fourier_option_price(
     OptionType::Put => clip_negative(call - s * (-q * t).exp() + k * (-r * t).exp()),
   }
 }
-
-/// How far inside its model's `E[e^X] < ∞` domain a fit's point stays.
-pub(super) const DOMAIN_MARGIN: f64 = 0.01;
 
 /// The box of NIG's `u = α + β − 0.01` and `v = α − β − 1.01` is `[0, NIG_SPAN]`: `β` runs over
 /// `[−49.99, 48.99]`, at whose ends `α` is 50.
@@ -119,7 +121,7 @@ pub(super) fn domain_violation(model_type: LevyModelType, p: &[f64]) -> Option<S
       let margin = 1.0 - p[1] * p[2] - 0.5 * p[0] * p[0] * p[2];
       let rule = "`1.0 - theta * nu - 0.5 * sigma * sigma * nu > 0.0`";
       let got = format!("got {margin:?} at (sigma, theta, nu) = {p:?}");
-      (margin <= 0.0).then(|| format!("start.values must satisfy {rule}, {got}"))
+      (margin.is_nan() || margin <= 0.0).then(|| format!("start.values must satisfy {rule}, {got}"))
     }
     LevyModelType::Nig => {
       let (alpha, beta) = (p[0], p[1]);

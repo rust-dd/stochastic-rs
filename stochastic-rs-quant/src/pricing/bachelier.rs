@@ -2,7 +2,7 @@
 //! and forwards; [`normal_implied_volatility`] inverts a forward price on the same formula.
 //!
 //! $$
-//! c = e^{-r\tau}\left[(F - K)\,\Phi(d) + \sigma_N\sqrt{\tau}\,\varphi(d)\right],\qquad d = \frac{F - K}{\sigma_N\sqrt{\tau}},\qquad F = S e^{(r-q)\tau}
+//! c = e^{-r\tau}\left\[(F - K)\\,\Phi(d) + \sigma_N\sqrt{\tau}\\,\varphi(d)\right\],\qquad d = \frac{F - K}{\sigma_N\sqrt{\tau}},\qquad F = S e^{(r-q)\tau}
 //! $$
 //!
 //! Reference: Bachelier (1900), Ann. Sci. Éc. Norm. Supér. 3(17), 21–86
@@ -22,9 +22,9 @@ use crate::traits::VanillaEuropeanCall;
 /// Bachelier (normal) pricer holding the normal volatility `σ_N`, quoted in
 /// the underlying's price units per square-root year.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct BachelierPricer {
-  /// Normal volatility σ_N.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl BachelierPricer {
@@ -33,6 +33,11 @@ impl BachelierPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Normal volatility σ_N.
+    sigma: f64 => with_sigma,
   }
 
   /// Forward `F = S e^{(r − q)τ}` the option is struck on.
@@ -53,6 +58,8 @@ impl BachelierPricer {
 
   /// Normal volatility implied by a spot-quoted option `price`; `NaN` when
   /// the price sits below intrinsic value or the inputs are degenerate.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,
     price: f64,
@@ -77,7 +84,7 @@ impl ModelPricer for BachelierPricer {
     (-r * tau).exp() * bachelier_forward_caplet(self.forward(s, r, q, tau), k, tau, self.sigma)
   }
 
-  /// The closed form $(K-F)\Phi(-d)+\sigma\sqrt\tau\,\varphi(d)$, not the parity default, which
+  /// The closed form $(K-F)\Phi(-d)+\sigma\sqrt\tau\\,\varphi(d)$, not the parity default, which
   /// recomposes the put from the call.
   fn price_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> f64 {
     if let Some(value) = expired(tau, &[r, q], || vanilla_payoff(OptionType::Put, s, k)) {
@@ -91,8 +98,8 @@ impl ModelPricer for BachelierPricer {
 /// normal volatility into the lognormal one strike by strike.
 impl VanillaEuropeanCall for BachelierPricer {}
 
-/// Normal volatility of an undiscounted forward price by bracketed Newton on the monotone price, to
-/// `1e-14` relative; NaN below intrinsic value, at `tau ≤ 0` or for a non-finite price.
+/// Normal volatility of an undiscounted forward price by bracketed Newton. Returns NaN for non-finite
+/// inputs, non-positive expiry, a price below intrinsic or no representable positive bracket.
 pub fn normal_implied_volatility(
   price: f64,
   forward: f64,
@@ -100,7 +107,12 @@ pub fn normal_implied_volatility(
   tau: f64,
   option_type: OptionType,
 ) -> f64 {
-  if !(price.is_finite() && forward.is_finite() && strike.is_finite()) || tau <= 0.0 {
+  if !(price.is_finite()
+    && forward.is_finite()
+    && strike.is_finite()
+    && tau.is_finite()
+    && tau > 0.0)
+  {
     return f64::NAN;
   }
   let intrinsic = match option_type {
@@ -121,17 +133,24 @@ pub fn normal_implied_volatility(
   };
   // `σ√τ/√(2π)`, the time value at the money, seeds the iteration and bounds `σ` below elsewhere.
   let mut lo = time_value * (2.0 * std::f64::consts::PI).sqrt() / sqrt_tau;
+  if !lo.is_finite() {
+    return f64::NAN;
+  }
+  if lo < f64::MIN_POSITIVE || time_value.is_subnormal() {
+    return bisect_volatility(price, sqrt_tau, value);
+  }
   let mut hi = lo;
   while value(hi) < price {
-    hi *= 2.0;
-    if !hi.is_finite() {
+    let next = (2.0 * hi).min(f64::MAX);
+    if next <= hi {
       return f64::NAN;
     }
+    hi = next;
   }
-  let mut sigma = 0.5 * (lo + hi);
+  let mut sigma = lo.midpoint(hi);
   for _ in 0..100 {
     let f = value(sigma) - price;
-    if f.abs() <= 1e-14 * price.max(f64::MIN_POSITIVE) {
+    if f.abs() <= 1e-14 * price {
       return sigma;
     }
     if f > 0.0 {
@@ -145,13 +164,37 @@ pub fn normal_implied_volatility(
     sigma = if vega > 0.0 && newton > lo && newton < hi {
       newton
     } else {
-      0.5 * (lo + hi)
+      lo.midpoint(hi)
     };
     if (hi - lo).abs() <= 1e-15 * hi {
       return sigma;
     }
   }
-  sigma
+  bisect_volatility(price, sqrt_tau, value)
+}
+
+// Positive finite floats follow the order of their bit patterns. Even when the initial bound
+// vanishes or Newton stalls in a far tail, at most 63 bisections exhaust the candidate values.
+fn bisect_volatility(price: f64, sqrt_tau: f64, value: impl Fn(f64) -> f64) -> f64 {
+  let (mut lo, mut hi) = (0_u64, f64::MAX.to_bits());
+  while hi - lo > 1 {
+    let mid = lo.midpoint(hi);
+    let sigma = f64::from_bits(mid);
+    if sigma * sqrt_tau == 0.0 {
+      lo = mid;
+      continue;
+    }
+    let fitted = value(sigma);
+    if (fitted - price).abs() <= 1e-14 * price {
+      return sigma;
+    }
+    if fitted < price {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  f64::NAN
 }
 
 #[cfg(test)]
@@ -225,6 +268,53 @@ mod tests {
       }
     }
     assert!(BachelierPricer::new(60.0).forward(s, r, q, tau) - 4.0 * 60.0 * tau.sqrt() < 0.0);
+  }
+
+  #[test]
+  fn implied_volatility_rejects_non_finite_expiries_even_at_intrinsic() {
+    for (side, strike) in [(OptionType::Call, 0.0), (OptionType::Put, 2.0)] {
+      for tau in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(normal_implied_volatility(1.0, 1.0, strike, tau, side).is_nan());
+        assert!(normal_implied_volatility(1.0, 1.0, 1.0, tau, side).is_nan());
+      }
+    }
+  }
+
+  #[test]
+  fn tiny_initial_bounds_distinguish_unattainable_and_representable_volatilities() {
+    let tiny = f64::from_bits(1);
+    for (side, strike) in [
+      (OptionType::Call, 8.0 * tiny),
+      (OptionType::Put, -8.0 * tiny),
+    ] {
+      for tau in [16.0, 100.0] {
+        assert!(normal_implied_volatility(tiny, 1.0, 1.0, tau, side).is_nan());
+      }
+      // At eight subnormal steps out of the money the price rounds to one step.
+      assert_eq!(
+        normal_implied_volatility(tiny, 0.0, strike, 100.0, side),
+        tiny
+      );
+    }
+  }
+
+  #[test]
+  fn a_subnormal_price_far_out_of_the_money_reprices() {
+    let price = f64::from_bits(1);
+    let call = normal_implied_volatility(price, 0.0, 0.1, 100.0, OptionType::Call);
+    let put = normal_implied_volatility(price, 0.0, -0.1, 100.0, OptionType::Put);
+    assert_eq!(bachelier_forward_caplet(0.0, 0.1, 100.0, call), price);
+    assert_eq!(bachelier_forward_floorlet(0.0, -0.1, 100.0, put), price);
+  }
+
+  #[test]
+  fn large_implied_volatilities_do_not_overflow_the_midpoint() {
+    let price = f64::MAX / 4.0;
+    for side in [OptionType::Call, OptionType::Put] {
+      assert!(normal_implied_volatility(f64::MAX, 1.0, 1.0, 1.0, side).is_nan());
+      let sigma = normal_implied_volatility(price, 1.0, 1.0, 1.0, side);
+      assert!((sigma / price - (2.0 * std::f64::consts::PI).sqrt()).abs() < 1e-14);
+    }
   }
 
   #[test]

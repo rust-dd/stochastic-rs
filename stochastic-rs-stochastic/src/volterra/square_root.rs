@@ -1,8 +1,8 @@
 //! Volterra Heston variance, rough Heston under the Riemann–Liouville kernel, by full truncation.
 //!
 //! $$
-//! V_t = V_0 + \int_0^t K(t-s)\,\kappa(\theta - V_s)\,ds
-//!           + \int_0^t K(t-s)\,\nu\sqrt{V_s}\,dW_s
+//! V_t = V_0 + \int_0^t K(t-s)\\,\kappa(\theta - V_s)\\,ds
+//!           + \int_0^t K(t-s)\\,\nu\sqrt{V_s}\\,dW_s
 //! $$
 //!
 //! Truncated at $V^+ = \max(V, 0)$ with a floored output: nonnegative always, and biased in law.
@@ -31,32 +31,23 @@ use crate::volterra::lift::VolterraLift;
 
 /// Volterra square-root process with a nonnegativity-preserving scheme.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VolterraSquareRoot<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  /// Kernel $K$ — the Riemann–Liouville kernel gives rough Heston's variance.
-  pub kernel: K,
-  /// Mean-reversion speed $\kappa > 0$.
-  pub kappa: T,
-  /// Long-run level $\theta \ge 0$.
-  pub theta: T,
-  /// Volatility of volatility $\nu > 0$.
-  pub nu: T,
-  /// Number of points sampled along the path.
-  pub n: usize,
-  /// Initial variance $V_0 \ge 0$.
-  pub v0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  kernel: K,
+  kappa: T,
+  theta: T,
+  nu: T,
+  n: usize,
+  v0: T,
+  t: Option<T>,
+  seed: S,
   /// The Markov lift of `kernel` at the grid spacing, which the host steps and a device replays
-  /// node by node. The grid setters rebuild it; a direct write to `n` or `t` leaves it stale.
-  pub(crate) lift: VolterraLift<T, K>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  /// node by node. Changing the grid or kernel rebuilds it.
+  lift: VolterraLift<T, K>,
+  backend: B,
 }
 
 impl<T: FloatExt, K, S: SeedExt> VolterraSquareRoot<T, K, S>
@@ -98,6 +89,40 @@ impl<T: FloatExt, K, S: SeedExt, B> VolterraSquareRoot<T, K, S, B>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
+  parameter_getters! {
+    /// Kernel $K$ — the Riemann–Liouville kernel gives rough Heston's variance.
+    kernel: &K,
+
+    /// Mean-reversion speed $\kappa > 0$.
+    kappa: T,
+
+    /// Long-run level $\theta \ge 0$.
+    theta: T,
+
+    /// Volatility of volatility $\nu > 0$.
+    nu: T,
+
+    /// Number of points sampled along the path.
+    n: usize,
+
+    /// Initial variance $V_0 \ge 0$.
+    v0: T,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
+  /// Rebuilds the lift for this kernel at the existing grid spacing.
+  #[must_use]
+  pub fn with_kernel(mut self, kernel: K) -> Self {
+    self.lift = VolterraLift::new(kernel.clone(), grid_spacing(self.n, self.t));
+    self.kernel = kernel;
+    self
+  }
+
   fn check_kappa(kappa: T) {
     require!(kappa.is_finite(), kappa);
     require!(kappa > T::zero(), kappa);
@@ -168,7 +193,7 @@ where
     self
   }
 
-  /// Replace the seed strategy.
+  /// Seed the variance shocks while keeping the kernel and time grid.
   #[must_use]
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
@@ -262,34 +287,10 @@ where
     }
   }
 
-  /// Through the Euler engine: a device replays the lift in its kernel, the host runs this
-  /// process's own sampler, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
+  volterra_sampling!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    self.backend.try_euler_paths(self, m)
+  fn device_fallback(&self) -> Option<&'static str> {
+    self.lift.device_fallback()
   }
 }
 
@@ -368,6 +369,13 @@ where
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyVolterraSquareRoot;
 
 #[cfg(test)]
 mod tests;

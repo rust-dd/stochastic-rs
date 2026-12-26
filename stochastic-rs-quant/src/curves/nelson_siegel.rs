@@ -17,15 +17,12 @@ use crate::traits::RealExt;
 
 /// Nelson-Siegel parametric yield curve model (4 parameters).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NelsonSiegel<T: RealExt> {
-  /// Long-term level.
-  pub beta0: T,
-  /// Short-term slope.
-  pub beta1: T,
-  /// Medium-term curvature.
-  pub beta2: T,
-  /// Decay parameter.
-  pub lambda: T,
+  pub(crate) beta0: T,
+  pub(crate) beta1: T,
+  pub(crate) beta2: T,
+  pub(crate) lambda: T,
 }
 
 impl<T: RealExt> NelsonSiegel<T> {
@@ -53,6 +50,17 @@ impl<T: RealExt> NelsonSiegel<T> {
       beta2,
       lambda,
     }
+  }
+
+  checked_inputs! {
+    /// Long-term level.
+    beta0: T => with_beta0,
+    /// Short-term slope.
+    beta1: T => with_beta1,
+    /// Medium-term curvature.
+    beta2: T => with_beta2,
+    /// Decay parameter.
+    lambda: T => with_lambda,
   }
 
   /// Factor loading for the slope component.

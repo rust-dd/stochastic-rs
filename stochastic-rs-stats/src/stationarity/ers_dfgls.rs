@@ -21,6 +21,7 @@ use crate::input::validate;
 
 /// Configuration for the Elliott-Rothenberg-Stock DF-GLS test.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ErsConfig {
   /// GLS detrending: `Constant` or `ConstantTrend`.
   pub trend: Trend,
@@ -44,13 +45,47 @@ impl Default for ErsConfig {
   }
 }
 
+impl ErsConfig {
+  /// Selects a level or a linear trend. Panics on [`Trend::None`].
+  #[must_use]
+  pub fn with_trend(mut self, trend: Trend) -> Self {
+    super::common::assert_trend(trend);
+    self.trend = trend;
+    self
+  }
+
+  /// Selects a fixed lag or the rule used to choose one.
+  #[must_use]
+  pub fn with_lag_selection(mut self, lag_selection: LagSelection) -> Self {
+    self.lag_selection = lag_selection;
+    self
+  }
+
+  /// Caps the automatic lag search. Pass `None` for a limit based on sample size.
+  #[must_use]
+  pub fn with_max_lags(mut self, max_lags: Option<usize>) -> Self {
+    self.max_lags = max_lags;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// ERS DF-GLS test (null: a unit root); the table holds the 1 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ErsTest {
   /// DF-GLS test statistic.
   pub statistic: f64,
   /// No p-value table is shipped; the decision is taken against `critical_values`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the null (unit root) is rejected at `alpha`.
   pub rejects_null: bool,
@@ -121,11 +156,7 @@ fn gls_detrend(y: &[f64], include_trend: bool) -> Result<Vec<f64>, StatsError> {
 /// DF-GLS; `Err` below `max(20, 2p + 3)` points for the largest lag `p`, on non-finite or constant
 /// data or a singular or exact fit; panics unless `trend != Trend::None` and `0.01 <= alpha < 1`.
 pub fn ers_dfgls_test(y: ArrayView1<f64>, cfg: ErsConfig) -> Result<ErsTest, StatsError> {
-  assert!(
-    cfg.trend != Trend::None,
-    "trend must satisfy `trend != Trend::None`, got trend = {:?}",
-    cfg.trend
-  );
+  super::common::assert_trend(cfg.trend);
   assert_alpha(cfg.alpha);
   let include_trend = cfg.trend == Trend::ConstantTrend;
   let critical_values = dfgls_critical_values(include_trend);

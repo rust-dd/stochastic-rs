@@ -2,13 +2,13 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= (r-q-\lambda\bar k)S_t\,dt + \sqrt{v_t}\,S_t\,dW_t^S + J_t\,S_t\,dN_t \\
-//! dv_t &= \kappa(\theta-v_t)\,dt + \sigma_v\sqrt{v_t}\,dW_t^v
+//! dS_t &= (r-q-\lambda\bar k)S_t\\,dt + \sqrt{v_t}\\,S_t\\,dW_t^S + J_t\\,S_t\\,dN_t \\\\
+//! dv_t &= \kappa(\theta-v_t)\\,dt + \sigma_v\sqrt{v_t}\\,dW_t^v
 //! \end{aligned}
 //! $$
 //!
 //! $J_t$ is Kou's double-exponential jump and $N_t$ a Poisson process of intensity $\lambda$:
-//! $$ \ln(1+J) \sim p\,\mathrm{Exp}(\eta_1) + (1-p)\,(-\mathrm{Exp}(\eta_2)) $$
+//! $$ \ln(1+J) \sim p\\,\mathrm{Exp}(\eta_1) + (1-p)\\,(-\mathrm{Exp}(\eta_2)) $$
 //!
 //! Reference: Kirkby, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
 //! Reference: Kou (2002), DOI 10.1287/mnsc.48.8.1086.166
@@ -30,43 +30,29 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Heston with Kou double-exponential jumps in the spot.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Hkde<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Drift rate (or risk-free rate minus dividend yield).
-  pub mu: T,
-  /// Mean-reversion speed of variance.
-  pub kappa: T,
-  /// Long-run variance level.
-  pub theta: T,
-  /// Volatility of variance (vol-of-vol).
-  pub sigma_v: T,
-  /// Correlation between price and variance Brownian motions.
-  pub rho: T,
-  /// Initial variance.
-  pub v0: T,
-  /// Jump intensity (Poisson rate).
-  pub lambda: T,
-  /// Probability of upward jump.
-  pub p_up: T,
-  /// Upward jump rate parameter (eta1 > 1 for finite expectation).
-  pub eta1: T,
-  /// Downward jump rate parameter (eta2 > 0).
-  pub eta2: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Initial spot.
-  pub s0: T,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// Seed strategy.
-  pub seed: S,
+  mu: T,
+  kappa: T,
+  theta: T,
+  sigma_v: T,
+  rho: T,
+  v0: T,
+  lambda: T,
+  p_up: T,
+  eta1: T,
+  eta2: T,
+  n: usize,
+  s0: T,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> Hkde<T, S> {
@@ -255,7 +241,7 @@ impl<T: FloatExt, S: SeedExt, B> Hkde<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Controls negative Euler variance steps independently of the double-exponential jumps.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
@@ -279,7 +265,7 @@ impl<T: FloatExt, S: SeedExt, B> Hkde<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the spot and variance simulation, including the double-exponential jumps.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -302,27 +288,30 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let drift_c = self.mu - self.lambda * self.k_bar();
     match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::KouJumpHestonFullTruncation([
+      VarianceBoundary::FullTruncation => crate::euler::HestonSpec::KouJumpHestonFullTruncation([
         drift_c,
         self.kappa,
         self.theta,
         self.sigma_v,
         self.rho,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::KouJumpHeston {
+      ])
+      .into(),
+      VarianceBoundary::Absorption => crate::euler::HestonSpec::KouJumpHeston {
         drift_c,
         kappa: self.kappa,
         theta: self.theta,
         sigma_v: self.sigma_v,
         rho: self.rho,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::KouJumpHestonReflected {
+      }
+      .into(),
+      VarianceBoundary::Reflect => crate::euler::HestonSpec::KouJumpHestonReflected {
         drift_c,
         kappa: self.kappa,
         theta: self.theta,
         sigma_v: self.sigma_v,
         rho: self.rho,
-      },
+      }
+      .into(),
     }
   }
 
@@ -578,6 +567,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for HkdeSampler<T, S> {
     [s, v]
   }
 }
+
+py_process_2x1d!(PyHkde, Hkde, "Hkde",
+  sig: (mu, kappa, theta, sigma_v, rho, v0, lambda_, p_up, eta1, eta2, n, s0, t=None, boundary=None, seed=None, dtype=None),
+  params: (mu: f64, kappa: f64, theta: f64, sigma_v: f64, rho: f64, v0: f64, lambda_: f64, p_up: f64, eta1: f64, eta2: f64, n: usize, s0: f64, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
+  device
+);
 
 #[cfg(test)]
 mod tests;

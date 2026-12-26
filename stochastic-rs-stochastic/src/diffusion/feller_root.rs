@@ -1,7 +1,7 @@
 //! A logistic-type drift with a 3/2-power diffusion, in the three parameters `theta1..theta3`.
 //!
 //! $$
-//! dX_t=X_t(\theta_1 - X_t(\theta_3^3 - \theta_1\theta_2))\,dt+\theta_3 X_t^{3/2}\,dW_t
+//! dX_t=X_t(\theta_1 - X_t(\theta_3^3 - \theta_1\theta_2))\\,dt+\theta_3 X_t^{3/2}\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Logistic drift with diffusion proportional to the state raised to 3/2.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FellerRoot<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Coefficient θ₁ setting the linear part of the drift
   /// `X_t(θ_1 − X_t(θ_3³ − θ_1θ_2))`.
@@ -237,7 +239,7 @@ impl<T: FloatExt> PathSampler<T> for FellerRootSampler<T> {
   }
 }
 
-py_process_1d!(PyFellerRoot, FellerRoot,
+py_process_1d!(PyFellerRoot, FellerRoot, "FellerRoot",
   sig: (theta1, theta2, theta3, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta1: f64, theta2: f64, theta3: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

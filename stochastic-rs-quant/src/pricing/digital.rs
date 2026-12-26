@@ -35,16 +35,15 @@ use crate::traits::RealExt;
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct CashOrNothingPricer {
-  /// Cash payout `Q`, a term of the contract.
-  pub cash: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  cash: f64,
+  sigma: f64,
 }
 
 impl CashOrNothingPricer {
-  /// Panics for a negative or infinite `sigma` (a negative one flips `d1` into a finite wrong
-  /// price) and an infinite `cash`; a NaN is kept, as an unlinked engine handle must price NaN.
+  /// Panics unless cash is finite or NaN and σ is nonnegative and finite or NaN. NaN propagates from
+  /// an unlinked quote.
   pub fn new(cash: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(
@@ -52,6 +51,13 @@ impl CashOrNothingPricer {
       "cash must satisfy `!cash.is_infinite()`, got cash = {cash:?}"
     );
     Self { cash, sigma }
+  }
+
+  checked_inputs! {
+    /// Cash payout `Q`, a term of the contract.
+    cash: f64 => with_cash,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Every Greek this pricer exposes at one query point, in a [`Greeks`] aggregate; the six it
@@ -157,16 +163,21 @@ impl ModelPricer for CashOrNothingPricer {
 /// assert!(itm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AssetOrNothingPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl AssetOrNothingPricer {
-  /// Panics for a negative or infinite `sigma`; a NaN is kept, as on [`CashOrNothingPricer::new`].
+  /// Panics unless σ is finite and nonnegative or NaN from an unlinked quote.
   pub fn new(sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Every Greek this pricer exposes at one query point, in a [`Greeks`] aggregate; the eight it
@@ -252,16 +263,15 @@ impl ModelPricer for AssetOrNothingPricer {
 /// assert!((vanilla - 10.4506).abs() < 0.005);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct GapPricer {
-  /// Payoff strike `K₂`, a term of the contract; the query's `k` is the trigger `K₁` in `d₁`.
-  pub k2: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  k2: f64,
+  sigma: f64,
 }
 
 impl GapPricer {
-  /// Panics for a negative or infinite `sigma` and an infinite `k2`; a NaN is kept, as on
-  /// [`CashOrNothingPricer::new`]. The payoff strike `k2` is a contract term of either sign.
+  /// Panics unless the payoff strike is finite or NaN and σ is finite and nonnegative or NaN. A NaN
+  /// quote propagates to the price.
   pub fn new(k2: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(
@@ -269,6 +279,13 @@ impl GapPricer {
       "k2 must satisfy `!k2.is_infinite()`, got k2 = {k2:?}"
     );
     Self { k2, sigma }
+  }
+
+  checked_inputs! {
+    /// Payoff strike `K₂`, a term of the contract; the query's `k` is the trigger `K₁` in `d₁`.
+    k2: f64 => with_k2,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 }
 
@@ -306,7 +323,7 @@ impl ModelPricer for GapPricer {
 /// `tau = 0` it is worth that payoff.
 ///
 /// $$
-/// V = \frac{S}{X_L} e^{(b-r)T}[N(d_1) - N(d_2)]
+/// V = \frac{S}{X_L} e^{(b-r)T}\[N(d_1) - N(d_2)\]
 /// $$
 ///
 /// ```
@@ -319,17 +336,15 @@ impl ModelPricer for GapPricer {
 /// assert!(v > 0.0 && v < 100.0);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SuperSharePricer {
-  /// Upper trigger `X_H`, a term of the contract; the query's `k` is `X_L`, the band edge the
-  /// payoff is struck at and divided by.
-  pub x_high: f64,
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  x_high: f64,
+  sigma: f64,
 }
 
 impl SuperSharePricer {
-  /// Panics for a negative or infinite `sigma` (NaN stays, as on [`CashOrNothingPricer::new`]) and
-  /// unless `x_high` is finite and `> 0`; a band inverted against the query's `k` prices negative.
+  /// Panics unless the upper strike is positive and finite and σ is finite and nonnegative or NaN.
+  /// An inverted band can give a negative price.
   pub fn new(x_high: f64, sigma: f64) -> Self {
     assert_handle_sigma(sigma);
     assert!(
@@ -337,6 +352,14 @@ impl SuperSharePricer {
       "x_high must satisfy `x_high.is_finite() && x_high > 0.0`, got x_high = {x_high:?}"
     );
     Self { x_high, sigma }
+  }
+
+  checked_inputs! {
+    /// Upper trigger `X_H`, a term of the contract; the query's `k` is `X_L`, the band edge the
+    /// payoff is struck at and divided by.
+    x_high: f64 => with_x_high,
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 }
 

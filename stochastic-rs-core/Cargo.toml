@@ -2,6 +2,7 @@
 name = "stochastic-rs-core"
 version.workspace = true
 edition = "2024"
+autotests = false
 rust-version.workspace = true
 license = "MIT"
 readme = "README.md"
@@ -14,12 +15,21 @@ categories = ["algorithms", "mathematics", "simulation"]
 
 [features]
 default = []
-python = ["dep:ndarray"]
+python = ["dep:ndarray", "dep:pyo3"]
 # Experimental `SimdRngDual` engine (two interleaved xoshiro streams); its seeded stream differs
 # from `SimdRng`.
 unstable-dual-stream-rng = []
 
 [dependencies]
 ndarray = { workspace = true, optional = true }
+pyo3 = { workspace = true, optional = true }
 rand = { workspace = true }
 wide = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[package.metadata.docs.rs]
+features = ["unstable-dual-stream-rng"]
+rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

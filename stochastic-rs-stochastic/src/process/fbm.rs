@@ -1,7 +1,7 @@
 //! Fractional Brownian motion: the cumulative sum of fractional Gaussian noise, from zero.
 //!
 //! $$
-//! \mathbb E[B_t^H B_s^H]=\tfrac12\left(t^{2H}+s^{2H}-|t-s|^{2H}\right)
+//! \mathbb E\[B_t^H B_s^H\]=\tfrac12\left(t^{2H}+s^{2H}-|t-s|^{2H}\right)
 //! $$
 //!
 use ndarray::Array1;
@@ -281,7 +281,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
   }
 }
 
-py_process_1d!(PyFbm, Fbm,
+py_process_1d!(PyFbm, Fbm, "Fbm",
   sig: (hurst, n, t=None, seed=None, dtype=None),
   params: (hurst: f64, n: usize, t: Option<f64>),
   device
@@ -489,5 +489,5 @@ mod tests {
   }
 
   // `fbm_fractal_dimension_matches_theory` is in the stats crate's
-  // `tests/fractal_dim_validation.rs`, since it exercises the `FractalDim` estimator.
+  // `tests/it/fractal_dim_validation.rs`, since it exercises the `FractalDim` estimator.
 }

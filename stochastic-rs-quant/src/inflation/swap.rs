@@ -2,10 +2,10 @@
 //! `K* = (I(0, T)/I(0))^{1/T} − 1`, and the year-on-year swap pays annually.
 //!
 //! $$
-//! \text{ZCIIS:}\quad N\left[\frac{I(T)}{I(0)} - 1\right]
-//! \ \text{against}\ N\left[(1 + K)^T - 1\right],
+//! \text{ZCIIS:}\quad N\left\[\frac{I(T)}{I(0)} - 1\right\]
+//! \ \text{against}\ N\left\[(1 + K)^T - 1\right\],
 //! \qquad
-//! \text{YYIIS:}\quad N\left[\frac{I(T_i)}{I(T_{i-1})} - 1\right]\tau_i
+//! \text{YYIIS:}\quad N\left\[\frac{I(T_i)}{I(T_{i-1})} - 1\right\]\tau_i
 //! \ \text{against}\ N \cdot K \cdot \tau_i
 //! $$
 //!
@@ -18,8 +18,11 @@ use crate::traits::RealExt;
 
 /// Leg values, net value and fair fixed rate of an inflation swap.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct InflationSwapValuation<T: RealExt> {
+  /// Payments indexed to realized or projected inflation.
   pub inflation_leg: T,
+  /// Contractual payments exchanged for the inflation-linked leg.
   pub fixed_leg: T,
   /// Inflation leg minus fixed leg.
   pub npv: T,
@@ -29,6 +32,7 @@ pub struct InflationSwapValuation<T: RealExt> {
 
 /// Zero-coupon inflation-indexed swap.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ZeroCouponInflationSwap<T: RealExt> {
   /// Notional of the single exchange at maturity.
   pub notional: T,
@@ -39,6 +43,15 @@ pub struct ZeroCouponInflationSwap<T: RealExt> {
 }
 
 impl<T: RealExt> ZeroCouponInflationSwap<T> {
+  /// The fixed rate is annualized and the tenor is in years.
+  pub const fn new(notional: T, fixed_rate: T, tau: T) -> Self {
+    Self {
+      notional,
+      fixed_rate,
+      tau,
+    }
+  }
+
   /// Net present value, inflation leg minus fixed leg, paid at $T$ and discounted by the
   /// caller's `nominal_df`, $P_n(0,T)$.
   pub fn npv(&self, curve: &(impl InflationCurve<T> + ?Sized), nominal_df: T) -> T {
@@ -69,7 +82,7 @@ impl<T: RealExt> ZeroCouponInflationSwap<T> {
 
   /// Par rate that makes the swap NPV zero.
   pub fn fair_fixed_rate(&self, curve: &(impl InflationCurve<T> + ?Sized)) -> T {
-    if self.tau <= T::epsilon() {
+    if self.tau <= T::machine_epsilon() {
       return T::zero();
     }
     curve
@@ -81,21 +94,19 @@ impl<T: RealExt> ZeroCouponInflationSwap<T> {
 
 /// Year-on-year inflation-indexed swap (YYIIS) with annual settlements.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct YearOnYearInflationSwap<T: RealExt> {
   /// Notional of each annual exchange.
   pub notional: T,
   /// Fixed rate paid against each year's inflation rate.
   pub fixed_rate: T,
-  /// Year-fractions (in years, from the trade date to each payment).
-  pub payment_times: Array1<T>,
-  /// Year-fractions for accrual periods (typically all 1.0 for an annual
-  /// schedule).
-  pub accrual_factors: Array1<T>,
-  /// Discount factors $P_n(0, t_i)$ matching `payment_times`.
-  pub nominal_discount_factors: Array1<T>,
+  payment_times: Array1<T>,
+  accrual_factors: Array1<T>,
+  nominal_discount_factors: Array1<T>,
 }
 
 impl<T: RealExt> YearOnYearInflationSwap<T> {
+  /// Panics unless payment times, accrual factors and nominal discount factors have equal lengths.
   pub fn new(
     notional: T,
     fixed_rate: T,
@@ -103,8 +114,21 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
     accrual_factors: Array1<T>,
     nominal_discount_factors: Array1<T>,
   ) -> Self {
-    assert_eq!(payment_times.len(), accrual_factors.len());
-    assert_eq!(payment_times.len(), nominal_discount_factors.len());
+    assert!(
+      payment_times.len() == accrual_factors.len(),
+      "accrual_factors must satisfy `payment_times.len() == accrual_factors.len()`, got \
+       payment_times.len() = {}, accrual_factors.len() = {}",
+      payment_times.len(),
+      accrual_factors.len()
+    );
+    assert!(
+      payment_times.len() == nominal_discount_factors.len(),
+      "nominal_discount_factors must satisfy `payment_times.len() == \
+       nominal_discount_factors.len()`, got payment_times.len() = {}, \
+       nominal_discount_factors.len() = {}",
+      payment_times.len(),
+      nominal_discount_factors.len()
+    );
     Self {
       notional,
       fixed_rate,
@@ -114,14 +138,31 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
     }
   }
 
-  /// Inflation-leg PV with $E^{T_i}[I(t_i)/I(t_{i-1})] = I^{ZC}(t_i)/I^{ZC}(t_{i-1})$: exact for
+  checked_inputs! {
+    |p| Self::new(
+      p.notional,
+      p.fixed_rate,
+      p.payment_times,
+      p.accrual_factors,
+      p.nominal_discount_factors,
+    );
+    /// Year-fractions (in years, from the trade date to each payment).
+    payment_times: Array1<T> => with_payment_times as Array1<T>,
+    /// Year-fractions for accrual periods (typically all 1.0 for an annual
+    /// schedule).
+    accrual_factors: Array1<T> => with_accrual_factors as Array1<T>,
+    /// Discount factors $P_n(0, t_i)$ matching `payment_times`.
+    nominal_discount_factors: Array1<T> => with_nominal_discount_factors as Array1<T>,
+  }
+
+  /// Inflation-leg PV with $E^{T_i}\[I(t_i)/I(t_{i-1})\] = I^{ZC}(t_i)/I^{ZC}(t_{i-1})$: exact for
   /// deterministic curves, without the convexity adjustment of stochastic inflation.
   pub fn inflation_leg_pv(&self, curve: &(impl InflationCurve<T> + ?Sized)) -> T {
     let mut pv = T::zero();
     let mut prev_t = T::zero();
     for i in 0..self.payment_times.len() {
       let t_i = self.payment_times[i];
-      let r_prev = if prev_t <= T::epsilon() {
+      let r_prev = if prev_t <= T::machine_epsilon() {
         T::one()
       } else {
         curve.forward_index_ratio(prev_t)
@@ -168,7 +209,7 @@ impl<T: RealExt> YearOnYearInflationSwap<T> {
     for i in 0..self.payment_times.len() {
       weight += self.notional * self.accrual_factors[i] * self.nominal_discount_factors[i];
     }
-    if weight.abs() < T::epsilon() {
+    if weight.abs() < T::machine_epsilon() {
       return T::zero();
     }
     inf_pv / weight

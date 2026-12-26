@@ -8,32 +8,37 @@ use crate::traits::FloatExt;
 
 /// Read-only access to sampled multi-asset stochastic-volatility paths.
 pub trait MultiSvPaths<T: FloatExt> {
+  /// Number of assets represented by each path.
   fn n_assets(&self) -> usize;
+  /// Length of the simulated time grid.
   fn n_steps(&self) -> usize;
+  /// Final grid value of the selected asset.
   fn terminal_price(&self, asset: usize) -> T;
+  /// Spot variance of the selected asset at the requested grid step.
   fn variance(&self, asset: usize, step: usize) -> T;
+  /// Asset price at the requested grid point.
   fn price(&self, asset: usize, step: usize) -> T;
 }
 
 impl<T: FloatExt> MultiSvPaths<T> for super::heston::MultiHestonPaths<T> {
   fn n_assets(&self) -> usize {
-    self.n_assets
+    self.n_assets()
   }
 
   fn n_steps(&self) -> usize {
-    self.n_steps
+    self.n_steps()
   }
 
   fn terminal_price(&self, asset: usize) -> T {
-    self.prices[[asset, self.n_steps - 1]]
+    self.prices()[[asset, self.n_steps() - 1]]
   }
 
   fn variance(&self, asset: usize, step: usize) -> T {
-    self.vols[[asset, step]]
+    self.vols()[[asset, step]]
   }
 
   fn price(&self, asset: usize, step: usize) -> T {
-    self.prices[[asset, step]]
+    self.prices()[[asset, step]]
   }
 }
 
@@ -101,7 +106,7 @@ mod tests {
       v0: 0.04,
       kappa: 2.0,
       theta: 0.04,
-      xi: 0.3,
+      sigma: 0.3,
       rho: 0.0,
     };
     let mut cross = Array2::<f64>::eye(2);

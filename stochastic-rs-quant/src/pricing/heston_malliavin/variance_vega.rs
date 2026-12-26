@@ -12,6 +12,7 @@ const RESOLUTION_STANDARD_ERRORS: f64 = 2.0;
 
 /// Reliability classification for the CRN initial-variance finite difference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HestonInitialVarianceVegaStability {
   /// The main and half-sized bumps agree and the main estimate resolves zero.
   Stable,
@@ -31,6 +32,7 @@ impl HestonInitialVarianceVegaStability {
 
 /// Provenance and stability evidence for the CRN initial-variance derivative.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonInitialVarianceVegaDiagnostics {
   /// Absolute bump requested in [`super::HestonMalliavinConfig`].
   pub requested_bump: f64,
@@ -48,6 +50,15 @@ pub struct HestonInitialVarianceVegaDiagnostics {
   pub relative_bump_difference: f64,
   /// Reliability classification used by the strict estimator entry point.
   pub stability: HestonInitialVarianceVegaStability,
+}
+
+pub(super) fn check_relative_bump(relative: f64) {
+  assert!(
+    (0.0..1.0).contains(&relative),
+    "minimum_relative_initial_variance_bump must satisfy \
+     `(0.0..1.0).contains(&minimum_relative_initial_variance_bump)`, got \
+     minimum_relative_initial_variance_bump = {relative:?}"
+  );
 }
 
 /// The bump the CRN vega takes, `max(requested, relative · v0)`, on inputs its caller has checked.

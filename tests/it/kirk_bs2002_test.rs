@@ -1,0 +1,153 @@
+//! Comparison tests for Kirk's spread option and Bjerksund-Stensland 2002, with values from Haug's
+//! "The Complete Guide to Option Pricing Formulas" and arawn10's Python notebook (Kaggle, 2023).
+
+use stochastic_rs::quant::CallPut;
+use stochastic_rs::quant::pricing::bjerksund_stensland::BjerksundStensland2002Pricer;
+use stochastic_rs::quant::pricing::kirk::KirkSpreadPricer;
+use stochastic_rs::traits::ModelPricer;
+
+fn assert_close(a: f64, b: f64, tol: f64) {
+  assert!(
+    (a - b).abs() < tol,
+    "expected {b}, got {a}, diff = {}",
+    (a - b).abs()
+  );
+}
+
+// Kirk's spread option, against the GBS notebook's `kirks_76`, validated against published values.
+// Reference: GBS.ipynb, https://github.com/dedwards25/Python_Option_Pricing
+
+#[test]
+fn kirk_spread_call_atm() {
+  // Heat-rate style option: F1=35, F2=34, X=3 (conversion cost), high corr
+  let pricer = KirkSpreadPricer::new(
+    0.35, // v1
+    0.35, // v2
+    0.90, // corr
+  );
+  let CallPut { call, put, .. } = pricer.spread_call_put(
+    35.0, // f1 (electricity)
+    34.0, // f2 (gas * heat rate)
+    3.0,  // x (VOM)
+    0.05, // r
+    1.0,  // tau
+  );
+  // Spread = 35 - 34 = 1, strike = 3 → OTM call
+  assert!(call > 0.0, "call must be positive");
+  assert!(put > call, "OTM call should be less than put");
+}
+
+#[test]
+fn kirk_spread_put_call_parity() {
+  // For futures-style options: C - P = (F1 - F2 - X) * e^{-rT}
+  let f1 = 100.0;
+  let f2 = 90.0;
+  let x = 5.0;
+  let r = 0.05;
+  let tau = 0.5;
+
+  let pricer = KirkSpreadPricer::new(0.30, 0.25, 0.7);
+  let CallPut { call, put, .. } = pricer.spread_call_put(f1, f2, x, r, tau);
+
+  let parity_diff = call - put;
+  let expected = (f1 - f2 - x) * (-r * tau).exp();
+  assert_close(parity_diff, expected, 0.01);
+}
+
+#[test]
+fn kirk_spread_zero_correlation() {
+  let pricer = KirkSpreadPricer::new(0.20, 0.20, 0.0);
+  let call = pricer.spread_call(100.0, 95.0, 5.0, 0.05, 1.0);
+  assert!(call > 0.0);
+}
+
+#[test]
+fn kirk_spread_high_correlation() {
+  // High correlation reduces spread volatility → lower option price
+  let low_corr = KirkSpreadPricer::new(0.30, 0.30, 0.3);
+  let high_corr = KirkSpreadPricer::new(0.30, 0.30, 0.95);
+  let c_low = low_corr.spread_call(100.0, 95.0, 5.0, 0.05, 1.0);
+  let c_high = high_corr.spread_call(100.0, 95.0, 5.0, 0.05, 1.0);
+  assert!(
+    c_high < c_low,
+    "higher correlation should reduce spread option value"
+  );
+}
+
+// Bjerksund-Stensland 2002 values from Haug's book, reproduced in the notebook; the notebook uses
+// b=0 (Black-76 style), so q = r is the equivalent.
+
+#[test]
+fn bs2002_call_otm() {
+  // fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15 → 0.8099
+  // b=0 means q=r
+  let price = BjerksundStensland2002Pricer::new(0.15).price_call(90.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 0.8099, 0.01);
+}
+
+#[test]
+fn bs2002_call_atm() {
+  // fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25 → 6.7661
+  let price = BjerksundStensland2002Pricer::new(0.25).price_call(100.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 6.7661, 0.01);
+}
+
+#[test]
+fn bs2002_call_itm() {
+  // fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35 → 15.5137
+  let price = BjerksundStensland2002Pricer::new(0.35).price_call(110.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 15.5137, 0.01);
+}
+
+#[test]
+fn bs2002_put_via_symmetry() {
+  // Put: fs=90, x=100, t=0.5, r=0.1, b=0, v=0.15 → 10.5400
+  let price = BjerksundStensland2002Pricer::new(0.15).price_put(90.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 10.5400, 0.01);
+}
+
+#[test]
+fn bs2002_put_atm() {
+  // Put: fs=100, x=100, t=0.5, r=0.1, b=0, v=0.25 → 6.7661
+  let price = BjerksundStensland2002Pricer::new(0.25).price_put(100.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 6.7661, 0.01);
+}
+
+#[test]
+fn bs2002_put_otm() {
+  // Put: fs=110, x=100, t=0.5, r=0.1, b=0, v=0.35 → 5.8374
+  let price = BjerksundStensland2002Pricer::new(0.35).price_put(110.0, 100.0, 0.1, 0.1, 0.5);
+  assert_close(price, 5.8374, 0.01);
+}
+
+#[test]
+fn bs2002_symmetric_at_zero_rate() {
+  // When r=0, b=0: C(S,X) == P(X,S) by symmetry; the notebook's "Testing that American valuation
+  // works for integer inputs" gives c(100, 100, T=1, r=0, b=0, v=0.35) → 13.892
+  let call_price = BjerksundStensland2002Pricer::new(0.35).price_call(100.0, 100.0, 0.0, 0.0, 1.0);
+  let put_price = BjerksundStensland2002Pricer::new(0.35).price_put(100.0, 100.0, 0.0, 0.0, 1.0);
+  assert_close(call_price, 13.892, 0.01);
+  assert_close(put_price, 13.892, 0.01);
+}
+
+#[test]
+fn bs2002_exceeds_european_value() {
+  // American option value should always be >= European value
+  use stochastic_rs::quant::pricing::bsm::BsmCoc;
+  use stochastic_rs::quant::pricing::bsm::BsmPricer;
+
+  let am_price = BjerksundStensland2002Pricer::new(0.30).price_put(100.0, 100.0, 0.08, 0.04, 1.0);
+  let eu_price = BsmPricer::new(0.30, BsmCoc::Merton1973).price_put(100.0, 100.0, 0.08, 0.04, 1.0);
+  assert!(
+    am_price >= eu_price - 0.001,
+    "American put ({am_price}) must be >= European put ({eu_price})"
+  );
+}
+
+#[test]
+fn bs2002_call_with_dividend() {
+  // fs=42, x=40, t=0.75, r=0.04, b=-0.04, v=0.35 → ~5.28
+  // b = -0.04 means q = r - b = 0.04 - (-0.04) = 0.08
+  let price = BjerksundStensland2002Pricer::new(0.35).price_call(42.0, 40.0, 0.04, 0.08, 0.75);
+  assert_close(price, 5.28, 0.05);
+}

@@ -19,6 +19,7 @@
 use ndarray::ArrayView1;
 use stochastic_rs_core::simd_rng::SeedExt;
 
+use crate::bivariate::conditional::check_raw_marginals;
 use crate::error::CopulaError;
 use crate::traits::BivariateExt;
 
@@ -40,9 +41,7 @@ pub fn couple_marginals<C: BivariateExt, S: SeedExt>(
   if n < 2 {
     return Err(CopulaError::InsufficientData { needed: 2, got: n });
   }
-  if s1.iter().chain(s2).any(|x| x.is_nan()) {
-    return Err(CopulaError::MarginalOutOfRange);
-  }
+  check_raw_marginals(s1, s2)?;
 
   let cop_sample = copula.sample(n, seed)?;
   let mut out = ndarray::Array2::<f64>::zeros((n, 2));
@@ -93,7 +92,10 @@ mod tests {
       (array![1.0, f64::NAN], array![1.0, 2.0]),
       (array![1.0, 2.0], array![f64::NAN, 2.0]),
     ] {
-      assert_eq!(couple(a, b), Err(CopulaError::MarginalOutOfRange));
+      assert!(matches!(
+        couple(a, b),
+        Err(CopulaError::MarginalOutOfRange { value, .. }) if value.is_nan()
+      ));
     }
   }
 }

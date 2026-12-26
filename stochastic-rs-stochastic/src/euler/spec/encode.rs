@@ -1,5 +1,8 @@
 use super::*;
 
+mod heston;
+mod volatility;
+
 impl<T: FloatExt> EulerSpec<T> {
   /// Family code and the parameter slots the device kernels read, the kernels' ABI: it stays
   /// inside the crate, so it can widen. A build without a device feature has no caller.
@@ -7,6 +10,8 @@ impl<T: FloatExt> EulerSpec<T> {
   pub(crate) fn encode(&self) -> (u32, [T; PARAM_SLOTS]) {
     use families::Family;
     match *self {
+      EulerSpec::Heston(spec) => spec.encode(),
+      EulerSpec::Volatility(spec) => spec.encode(),
       EulerSpec::GeometricBrownian { mu, sigma } => {
         (Family::GeometricBrownian.code(), pad([mu, sigma]))
       }
@@ -150,41 +155,6 @@ impl<T: FloatExt> EulerSpec<T> {
       EulerSpec::BoundedCorrelation { kappa, mu, sigma } => {
         (Family::BoundedCorrelation.code(), pad([kappa, mu, sigma]))
       }
-      EulerSpec::Heston {
-        mu,
-        kappa,
-        theta,
-        sigma,
-        rho,
-        pow_v,
-      } => (
-        Family::Heston.code(),
-        pad([mu, kappa, theta, sigma, rho, pow_v]),
-      ),
-      EulerSpec::HestonReflected {
-        mu,
-        kappa,
-        theta,
-        sigma,
-        rho,
-        pow_v,
-      } => (
-        Family::HestonReflected.code(),
-        pad([mu, kappa, theta, sigma, rho, pow_v]),
-      ),
-      EulerSpec::Sabr {
-        beta,
-        rho,
-        nu,
-        half_nu_sq,
-      } => (Family::Sabr.code(), pad([beta, rho, nu, half_nu_sq])),
-      EulerSpec::Bergomi {
-        r,
-        nu,
-        half_nu_sq,
-        v0_sq,
-        rho,
-      } => (Family::Bergomi.code(), pad([r, nu, half_nu_sq, v0_sq, rho])),
       EulerSpec::TwoScaleOrnsteinUhlenbeck {
         kappa,
         theta,
@@ -195,71 +165,6 @@ impl<T: FloatExt> EulerSpec<T> {
       } => (
         Family::TwoScaleOrnsteinUhlenbeck.code(),
         pad([kappa, theta, eps, alpha, eps_inv, sqrt_eps_inv]),
-      ),
-      EulerSpec::LogHeston {
-        drift,
-        kappa,
-        theta,
-        xi,
-        rho,
-      } => (
-        Family::LogHeston.code(),
-        pad([drift, kappa, theta, xi, rho]),
-      ),
-      EulerSpec::LogHestonReflected {
-        drift,
-        kappa,
-        theta,
-        xi,
-        rho,
-      } => (
-        Family::LogHestonReflected.code(),
-        pad([drift, kappa, theta, xi, rho]),
-      ),
-      EulerSpec::DoubleHeston {
-        mu,
-        kappa1,
-        theta1,
-        sigma1,
-        rho1,
-        kappa2,
-        theta2,
-        sigma2,
-        rho2,
-      } => (
-        Family::DoubleHeston.code(),
-        pad([
-          mu, kappa1, theta1, sigma1, rho1, kappa2, theta2, sigma2, rho2,
-        ]),
-      ),
-      EulerSpec::DoubleHestonReflected {
-        mu,
-        kappa1,
-        theta1,
-        sigma1,
-        rho1,
-        kappa2,
-        theta2,
-        sigma2,
-        rho2,
-      } => (
-        Family::DoubleHestonReflected.code(),
-        pad([
-          mu, kappa1, theta1, sigma1, rho1, kappa2, theta2, sigma2, rho2,
-        ]),
-      ),
-      EulerSpec::StochasticCorrelationHeston {
-        kappa_r,
-        mu_r,
-        sigma_r,
-        kappa_v,
-        mu_v,
-        sigma_v,
-        r,
-        rho2,
-      } => (
-        Family::StochasticCorrelationHeston.code(),
-        pad([kappa_r, mu_r, sigma_r, kappa_v, mu_v, sigma_v, r, rho2]),
       ),
       EulerSpec::HullWhite { alpha, sigma } => (Family::HullWhite.code(), pad([alpha, sigma])),
       EulerSpec::CurveDrift { sigma } => (Family::CurveDrift.code(), pad([sigma])),
@@ -325,95 +230,9 @@ impl<T: FloatExt> EulerSpec<T> {
           a1, b1, c1, sigma1, a2, b2, c2, sigma2, alpha, beta, gamma, rho,
         ]),
       ),
-      EulerSpec::TwoAssetHeston {
-        mu1,
-        mu2,
-        kappa1,
-        theta1,
-        sigma1,
-        kappa2,
-        theta2,
-        sigma2,
-        l11,
-        l21,
-        l22,
-        l31,
-        l32,
-        l33,
-        l41,
-        l42,
-        l43,
-        l44,
-      } => (
-        Family::TwoAssetHeston.code(),
-        pad([
-          mu1, mu2, kappa1, theta1, sigma1, kappa2, theta2, sigma2, l11, l21, l22, l31, l32, l33,
-          l41, l42, l43, l44,
-        ]),
-      ),
-      EulerSpec::TwoAssetHestonReflected {
-        mu1,
-        mu2,
-        kappa1,
-        theta1,
-        sigma1,
-        kappa2,
-        theta2,
-        sigma2,
-        l11,
-        l21,
-        l22,
-        l31,
-        l32,
-        l33,
-        l41,
-        l42,
-        l43,
-        l44,
-      } => (
-        Family::TwoAssetHestonReflected.code(),
-        pad([
-          mu1, mu2, kappa1, theta1, sigma1, kappa2, theta2, sigma2, l11, l21, l22, l31, l32, l33,
-          l41, l42, l43, l44,
-        ]),
-      ),
       EulerSpec::MertonJumpLog { drift_ln, sigma } => {
         (Family::MertonJumpLog.code(), pad([drift_ln, sigma]))
       }
-      EulerSpec::BatesJump {
-        drift_c,
-        alpha,
-        beta,
-        sigma,
-        rho,
-      } => (
-        Family::BatesJump.code(),
-        pad([drift_c, alpha, beta, sigma, rho]),
-      ),
-      EulerSpec::BatesJumpReflected {
-        drift_c,
-        alpha,
-        beta,
-        sigma,
-        rho,
-      } => (
-        Family::BatesJumpReflected.code(),
-        pad([drift_c, alpha, beta, sigma, rho]),
-      ),
-      EulerSpec::AndersenQe {
-        theta,
-        e_kd,
-        c1,
-        c2,
-        k0,
-        k1,
-        k2,
-        k34,
-        mu,
-      } => (
-        Family::AndersenQe.code(),
-        pad([theta, e_kd, c1, c2, k0, k1, k2, k34, mu]),
-      ),
       EulerSpec::CountingProcess => (Family::CountingProcess.code(), pad([])),
       EulerSpec::InverseGaussianSubordinator {
         mu_ig,
@@ -443,26 +262,6 @@ impl<T: FloatExt> EulerSpec<T> {
       } => (
         Family::StableSubordinator.code(),
         pad([alpha, inv_alpha, one_minus_alpha, tail_exp, log_scale, pi]),
-      ),
-      EulerSpec::KouJumpHeston {
-        drift_c,
-        kappa,
-        theta,
-        sigma_v,
-        rho,
-      } => (
-        Family::KouJumpHeston.code(),
-        pad([drift_c, kappa, theta, sigma_v, rho]),
-      ),
-      EulerSpec::KouJumpHestonReflected {
-        drift_c,
-        kappa,
-        theta,
-        sigma_v,
-        rho,
-      } => (
-        Family::KouJumpHestonReflected.code(),
-        pad([drift_c, kappa, theta, sigma_v, rho]),
       ),
       EulerSpec::DuffieKanJump {
         a1,
@@ -494,26 +293,6 @@ impl<T: FloatExt> EulerSpec<T> {
       } => (
         Family::HawkesJumpDiffusion.code(),
         pad([drift_c, sigma, alpha, beta, mu_lambda, jump_mu, jump_sigma]),
-      ),
-      EulerSpec::Garch { omega, alpha, beta } => (Family::Garch.code(), pad([omega, alpha, beta])),
-      EulerSpec::ThresholdGarch {
-        omega,
-        alpha,
-        gamma,
-        beta,
-      } => (
-        Family::ThresholdGarch.code(),
-        pad([omega, alpha, gamma, beta]),
-      ),
-      EulerSpec::ExponentialGarch {
-        omega,
-        alpha,
-        gamma,
-        beta,
-        e_abs_z,
-      } => (
-        Family::ExponentialGarch.code(),
-        pad([omega, alpha, gamma, beta, e_abs_z]),
       ),
       EulerSpec::Innovation { mean, sd } => (Family::Innovation.code(), pad([mean, sd])),
       EulerSpec::CorrelatedInnovation { rho } => (Family::CorrelatedInnovation.code(), pad([rho])),
@@ -557,17 +336,10 @@ impl<T: FloatExt> EulerSpec<T> {
         pad([kappa, mu, sigma, arctan, half_pi]),
       ),
       EulerSpec::PoissonArrivals { lambda } => (Family::PoissonArrivals.code(), pad([lambda])),
-      EulerSpec::DynamicSabr => (Family::DynamicSabr.code(), pad([])),
       EulerSpec::HeathJarrowMorton => (Family::HeathJarrowMorton.code(), pad([])),
       EulerSpec::AffineDiffusionGaussian { sigma } => {
         (Family::AffineDiffusionGaussian.code(), pad([sigma]))
       }
-      EulerSpec::WuZhang {
-        alpha,
-        beta,
-        nu,
-        lambda,
-      } => (Family::WuZhang.code(), pad([alpha, beta, nu, lambda])),
       EulerSpec::CorrelatedGeometric4 { mu, sigma, l } => {
         let mut values = [T::zero(); 18];
         values[..4].copy_from_slice(&mu);
@@ -590,16 +362,6 @@ impl<T: FloatExt> EulerSpec<T> {
         (Family::RegimeSwitching.code(), pad(values))
       }
       EulerSpec::RiemannLiouville => (Family::RiemannLiouville.code(), pad([])),
-      EulerSpec::RiemannLiouvilleHeston {
-        mu,
-        kappa,
-        theta,
-        nu,
-        rho,
-      } => (
-        Family::RiemannLiouvilleHeston.code(),
-        pad([mu, kappa, theta, nu, rho]),
-      ),
       EulerSpec::RiemannLiouvilleOu { kappa, mu, nu } => {
         (Family::RiemannLiouvilleOu.code(), pad([kappa, mu, nu]))
       }
@@ -610,26 +372,6 @@ impl<T: FloatExt> EulerSpec<T> {
       EulerSpec::AdditiveJumpDiffusion { drift_dt, sigma } => {
         (Family::AdditiveJumpDiffusion.code(), pad([drift_dt, sigma]))
       }
-      EulerSpec::Bates1996 {
-        drift_c,
-        alpha,
-        beta,
-        sigma,
-        rho,
-      } => (
-        Family::Bates1996.code(),
-        pad([drift_c, alpha, beta, sigma, rho]),
-      ),
-      EulerSpec::Bates1996Reflected {
-        drift_c,
-        alpha,
-        beta,
-        sigma,
-        rho,
-      } => (
-        Family::Bates1996Reflected.code(),
-        pad([drift_c, alpha, beta, sigma, rho]),
-      ),
       EulerSpec::CompoundPoissonEvents { lambda } => {
         (Family::CompoundPoissonEvents.code(), pad([lambda]))
       }
@@ -639,44 +381,6 @@ impl<T: FloatExt> EulerSpec<T> {
       EulerSpec::VolterraSquareRoot { kappa, theta, nu } => {
         (Family::VolterraSquareRoot.code(), pad([kappa, theta, nu]))
       }
-      EulerSpec::GaussianPolynomialVolatility { coefficients } => (
-        Family::GaussianPolynomialVolatility.code(),
-        pad(coefficients),
-      ),
-      EulerSpec::RoughHestonMemory {
-        mu,
-        theta,
-        ek,
-        nu,
-        c1,
-        c2,
-        inv_g,
-        rho,
-      } => (
-        Family::RoughHestonMemory.code(),
-        pad([mu, theta, ek, nu, c1, c2, inv_g, rho]),
-      ),
-      EulerSpec::FractionalBatesMemory {
-        mu_c,
-        theta,
-        ek,
-        xi,
-        inv_g,
-        rho,
-      } => (
-        Family::FractionalBatesMemory.code(),
-        pad([mu_c, theta, ek, xi, inv_g, rho]),
-      ),
-      EulerSpec::RoughBergomiMemory {
-        r,
-        a,
-        v0sq,
-        residual_sd,
-        rho,
-      } => (
-        Family::RoughBergomiMemory.code(),
-        pad([r, a, v0sq, residual_sd, rho]),
-      ),
       EulerSpec::LinearFractionalStable {
         alpha,
         inv_alpha,
@@ -701,6 +405,7 @@ impl<T: FloatExt> EulerSpec<T> {
         w_plus,
         lambda_plus,
         lambda_minus,
+        rem_sd,
       } => (
         Family::TemperedStableSeries.code(),
         pad([
@@ -712,6 +417,7 @@ impl<T: FloatExt> EulerSpec<T> {
           w_plus,
           lambda_plus,
           lambda_minus,
+          rem_sd,
         ]),
       ),
       EulerSpec::VolterraReference => (Family::VolterraReference.code(), pad([])),
@@ -726,16 +432,6 @@ impl<T: FloatExt> EulerSpec<T> {
       ),
       EulerSpec::CheyetteLocalVol { kappa } => (Family::CheyetteLocalVol.code(), pad([kappa])),
       EulerSpec::VolterraProgram => (Family::VolterraProgram.code(), pad([])),
-      EulerSpec::HestonSlv {
-        mu,
-        kappa,
-        theta,
-        sigma,
-        rho,
-      } => (
-        Family::HestonSlv.code(),
-        pad([mu, kappa, theta, sigma, rho]),
-      ),
       EulerSpec::InverseStableSubordinator {
         alpha,
         c,
@@ -747,60 +443,12 @@ impl<T: FloatExt> EulerSpec<T> {
         Family::InverseStableSubordinator.code(),
         pad([alpha, c, inv_alpha, one_minus_alpha, tail_exp, pi]),
       ),
-      EulerSpec::StochasticVolatilityCgmy {
-        rate0,
-        inv_alpha,
-        lambda_plus,
-        lambda_minus,
-        bcoef,
-        twoc,
-        ek,
-        rho,
-      } => (
-        Family::StochasticVolatilityCgmy.code(),
-        pad([
-          rate0,
-          inv_alpha,
-          lambda_plus,
-          lambda_minus,
-          bcoef,
-          twoc,
-          ek,
-          rho,
-        ]),
-      ),
-      EulerSpec::WishartTwo {
-        m,
-        theta,
-        theta_inv,
-        two,
-      } => {
-        let mut values = [T::zero(); 13];
-        values[..4].copy_from_slice(&m);
-        values[4..8].copy_from_slice(&theta);
-        values[8..12].copy_from_slice(&theta_inv);
-        values[12] = two;
-        (Family::WishartTwo.code(), pad(values))
-      }
       EulerSpec::LiborMarket4 { sigma, delta, l } => {
         let mut values = [T::zero(); 18];
         values[..4].copy_from_slice(&sigma);
         values[4..8].copy_from_slice(&delta);
         values[8..].copy_from_slice(&l);
         (Family::LiborMarket4.code(), pad(values))
-      }
-      EulerSpec::HestonFullTruncation(p) => (Family::HestonFullTruncation.code(), pad(p)),
-      EulerSpec::LogHestonFullTruncation(p) => (Family::LogHestonFullTruncation.code(), pad(p)),
-      EulerSpec::DoubleHestonFullTruncation(p) => {
-        (Family::DoubleHestonFullTruncation.code(), pad(p))
-      }
-      EulerSpec::TwoAssetHestonFullTruncation(p) => {
-        (Family::TwoAssetHestonFullTruncation.code(), pad(p))
-      }
-      EulerSpec::BatesJumpFullTruncation(p) => (Family::BatesJumpFullTruncation.code(), pad(p)),
-      EulerSpec::Bates1996FullTruncation(p) => (Family::Bates1996FullTruncation.code(), pad(p)),
-      EulerSpec::KouJumpHestonFullTruncation(p) => {
-        (Family::KouJumpHestonFullTruncation.code(), pad(p))
       }
       EulerSpec::ShiftedSquareRootFullTruncation(p) => {
         (Family::ShiftedSquareRootFullTruncation.code(), pad(p))
@@ -813,44 +461,6 @@ impl<T: FloatExt> EulerSpec<T> {
       }
       EulerSpec::BesselFromSquaredFullTruncation(p) => {
         (Family::BesselFromSquaredFullTruncation.code(), pad(p))
-      }
-      EulerSpec::HestonHullWhite2F {
-        kappa,
-        theta,
-        sigma,
-        a,
-        b,
-        sigma1,
-        sigma2,
-        l,
-        s0,
-      } => {
-        let mut values = [T::zero(); 18];
-        values[..7].copy_from_slice(&[kappa, theta, sigma, a, b, sigma1, sigma2]);
-        values[7..17].copy_from_slice(&l);
-        values[17] = s0;
-        (Family::HestonHullWhite2F.code(), pad(values))
-      }
-      EulerSpec::HestonHullWhite2FQe {
-        theta,
-        e_kd,
-        c1,
-        c2,
-        k0,
-        k1,
-        k2,
-        a,
-        b,
-        sigma1,
-        sigma2,
-        l,
-        s0,
-      } => {
-        let mut values = [T::zero(); 18];
-        values[..11].copy_from_slice(&[theta, e_kd, c1, c2, k0, k1, k2, a, b, sigma1, sigma2]);
-        values[11..17].copy_from_slice(&l);
-        values[17] = s0;
-        (Family::HestonHullWhite2FQe.code(), pad(values))
       }
     }
   }

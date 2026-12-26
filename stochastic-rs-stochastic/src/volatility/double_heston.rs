@@ -2,10 +2,10 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dS_t &= \mu S_t\,dt + \sqrt{v_{1,t}}\,S_t\,dW_{1,t}^S + \sqrt{v_{2,t}}\,S_t\,dW_{2,t}^S \\
-//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\,dt + \sigma_1\sqrt{v_{1,t}}\,dW_{1,t}^v \\
-//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\,dt + \sigma_2\sqrt{v_{2,t}}\,dW_{2,t}^v \\
-//! d\langle W_1^S,W_1^v\rangle_t &= \rho_1\,dt,\quad d\langle W_2^S,W_2^v\rangle_t=\rho_2\,dt
+//! dS_t &= \mu S_t\\,dt + \sqrt{v_{1,t}}\\,S_t\\,dW_{1,t}^S + \sqrt{v_{2,t}}\\,S_t\\,dW_{2,t}^S \\\\
+//! dv_{1,t} &= \kappa_1(\theta_1 - v_{1,t})\\,dt + \sigma_1\sqrt{v_{1,t}}\\,dW_{1,t}^v \\\\
+//! dv_{2,t} &= \kappa_2(\theta_2 - v_{2,t})\\,dt + \sigma_2\sqrt{v_{2,t}}\\,dW_{2,t}^v \\\\
+//! d\langle W_1^S,W_1^v\rangle_t &= \rho_1\\,dt,\quad d\langle W_2^S,W_2^v\rangle_t=\rho_2\\,dt
 //! \end{aligned}
 //! $$
 //!
@@ -27,57 +27,45 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+mod parameters;
+
 /// Double Heston stochastic volatility: the two variance factors are independent, and each
 /// correlates with its own stock shock only ($\rho_1$, $\rho_2$).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DoubleHeston<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial spot.
-  pub s0: T,
-  /// Initial variance of factor 1.
-  pub v1_0: T,
-  /// Initial variance of factor 2.
-  pub v2_0: T,
-  /// Mean-reversion speed of factor 1.
-  pub kappa1: T,
-  /// Long-run variance of factor 1.
-  pub theta1: T,
-  /// Volatility-of-variance of factor 1.
-  pub sigma1: T,
-  /// Spot-variance correlation for factor 1.
-  pub rho1: T,
-  /// Mean-reversion speed of factor 2.
-  pub kappa2: T,
-  /// Long-run variance of factor 2.
-  pub theta2: T,
-  /// Volatility-of-variance of factor 2.
-  pub sigma2: T,
-  /// Spot-variance correlation for factor 2.
-  pub rho2: T,
-  /// Drift of the stock price (risk-neutral drift = r - q).
-  pub mu: T,
-  /// Grid points sampled along the path; `dt = t / (n − 1)`.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// How a negative square-root state is treated after a step; Feller's condition is not required.
-  pub boundary: VarianceBoundary,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  s0: T,
+  v1_0: T,
+  v2_0: T,
+  kappa1: T,
+  theta1: T,
+  sigma1: T,
+  rho1: T,
+  kappa2: T,
+  theta2: T,
+  sigma2: T,
+  rho2: T,
+  mu: T,
+  n: usize,
+  t: Option<T>,
+  boundary: VarianceBoundary,
+  seed: S,
   /// First factor's correlated Gaussian noise source: $(W_1^S, W_1^v)$.
   cgns1: Cgns<T>,
   /// Second factor's correlated Gaussian noise source: $(W_2^S, W_2^v)$.
   cgns2: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Spot and the two variance factors.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct DoubleHestonPaths<T> {
+  /// Underlying price along the simulated path.
   pub s: Array1<T>,
+  /// Variance path of the first factor.
   pub v1: Array1<T>,
+  /// Variance path of the second factor.
   pub v2: Array1<T>,
 }
 
@@ -312,13 +300,13 @@ impl<T: FloatExt, S: SeedExt, B> DoubleHeston<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Both variance factors use the same rule for negative Euler steps.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the draws for both variance factors and their correlated spot shocks.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -331,8 +319,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for DoubleHeston<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    match self.boundary {
-      VarianceBoundary::FullTruncation => crate::euler::EulerSpec::DoubleHestonFullTruncation([
+    crate::euler::HestonSpec::double_heston(
+      self.boundary,
+      [
         self.mu,
         self.kappa1,
         self.theta1,
@@ -342,30 +331,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         self.theta2,
         self.sigma2,
         self.rho2,
-      ]),
-      VarianceBoundary::Absorption => crate::euler::EulerSpec::DoubleHeston {
-        mu: self.mu,
-        kappa1: self.kappa1,
-        theta1: self.theta1,
-        sigma1: self.sigma1,
-        rho1: self.rho1,
-        kappa2: self.kappa2,
-        theta2: self.theta2,
-        sigma2: self.sigma2,
-        rho2: self.rho2,
-      },
-      VarianceBoundary::Reflect => crate::euler::EulerSpec::DoubleHestonReflected {
-        mu: self.mu,
-        kappa1: self.kappa1,
-        theta1: self.theta1,
-        sigma1: self.sigma1,
-        rho1: self.rho1,
-        kappa2: self.kappa2,
-        theta2: self.theta2,
-        sigma2: self.sigma2,
-        rho2: self.rho2,
-      },
-    }
+      ],
+    )
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -566,6 +534,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for DoubleHestonSampler<T, S> {
     DoubleHestonPaths { s, v1, v2 }
   }
 }
+
+#[cfg(feature = "python")]
+py_process!(triple, PyDoubleHeston, DoubleHeston, "DoubleHeston",
+  sig: (s0, v1_0, v2_0, kappa1, theta1, sigma1, rho1, kappa2, theta2, sigma2, rho2, mu, n, t=None, boundary=None, seed=None, dtype=None),
+  params: (s0: f64, v1_0: f64, v2_0: f64, kappa1: f64, theta1: f64, sigma1: f64, rho1: f64, kappa2: f64, theta2: f64, sigma2: f64, rho2: f64, mu: f64, n: usize, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
+  device
+);
 
 #[cfg(test)]
 mod tests;

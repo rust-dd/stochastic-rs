@@ -23,31 +23,20 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Forward and lognormal volatility with correlated innovations.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Vol-of-vol $\nu$: diffusion coefficient of the volatility state
-  /// $\alpha_t$ (see module docs for the SDE).
-  pub nu: T,
-  /// CEV exponent β ∈ [0, 1] — elasticity of the forward's own volatility
-  /// (β=1 is lognormal SABR, β=0 is normal SABR).
-  pub beta: T,
-  /// Instantaneous correlation ρ between the forward's and volatility's
-  /// driving Brownian motions.
-  pub rho: T,
-  /// Number of points sampled along the SABR path.
-  pub n: usize,
-  /// Initial forward-rate level.
-  pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$.
-  pub alpha0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  nu: T,
+  beta: T,
+  rho: T,
+  n: usize,
+  f0: Option<T>,
+  alpha0: Option<T>,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// Every field has a matching `with_*` builder setter, e.g.
@@ -89,6 +78,35 @@ impl<T: FloatExt, S: SeedExt> Sabr<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Sabr<T, S, B> {
+  parameter_getters! {
+    /// Diffusion coefficient of the volatility state `α_t`.
+    nu: T,
+
+    /// CEV exponent β ∈ [0, 1] — elasticity of the forward's own volatility (β=1 is lognormal
+    /// SABR, β=0 is normal SABR).
+    beta: T,
+
+    /// Instantaneous correlation ρ between the forward's and volatility's driving Brownian
+    /// motions.
+    rho: T,
+
+    /// Grid points including the initial value, giving `n - 1` steps.
+    n: usize,
+
+    /// Initial forward-rate level. `None` starts at zero.
+    f0: Option<T>,
+
+    /// Initial volatility level $\alpha_0$. `None` starts at zero, which freezes the volatility at
+    /// zero and the forward at `f0` for the whole path.
+    alpha0: Option<T>,
+
+    /// Path horizon. `None` uses one time unit.
+    t: Option<T>,
+
+    /// Seed source at its current stream position.
+    seed: &S,
+  }
+
   fn check_nu(nu: T) {
     require!(nu.is_finite(), nu);
     require!(nu >= T::zero(), nu);
@@ -167,7 +185,7 @@ impl<T: FloatExt, S: SeedExt, B> Sabr<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the forward and volatility draws without changing their correlation `rho`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -197,12 +215,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for Sabr<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::Sabr {
+    crate::euler::VolatilitySpec::Sabr {
       beta: self.beta,
       rho: self.rho,
       nu: self.nu,
       half_nu_sq: T::from_f64_fast(0.5) * self.nu * self.nu,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -374,11 +393,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> Sabr<T, S, B> {
   }
 }
 
-// The Python parameter names stay `alpha`/`v0`; they forward positionally into `Sabr::new`'s
-// `nu`/`alpha0`.
-py_process_2x1d!(PySabr, Sabr,
-  sig: (alpha, beta, rho, n, f0=None, v0=None, t=None, seed=None, dtype=None),
-  params: (alpha: f64, beta: f64, rho: f64, n: usize, f0: Option<f64>, v0: Option<f64>, t: Option<f64>),
+py_process_2x1d!(PySabr, Sabr, "Sabr",
+  sig: (nu, beta, rho, n, f0=None, alpha0=None, t=None, seed=None, dtype=None),
+  params: (nu: f64, beta: f64, rho: f64, n: usize, f0: Option<f64>, alpha0: Option<f64>, t: Option<f64>),
   device
 );
 

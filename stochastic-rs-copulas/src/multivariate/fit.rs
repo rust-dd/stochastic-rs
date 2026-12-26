@@ -38,8 +38,10 @@ use crate::traits::BivariateExt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum SelectionCriterion {
+  /// Akaike information criterion with a linear penalty per parameter.
   #[default]
   Aic,
+  /// Bayesian information criterion with a sample-size-dependent penalty.
   Bic,
 }
 
@@ -47,12 +49,13 @@ pub enum SelectionCriterion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum VineStructure {
+  /// Drawable vine with dependence organized along a chain.
   #[default]
   DVine,
+  /// Canonical vine with a central conditioning variable at each level.
   CVine,
 }
 
-/// The selection's score sheet.
 #[derive(Clone, Debug)]
 pub(crate) struct FitSummary {
   pub(crate) families: Vec<Vec<BivariateFamily>>,
@@ -81,13 +84,19 @@ impl FitSummary {
 
 /// A fitted vine with its score sheet; the variable order lives on the vine (`vine.order()`).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct VineFit {
+  /// Fitted sequence of conditional pair copulas.
   pub vine: RVine,
   /// Families chosen per tree and edge.
   pub families: Vec<Vec<BivariateFamily>>,
+  /// Sum of fitted log densities over the observations.
   pub log_likelihood: f64,
+  /// Number of fitted degrees of freedom entering the information criteria.
   pub parameter_count: usize,
+  /// Akaike criterion including the penalty for fitted parameters.
   pub aic: f64,
+  /// Bayesian criterion penalizing complexity by the sample size.
   pub bic: f64,
 }
 
@@ -97,7 +106,7 @@ fn tau_of(u: &[f64], v: &[f64]) -> f64 {
 }
 
 fn log_likelihood(pair: &PairCopula, u: &[f64], v: &[f64]) -> f64 {
-  u.iter().zip(v).map(|(&a, &b)| pair.log_density(a, b)).sum()
+  u.iter().zip(v).map(|(&a, &b)| pair.log_pdf(a, b)).sum()
 }
 
 /// Maximum-likelihood `family` on `(u, v)`; `None` for a non-candidate family, a Kendall start that
@@ -278,8 +287,7 @@ fn unrepresented(a: usize, b: usize, given: &[usize], families: &[BivariateFamil
   ))
 }
 
-/// The first D-vine tree, the Hamiltonian path of largest Σ|τ̂| (Dißmann et al. 2013, §3.1): exact
-/// by Held–Karp up to `d = 8`, the greedy extension from the strongest pair above.
+/// Maximum-weight D-vine path by Held–Karp up to eight variables, then by greedy extension.
 fn dvine_order(tau: ArrayView2<f64>) -> Vec<usize> {
   if tau.nrows() <= 8 {
     heaviest_path(tau)
@@ -329,8 +337,7 @@ fn heaviest_path(tau: ArrayView2<f64>) -> Vec<usize> {
   path
 }
 
-/// Start from the strongest pair and extend the path at whichever end has the strongest remaining
-/// neighbour.
+/// Extend the stronger end of the current path, starting from the strongest pair.
 fn greedy_path(tau: ArrayView2<f64>) -> Vec<usize> {
   let d = tau.nrows();
   let mut best = (0, 1, 0.0_f64);
@@ -469,7 +476,7 @@ pub(crate) fn fit_dvine(
           left[i]
             .iter()
             .zip(&right[i])
-            .map(|(&a, &b)| tree[i].h(a, b))
+            .map(|(&a, &b)| tree[i].partial_derivative(a, b))
             .collect(),
         );
         // Right input: the right variable of edge i+1 conditioned on its left end.
@@ -477,7 +484,7 @@ pub(crate) fn fit_dvine(
           right[i + 1]
             .iter()
             .zip(&left[i + 1])
-            .map(|(&a, &b)| tree[i + 1].h(a, b))
+            .map(|(&a, &b)| tree[i + 1].partial_derivative(a, b))
             .collect(),
         );
       }
@@ -556,7 +563,7 @@ pub(crate) fn fit_cvine(
       let conditioned: Vec<f64> = column
         .iter()
         .zip(&root_values)
-        .map(|(&a, &b)| pair.h(a, b))
+        .map(|(&a, &b)| pair.partial_derivative(a, b))
         .collect();
       next_values.push((*j, conditioned));
       entries.push((*j, pair, family));

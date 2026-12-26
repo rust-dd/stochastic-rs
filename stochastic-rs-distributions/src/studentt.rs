@@ -1,7 +1,7 @@
 //! Student t law, sampled as `Z/sqrt(V/ν)` with `V ~ χ²_ν`.
 //!
 //! $$
-//! f(x)=\frac{\Gamma((\nu+1)/2)}{\sqrt{\nu\pi}\,\Gamma(\nu/2)}\left(1+\frac{x^2}{\nu}\right)^{-(\nu+1)/2}
+//! f(x)=\frac{\Gamma((\nu+1)/2)}{\sqrt{\nu\pi}\\,\Gamma(\nu/2)}\left(1+\frac{x^2}{\nu}\right)^{-(\nu+1)/2}
 //! $$
 //!
 //! Reference: Devroye, L. (1986), Springer, §IX.5, DOI 10.1007/978-1-4613-8643-8.
@@ -513,7 +513,7 @@ mod tests {
   }
 }
 
-py_distribution!(PyStudentT, SimdStudentT,
+py_distribution!(PyStudentT, "StudentT", SimdStudentT,
   sig: (nu, seed=None, dtype=None),
   params: (nu: f64)
 );

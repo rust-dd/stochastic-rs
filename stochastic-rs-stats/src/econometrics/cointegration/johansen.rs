@@ -1,17 +1,17 @@
 //! Johansen cointegration: the trace and maximum-eigenvalue rank tests, and the ML VECM at a rank.
 //!
 //! $$
-//! \Delta y_t = \mu + \Pi y_{t-1} + \sum_{i=1}^{p-1}\Gamma_i\,\Delta y_{t-i} + \varepsilon_t,
-//! \qquad \Pi = \alpha\beta',
+//! \Delta y_t = \mu + \Pi y_{t-1} + \sum_{i=1}^{p-1}\Gamma_i\\,\Delta y_{t-i} + \varepsilon_t,
+//! \qquad \Pi = \alpha\beta\',
 //! $$
 //!
 //! $$
-//! R_{0t} = \Delta y_t - \hat E[\Delta y_t \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}],\qquad
-//! R_{1t} = y_{t-1} - \hat E[y_{t-1} \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}],
+//! R_{0t} = \Delta y_t - \hat E\[\Delta y_t \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}\],\qquad
+//! R_{1t} = y_{t-1} - \hat E\[y_{t-1} \mid 1, \Delta y_{t-1}, \ldots, \Delta y_{t-p+1}\],
 //! $$
 //!
 //! $$
-//! S_{ij} = T^{-1}\sum_t R_{it}R_{jt}',\qquad
+//! S_{ij} = T^{-1}\sum_t R_{it}R_{jt}\',\qquad
 //! |\lambda S_{11} - S_{10}S_{00}^{-1}S_{01}| = 0,\qquad
 //! \hat\lambda_1 \ge \dots \ge \hat\lambda_K,
 //! $$
@@ -22,7 +22,7 @@
 //! $$
 //!
 //! $$
-//! \hat\beta = (\hat v_1, \ldots, \hat v_r),\qquad \hat V' S_{11}\hat V = I,\qquad
+//! \hat\beta = (\hat v_1, \ldots, \hat v_r),\qquad \hat V\' S_{11}\hat V = I,\qquad
 //! \hat\alpha = S_{01}\hat\beta .
 //! $$
 //!
@@ -45,6 +45,9 @@ use crate::StatsError;
 use crate::input::as_slice_or_copy;
 use crate::input::reject_constant;
 use crate::input::validate_rows;
+use crate::stationarity::common::columns_unit_scaled;
+use crate::stationarity::common::in_data_units;
+use crate::traits::RealExt;
 
 /// 5% critical values of the trace statistic for $K - r = 1, \ldots, 12$
 /// (MacKinnon–Haug–Michelis 1999, unrestricted constant).
@@ -62,11 +65,12 @@ const MAX_EIG_CRITICAL_5PCT: [f64; 12] = [
 
 /// Result of the Johansen trace and maximum-eigenvalue rank tests.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct JohansenTest {
   /// Eigenvalues $\hat\lambda_1 \ge \dots \ge \hat\lambda_K$.
   pub eigenvalues: Array1<f64>,
   /// Eigenvectors as columns, column `i` belonging to `eigenvalues[i]`,
-  /// normalised $\hat V' S_{11}\hat V = I$.
+  /// normalised $\hat V\' S_{11}\hat V = I$.
   pub eigenvectors: Array2<f64>,
   /// Trace statistics for the hypothesised ranks $r = 0, \ldots, K-1$.
   pub trace_statistics: Array1<f64>,
@@ -88,17 +92,18 @@ pub struct JohansenTest {
 
 /// Maximum-likelihood VECM estimate at a fixed cointegrating rank.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VecmFit {
   /// Cointegrating rank $r$.
   pub rank: usize,
   /// VAR lag order $p$; the model carries $p - 1$ lagged differences.
   pub lags: usize,
   /// Cointegrating vectors as columns ($K \times r$), Johansen's
-  /// normalisation $\hat\beta' S_{11}\hat\beta = I_r$.
+  /// normalisation $\hat\beta\' S_{11}\hat\beta = I_r$.
   pub beta: Array2<f64>,
   /// Adjustment coefficients ($K \times r$), $\hat\alpha = S_{01}\hat\beta$.
   pub alpha: Array2<f64>,
-  /// $\hat\Pi = \hat\alpha\hat\beta'$ ($K \times K$), invariant to how
+  /// $\hat\Pi = \hat\alpha\hat\beta\'$ ($K \times K$), invariant to how
   /// $\hat\beta$ is normalised.
   pub pi: Array2<f64>,
   /// Short-run matrices $\hat\Gamma_1, \ldots, \hat\Gamma_{p-1}$, each
@@ -108,7 +113,7 @@ pub struct VecmFit {
   pub intercept: Array1<f64>,
   /// Residuals $\hat\varepsilon_t$ ($T \times K$).
   pub residuals: Array2<f64>,
-  /// ML residual covariance $\hat\Omega = T^{-1}\sum_t\hat\varepsilon_t\hat\varepsilon_t'$.
+  /// ML residual covariance $\hat\Omega = T^{-1}\sum_t\hat\varepsilon_t\hat\varepsilon_t\'$.
   pub sigma: Array2<f64>,
   /// Eigenvalues of the rank problem, descending.
   pub eigenvalues: Array1<f64>,
@@ -126,6 +131,8 @@ struct Concentrated {
   eigenvalues: Array1<f64>,
   eigenvectors: Array2<f64>,
   n_eff: usize,
+  /// The power of two each series was multiplied by; every other field is read off those.
+  units: Vec<f64>,
 }
 
 fn concentrate(series: ArrayView2<f64>, lags: usize) -> Result<Concentrated, StatsError> {
@@ -146,6 +153,7 @@ fn concentrate(series: ArrayView2<f64>, lags: usize) -> Result<Concentrated, Sta
   for column in series.columns() {
     reject_constant(&as_slice_or_copy(column), "constant series")?;
   }
+  let (series, units) = columns_unit_scaled(series);
   let mut delta = Array2::<f64>::zeros((t - 1, k));
   for j in 0..k {
     for i in 0..(t - 1) {
@@ -188,11 +196,27 @@ fn concentrate(series: ArrayView2<f64>, lags: usize) -> Result<Concentrated, Sta
     eigenvalues,
     eigenvectors,
     n_eff,
+    units,
   })
 }
 
+/// `m`, read off series times `units`, in the series' own units: entry `(i, j)` over
+/// `units[i]^row · units[j]^column`; `Numerical` where one leaves the doubles.
+fn in_series_units(
+  m: &Array2<f64>,
+  units: &[f64],
+  (row, column): (i32, i32),
+) -> Result<Array2<f64>, StatsError> {
+  let mut mapped = m.clone();
+  for ((i, j), v) in mapped.indexed_iter_mut() {
+    let by_column = in_data_units(*v, units[j], f64::from(column))?;
+    *v = in_data_units(by_column, units[i], f64::from(row))?;
+  }
+  Ok(mapped)
+}
+
 /// Eigenpairs of $|\lambda S_{11} - M| = 0$ through $L^{-1} M L^{-\top} w = \lambda w$ with
-/// $S_{11} = LL'$: eigenvalues descending in $[0, 1)$, $V = L^{-\top} W$ so that $V' S_{11} V = I$.
+/// $S_{11} = LL\'$: eigenvalues descending in $\[0, 1)$, $V = L^{-\top} W$ so that $V\' S_{11} V = I$.
 fn ordered_eigen(
   m: &Array2<f64>,
   s11: &Array2<f64>,
@@ -209,7 +233,7 @@ fn ordered_eigen(
       stage: "eigen decomposition",
     })?;
   let mut order: Vec<usize> = (0..k).collect();
-  order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
+  order.sort_by(|&a, &b| values[a].nan_last_descending(&values[b]));
   let raw = l_inv.t().dot(&vectors);
   let mut eigenvalues = Array1::<f64>::zeros(k);
   let mut eigenvectors = Array2::<f64>::zeros((k, k));
@@ -278,7 +302,7 @@ pub fn johansen_test(series: ArrayView2<f64>, lags: usize) -> Result<JohansenTes
   let rank_max_eig = sequential_rank(&max_eig_statistics, &max_eig_critical_5pct);
   Ok(JohansenTest {
     eigenvalues: c.eigenvalues,
-    eigenvectors: c.eigenvectors,
+    eigenvectors: in_series_units(&c.eigenvectors, &c.units, (-1, 0))?,
     trace_statistics,
     max_eig_statistics,
     trace_critical_5pct,
@@ -311,25 +335,25 @@ pub fn fit_vecm(series: ArrayView2<f64>, lags: usize, rank: usize) -> Result<Vec
   }
   let residuals = &target - &c.z2.dot(&coef);
   let sigma = residuals.t().dot(&residuals) / n_eff as f64;
-  let intercept = coef.row(0).to_owned();
+  let units = &c.units;
+  let per_series = Array1::from_iter(units.iter().map(|unit| 1.0 / unit));
+  let intercept = &coef.row(0) * &per_series;
   let gamma = (1..lags)
     .map(|l| {
-      coef
-        .slice(s![1 + (l - 1) * k..1 + l * k, ..])
-        .t()
-        .to_owned()
+      let block = coef.slice(s![1 + (l - 1) * k..1 + l * k, ..]);
+      in_series_units(&block.t().to_owned(), units, (1, -1))
     })
-    .collect();
+    .collect::<Result<_, _>>()?;
   Ok(VecmFit {
     rank,
     lags,
-    beta,
-    alpha,
-    pi,
+    beta: in_series_units(&beta, units, (-1, 0))?,
+    alpha: in_series_units(&alpha, units, (1, 0))?,
+    pi: in_series_units(&pi, units, (1, -1))?,
     gamma,
     intercept,
-    residuals,
-    sigma,
+    residuals: &residuals * &per_series,
+    sigma: in_series_units(&sigma, units, (1, 1))?,
     eigenvalues: c.eigenvalues,
     nobs: n_eff,
   })

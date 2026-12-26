@@ -6,7 +6,7 @@ use crate::traits::FloatExt;
 use crate::traits::Fn1D;
 
 /// How an Euler step treats a square-root state `x̃` that leaves the half-line, as the `f`s of
-/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\,\Delta W$$
+/// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\\,\Delta W$$
 /// Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -21,6 +21,29 @@ pub enum VarianceBoundary {
 }
 
 impl VarianceBoundary {
+  /// Select the boundary once per path, so the step can specialize the carry and observation.
+  #[inline]
+  pub(crate) fn for_each_step(
+    self,
+    steps: std::ops::Range<usize>,
+    mut step: impl FnMut(usize, Self),
+  ) {
+    match self {
+      Self::FullTruncation => steps.for_each(|i| step(i, Self::FullTruncation)),
+      Self::Absorption => steps.for_each(|i| step(i, Self::Absorption)),
+      Self::Reflect => steps.for_each(|i| step(i, Self::Reflect)),
+    }
+  }
+
+  /// Code used by the shared Euler step on devices. Zero leaves padding at the default.
+  pub(crate) fn device_code<T: FloatExt>(self) -> T {
+    match self {
+      Self::FullTruncation => T::zero(),
+      Self::Absorption => T::one(),
+      Self::Reflect => T::from_usize_(2),
+    }
+  }
+
   /// `f₂ = f₃`: what drift, diffusion and the reported path read of the carried state.
   #[inline]
   pub(crate) fn observed<T: FloatExt>(self, carried: T) -> T {
@@ -62,9 +85,17 @@ impl VarianceBoundary {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Drift<T> {
+  /// Drift supplied directly in annualized units.
   Mu(T),
+  /// Drift specified directly as a net carry rate.
   CostOfCarry(T),
-  Rates { r: T, r_f: T },
+  /// Drift obtained from the domestic and foreign rates.
+  Rates {
+    /// Risk-free rate used for discounting.
+    r: T,
+    /// Foreign rate entering the FX forward.
+    r_f: T,
+  },
 }
 
 impl<T: FloatExt> Drift<T> {
@@ -91,7 +122,9 @@ impl<T: FloatExt> Drift<T> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Horizon<T> {
+  /// Stop after the specified number of arrivals.
   Events(usize),
+  /// Stop when the next arrival would pass the time horizon.
   Until(T),
 }
 
@@ -112,7 +145,9 @@ impl<T: FloatExt> Horizon<T> {
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum HoLeeDrift<T: FloatExt> {
+  /// Use the same input level across the time grid.
   Constant(T),
+  /// Computes the drift from the initial forward curve and the rate volatility.
   ForwardCurve(Fn1D<T>),
 }
 
@@ -128,9 +163,9 @@ impl<T: FloatExt> fmt::Debug for HoLeeDrift<T> {
 
 /// No process carries a `use_sym` flag: the step's boundary is a [`VarianceBoundary`].
 ///
-/// ```compile_fail,E0560
+/// ```compile_fail,E0609
 /// use stochastic_rs_stochastic::diffusion::cir::Cir;
-/// let c = Cir::<f64> { use_sym: Some(true), ..Cir::default() };
+/// let _ = Cir::<f64>::default().use_sym;
 /// ```
 #[cfg(doctest)]
 pub struct UseSymIsGone;

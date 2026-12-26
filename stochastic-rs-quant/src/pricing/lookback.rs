@@ -2,14 +2,14 @@
 //!
 //! $$
 //! c_{\text{float}}=Se^{-qT}N(a_1)-S_{\min}e^{-rT}N(a_1-\sigma\sqrt T)
-//! +\frac{S\sigma^2}{2b}e^{-rT}\!\left[\left(\frac{S}{S_{\min}}\right)^{-2b/\sigma^2}
-//! N\!\left(-a_1+\frac{2b\sqrt T}{\sigma}\right)-e^{bT}N(-a_1)\right]
+//! +\frac{S\sigma^2}{2b}e^{-rT}\\!\left\[\left(\frac{S}{S_{\min}}\right)^{-2b/\sigma^2}
+//! N\\!\left(-a_1+\frac{2b\sqrt T}{\sigma}\right)-e^{bT}N(-a_1)\right\]
 //! $$
 //!
 //! where `b = r − q` is the cost of carry.
 //! Reference: Goldman, Sosin & Gatto (1979), J. Finance 34(5), 1111–1127
 //! Reference: Conze & Viswanathan (1991), J. Finance 46(5), 1893–1907
-//! Reference: Haug (2007), The Complete Guide to Option Pricing Formulas, 2nd ed.
+//! Reference: Haug (2007), Option Pricing Formulas, 2nd ed., ISBN 978-0-07-138997-6
 use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::special::norm_cdf;
 use stochastic_rs_distributions::special::norm_pdf;
@@ -21,9 +21,9 @@ use crate::pricing::exotic::assert_sigma;
 /// Goldman–Sosin–Gatto (1979) for a floating strike, Conze–Viswanathan (1991) for a fixed one: a
 /// floating call buys at the running low, a fixed call pays the running high over the strike.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct LookbackPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl LookbackPricer {
@@ -32,6 +32,11 @@ impl LookbackPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// Price of `option` at `(s, r, q, tau)`: the payoff on its running extremes at `tau = 0`, NaN

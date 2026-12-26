@@ -1,48 +1,128 @@
 //! CGMYSV model characteristic function and Fourier integration support.
 //!
 //! $$
-//! \phi_{L_t}(u) = \Phi_t\!\bigl(\psi_{\mathrm{stdCGMY}}(u),\;\rho\,u,\;v_0\bigr)
+//! \phi_{L_t}(u) = \Phi_t\\!\bigl(\psi_{\mathrm{stdCGMY}}(u),\\;\rho\\,u,\\;v_0\bigr)
 //! $$
 //!
 //! Reference: Kim, Y. S. (2021), arXiv:2101.11001, Sections 2–3.
 
-use std::f64::consts::PI;
-
 use num_complex::Complex64;
+use stochastic_rs_distributions::special::expm1_over;
 use stochastic_rs_distributions::special::gamma;
 
+use crate::error::check_finite;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 use crate::pricing::fourier::Cumulants;
 use crate::pricing::fourier::FourierModelExt;
+use crate::pricing::fourier::expm1_over_complex;
+
+/// Within this of `α = 1` eq. (3)'s differences over `α − 1` cancel, and the `expm1` form holds the
+/// digits eq. (3) keeps beyond it; an mpmath scan finds the two forms equally accurate at the edge.
+const ALPHA_ONE_BAND: f64 = 0.1;
 
 /// CGMYSV parameters (Eq. 4): a CGMY jump process `Z_t` run on the CIR clock `𝒱_t = ∫₀ᵗ v_s ds`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvParams {
-  /// Activity parameter $\alpha \in (0,2)$ (Y in Cgmy notation).
-  pub alpha: f64,
-  /// Positive tempering $\lambda_+ > 0$ (M in CGMY notation).
-  pub lambda_plus: f64,
-  /// Negative tempering $\lambda_- > 0$ (G in CGMY notation).
-  pub lambda_minus: f64,
-  /// Cir mean reversion rate $\kappa > 0$.
-  pub kappa: f64,
-  /// Cir long-run mean $\eta > 0$.
-  pub eta: f64,
-  /// Cir volatility of volatility $\zeta > 0$.
-  pub zeta: f64,
-  /// Coupling parameter $\rho$.
-  pub rho: f64,
-  /// Initial variance $v_0 > 0$.
-  pub v0: f64,
+  pub(crate) alpha: f64,
+  pub(crate) lambda_plus: f64,
+  pub(crate) lambda_minus: f64,
+  pub(crate) kappa: f64,
+  pub(crate) eta: f64,
+  pub(crate) zeta: f64,
+  pub(crate) rho: f64,
+  pub(crate) v0: f64,
 }
 
 /// CGMYSV as a [`FourierModelExt`]; its `chf`, and so every price, is NaN at `λ₊ ≤ 1` and from
 /// the time `E[e^{L_t}]` turns infinite on.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvModel {
-  pub params: CgmysvParams,
+  pub(crate) params: CgmysvParams,
+}
+
+impl CgmysvModel {
+  /// Panics if the supplied parameters fail [`CgmysvParams::new`]'s checks.
+  #[track_caller]
+  pub fn new(params: CgmysvParams) -> Self {
+    params.check();
+    Self { params }
+  }
+
+  checked_inputs! {
+    /// Model parameters associated with this evaluation.
+    params: CgmysvParams => with_params as CgmysvParams,
+  }
 }
 
 impl CgmysvParams {
+  /// Panics unless all inputs are finite, 0 < α < 2, both tempering rates, κ and ζ are positive,
+  /// and η and v₀ are nonnegative. The price coupling ρ can have any finite magnitude.
+  // Three jump parameters, three CIR coefficients, the coupling and the initial variance.
+  #[allow(clippy::too_many_arguments)]
+  #[track_caller]
+  pub fn new(
+    alpha: f64,
+    lambda_plus: f64,
+    lambda_minus: f64,
+    kappa: f64,
+    eta: f64,
+    zeta: f64,
+    rho: f64,
+    v0: f64,
+  ) -> Self {
+    let params = Self {
+      alpha,
+      lambda_plus,
+      lambda_minus,
+      kappa,
+      eta,
+      zeta,
+      rho,
+      v0,
+    };
+    params.check();
+    params
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Activity parameter $\alpha \in (0,2)$ (Y in Cgmy notation).
+    alpha: f64 => with_alpha,
+    /// Positive tempering $\lambda_+ > 0$ (M in CGMY notation).
+    lambda_plus: f64 => with_lambda_plus,
+    /// Negative tempering $\lambda_- > 0$ (G in CGMY notation).
+    lambda_minus: f64 => with_lambda_minus,
+    /// Cir mean reversion rate $\kappa > 0$.
+    kappa: f64 => with_kappa,
+    /// CIR long-run mean $\eta \ge 0$.
+    eta: f64 => with_eta,
+    /// Cir volatility of volatility $\zeta > 0$.
+    zeta: f64 => with_zeta,
+    /// Coupling parameter $\rho$.
+    rho: f64 => with_rho,
+    /// Initial variance $v_0 \ge 0$.
+    v0: f64 => with_v0,
+  }
+
+  #[track_caller]
+  pub(super) fn check(&self) {
+    let alpha = self.alpha;
+    assert!(
+      alpha > 0.0 && alpha < 2.0,
+      "alpha must satisfy `alpha > 0.0 && alpha < 2.0`, got alpha = {alpha:?}"
+    );
+    check_positive("lambda_plus", self.lambda_plus);
+    check_positive("lambda_minus", self.lambda_minus);
+    check_positive("kappa", self.kappa);
+    check_nonnegative("eta", self.eta);
+    check_positive("zeta", self.zeta);
+    check_finite("rho", self.rho);
+    check_nonnegative("v0", self.v0);
+  }
+
   /// Standard Cgmy normalising constant
   /// $C = \bigl(\Gamma(2-\alpha)(\lambda_+^{\alpha-2}+\lambda_-^{\alpha-2})\bigr)^{-1}$.
   pub fn norm_const(&self) -> f64 {
@@ -51,34 +131,48 @@ impl CgmysvParams {
       / (g2a * (self.lambda_plus.powf(self.alpha - 2.0) + self.lambda_minus.powf(self.alpha - 2.0)))
   }
 
-  /// Lévy symbol of the standard Cgmy distribution $\psi_{\mathrm{stdCGMY}}(u)$ (Eq. 3).
+  /// Lévy symbol of the standard CGMY law (eq. 3); within `ALPHA_ONE_BAND` of `α = 1` (CGMY's
+  /// `Y = 1`) its terms over `α − 1` go through `x ln x·expm1(z)/z`, `z = (α − 1) ln x`.
   ///
   /// $$
-  /// \psi(u) = \frac{\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1}}{(\alpha-1)\,D}\,iu +
+  /// \psi(u) = \frac{\lambda_+^{\alpha-1}-\lambda_-^{\alpha-1}}{(\alpha-1)\\,D}\\,iu +
   ///   \frac{(\lambda_+-iu)^\alpha - \lambda_+^\alpha + (\lambda_-+iu)^\alpha - \lambda_-^\alpha}
-  ///   {\alpha(\alpha-1)\,D}
+  ///   {\alpha(\alpha-1)\\,D}
   /// $$
   pub fn psi_std_cgmy(&self, u: Complex64) -> Complex64 {
-    let a = self.alpha;
-    let lp = self.lambda_plus;
-    let lm = self.lambda_minus;
-    let i = Complex64::i();
+    let (a, lp, lm) = (self.alpha, self.lambda_plus, self.lambda_minus);
+    let (i, excess) = (Complex64::i(), a - 1.0);
     let denom_base = lp.powf(a - 2.0) + lm.powf(a - 2.0);
-
-    let drift = (lp.powf(a - 1.0) - lm.powf(a - 1.0)) / ((a - 1.0) * denom_base) * i * u;
-
-    let jumps = ((Complex64::from(lp) - i * u).powf(a) - lp.powf(a)
-      + (Complex64::from(lm) + i * u).powf(a)
-      - lm.powf(a))
-      / (a * (a - 1.0) * denom_base);
-
-    drift + jumps
+    let (cp, cm) = (Complex64::from(lp), Complex64::from(lm));
+    let (drift, jumps) = if excess.abs() < ALPHA_ONE_BAND {
+      let rate = |x: f64| x.ln() * expm1_over(excess * x.ln());
+      // `(x^α − x)/(α − 1)`: the `x` terms of the four powers cancel exactly, leaving these.
+      let lifted = |x: Complex64| {
+        let ln = x.ln();
+        x * ln * expm1_over_complex(excess * ln)
+      };
+      let jumps = lifted(cp - i * u) - lifted(cp) + lifted(cm + i * u) - lifted(cm);
+      ((rate(lp) - rate(lm)) / denom_base, jumps / (a * denom_base))
+    } else {
+      let drift = (lp.powf(excess) - lm.powf(excess)) / (excess * denom_base);
+      let jumps = (cp - i * u).powf(a) - lp.powf(a) + (cm + i * u).powf(a) - lm.powf(a);
+      (drift, jumps / (a * excess * denom_base))
+    };
+    drift * i * u + jumps
   }
 
-  /// CIR joint chf $E[e^{ia\mathcal V_t + ib v_t} \mid v_0 = x]$ (Eq. 2) as one exponential over
+  /// CIR joint chf $E\[e^{ia\mathcal V_t + ib v_t} \mid v_0 = x\]$ (Eq. 2) as one exponential over
   /// `e^{−γt}`, which neither overflows at a small `ζ` nor leaves the principal log branch.
   /// Reference: Albrecher et al. (2007), Wilmott Mag., 83–92
   pub fn cir_joint_chf(&self, t: f64, a: Complex64, b: Complex64, x: f64) -> Complex64 {
+    self.log_cir_joint_chf(t, a, b, x).exp()
+  }
+
+  fn log_cir_joint_chf(&self, t: f64, a: Complex64, b: Complex64, x: f64) -> Complex64 {
+    // At the absorbing state both the terminal variance and its integral vanish identically.
+    if self.eta == 0.0 && x == 0.0 && t.is_finite() && a.is_finite() && b.is_finite() {
+      return Complex64::ZERO;
+    }
     let kappa = self.kappa;
     let zeta2 = self.zeta * self.zeta;
     let i = Complex64::i();
@@ -87,6 +181,19 @@ impl CgmysvParams {
     // κ − γ rationalised: the difference itself cancels to rounding as ζ → 0.
     let kappa_less_gamma = 2.0 * zeta2 * i * a / (kappa + gamma);
     let kappa_b = kappa - i * b * zeta2;
+    if kappa_b + gamma == Complex64::ZERO {
+      // B(0) is a root of the Riccati equation. B stays there.
+      return i * b * (x + kappa * self.eta * t);
+    }
+    if gamma.norm_sqr() <= f64::EPSILON.sqrt() * kappa * kappa {
+      // Near a repeated root 1 − g loses a quarter of the significand. Factor out 2γ
+      // analytically, with h = (1 − exp(−γt))/(2γ) tending to t/2.
+      let h = 0.5 * t * expm1_over_complex(-gamma * t);
+      let denominator = 1.0 + (kappa_less_gamma - i * b * zeta2) * h;
+      let ln_a = kappa * self.eta / zeta2 * (kappa_less_gamma * t - 2.0 * denominator.ln());
+      let b_val = (i * b * (1.0 - (kappa + gamma) * h) + 2.0 * i * a * h) / denominator;
+      return ln_a + b_val * x;
+    }
     let g = (kappa_less_gamma - i * b * zeta2) / (kappa_b + gamma);
     let e = (-gamma * t).exp();
 
@@ -95,24 +202,23 @@ impl CgmysvParams {
     let b_num = i * b * (gamma * (1.0 + e) - kappa * (1.0 - e)) + 2.0 * i * a * (1.0 - e);
     let b_val = b_num / ((kappa_b + gamma) * (1.0 - g * e));
 
-    (ln_a + b_val * x).exp()
+    ln_a + b_val * x
   }
 
   /// Characteristic function of $L_t$ (Eq. 5).
   ///
-  /// $\phi_{L_t}(u) = \Phi_t(-i\psi(u),\,\rho u,\,v_0)$
+  /// $\phi_{L_t}(u) = \Phi_t(-i\psi(u),\\,\rho u,\\,v_0)$
   pub fn chf_l(&self, t: f64, u: Complex64) -> Complex64 {
-    self.transform(t, u, self.psi_std_cgmy(u))
+    self.log_transform(t, u, self.psi_std_cgmy(u)).exp()
   }
 
-  /// `chf_l` at `u`, given `psi = ψ(u)`.
-  fn transform(&self, t: f64, u: Complex64, psi: Complex64) -> Complex64 {
+  fn log_transform(&self, t: f64, u: Complex64, psi: Complex64) -> Complex64 {
     let a = -Complex64::i() * psi;
     let b = Complex64::from(self.rho) * u;
-    self.cir_joint_chf(t, a, b, self.v0)
+    self.log_cir_joint_chf(t, a, b, self.v0)
   }
 
-  /// Convexity correction $\omega(t) = \ln E[e^{L_t}]$; NaN at `λ₊ ≤ 1`, and from the CIR factor's
+  /// Convexity correction $\omega(t) = \ln E\[e^{L_t}\]$; NaN at `λ₊ ≤ 1`, and from the CIR factor's
   /// explosion time on, where that moment is infinite.
   pub fn omega(&self, t: f64) -> f64 {
     let u = -Complex64::i();
@@ -121,28 +227,39 @@ impl CgmysvParams {
     if t >= limit || limit.is_nan() {
       return f64::NAN;
     }
-    self.transform(t, u, psi).ln().re
+    let log = self.log_transform(t, u, psi);
+    // Keep the transform's rounding in range. Close to an explosion only its log may fit.
+    if log.re.abs() >= -f64::MIN_POSITIVE.ln() {
+      log.re
+    } else {
+      log.exp().ln().re
+    }
   }
 
   /// The `t` from which `omega` is NaN, `psi` being `ψ(−i)`: 0 at `λ₊ ≤ 1`, else where the Riccati
   /// `B' = ½ζ²B² − κB + psi`, `B(0) = ρ` blows up and `E[e^{L_t}]` with it, `∞` if it never does.
   /// Reference: Andersen & Piterbarg (2007), Finance Stoch. 11(1), 29–50
-  fn explosion_time(&self, psi: f64) -> f64 {
+  pub(crate) fn explosion_time(&self, psi: f64) -> f64 {
     if self.lambda_plus <= 1.0 {
       return 0.0;
+    }
+    if self.eta == 0.0 && self.v0 == 0.0 {
+      return f64::INFINITY;
     }
     let zeta2 = self.zeta * self.zeta;
     let disc = self.kappa * self.kappa - 2.0 * zeta2 * psi;
     let kappa_b = self.kappa - self.rho * zeta2;
     if disc < 0.0 {
       let w = (-disc).sqrt();
-      return (PI + 2.0 * (kappa_b / w).atan()) / w;
+      return 2.0 * w.atan2(-kappa_b) / w;
     }
     let gamma = disc.sqrt();
     if kappa_b + gamma >= 0.0 {
       f64::INFINITY
+    } else if gamma == 0.0 {
+      -2.0 / kappa_b
     } else {
-      ((kappa_b - gamma) / (kappa_b + gamma)).ln() / gamma
+      (-2.0 * gamma / (kappa_b + gamma)).ln_1p() / gamma
     }
   }
 }
@@ -151,7 +268,19 @@ impl FourierModelExt for CgmysvModel {
   fn chf(&self, t: f64, xi: Complex64) -> Complex64 {
     let omega = self.params.omega(t);
     let i = Complex64::i();
-    (-i * xi * omega).exp() * self.params.chf_l(t, xi)
+    let shift = -i * xi * omega;
+    if shift.re.abs() >= -f64::MIN_POSITIVE.ln() {
+      // The normalized transform can be finite even when its factors are zero and infinity.
+      let log = self
+        .params
+        .log_transform(t, xi, self.params.psi_std_cgmy(xi));
+      // Inside the moment strip a purely imaginary frequency has a positive real transform.
+      if xi.re == 0.0 && (-1.0..=0.0).contains(&xi.im) {
+        return Complex64::from((shift.re + log.re).exp());
+      }
+      return (shift + log).exp();
+    }
+    shift.exp() * self.params.chf_l(t, xi)
   }
 
   /// `c1`, `c2` by fourth-order five-point stencils of `ln chf` at `h = 1e-2` (truncation `O(h⁴)`,
@@ -200,6 +329,97 @@ mod tests {
         v0: 0.00841920903908928,
       },
     }
+  }
+
+  /// `ψ` by mpmath at 50 digits: eq. (3)'s `Y = 1` limit at `α = 1`, and eq. (3) beside it, where
+  /// its two `1/(α − 1)` terms cancel.
+  #[test]
+  fn psi_is_its_closed_form_at_and_around_alpha_one() {
+    // [alpha, Re u, Im u, Re ψ, Im ψ]
+    let rows: [[f64; 5]; 11] = [
+      [1.0, 1.0, 0.0, -0.4967122709584561, 0.02923005022301507],
+      [
+        0.99999999,
+        1.0,
+        0.0,
+        -0.4967122709012182,
+        0.029230050605515187,
+      ],
+      [
+        1.00000001,
+        1.0,
+        0.0,
+        -0.4967122710156941,
+        0.029230049840514954,
+      ],
+      [0.5184, 1.0, 0.0, -0.4934461888639707, 0.047992751533444206],
+      [1.0, 5.0, 0.0, -11.02427028751554, 2.813365957405119],
+      [
+        0.99999999,
+        5.0,
+        0.0,
+        -11.024270264419577,
+        2.8133659890499914,
+      ],
+      [1.00000001, 5.0, 0.0, -11.024270310611502, 2.813365925760246],
+      [1.0, 3.0, -0.5, -3.8425533134487724, 2.0231702490781864],
+      [
+        1.00000001,
+        3.0,
+        -0.5,
+        -3.842553320763754,
+        2.0231702431142202,
+      ],
+      [0.5184, 3.0, -0.5, -3.4757500636262995, 2.288153505522367],
+      [1.5, 3.0, -0.5, -4.170863571884386, 1.7248497608695201],
+    ];
+    for [alpha, re, im, want_re, want_im] in rows {
+      let params = CgmysvParams { alpha, ..paper() };
+      let want = Complex64::new(want_re, want_im);
+      let got = params.psi_std_cgmy(Complex64::new(re, im));
+      let error = (got - want).norm() / want.norm();
+      assert!(
+        error < 1e-12,
+        "alpha = {alpha}, u = {re} + {im}i: {got} vs {want}, {error:e}"
+      );
+    }
+  }
+
+  #[test]
+  fn repeated_and_stationary_roots_have_their_riccati_limits() {
+    let p = CgmysvParams::new(0.5, 2.0, 3.0, 1.0, 0.05, 1.0, 2.0, 0.1);
+    let i = Complex64::i();
+    // With ψ = 1/2 the repeated root is 1. From 2, B(t) = 1 + 1/(1 − t/2).
+    assert_eq!(p.explosion_time(0.5), 2.0);
+    let from_zero = p.cir_joint_chf(1.0, -0.5 * i, Complex64::ZERO, p.v0);
+    assert!((from_zero - 1.0437153745225431).norm() < 1e-14);
+    // With ψ = 0 the upper root is 2. From there B stays at 2.
+    let stationary = p.cir_joint_chf(1.0, Complex64::ZERO, -2.0 * i, p.v0);
+    assert!((stationary - 0.3_f64.exp()).norm() < 1e-14);
+  }
+
+  /// Either side of the repeated root, from Kim's unscaled transform at 70 digits.
+  #[test]
+  fn neighboring_clock_roots_keep_their_first_moment() {
+    for (kappa, rho, t, expected) in [
+      (0.026932644506870832, 0.0, 0.01, 0.018136625401309298),
+      (0.02693264450687083, -5.0, 20.0, 41.52180340561556),
+    ] {
+      let p = CgmysvParams::new(0.01, 1.01, 100.0, kappa, 1.0, 0.01, rho, 0.5);
+      assert!((p.omega(t) - expected).abs() < 1e-10);
+      let moment = CgmysvModel::new(p).chf(t, -Complex64::i());
+      assert!((moment - 1.0).norm() < 1e-12, "{moment}");
+    }
+  }
+
+  /// A log moment around 103316, from Kim's unscaled hyperbolic transform at 60 digits.
+  #[test]
+  fn the_log_moment_and_normalized_chf_outlive_the_unscaled_exponential() {
+    let p = CgmysvParams::new(0.01, 1.01, 100.0, 0.01, 0.001, 4.488479977217643, -5.0, 0.5);
+    let omega = p.omega(0.5);
+    assert!((omega / 103316.04468820979 - 1.0).abs() < 1e-6, "{omega}");
+    let moment = CgmysvModel::new(p).chf(0.5, -Complex64::i());
+    assert_eq!(moment, Complex64::ONE);
   }
 
   /// mpmath at 40 digits; the transform's Riccati ODE, integrated by RK4, agrees to 1e-18.

@@ -50,7 +50,7 @@ fn start() -> RBergomiParams {
 
 fn config() -> RBergomiCalibrationConfig {
   RBergomiCalibrationConfig {
-    paths: 512,
+    n_paths: 512,
     steps_per_year: 96,
     msoe_terms: 12,
     learning_rate: 0.08,
@@ -141,7 +141,7 @@ fn the_start_and_the_slices_are_data() {
 /// One short slice on few paths: a stop needs a step or two, not a converged fit.
 fn quick(config: RBergomiCalibrationConfig) -> RBergomiCalibrator {
   let config = RBergomiCalibrationConfig {
-    paths: 256,
+    n_paths: 256,
     steps_per_year: 48,
     ..config
   };
@@ -174,7 +174,19 @@ fn converged_is_a_stop_on_the_fits_own_criterion_and_the_message_names_it() {
   let capped = CalibrationOptions::default().with_max_iterations(1);
   let fit = quick(strict).with_options(capped).calibrate(None).unwrap();
   assert!(!fit.converged, "{:?}", fit.message);
-  assert_eq!(fit.message.as_deref(), Some("iteration cap reached"));
+  let cap = stochastic_rs_stats::optim::SolverStop::IterationCap.words();
+  assert_eq!(fit.message.as_deref(), Some(cap));
+}
+
+/// A loop no step of which lowers the loss has stalled short of both its criteria.
+#[test]
+fn a_stalled_loop_and_a_capped_one_say_the_fits_shared_words() {
+  use stochastic_rs_stats::optim::SolverStop;
+
+  use super::calibrator::Exit;
+  assert_eq!(Exit::NoDescent.message(), "no numerical progress");
+  assert_eq!(Exit::NoDescent.message(), SolverStop::NoProgress.words());
+  assert_eq!(Exit::Cap.message(), SolverStop::IterationCap.words());
 }
 
 #[test]
@@ -199,10 +211,12 @@ fn a_knob_adam_cannot_read_is_unsupported() {
 }
 
 #[test]
-#[should_panic(expected = "config.paths must satisfy `config.paths > 0`, got config.paths = 0")]
+#[should_panic(
+  expected = "config.n_paths must satisfy `config.n_paths > 0`, got config.n_paths = 0"
+)]
 fn a_zero_path_count_panics() {
   let config = RBergomiCalibrationConfig {
-    paths: 0,
+    n_paths: 0,
     ..config()
   };
   let _ = RBergomiCalibrator::new(100.0, 0.01, 0.0, start(), Vec::new(), config);
@@ -267,4 +281,91 @@ fn the_calibrator_holds_its_slices_in_maturity_order() {
     .map(|slice| slice.tau)
     .collect::<Vec<f64>>();
   assert_eq!(taus, [0.25, 0.5, 1.0]);
+}
+
+#[test]
+fn non_finite_trials_have_no_terminal_law_or_wasserstein_loss() {
+  let mut cfg = config();
+  cfg.n_paths = 4;
+  cfg.steps_per_year = 4;
+  cfg.msoe_terms = 2;
+  let market = [0.25, 0.5].map(|tau| RBergomiMarketSlice {
+    tau,
+    terminal_samples: vec![95.0, 105.0],
+  });
+  let cal = RBergomiCalibrator::new(100.0, 0.01, 0.0, start(), market.to_vec(), cfg)
+    .with_seed(Deterministic::new(7));
+  for xi0 in [
+    RBergomiXi0::Constant(0.04),
+    RBergomiXi0::PiecewiseConstant {
+      maturities: vec![0.0, 1.0, 2.0],
+      values: vec![0.02, 0.08],
+    },
+    RBergomiXi0::NelsonSiegel {
+      beta0: 0.04,
+      beta1: 0.01,
+      beta2: 0.01,
+      tau: 0.5,
+    },
+  ] {
+    let p = RBergomiParams { xi0, ..start() };
+    assert!(cal.loss(&p).0.is_finite());
+    for axis in 0..p.flattened_len() {
+      for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let mut x = p.flatten();
+        x[axis] = bad;
+        let mut trial = p.clone();
+        trial.assign_flattened(&x);
+        let (loss, by_tenor) = cal.loss(&trial);
+        assert!(loss.is_nan(), "{trial:?} gave {loss}");
+        assert_eq!(by_tenor.len(), 2);
+        assert!(by_tenor.iter().all(|(_, v)| v.is_nan()));
+        let pairs = simulate_rbergomi_antithetic_pairs(
+          &trial,
+          (100.0, 0.01, 0.0, 0.5),
+          3,
+          4,
+          2,
+          &Deterministic::new(7),
+        );
+        assert_eq!(pairs.len(), 3);
+        assert!(pairs.iter().flatten().all(|v| v.is_nan()));
+      }
+    }
+  }
+}
+
+#[test]
+fn a_nan_in_a_forward_variance_curve_survives_its_floor() {
+  let curve = RBergomiXi0::Constant(f64::NAN);
+  assert!(curve.value(0.0).is_nan());
+  let curve = RBergomiXi0::NelsonSiegel {
+    beta0: 0.1,
+    beta1: 0.2,
+    beta2: 0.1,
+    tau: f64::NAN,
+  };
+  assert!(curve.value(0.5).is_nan());
+}
+
+#[test]
+fn an_invalid_live_model_still_uses_one_path_seed() {
+  let draw = |seed: &Deterministic, eta| {
+    let params = RBergomiParams { eta, ..start() };
+    simulate_rbergomi_terminal_samples(&params, 100.0, 0.01, 0.0, 0.5, 4, 4, 2, seed)
+  };
+  let a = Deterministic::new(73);
+  let b = Deterministic::new(73);
+  assert!(draw(&a, f64::NAN).iter().all(|v| v.is_nan()));
+  assert!(draw(&b, 0.4).iter().all(|v| v.is_finite()));
+  assert_eq!(draw(&a, 0.4), draw(&b, 0.4));
+}
+
+#[test]
+fn a_bad_fou_estimate_cannot_supply_a_finite_start() {
+  let fit = (f64::INFINITY, f64::NAN, f64::NAN, 1.0).into();
+  let params = RBergomiParams::seed_from_fou(fit);
+  assert!(params.hurst.is_nan());
+  assert!(params.eta.is_nan());
+  assert!(params.xi0.value(0.0).is_nan());
 }

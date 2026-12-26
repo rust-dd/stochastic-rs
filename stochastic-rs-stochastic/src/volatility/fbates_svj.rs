@@ -1,9 +1,9 @@
 //! Rough Heston variance with Bates jumps in the log-price; returns `[S, v]`.
 //!
 //! $$
-//! d\ln S_t = (\mu - \lambda\kappa_J - \tfrac12 v_t)\,dt + \sqrt{v_t}\,dW_t^S + Z\,dN_t,\quad
-//! N_t \sim \text{Poisson}(\lambda),\ Z \sim \mathcal{N}(\nu, \omega^2),\
-//! \langle dW^S, dW^v \rangle = \rho\,dt,\ H \in (0, 0.5)
+//! d\ln S\_t = (\mu - \lambda\kappa\_J - \tfrac12 v\_t)\\,dt + \sqrt{v\_t}\\,dW\_t^S + Z\\,dN\_t,\quad
+//! N\_t \sim \text{Poisson}(\lambda),\ Z \sim \mathcal{N}(\nu, \omega^2),\quad
+//! \langle dW^S, dW^v \rangle = \rho\\,dt,\ H \in (0, 0.5)
 //! $$
 //!
 //! The convolution is this crate's own one-factor carrier plus an `O(n²)` memory sum, unpublished.
@@ -29,6 +29,7 @@ use crate::traits::ProcessExt;
 /// Every field has a matching `with_*` builder setter, e.g.
 /// `FbatesSvj::new(..).with_hurst(0.15).with_rho(-0.4)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FbatesSvj<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Hurst exponent controlling roughness (H ∈ (0, 0.5) for rough).
   pub hurst: T,
@@ -252,7 +253,7 @@ impl<T: FloatExt, S: SeedExt, B> FbatesSvj<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the rough variance and log-price simulation, including its jumps.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -286,7 +287,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let half = T::from_f64_fast(0.5);
     let kappa_j = (self.nu + half * self.omega * self.omega).exp() - T::one();
-    crate::euler::EulerSpec::FractionalBatesMemory {
+    crate::euler::HestonSpec::FractionalBatesMemory {
       mu_c: self.mu - self.lambda * kappa_j,
       theta: self.theta,
       ek: (-self.kappa * self.dt()).exp(),
@@ -294,6 +295,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       inv_g: T::from_f64_fast(1.0 / gamma(self.hurst.to_f64().unwrap() - 0.5)),
       rho: self.rho,
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -346,6 +348,12 @@ mod sampler;
 
 #[doc(hidden)]
 pub use sampler::FbatesSvjSampler;
+
+py_process_2x1d!(PyFbatesSvj, FbatesSvj, "FbatesSvj",
+  sig: (hurst, mu, s0, v0, theta, kappa, xi, rho, lambda_, nu, omega, n, t=None, seed=None, dtype=None),
+  params: (hurst: f64, mu: f64, s0: f64, v0: f64, theta: f64, kappa: f64, xi: f64, rho: f64, lambda_: f64, nu: f64, omega: f64, n: usize, t: Option<f64>),
+  device
+);
 
 #[cfg(test)]
 mod tests;

@@ -25,6 +25,7 @@ use crate::stationarity::common::reject_exact_fit;
 
 /// Configuration for [`engle_granger_test`].
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct EngleGrangerConfig {
   /// Significance level used to compute `rejects_null`.
   pub alpha: f64,
@@ -36,14 +37,26 @@ impl Default for EngleGrangerConfig {
   }
 }
 
+impl EngleGrangerConfig {
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// Engle–Granger 2-step test for $y_t = a + \beta x_t + \varepsilon_t$ (null: no cointegration);
 /// the Phillips–Ouliaris table holds the 1 %, 5 % and 10 % levels.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EngleGrangerTest {
   /// ADF statistic computed on the residuals.
   pub statistic: f64,
   /// No p-value table is shipped; the decision is taken against `critical_values`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the no-cointegration null is rejected at `alpha`.
   pub rejects_null: bool,

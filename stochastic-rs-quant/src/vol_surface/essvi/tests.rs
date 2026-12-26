@@ -123,7 +123,7 @@ fn noisy_slices_stay_arbitrage_free_and_fit() {
 }
 
 #[test]
-#[should_panic(expected = "increasing maturities")]
+#[should_panic(expected = "got maturities = (1.0, 0.5)")]
 fn rejects_unsorted_slices() {
   let _ = EssviSurface::new(vec![
     EssviSlice::new(1.0, 0.04, -0.3, 0.2),
@@ -189,4 +189,54 @@ fn infeasible_anchors_return_a_calibration_error() {
   let slices = ssvi_slices(&params, &[2.0, 1.0]);
   let error = try_calibrate_essvi(&slices, &[1.0, 2.0]).unwrap_err();
   assert!(error.to_string().contains("slice 1 has no admissible"));
+}
+
+#[test]
+fn essvi_calendar_rejects_an_invalid_slice_in_any_position() {
+  let early = EssviSlice::<f64>::new(1.0, 0.04, -0.3, 0.1);
+  let late = EssviSlice::new(2.0, 0.08, -0.3, 0.15);
+  for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    for slot in 0..2 {
+      for field in 0..4 {
+        let mut s = EssviSurface::new(vec![early, late]);
+        let slice = &mut s.slices[slot];
+        match field {
+          0 => slice.maturity = bad,
+          1 => slice.theta = bad,
+          2 => slice.psi = bad,
+          _ => slice.rho = bad,
+        }
+        assert!(!EssviSurface::new(vec![*slice]).is_calendar_spread_free());
+        assert!(!s.is_calendar_spread_free());
+      }
+    }
+  }
+  let mut s = EssviSurface::new(vec![early, late]);
+  assert!(s.is_calendar_spread_free());
+  s.slices[1].maturity = early.maturity;
+  assert!(!s.is_calendar_spread_free());
+}
+
+#[test]
+fn essvi_invalid_maturities_return_an_undefined_slice() {
+  let early = EssviSlice::<f64>::new(1.0, 0.04, -0.3, 0.10);
+  let late = EssviSlice::new(2.0, 0.08, -0.3, 0.15);
+  let infinite = EssviSlice::new(f64::INFINITY, 0.04, -0.3, 0.10);
+  assert!(infinite.implied_vol(0.0).is_nan());
+  let mut empty = EssviSurface::new(vec![early]);
+  empty.slices.clear();
+  assert!(empty.total_variance(0.0, 1.0).is_nan());
+  for s in [
+    EssviSurface::new(vec![early]),
+    EssviSurface::new(vec![early, late]),
+  ] {
+    for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.5] {
+      let slice = s.slice_at(t);
+      assert!(slice.theta.is_nan() && slice.rho.is_nan() && slice.psi.is_nan());
+      assert!(s.total_variance(0.0, t).is_nan());
+      assert!(s.implied_vol(0.0, t).is_nan());
+    }
+    assert_eq!(s.total_variance(0.0, 0.0), 0.0);
+    assert_eq!(s.implied_vol(0.0, 1.0), 0.2);
+  }
 }

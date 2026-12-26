@@ -3,13 +3,16 @@
 
 use std::sync::Arc;
 
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
+use stochastic_rs::quant::curves::BootstrapInstrument;
+use stochastic_rs::quant::curves::BootstrapSpec;
 use stochastic_rs::quant::curves::InterpolationMethod;
+use stochastic_rs::quant::curves::bootstrap;
 use stochastic_rs::quant::market::DepositRateHelper;
 use stochastic_rs::quant::market::FraRateHelper;
 use stochastic_rs::quant::market::Handle;
@@ -20,14 +23,14 @@ use stochastic_rs::quant::market::SwapRateHelper;
 use stochastic_rs::quant::market::build_curve;
 
 fn bench_reactive_bootstrap(c: &mut Criterion) {
-  let val_date = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
-  let one_m = NaiveDate::from_ymd_opt(2025, 2, 1).unwrap();
-  let six_m = NaiveDate::from_ymd_opt(2025, 7, 1).unwrap();
-  let one_y = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
-  let two_y = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
-  let five_y = NaiveDate::from_ymd_opt(2030, 1, 1).unwrap();
-  let ten_y = NaiveDate::from_ymd_opt(2035, 1, 1).unwrap();
-  let thirty_y = NaiveDate::from_ymd_opt(2055, 1, 1).unwrap();
+  let val_date = Date::constant(2025, 1, 1);
+  let one_m = Date::constant(2025, 2, 1);
+  let six_m = Date::constant(2025, 7, 1);
+  let one_y = Date::constant(2026, 1, 1);
+  let two_y = Date::constant(2027, 1, 1);
+  let five_y = Date::constant(2030, 1, 1);
+  let ten_y = Date::constant(2035, 1, 1);
+  let thirty_y = Date::constant(2055, 1, 1);
 
   let q_dep = Arc::new(SimpleQuote::<f64>::new(0.03));
   let q_fra_6m = Arc::new(SimpleQuote::<f64>::new(0.032));
@@ -97,6 +100,7 @@ fn bench_reactive_bootstrap(c: &mut Criterion) {
       let curve = build_curve(
         &helpers,
         val_date,
+        DayCountConvention::Actual365Fixed,
         InterpolationMethod::LogLinearOnDiscountFactors,
       )
       .unwrap();
@@ -116,9 +120,44 @@ fn bench_quote_update_propagation(c: &mut Criterion) {
   });
 }
 
+fn bench_curve_bootstrap(c: &mut Criterion) {
+  let mut group = c.benchmark_group("bootstrap");
+  let mut instruments = vec![BootstrapInstrument::Deposit {
+    maturity: 0.5,
+    rate: 0.03_f64,
+  }];
+  let swaps = [
+    (1.0, 0.032),
+    (2.0, 0.035),
+    (5.0, 0.04),
+    (10.0, 0.042),
+    (30.0, 0.043),
+  ];
+  instruments.extend(swaps.map(|(maturity, rate)| BootstrapInstrument::Swap {
+    maturity,
+    rate,
+    frequency: Frequency::SemiAnnual,
+  }));
+  for (name, method) in [
+    ("cubic_spline", InterpolationMethod::CubicSplineOnZeroRates),
+    ("monotone_convex", InterpolationMethod::MonotoneConvex),
+  ] {
+    let spec = BootstrapSpec::new(&instruments, method);
+    group.bench_function(name, |b| {
+      let curve = bootstrap(spec).unwrap();
+      for (t, rate) in swaps {
+        assert!((curve.par_rate(t, Frequency::SemiAnnual) - rate).abs() < 1e-10);
+      }
+      b.iter(|| bootstrap(spec).unwrap())
+    });
+  }
+  group.finish();
+}
+
 criterion_group!(
   benches,
   bench_reactive_bootstrap,
-  bench_quote_update_propagation
+  bench_quote_update_propagation,
+  bench_curve_bootstrap
 );
 criterion_main!(benches);

@@ -1,7 +1,7 @@
 //! Ramsey (1969) RESET, the regression equation specification error test of functional form.
 //!
 //! $$
-//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\,j} + \varepsilon_t,\qquad
+//! y_t = x_t^\top \beta + \sum_{j=2}^{p} \gamma_j \hat y_t^{\\,j} + \varepsilon_t,\qquad
 //! H_0: \gamma_2 = \dots = \gamma_p = 0
 //! $$
 //!
@@ -27,6 +27,8 @@ use crate::StatsError;
 use crate::critical_values::CriticalValues;
 use crate::input::assert_alpha;
 use crate::input::validate_rows;
+use crate::stationarity::common::columns_unit_scaled;
+use crate::stationarity::common::has_constant_column;
 
 /// $F(d_1, d_2)$ upper tail probability $1 - F(x)$ via the regularised
 /// incomplete beta identity
@@ -43,6 +45,7 @@ fn f_upper_tail(x: f64, d1: f64, d2: f64) -> f64 {
 
 /// Configuration of the RESET test, which panics unless `max_power >= 2` and `0 < alpha < 1`.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ResetConfig {
   /// Highest power of $\hat y$ added to the augmented regression. Must be
   /// $\ge 2$. Default `3` ($\hat y^2$ and $\hat y^3$).
@@ -60,13 +63,33 @@ impl Default for ResetConfig {
   }
 }
 
+impl ResetConfig {
+  /// Sets the largest fitted-value power in the auxiliary regression. Panics below two.
+  #[must_use]
+  pub fn with_max_power(mut self, max_power: usize) -> Self {
+    assert_max_power(max_power);
+    self.max_power = max_power;
+    self
+  }
+
+  /// Sets the significance level. Panics unless `0 < alpha < 1`.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+}
+
 /// Ramsey RESET (null: a correct linear specification), decided by its F p-value.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ResetTest {
   /// F-statistic for the joint restriction $\gamma_2 = \dots = \gamma_p = 0$.
   pub statistic: f64,
   /// Asymptotic p-value from the $F(q, T-k-q)$ distribution.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the correct-specification null is rejected at `alpha`.
   pub rejects_null: bool,
@@ -93,11 +116,7 @@ pub fn reset_test(
   x: ArrayView2<f64>,
   cfg: ResetConfig,
 ) -> Result<ResetTest, StatsError> {
-  assert!(
-    cfg.max_power >= 2,
-    "max_power must satisfy `max_power >= 2`, got max_power = {:?}",
-    cfg.max_power
-  );
+  assert_max_power(cfg.max_power);
   assert_alpha(cfg.alpha);
   if x.nrows() != y.len() {
     return Err(StatsError::DimensionMismatch {
@@ -113,7 +132,8 @@ pub fn reset_test(
   validate_rows(x)?;
   // A constant column absorbs `y`'s mean, so `F` is that of `y` less it: an exact subtraction,
   // which keeps the digits the level would round away.
-  let constant = has_constant_column(x);
+  let (x, _) = columns_unit_scaled(x);
+  let constant = has_constant_column(x.view());
   let y_slice = if constant { centred(&y_slice) } else { y_slice };
 
   // Restricted OLS: y on x.
@@ -162,13 +182,6 @@ pub fn reset_test(
   })
 }
 
-/// Whether a column of `x` holds one nonzero value throughout, which puts the constant in its span.
-fn has_constant_column(x: ArrayView2<f64>) -> bool {
-  x.columns()
-    .into_iter()
-    .any(|c| c[0] != 0.0 && c.iter().all(|v| *v == c[0]))
-}
-
 fn standardised(v: &[f64]) -> Vec<f64> {
   let deviations = centred(v);
   let scale = (deviations.iter().map(|u| u * u).sum::<f64>() / v.len() as f64).sqrt();
@@ -177,6 +190,14 @@ fn standardised(v: &[f64]) -> Vec<f64> {
   } else {
     deviations
   }
+}
+
+fn assert_max_power(max_power: usize) {
+  assert!(
+    max_power >= 2,
+    "max_power must satisfy `max_power >= 2`, got max_power = {:?}",
+    max_power
+  );
 }
 
 #[cfg(test)]

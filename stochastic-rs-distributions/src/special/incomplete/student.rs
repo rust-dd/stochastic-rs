@@ -350,8 +350,8 @@ fn series(ratio: impl Fn(f64) -> f64) -> f64 {
 /// from `g_0 = √2 R_M(√(2u))` (Mills' ratio):
 ///
 /// $$
-/// R(a)\sqrt{a/T}\,\pi^{-1/2}\sum_n d_n g_n,\qquad g_n = \Gamma(2n + \tfrac12, u)\,e^u/T^{2n},
-/// \qquad T^2 g_{n+1} = (p + 1)p\,g_n + \sqrt u\,\xi^{2n}(p + 1 + u).
+/// R(a)\sqrt{a/T}\\,\pi^{-1/2}\sum_n d_n g_n,\qquad g_n = \Gamma(2n + \tfrac12, u)\\,e^u/T^{2n},
+/// \qquad T^2 g_{n+1} = (p + 1)p\\,g_n + \sqrt u\\,\xi^{2n}(p + 1 + u).
 /// $$
 fn expansion(a: f64, xi: f64, ratio: f64) -> f64 {
   let t = a - 0.25;

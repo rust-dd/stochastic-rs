@@ -1,7 +1,7 @@
 //! The 3/2 model: the mean-reverting drift `κX(μ − X)` with the diffusion `σ X^{3/2}`.
 //!
 //! $$
-//! dX_t=\kappa X_t(\mu-X_t)\,dt+\sigma X_t^{3/2}\,dW_t
+//! dX_t=\kappa X_t(\mu-X_t)\\,dt+\sigma X_t^{3/2}\\,dW_t
 //! $$
 //!
 
@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Variance diffusion with volatility proportional to the 3/2 power of the state.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ThreeHalf<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed parameter.
   pub kappa: T,
@@ -227,7 +229,7 @@ impl<T: FloatExt> PathSampler<T> for ThreeHalfSampler<T> {
   }
 }
 
-py_process_1d!(PyThreeHalf, ThreeHalf,
+py_process_1d!(PyThreeHalf, ThreeHalf, "ThreeHalf",
   sig: (kappa, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (kappa: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

@@ -1,7 +1,7 @@
 //! European prices on Gbm paths from the Malliavin conditional expectation, plain or localised.
 //!
 //! $$
-//! \Delta=\mathbb E\!\left[e^{-rT}\Phi(S_T)\,\frac{W_T}{S_0\sigma T}\right]
+//! \Delta=\mathbb E\\!\left\[e^{-rT}\Phi(S_T)\\,\frac{W_T}{S_0\sigma T}\right\]
 //! $$
 
 use ndarray::Array1;
@@ -12,6 +12,8 @@ use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_stochastic::diffusion::gbm::Gbm;
 
 use crate::CallPut;
+use crate::OptionType;
+use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::ProcessExt;
 use crate::traits::RealExt;
@@ -37,6 +39,23 @@ fn laplace_cdf(x: f64, l: f64) -> f64 {
   }
 
   0.5 * (1.0 + x.signum() * (1.0 - (-(x.abs()) / l).exp()))
+}
+
+enum Estimator {
+  Plain,
+  Localized,
+}
+
+struct ConditionalSample {
+  s_t: Array1<f64>,
+  w_t: Array1<f64>,
+  w_final: Array1<f64>,
+  payoff: Array1<f64>,
+}
+
+/// Extract the exponent of a positive finite spot. Subnormals use the smallest normal unit.
+fn spot_unit(s: f64) -> f64 {
+  f64::from_bits(s.to_bits() & f64::INFINITY.to_bits()).max(f64::MIN_POSITIVE)
 }
 
 /// A query no path is simulated for: the payoff at a zero horizon, the certain path at `sigma = 0`,
@@ -162,6 +181,7 @@ impl GbmMalliavinPricer {
 }
 
 impl<S: SeedExt> GbmMalliavinPricer<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> GbmMalliavinPricer<S2> {
     GbmMalliavinPricer {
       sigma: self.sigma,
@@ -172,6 +192,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     }
   }
 
+  /// Annualized volatility in decimal units.
   pub fn sigma(&self) -> f64 {
     self.sigma
   }
@@ -184,11 +205,26 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
   /// Call and put from one simulation of the plain estimator, or none at `tau = 0` or `sigma = 0`,
   /// where the path is certain; NaN off the domain, at `tau <= t_eval` or with no finite estimate.
   pub fn price_call_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> CallPut {
+    self.price(s, k, r, q, tau, Estimator::Plain)
+  }
+
+  /// Average in spot units before restoring the currency. A path can exceed the
+  /// largest representable quote even though the average is finite.
+  fn price(&self, s: f64, k: f64, r: f64, q: f64, tau: f64, estimator: Estimator) -> CallPut {
     if let Some(limit) = Degenerate::of(s, k, r, q, tau, self.t_eval, self.sigma) {
       return limit.price_call_put(s, k);
     }
-    let (_s_t, c_t) = self.conditional_call_malliavin(s, k, r, q, tau);
-    self.price_call_put_from_conditional(s, k, r, q, tau, &c_t)
+    let unit = spot_unit(s);
+    let (_, calls) = self.normalized(s / unit, k / unit, r, q, tau, estimator);
+    let price = self.price_call_put_from_conditional(s / unit, k / unit, r, q, tau, &calls);
+    let call = price.call * unit;
+    let put = if (k / unit).is_infinite() {
+      // The strike can be finite in the original currency even if K/S overflows.
+      (call + k * (-r * tau).exp() - s * (-q * tau).exp()).max_or_nan(0.0)
+    } else {
+      price.put * unit
+    };
+    CallPut { call, put }
   }
 
   fn price_call_put_from_conditional(
@@ -243,11 +279,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
   /// Call and put from one simulation of the localized estimator, at
   /// [`price_call_put`](Self::price_call_put)'s limits.
   pub fn price_call_put_localized(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> CallPut {
-    if let Some(limit) = Degenerate::of(s, k, r, q, tau, self.t_eval, self.sigma) {
-      return limit.price_call_put(s, k);
-    }
-    let (_s_t, c_t) = self.conditional_call_malliavin_localized(s, k, r, q, tau);
-    self.price_call_put_from_conditional(s, k, r, q, tau, &c_t)
+    self.price(s, k, r, q, tau, Estimator::Localized)
   }
 
   /// The `(M, N)` Gbm paths `S[i, k] = S^{(i)}_{t_k}`, each its own stream of a clone of the seed,
@@ -282,8 +314,8 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
   /// Each path's `S_t` and Malliavin conditional call (`H` the Heaviside step, `w` the weight); NaN
   /// where the denominator collapses, as no path lands above `S_t^{(i)}` (raise `n_paths`):
   /// $$
-  /// C^M(t,x)\approx e^{-r(T-t)}\,
-  /// \frac{\sum_j \varphi(S_T^{(j)})\,H(S_t^{(j)}-x)\,w^{(j)}}{\sum_j H(S_t^{(j)}-x)\,w^{(j)}}
+  /// C^M(t,x)\approx e^{-r(T-t)}\\,
+  /// \frac{\sum_j \varphi(S_T^{(j)})\\,H(S_t^{(j)}-x)\\,w^{(j)}}{\sum_j H(S_t^{(j)}-x)\\,w^{(j)}}
   /// $$
   pub fn conditional_call_malliavin(
     &self,
@@ -293,23 +325,61 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     q: f64,
     tau: f64,
   ) -> (Array1<f64>, Array1<f64>) {
+    self.conditionals(s, k, r, q, tau, Estimator::Plain)
+  }
+
+  /// [`Self::conditional_call_malliavin`] localised by a Laplace kernel. Returns NaN
+  /// where its width is not finite or it puts no mass near `S_t^{(i)}`.
+  pub fn conditional_call_malliavin_localized(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+  ) -> (Array1<f64>, Array1<f64>) {
+    self.conditionals(s, k, r, q, tau, Estimator::Localized)
+  }
+
+  /// Work in units of spot. Powers of two preserve the significands of ordinary prices and
+  /// keep the squared payoffs and inverse-spot weights in range even for very small quotes.
+  fn conditionals(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    estimator: Estimator,
+  ) -> (Array1<f64>, Array1<f64>) {
     if let Some(limit) = Degenerate::of(s, k, r, q, tau, self.t_eval, self.sigma) {
       return limit.conditional(s, k, self.n_paths);
     }
+    let unit = spot_unit(s);
+    let (spots, calls) = self.normalized(s / unit, k / unit, r, q, tau, estimator);
+    (spots.mapv_into(|x| x * unit), calls.mapv_into(|x| x * unit))
+  }
+
+  fn normalized(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    estimator: Estimator,
+  ) -> (Array1<f64>, Array1<f64>) {
     let t_eval = self.t_eval;
 
     let mu = r - q;
     let dt = tau / (self.n_steps - 1) as f64;
 
-    // Simulate Gbm paths
     let paths = self.sample_paths(s, r, q, tau);
-    let m = paths.nrows();
     let n = paths.ncols();
 
     // The Euler step `S_k = S_{k−1}(1 + μ dt + σ dW_{k−1})` inverted for `dW`, then summed to `W`.
     let w_paths = self.reconstruct_brownian(&paths, mu, dt);
 
-    // Discrete index corresponding to t_eval
     let k_t = ((t_eval / dt).round() as usize).min(n - 1);
 
     let s_t = paths.slice(s![.., k_t]).to_owned();
@@ -317,15 +387,36 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     let w_t = w_paths.slice(s![.., k_t]).to_owned();
     let w_final = w_paths.slice(s![.., n - 1]).to_owned();
 
-    // Payoff φ(S_T) = (S_T - K)^+
-    let payoff: Array1<f64> = s_final.iter().map(|&x_t| (x_t - k).max(0.0)).collect();
+    let payoff = s_final.mapv_into(|spot| vanilla_payoff(OptionType::Call, spot, k));
 
+    let sample = ConditionalSample {
+      s_t,
+      w_t,
+      w_final,
+      payoff,
+    };
+    let calls = match estimator {
+      Estimator::Plain => self.plain(&sample, s, r, tau),
+      Estimator::Localized => self.localized(&sample, s, r, mu, tau),
+    };
+    (sample.s_t, calls)
+  }
+
+  fn plain(&self, sample: &ConditionalSample, s: f64, r: f64, tau: f64) -> Array1<f64> {
+    let ConditionalSample {
+      s_t,
+      w_t,
+      w_final,
+      payoff,
+    } = sample;
+    let m = s_t.len();
+    let t_eval = self.t_eval;
     // The weight left by integrating the conditional's Dirac delta by parts:
     // `w^{(i)} = ((T W_t^{(i)} − t W_T^{(i)})/(T − t) + σt) / S_t^{(i)}`, `t = t_eval`.
     let mut coef = Array1::<f64>::zeros(m);
     for i in 0..m {
       let st = s_t[i];
-      if st.abs() < 1e-14 {
+      if st.abs() < 1e-14 * s {
         coef[i] = 0.0;
       } else {
         let num = (tau * w_t[i] - t_eval * w_final[i]) / (tau - t_eval) + self.sigma * t_eval;
@@ -336,7 +427,6 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     let discount_tt = (-r * (tau - t_eval)).exp();
     let mut c_hat = Array1::<f64>::zeros(m);
 
-    // For each path i, estimate C^M(t, S_t^{(i)}).
     for i in 0..m {
       let x = s_t[i];
       let mut num = 0.0;
@@ -351,55 +441,32 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
         }
       }
 
-      c_hat[i] = if den.abs() > 1e-14 {
+      c_hat[i] = if den.abs() > 1e-14 / s {
         discount_tt * (num / den)
       } else {
         f64::NAN
       };
     }
 
-    (s_t, c_hat)
+    c_hat
   }
 
-  /// [`Self::conditional_call_malliavin`] localised by a Laplace kernel, as the reference
-  /// implementation does; NaN where its width is not finite or it puts no mass near `S_t^{(i)}`.
-  pub fn conditional_call_malliavin_localized(
+  fn localized(
     &self,
+    sample: &ConditionalSample,
     s: f64,
-    k: f64,
     r: f64,
-    q: f64,
+    mu: f64,
     tau: f64,
-  ) -> (Array1<f64>, Array1<f64>) {
-    if let Some(limit) = Degenerate::of(s, k, r, q, tau, self.t_eval, self.sigma) {
-      return limit.conditional(s, k, self.n_paths);
-    }
+  ) -> Array1<f64> {
+    let ConditionalSample {
+      s_t,
+      w_t,
+      w_final,
+      payoff,
+    } = sample;
+    let m = s_t.len();
     let t_eval = self.t_eval;
-
-    let mu = r - q;
-    let dt = tau / (self.n_steps - 1) as f64;
-
-    // Simulate Gbm paths
-    let paths = self.sample_paths(s, r, q, tau);
-    let m = paths.nrows();
-    let n = paths.ncols();
-
-    // Reconstruct Brownian paths W from S
-    let w_paths = self.reconstruct_brownian(&paths, mu, dt);
-
-    // Discrete index corresponding to t_eval
-    let k_t = ((t_eval / dt).round() as usize).min(n - 1);
-
-    let s_t = paths.slice(s![.., k_t]).to_owned();
-    let s_final = paths.slice(s![.., n - 1]).to_owned();
-    let w_t = w_paths.slice(s![.., k_t]).to_owned();
-    let w_final = w_paths.slice(s![.., n - 1]).to_owned();
-
-    // Payoff φ(S_T) = (S_T - K)^+
-    let payoff: Array1<f64> = s_final.iter().map(|&x_t| (x_t - k).max(0.0)).collect();
-
-    // Localized Malliavin quantities
-    //
     // DeltaW = (T * W_t - t_eval * W_T) + (T - t_eval) * t_eval * σ
     let mut delta_w = Array1::<f64>::zeros(m);
     for i in 0..m {
@@ -414,7 +481,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
     let denom_scalar = t_eval * (tau - t_eval) * self.sigma;
     for i in 0..m {
       let st = s_t[i];
-      if st.abs() > 1e-14 && denom_scalar.abs() > 1e-14 {
+      if st.abs() > 1e-14 * s && denom_scalar > 0.0 {
         t2[i] = delta_w[i] / (denom_scalar * st);
       } else {
         t2[i] = 0.0;
@@ -429,34 +496,39 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
 
     let mean_den_loc = den_loc.mean().unwrap_or(0.0);
     let mean_num_loc = num_loc.mean().unwrap_or(0.0);
-    let lf = if mean_den_loc > 0.0 && mean_num_loc >= 0.0 {
+    // Bally, Caramellino & Zanette, RR-4804, Prop. 5.1. The optimum λ is a rate.
+    // The Laplace helpers take its reciprocal, a width in the units of the spot.
+    let payoff_rate = if mean_den_loc > 0.0 && mean_num_loc >= 0.0 {
       (mean_num_loc / mean_den_loc).sqrt()
     } else {
       0.0
     };
 
-    // l1 scale
+    // For unit payoff the inverse second spot moment gives exp((σ² − h)t) / S₀.
     let sigma2 = self.sigma * self.sigma;
     let h = mu - 0.5 * sigma2;
     let t = t_eval;
     let numer_l = tau + sigma2 * t * (tau - t);
     let denom_l = sigma2 * t * (tau - t);
-    let l1 = if denom_l > 0.0 && s > 0.0 {
-      (1.0 / s) * (-(h + sigma2) * t).exp() * (numer_l / denom_l).sqrt()
-    } else if lf > 0.0 {
-      lf
+    let unit_rate = if denom_l > 0.0 {
+      (1.0 / s) * (-(h - sigma2) * t).exp() * (numer_l / denom_l).sqrt()
     } else {
-      1e-8
+      f64::NAN
     };
-    // An overflowing `payoff²` makes `lf = √(∞/∞)`, which the kernel's assert must never see.
-    if !(lf.is_finite() && l1.is_finite()) {
-      return (s_t, Array1::from_elem(m, f64::NAN));
+    // A worthless sample needs no numerator kernel.
+    let lf = if payoff_rate == 0.0 {
+      0.0
+    } else {
+      payoff_rate.recip()
+    };
+    let l1 = unit_rate.recip();
+    if !(lf.is_finite() && l1.is_finite() && l1 > 0.0 && payoff_rate.is_finite()) {
+      return Array1::from_elem(m, f64::NAN);
     }
 
     let discount_tt = (-r * (tau - t_eval)).exp();
     let mut c_hat_loc = Array1::<f64>::zeros(m);
 
-    // For each path i, estimate localized C^M(t, S_t^{(i)})
     for i in 0..m {
       let x = s_t[i];
       let mut num_i = 0.0;
@@ -478,14 +550,14 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
         num_i += payoff[j] * pp_loc_f;
       }
 
-      c_hat_loc[i] = if den_i.abs() > 1e-14 {
+      c_hat_loc[i] = if den_i.abs() > 1e-14 / s {
         discount_tt * (num_i / den_i)
       } else {
         f64::NAN
       };
     }
 
-    (s_t, c_hat_loc)
+    c_hat_loc
   }
 
   /// Reconstruct the driving Brownian paths from simulated Gbm paths by
@@ -502,7 +574,7 @@ impl<S: SeedExt> GbmMalliavinPricer<S> {
         let s_prev = paths[[i, step - 1]];
         let s_curr = paths[[i, step]];
 
-        let dw = if s_prev.abs() > 1e-14 {
+        let dw = if s_prev.abs() > 1e-14 * paths[[i, 0]] {
           (s_curr - s_prev - mu * s_prev * dt) / (self.sigma * s_prev)
         } else {
           0.0

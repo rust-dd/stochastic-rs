@@ -19,7 +19,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Independent Gaussian observations with a common mean and standard deviation.
 #[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
 pub struct Wn<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Number of i.i.d. noise samples generated.
   pub n: usize,
@@ -210,7 +212,7 @@ impl<T: FloatExt> PathSampler<T> for WnSampler<T> {
   }
 }
 
-py_process_1d!(PyWn, Wn,
+py_process_1d!(PyWn, Wn, "Wn",
   sig: (n, mu=None, sigma=None, seed=None, dtype=None),
   params: (n: usize, mu: Option<f64>, sigma: Option<f64>),
   device

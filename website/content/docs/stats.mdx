@@ -33,14 +33,14 @@ The `stochastic-rs-stats` crate ships estimators for common quant-finance workfl
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_realized_variance.rs" />
+<RustExample path="tests/it/doctest_stats_realized_variance.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 import numpy as np
 
-log_returns = ...   # 1-min log-returns over a trading day
+log_returns = np.random.default_rng(42).normal(0, 0.0005, 390)  # one trading day
 # annualisation scales straight into `.volatility`; there is no standard-error field
 res = srs.RealizedMoments(log_returns, annualisation=252.0)
 print("RV     =", res.variance)
@@ -55,11 +55,14 @@ The exponentially weighted recursion $\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_ewma.rs" />
+<RustExample path="tests/it/doctest_stats_ewma.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
+
+returns = np.random.default_rng(7).normal(0, 0.01, 20)
 
 # lambda_ defaults to the RiskMetrics daily 0.94
 res = srs.EwmaVariance(returns, lambda_=0.94)
@@ -75,11 +78,15 @@ Every return is standardised by a bipower estimate of the local volatility from 
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_lee_mykland.rs" />
+<RustExample path="tests/it/doctest_stats_lee_mykland.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
+
+returns = np.random.default_rng(8).normal(0, 0.001, 780)
+returns[400] += 0.02
 
 window = srs.LeeMyklandJumpTest.recommended_window(78)  # 5-minute data → 141
 test = srs.LeeMyklandJumpTest(returns, window, alpha=0.01)
@@ -95,11 +102,16 @@ print("threshold on |L(i)|:", test.threshold)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_johansen.rs" />
+<RustExample path="tests/it/doctest_stats_johansen.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
+
+rng = np.random.default_rng(9)
+trend = rng.normal(size=300).cumsum()
+prices = np.column_stack((trend, 0.8 * trend + rng.normal(size=300)))
 
 test = srs.Johansen(prices, lags=2)          # prices: (t, k) array
 print("rank (trace):", test.rank_trace, "rank (max-eig):", test.rank_max_eig)
@@ -114,15 +126,20 @@ print("gamma_1:", fit.gamma()[0])
 
 ### GARCH-family QMLE
 
-`fit_garch` maximises the Gaussian quasi-likelihood of a GARCH($p$,$q$), GJR-GARCH($p$,$q$) or EGARCH($p$,$q$) recursion with a constant or zero mean, in unconstrained coordinates that keep the fit inside the stationarity region. The result carries the parameters, both the inverse-Hessian and the Bollerslev–Wooldridge robust standard errors (the latter stay valid under non-Gaussian innovations), the conditional-variance path, standardised residuals, log-likelihood, AIC/BIC and persistence. Pre-sample terms follow the backcast convention of the `arch` reference implementation, and the fits match its results.
+`fit_garch` fits GARCH($p$,$q$), GJR-GARCH($p$,$q$) and EGARCH($p$,$q$) by Gaussian quasi-maximum likelihood. Choose a constant mean or a zero mean. The result includes the conditional variances, standardised residuals, log-likelihood, AIC, BIC and persistence. The inverse-Hessian and Bollerslev–Wooldridge robust standard errors follow the same order as `params`. Call `GarchSpec::param_names()` for the labels.
+
+For EGARCH the fit enforces $\alpha_i \geq |\gamma_i|$, $\beta_1 \geq \dots \geq \beta_q \geq 0$ and $\sum_j \beta_j < 1$. A negative $\gamma_i$ lets a negative shock raise log variance more than a positive shock of the same size. These constraints exclude some stationary models, so a fit from a less restricted solver can differ. The flat parameter order is `mu`, `omega`, the $p$ values of `alpha`, the $p$ values of `gamma` and the $q$ values of `beta`. A zero mean omits `mu`, and plain GARCH omits `gamma`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_garch.rs" />
+<RustExample path="tests/it/doctest_stats_garch.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
+
+returns = np.random.default_rng(12).normal(0, 0.01, 500)
 
 fit = srs.GarchFit(returns, kind="gjr", p=1, q=1, mean="constant")
 for name, value, se in zip(fit.param_names(), fit.params(), fit.robust_std_errors()):
@@ -138,12 +155,16 @@ print("persistence:", fit.persistence, "log-likelihood:", fit.log_likelihood)
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_evt.rs" />
+<RustExample path="tests/it/doctest_stats_evt.rs" />
+
+If you already fitted the excesses with `fit_gpd`, use `PotFit::from_gpd(threshold, gpd, nobs)` to compute tail quantiles and expected shortfall. Pass the size of the full sample as `nobs`. The fit supplies the number of exceedances.
 </Tab>
 <Tab value="Python">
 ```python
 import numpy as np
 import stochastic_rs as srs
+
+returns = np.random.default_rng(10).standard_t(5, 2_100) * 0.01
 
 losses = -returns                                   # right tail = losses
 hill = srs.HillEstimator(losses, k=100)
@@ -164,11 +185,14 @@ print("100-block return level:", gev.return_level(100.0))
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_distfit.rs" />
+<RustExample path="tests/it/doctest_stats_distfit.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
+
+returns = np.random.default_rng(11).standard_t(6, 250) * 0.01
 
 fit = srs.SkewTFit(returns)
 print("eta:", fit.eta, "lambda:", fit.lambda_, "sigma:", fit.sigma)
@@ -186,13 +210,16 @@ Null hypothesis: unit root (non-stationary). `adf_test` lives in the `stationari
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_adf.rs" />
+<RustExample path="tests/it/doctest_stats_adf.rs" />
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
 
-res = srs.ADFTest(series, max_lags=5)        # .statistic, .reject_unit_root, .critical_values
+series = np.random.default_rng(6).normal(size=500)
+
+res = srs.AdfTest(series, max_lags=5)        # .statistic, .reject_unit_root, .critical_values
 print(f"t-stat={res.statistic:.3f}, reject_unit_root={res.reject_unit_root}")
 ```
 </Tab>
@@ -204,14 +231,14 @@ The `hurst` module unifies five estimators (rescaled-range, DFA, GPH, wavelet, v
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_stats_hurst.rs" />
+<RustExample path="tests/it/doctest_stats_hurst.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-x = ...   # a price / level series, e.g. np.cumsum(fgn.sample())
-res = srs.RescaledRange().estimate(x)
+increments = srs.Fgn(0.3, 4096, t=1.0, seed=42).sample()
+res = srs.RescaledRange(take_differences=False).estimate(increments)
 print(f"H = {res.hurst:.3f}")
 ```
 </Tab>
@@ -320,26 +347,29 @@ Neither test corrects for parameters fitted from the sample under test. A fitted
 
 ## Common pattern
 
+In Rust, start with a configuration's defaults and chain `with_*` calls. For example, `AdfConfig::default().with_max_lags(Some(12)).with_alpha(0.1)` limits the automatic lag search to 12. Pass `None` to `with_max_lags` to restore the sample-based limit. Fields remain public. Include `..` when matching a configuration.
+
+Choose the GARCH family and lag orders with `GarchSpec::garch(p, q)`, `GarchSpec::gjr(p, q)` or `GarchSpec::egarch(p, q)`. For a CEKF correction with prior bounds, supply the upper limits on `|1 − κΔ|`, `|κθ|` and `|σ|` to `HestonCekfConsistencyBounds::new` in that order. Each bound must be finite and nonnegative.
+
 Every hypothesis test that answers through `HypothesisTest` shares `statistic`, `p_value: Option<f64>`, `critical_values: Option<CriticalValues>` and `rejects_null`; `JohansenTest`, which tests every cointegrating rank, and `LeeMyklandTest`, which tests every return, carry their own fields instead. Estimates keep **estimator-specific** fields, not a uniform `point`/`se` pair. For example:
 
-```rust
-// RescaledRange, Dfa, Gph, Wavelet, Variations all return this:
-pub struct HurstFit<T: FloatExt = f64> {
-  pub hurst: T,
-  pub std_err: Option<T>, // only Gph and Wavelet populate this
-  pub nobs: usize,
-  pub diagnostic: HurstDiagnostic<T>,
-}
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_stats_hurst.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-// while every HypothesisTest leads with the four shared fields, then its own:
-pub struct AdfTest {
-  pub statistic: f64,
-  pub p_value: Option<f64>,                    // None: no p-value table is shipped
-  pub critical_values: Option<CriticalValues>, // the 1 %, 5 % and 10 % levels
-  pub rejects_null: bool,
-  pub used_lags: usize,
-  pub nobs: usize,
-}
+path = srs.Fbm(0.7, 4096, seed=5).sample()
+fit = srs.RescaledRange().estimate(path)
+print(fit.hurst, fit.std_err)
+test = srs.AdfTest(path, max_lags=5)
+print(test.statistic, test.used_lags, test.reject_unit_root)
 ```
+</Tab>
+</Tabs>
 
-docs.rs documents each estimator's result struct.
+In Rust, `HurstFit` carries `hurst`, `std_err`, `nobs` and `diagnostic`. GPH and wavelet estimates provide the optional standard error. The ADF result adds `used_lags` and `nobs` to the shared test fields. Its critical values cover the 1%, 5% and 10% levels.
+
+Read result fields directly or include `..` when destructuring, as in `let HurstFit { hurst, nobs, .. } = fit;`. If you implement your own estimator, return `Ok(HurstFit::new(hurst, std_err, nobs, diagnostic))` or `Ok(FdFit::new(d, nobs, diagnostic))`. Use `HurstDiagnostic::None` or `FdDiagnostic::None` when the method has no diagnostics.

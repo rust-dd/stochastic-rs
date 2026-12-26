@@ -16,7 +16,7 @@ try:
     if kind == "probe":
         sr.probe_device(name)
     else:
-        sr.PyGbm(0.05, 0.2, 16, x0=1.0, t=1.0, seed=1, device=name).sample()
+        sr.Gbm(0.05, 0.2, 16, x0=1.0, t=1.0, seed=1, device=name).sample()
 except Exception as error:
     print(f"{type(error).__name__}: {error}")
 else:

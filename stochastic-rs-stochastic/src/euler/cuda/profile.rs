@@ -3,6 +3,7 @@ use super::*;
 /// What the driver reports about the compiled engine kernel: registers and local memory per
 /// thread bound occupancy, and only the device can say them, so an example prints them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct KernelProfile {
   /// Registers per thread.
   pub registers: i32,

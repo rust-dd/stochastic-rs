@@ -32,10 +32,15 @@ const BATCH_RHO_MAX: f64 = 0.9999;
 
 /// Heston parameters used by the CEKF state transition and measurement model.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct HestonNmleCekfParams {
+  /// Speed at which variance reverts to its long-run level.
   pub kappa: f64,
+  /// Long-run level toward which the process reverts.
   pub theta: f64,
+  /// Volatility of variance.
   pub sigma: f64,
+  /// Correlation between the driving innovations.
   pub rho: f64,
 }
 
@@ -62,6 +67,32 @@ impl From<HestonMleFit> for HestonNmleCekfParams {
 }
 
 impl HestonNmleCekfParams {
+  /// Supply CEKF parameters. Panics for non-finite values, nonpositive `kappa`, `theta`
+  /// or `sigma`, or `rho` outside `[-1, 1]`.
+  #[track_caller]
+  pub fn new(kappa: f64, theta: f64, sigma: f64, rho: f64) -> Self {
+    let parameters = Self {
+      kappa,
+      theta,
+      sigma,
+      rho,
+    };
+    parameters.validate();
+    parameters
+  }
+
+  #[track_caller]
+  fn validate(&self) {
+    filter::assert_positive("kappa", self.kappa);
+    filter::assert_positive("theta", self.theta);
+    filter::assert_positive("sigma", self.sigma);
+    assert!(
+      (-1.0..=1.0).contains(&self.rho),
+      "rho must satisfy `-1.0 <= rho <= 1.0`, got rho = {:?}",
+      self.rho
+    );
+  }
+
   /// The batch's bound on an iterate's `rho`; the refit's moment estimate is held in `[-1, 1]`.
   pub(crate) fn projected_batch(mut self) -> Self {
     self.rho = self.rho.clamp(-BATCH_RHO_MAX, BATCH_RHO_MAX);

@@ -1,7 +1,8 @@
-//! Monte Carlo Greeks by Malliavin integration-by-parts weights, for GBM and Heston:
+//! Heston calls use conditional Euler Greeks and [`HestonMalliavinGreeks::delta_el_khatib`].
+//! The GBM delta uses the following Malliavin weight.
 //!
 //! $$
-//! \Delta=\mathbb E\!\left[e^{-rT}\Phi(S_T)\,\frac{W_T}{S_0\sigma T}\right]
+//! \Delta=\mathbb E\\!\left\[e^{-rT}\Phi(S_T)\\,\frac{W_T}{S_0\sigma T}\right\]
 //! $$
 //!
 
@@ -17,20 +18,12 @@ pub use gbm::GbmMalliavinGreeks;
 pub use heston::HestonMalliavinGreeks;
 
 fn estimate(sum: f64, sum_sq: f64, n: usize) -> McEstimate<f64> {
-  McEstimate {
-    mean: sum / n as f64,
-    std_err: std_err_from_sums(sum, sum_sq, n),
-    n_samples: n,
-  }
+  McEstimate::new(sum / n as f64, std_err_from_sums(sum, sum_sq, n), n)
 }
 
 /// A query no path is simulated for.
 fn undefined() -> McEstimate<f64> {
-  McEstimate {
-    mean: f64::NAN,
-    std_err: f64::NAN,
-    n_samples: 0,
-  }
+  McEstimate::new(f64::NAN, f64::NAN, 0)
 }
 
 #[cfg(test)]

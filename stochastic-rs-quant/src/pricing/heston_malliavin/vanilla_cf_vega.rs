@@ -5,14 +5,18 @@ use super::VanillaLeg;
 use super::VanillaPortfolio;
 use super::invalid_input;
 use super::simulation::assert_model;
+use super::variance_vega::check_relative_bump;
 use super::variance_vega::checked_initial_variance_bump;
 use crate::QuantError;
+use crate::error::check_nonnegative;
+use crate::error::check_positive;
 use crate::pricing::heston::HestonParams;
 use crate::pricing::heston::HestonPricer;
 use crate::traits::ModelPricer;
 
 /// Bump controls for deterministic Heston characteristic-function vega.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonVanillaCfVegaConfig {
   /// Requested absolute initial-variance bump.
   pub initial_variance_bump: f64,
@@ -24,6 +28,7 @@ pub struct HestonVanillaCfVegaConfig {
 
 /// Primary method used for the reported initial-variance derivative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum HestonVanillaCfVegaMethod {
   /// Analytic differentiation of the Heston characteristic-function integral.
   AnalyticCharacteristicFunction,
@@ -39,8 +44,44 @@ impl Default for HestonVanillaCfVegaConfig {
   }
 }
 
+impl HestonVanillaCfVegaConfig {
+  /// Set the absolute variance bump. Panics unless finite and positive.
+  #[must_use]
+  pub fn with_initial_variance_bump(mut self, initial_variance_bump: f64) -> Self {
+    check_positive("initial_variance_bump", initial_variance_bump);
+    self.initial_variance_bump = initial_variance_bump;
+    self
+  }
+
+  /// Set the bump floor as a fraction of initial variance. Panics outside `[0, 1)`.
+  #[must_use]
+  pub fn with_minimum_relative_initial_variance_bump(
+    mut self,
+    minimum_relative_initial_variance_bump: f64,
+  ) -> Self {
+    check_relative_bump(minimum_relative_initial_variance_bump);
+    self.minimum_relative_initial_variance_bump = minimum_relative_initial_variance_bump;
+    self
+  }
+
+  /// Set the stability tolerance for the two bumps. Panics on a negative or non-finite value.
+  #[must_use]
+  pub fn with_maximum_relative_bump_difference(
+    mut self,
+    maximum_relative_bump_difference: f64,
+  ) -> Self {
+    check_nonnegative(
+      "maximum_relative_bump_difference",
+      maximum_relative_bump_difference,
+    );
+    self.maximum_relative_bump_difference = maximum_relative_bump_difference;
+    self
+  }
+}
+
 /// Deterministic Heston CF initial-variance derivative and bump provenance.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct HestonVanillaCfVegaEstimate {
   /// Characteristic-function value of the portfolio at the unbumped state.
   pub base_price: f64,
@@ -191,8 +232,8 @@ fn pricer(
     }),
     model.s,
     strike,
-    model.risk_free_rate,
-    model.dividend_yield,
+    model.r,
+    model.q,
     model.tau,
   )
 }

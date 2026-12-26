@@ -11,6 +11,7 @@ use stochastic_rs::ai::volatility::common::StochVolNn;
 use stochastic_rs::ai::volatility::common::TrainConfig;
 use stochastic_rs::ai::volatility::grid;
 use stochastic_rs::ai::volatility::heston;
+use stochastic_rs::simd_rng::Deterministic;
 
 fn spec() -> StochVolModelSpec {
   StochVolModelSpec::new(
@@ -38,12 +39,8 @@ fn dataset(rows: usize) -> (Array2<f32>, Array2<f32>) {
 fn bench_ai_surrogate(c: &mut Criterion) {
   let device = Device::Cpu;
   let (params, surfaces) = dataset(2_048);
-  let cfg = TrainConfig {
-    epochs: 1,
-    batch_size: 64,
-    ..TrainConfig::default()
-  };
-  let mut trained = StochVolNn::new(spec(), &device, 1).unwrap();
+  let cfg = TrainConfig::default().with_epochs(1).with_batch_size(64);
+  let mut trained = StochVolNn::new(spec(), &device, &Deterministic::new(1)).unwrap();
   trained.train(&params, &surfaces, &cfg).unwrap();
   let theta = (0..heston::INPUT_DIM)
     .map(|j| 0.5 * (heston::PARAM_LB[j] + heston::PARAM_UB[j]))
@@ -53,7 +50,7 @@ fn bench_ai_surrogate(c: &mut Criterion) {
   let mut group = c.benchmark_group("ai_surrogate");
   group.bench_function("train_epoch/rows_2048", |b| {
     b.iter_batched_ref(
-      || StochVolNn::new(spec(), &device, 1).unwrap(),
+      || StochVolNn::new(spec(), &device, &Deterministic::new(1)).unwrap(),
       |nn| black_box(nn.train(&params, &surfaces, &cfg).unwrap()),
       BatchSize::PerIteration,
     )

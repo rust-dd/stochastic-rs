@@ -1,7 +1,7 @@
 //! Two fractional Brownian motions correlated by `rho`, on one Hurst exponent.
 //!
 //! $$
-//! dX_t=L\,dB_t^H,\quad LL^\top=\Sigma
+//! dX_t=L\\,dB_t^H,\quad LL^\top=\Sigma
 //! $$
 //!
 
@@ -302,7 +302,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
   }
 }
 
-py_process_2x1d!(PyCfbms, Cfbms,
+py_process_2x1d!(PyCfbms, Cfbms, "Cfbms",
   sig: (hurst, rho, n, t=None, seed=None, dtype=None),
   params: (hurst: f64, rho: f64, n: usize, t: Option<f64>),
   device

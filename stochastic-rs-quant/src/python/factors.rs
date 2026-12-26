@@ -1,27 +1,36 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+/// Estimate covariance with Ledoit–Wolf shrinkage from rows of observations.
 #[pyfunction]
 pub fn ledoit_wolf_shrinkage<'py>(
   py: Python<'py>,
-  returns: numpy::PyReadonlyArray2<'py, f64>,
-) -> (pyo3::Bound<'py, numpy::PyArray2<f64>>, f64) {
+  returns: numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
+) -> PyResult<(pyo3::Bound<'py, numpy::PyArray2<f64>>, f64)> {
   use numpy::IntoPyArray;
-  let res = crate::factors::shrinkage::ledoit_wolf_shrinkage(returns.as_array());
-  (res.covariance.into_pyarray(py), res.alpha)
+  let returns = returns.as_array().to_owned();
+  let res = super::query::detached(py, || {
+    crate::factors::shrinkage::ledoit_wolf_shrinkage(returns.view())
+  })?;
+  Ok((res.covariance.into_pyarray(py), res.alpha))
 }
 
+/// Compute sample covariance across the columns of a data matrix.
 #[pyfunction]
 pub fn sample_covariance<'py>(
   py: Python<'py>,
-  returns: numpy::PyReadonlyArray2<'py, f64>,
-) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
+  returns: numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
+) -> PyResult<pyo3::Bound<'py, numpy::PyArray2<f64>>> {
   use numpy::IntoPyArray;
-  let res = crate::factors::shrinkage::sample_covariance(returns.as_array());
-  res.into_pyarray(py)
+  let returns = returns.as_array().to_owned();
+  let res = super::query::detached(py, || {
+    crate::factors::shrinkage::sample_covariance(returns.view())
+  })?;
+  Ok(res.into_pyarray(py))
 }
 
-#[pyclass(name = "PCA", unsendable)]
+/// Principal components and explained variance of a matrix of returns.
+#[pyclass(dict, module = "stochastic_rs", name = "Pca")]
 pub struct PyPca {
   inner: crate::factors::pca::PcaResult,
 }
@@ -31,10 +40,17 @@ impl PyPca {
   /// PCA on a `(T, N)` returns matrix; `k=0` keeps all factors.
   #[new]
   #[pyo3(signature = (returns, k=0))]
-  fn new<'py>(returns: numpy::PyReadonlyArray2<'py, f64>, k: usize) -> pyo3::PyResult<Self> {
+  fn new<'py>(
+    py: Python<'py>,
+    returns: numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
+    k: usize,
+  ) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
     Ok(Self {
-      inner: crate::factors::pca::try_pca_decompose(returns.as_array(), k)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?,
+      inner: super::query::detached(py, || {
+        crate::factors::pca::try_pca_decompose(returns.view(), k)
+      })?
+      .map_err(|e| PyValueError::new_err(e.to_string()))?,
     })
   }
 
@@ -67,7 +83,8 @@ impl PyPca {
   }
 }
 
-#[pyclass(name = "FamaMacBeth", unsendable)]
+/// Two-pass Fama–MacBeth regression of returns on risk factors.
+#[pyclass(dict, module = "stochastic_rs", name = "FamaMacBeth")]
 pub struct PyFamaMacBeth {
   inner: crate::factors::fama_macbeth::FamaMacBethResult,
 }
@@ -78,12 +95,17 @@ impl PyFamaMacBeth {
   /// and `(T, K)` factors.
   #[new]
   fn new<'py>(
-    returns: numpy::PyReadonlyArray2<'py, f64>,
-    factors: numpy::PyReadonlyArray2<'py, f64>,
+    py: Python<'py>,
+    returns: numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
+    factors: numpy::PyArrayLike2<'py, f64, numpy::AllowTypeChange>,
   ) -> pyo3::PyResult<Self> {
+    let returns = returns.as_array().to_owned();
+    let factors = factors.as_array().to_owned();
     Ok(Self {
-      inner: crate::factors::fama_macbeth::try_fama_macbeth(returns.as_array(), factors.as_array())
-        .map_err(|e| PyValueError::new_err(e.to_string()))?,
+      inner: super::query::detached(py, || {
+        crate::factors::fama_macbeth::try_fama_macbeth(returns.view(), factors.view())
+      })?
+      .map_err(|e| PyValueError::new_err(e.to_string()))?,
     })
   }
 
@@ -108,7 +130,8 @@ impl PyFamaMacBeth {
   }
 }
 
-#[pyclass(name = "PairsStrategy", unsendable)]
+/// Mean-reversion trading signals from the fitted spread of two price series.
+#[pyclass(dict, module = "stochastic_rs", name = "PairsStrategy")]
 pub struct PyPairsStrategy {
   inner: crate::factors::pairs::PairsStrategy,
 }
@@ -120,14 +143,19 @@ impl PyPairsStrategy {
   #[new]
   #[pyo3(signature = (y, x, entry_z=2.0, exit_z=0.5))]
   fn new<'py>(
-    y: numpy::PyReadonlyArray1<'py, f64>,
-    x: numpy::PyReadonlyArray1<'py, f64>,
+    py: Python<'py>,
+    y: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
+    x: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
     entry_z: f64,
     exit_z: f64,
   ) -> pyo3::PyResult<Self> {
+    let y = y.as_array().to_owned();
+    let x = x.as_array().to_owned();
     Ok(Self {
-      inner: crate::factors::pairs::try_pairs_signals(y.as_array(), x.as_array(), entry_z, exit_z)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?,
+      inner: super::query::detached(py, || {
+        crate::factors::pairs::try_pairs_signals(y.view(), x.view(), entry_z, exit_z)
+      })?
+      .map_err(|e| PyValueError::new_err(e.to_string()))?,
     })
   }
 
@@ -183,11 +211,12 @@ impl PyPairsStrategy {
 #[pyfunction]
 #[pyo3(signature = (returns, alpha))]
 pub fn empirical_cvar<'py>(
-  returns: numpy::PyReadonlyArray1<'py, f64>,
+  py: Python<'py>,
+  returns: numpy::PyArrayLike1<'py, f64, numpy::AllowTypeChange>,
   alpha: f64,
 ) -> PyResult<f64> {
   let mut returns_vec: Vec<f64> = returns.as_array().to_vec();
-  stochastic_rs_distributions::python::value_error_on_panic(|| {
+  super::query::detached(py, || {
     crate::portfolio::optimizers::empirical_cvar(&mut returns_vec, alpha)
   })?
   .map_err(|e| PyValueError::new_err(e.to_string()))

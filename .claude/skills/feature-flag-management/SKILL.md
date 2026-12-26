@@ -81,7 +81,7 @@ two crates but only on `default` in a third compiles inconsistently).
 For a sub-crate's *own* internal feature (not exposed via the umbrella):
 
 ```rust
-// stochastic-rs-stochastic/tests/fgn_metal_pipeline.rs
+// stochastic-rs-stochastic/tests/it/fgn_metal_pipeline.rs
 #![cfg(metal_backend)]   // file-level guard
 
 // or, at item level:

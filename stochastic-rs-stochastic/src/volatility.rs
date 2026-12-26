@@ -18,9 +18,13 @@ pub mod rough_bergomi;
 pub mod sabr;
 pub mod svcgmy;
 
+/// Power of the variance in the volatility of the variance process.
 #[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
 pub enum HestonPow {
+  /// Scale variance innovations by the square root of the current variance.
   #[default]
   Sqrt,
+  /// Diffusion proportional to the variance raised to the 3/2 power.
   ThreeHalves,
 }

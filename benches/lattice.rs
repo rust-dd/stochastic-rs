@@ -13,12 +13,7 @@ use stochastic_rs::quant::lattice::HullWhiteTreeModel;
 
 fn bench_hull_white(c: &mut Criterion) {
   let tree = HullWhiteTree::new(
-    HullWhiteTreeModel::new(HullWhiteParams {
-      mean_reversion: 0.4,
-      sigma: 0.02,
-      initial_rate: 0.03,
-      theta: 0.05,
-    }),
+    HullWhiteTreeModel::new(HullWhiteParams::new(0.4, 0.02, 0.03, 0.05)),
     5.0,
     400,
   );
@@ -29,12 +24,7 @@ fn bench_hull_white(c: &mut Criterion) {
 
 fn bench_black_karasinski(c: &mut Criterion) {
   let tree = BlackKarasinskiTree::new(
-    BlackKarasinskiTreeModel::new(BlackKarasinskiParams {
-      mean_reversion: 0.6,
-      sigma: 0.015,
-      initial_rate: 0.03,
-      long_run_rate: 0.05,
-    }),
+    BlackKarasinskiTreeModel::new(BlackKarasinskiParams::new(0.6, 0.015, 0.03, 0.05)),
     5.0,
     400,
   );
@@ -48,14 +38,7 @@ fn bench_g2pp(c: &mut Criterion) {
     G2ppTreeModel::new(
       0.01,
       0.015,
-      G2ppParams {
-        mean_reversion_x: 0.4,
-        mean_reversion_y: 0.8,
-        sigma_x: 0.02,
-        sigma_y: 0.015,
-        rho: -0.3,
-        phi: 0.005,
-      },
+      G2ppParams::new(0.4, 0.8, 0.02, 0.015, -0.3, 0.005),
     ),
     5.0,
     240,

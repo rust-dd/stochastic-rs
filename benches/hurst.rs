@@ -55,16 +55,12 @@ fn bench_hurst_estimators(c: &mut Criterion) {
     b.iter(|| FractalDimEstimator::<f64>::estimate(&variogram, fbm.view()))
   });
 
-  let variations = Variations {
-    kind: VariationKind::CentralDiff,
-  };
+  let variations = Variations::new(VariationKind::CentralDiff);
   group.bench_function("variations_central_diff", |b| {
     b.iter(|| variations.estimate(fbm.view()))
   });
 
-  let variations_daub = Variations {
-    kind: VariationKind::Daubechies,
-  };
+  let variations_daub = Variations::new(VariationKind::Daubechies);
   group.bench_function("variations_daubechies", |b| {
     b.iter(|| variations_daub.estimate(fbm.view()))
   });
@@ -72,10 +68,7 @@ fn bench_hurst_estimators(c: &mut Criterion) {
   group.finish();
 
   let mut group_fgn = c.benchmark_group(format!("hurst_fgn_n{n}"));
-  let wavelet_fgn = Wavelet {
-    take_differences: false,
-    ..Default::default()
-  };
+  let wavelet_fgn = Wavelet::default().with_take_differences(false);
   group_fgn.bench_function("wavelet_d4_fgn", |b| {
     b.iter(|| wavelet_fgn.estimate(fgn.view()))
   });

@@ -5,7 +5,7 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
-use crate::calibration::least_squares::minimize_in_box;
+use crate::calibration::least_squares::solve_in_box;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 
@@ -23,6 +23,7 @@ pub struct SvjCalibrator {
   pub(super) s: f64,
   pub(super) r: f64,
   pub(super) q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from (0.04, 1.5, 0.04, 0.5, −0.5, 0.5, −0.05, 0.1), projected.
   pub start: Option<SvjParams>,
@@ -44,14 +45,17 @@ impl SvjCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -66,6 +70,7 @@ impl SvjCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -100,9 +105,11 @@ impl crate::traits::Calibrator for SvjCalibrator {
       return Err(QuantError::invalid("start", reason));
     }
     let lm = self.options.lm(true, 8)?;
-    let (fitted, report) = minimize_in_box(SvjProblem::new(self, start), lm, room_in_box);
+    let mut solution = solve_in_box(SvjProblem::new(self, start), lm, room_in_box);
+    let fitted = solution.problem();
     let params = fitted.effective_params();
     let model = fitted.compute_model_prices_for(&params);
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       params,
       &fitted.market,

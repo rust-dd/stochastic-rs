@@ -2,19 +2,19 @@
 //! quantile, `z_j = t_ν⁻¹(u_j)`; every pair tail-dependent at finite `ν`.
 //!
 //! $$
-//! C_{\Sigma,\nu}(u) = t_{\Sigma,\nu}\!\big(t_\nu^{-1}(u_1), \dots, t_\nu^{-1}(u_d)\big),
+//! C_{\Sigma,\nu}(u) = t_{\Sigma,\nu}\\!\big(t_\nu^{-1}(u_1), \dots, t_\nu^{-1}(u_d)\big),
 //! $$
 //!
 //! $$
 //! c_{\Sigma,\nu}(u) = \frac{f_{\Sigma,\nu}(z)}{\prod_{j=1}^{d} f_\nu(z_j)},
 //! \qquad
-//! f_{\Sigma,\nu}(z) = \frac{\Gamma\!\big(\tfrac{\nu+d}{2}\big)}
-//! {\Gamma\!\big(\tfrac{\nu}{2}\big)\,(\nu\pi)^{d/2}\,|\Sigma|^{1/2}}
-//! \left(1 + \tfrac{1}{\nu}\,z^\top \Sigma^{-1} z\right)^{-\tfrac{\nu+d}{2}}.
+//! f_{\Sigma,\nu}(z) = \frac{\Gamma\\!\big(\tfrac{\nu+d}{2}\big)}
+//! {\Gamma\\!\big(\tfrac{\nu}{2}\big)\\,(\nu\pi)^{d/2}\\,|\Sigma|^{1/2}}
+//! \left(1 + \tfrac{1}{\nu}\\,z^\top \Sigma^{-1} z\right)^{-\tfrac{\nu+d}{2}}.
 //! $$
 //!
 //! $$
-//! \lambda = 2\,t_{\nu+1}\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big).
+//! \lambda = 2\\,t_{\nu+1}\big(-\sqrt{(\nu+1)(1-\rho)/(1+\rho)}\big).
 //! $$
 //!
 //! Reference: Demarta, McNeil (2005), 73(1), 111-129, DOI 10.1111/j.1751-5823.2005.tb00254.x.
@@ -34,6 +34,7 @@ use stochastic_rs_distributions::chi_square::SimdChiSquared;
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use super::MultivariateFamily;
+use super::check_cube;
 use super::correlation_matrix::CorrelationMatrix;
 use super::correlation_matrix::shrink_to_spd;
 use super::genz::chi_scale;
@@ -209,15 +210,12 @@ impl MultivariateExt for TMultivariate {
     Ok(())
   }
 
-  fn check_fit(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
-    let dim = self.fitted()?.dim();
-    if x.ncols() != dim {
-      return Err(CopulaError::DimensionMismatch {
-        expected: dim,
-        got: x.ncols(),
-      });
-    }
-    check_unit(x)
+  fn check_fit(&self) -> Result<(), CopulaError> {
+    self.fitted().map(|_| ())
+  }
+
+  fn check_input(&self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
+    check_cube(x, self.fitted()?.dim())
   }
 
   fn pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
@@ -225,7 +223,7 @@ impl MultivariateExt for TMultivariate {
   }
 
   fn log_pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(x)?;
+    self.check_input(x)?;
     let out = LogDensity::new(self.fitted()?, self.nu).rows(x);
     Ok(on_open_cube(x, out))
   }
@@ -233,7 +231,7 @@ impl MultivariateExt for TMultivariate {
   /// `T_{R,ν}(t_ν⁻¹(u))` on the closed cube: a zero coordinate gives 0, a unit one drops out; two
   /// left are the bivariate closed form, more Genz–Bretz over Sobol points, prioritized.
   fn cdf(&self, uv: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
-    self.check_fit(uv)?;
+    self.check_input(uv)?;
     let corr = self.fitted()?;
     let mut points = None;
     let d = corr.dim();

@@ -1,7 +1,7 @@
 //! Device-side Euler–Maruyama path generation: one device thread per path, Philox normals.
 //!
 //! $$
-//! X_{i+1} = X_i + b(X_i)\,\Delta t + \sigma(X_i)\sqrt{\Delta t}\,Z_i,\qquad
+//! X_{i+1} = X_i + b(X_i)\\,\Delta t + \sigma(X_i)\sqrt{\Delta t}\\,Z_i,\qquad
 //! Z_i \sim \mathcal N(0, 1)
 //! $$
 //!
@@ -141,6 +141,10 @@ pub(crate) use slots::series_terms;
 pub(crate) use slots::table_terms;
 #[doc(hidden)]
 pub use spec::EulerSpec;
+#[doc(hidden)]
+pub use spec::HestonSpec;
+#[doc(hidden)]
+pub use spec::VolatilitySpec;
 
 #[cfg(feature = "python")]
 #[doc(hidden)]

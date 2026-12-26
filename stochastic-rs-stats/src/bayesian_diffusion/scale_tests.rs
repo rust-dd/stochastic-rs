@@ -1,4 +1,5 @@
 use ndarray::Array1;
+use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::*;
 use crate::qmle::fit_diffusion_qmle;
@@ -22,7 +23,16 @@ fn paths(n: usize) -> [(DiffusionKind, Array1<f64>); 2] {
 fn posterior(x: &Array1<f64>, kind: DiffusionKind, c: f64, s: f64) -> [f64; 10] {
   let y = x.mapv(|v| c * v);
   let step = [0.3, 0.3, 0.05];
-  let f = fit_diffusion_bayesian(y.view(), 1.0 / 252.0, kind, step, 3000, 1000, 1).unwrap();
+  let f = fit_diffusion_bayesian(
+    y.view(),
+    1.0 / 252.0,
+    kind,
+    step,
+    3000,
+    1000,
+    &Deterministic::new(1),
+  )
+  .unwrap();
   [
     f.theta_mean,
     f.theta_ci.0,
@@ -82,8 +92,9 @@ fn a_decimal_scale_keeps_the_posterior_by_the_qmle() {
 #[test]
 fn a_path_at_the_double_ranges_end_has_a_posterior_or_a_numerical_err() {
   let dt = 1.0 / 252.0;
-  let run =
-    |x: &Array1<f64>, dt: f64| fit_diffusion_bayesian(x.view(), dt, OU, [0.1; 3], 100, 10, 1);
+  let run = |x: &Array1<f64>, dt: f64| {
+    fit_diffusion_bayesian(x.view(), dt, OU, [0.1; 3], 100, 10, &Deterministic::new(1))
+  };
   let x = Array1::from(vec![1.0, 3.0, 5.0, 4.0, 2.0, 1.0, 2.0, 4.0]);
   let fit = run(&x.mapv(|v| 1e153 * v), dt).unwrap();
   assert!(1e153 < fit.mu_mean && fit.mu_mean < 5e153, "{fit:?}");

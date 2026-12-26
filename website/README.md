@@ -27,9 +27,10 @@ bun run start        # serve the production build locally
 ```bash
 bun run typecheck    # tsc --noEmit
 bun run lint         # eslint via next
-bun run lint:mdx     # frontmatter zod schema (scripts/lint-mdx.ts)
+bun run lint:mdx     # frontmatter and example tabs
 bun run audit        # full docs audit (see .claude/skills/docs-writing)
-bun run python:parity   # regenerate public/python-parity.json
+bun run python:parity   # rebuild public/python-parity.json from the checked Python stub
+bun test ./scripts/*.test.ts  # check example layout and parity parsing
 ```
 
 ## Layout

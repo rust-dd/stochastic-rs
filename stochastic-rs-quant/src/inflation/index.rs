@@ -3,7 +3,7 @@
 
 use std::fmt::Display;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use crate::market::FixingHistory;
 use crate::traits::RealExt;
@@ -70,6 +70,7 @@ impl Display for PriceIndex {
 
 /// A price index with its realised prints.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct InflationIndex<T: RealExt> {
   /// The index the prints are of.
   pub index: PriceIndex,
@@ -88,15 +89,15 @@ impl<T: RealExt> InflationIndex<T> {
 
   /// Index ratio on `date` against `base_value`, linear between the surrounding prints; `None`
   /// unless prints bracket `date`.
-  pub fn reference_ratio(&self, date: NaiveDate, base_value: T) -> Option<T> {
+  pub fn reference_ratio(&self, date: Date, base_value: T) -> Option<T> {
     let (before, after) = self.fixings.bracket(date);
     let (prev_date, prev_val) = before?;
     if prev_date == date {
       return Some(prev_val / base_value);
     }
     let (next_date, next_val) = after?;
-    let prev_days = (date - prev_date).num_days() as f64;
-    let total_days = (next_date - prev_date).num_days() as f64;
+    let prev_days = (date - prev_date).get_days() as f64;
+    let total_days = (next_date - prev_date).get_days() as f64;
     let frac = T::from_f64_fast(prev_days / total_days);
     let interp = prev_val + (next_val - prev_val) * frac;
     Some(interp / base_value)
@@ -106,10 +107,7 @@ impl<T: RealExt> InflationIndex<T> {
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-    NaiveDate::from_ymd_opt(y, m, day).unwrap()
-  }
+  use jiff::civil::date as d;
 
   #[test]
   fn ticker_and_description() {

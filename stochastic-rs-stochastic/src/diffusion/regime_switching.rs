@@ -1,7 +1,7 @@
 //! GBM whose volatility follows a continuous-time Markov chain on `M` regimes with generator `Q`.
 //!
 //! $$
-//! dS_t = (r-q)S_t\,dt + \sigma_{Z_t}\,S_t\,dW_t
+//! dS_t = (r-q)S_t\\,dt + \sigma_{Z_t}\\,S_t\\,dW_t
 //! $$
 //!
 //! Source: Kirkby, <https://github.com/jkirkby3/PROJ_Option_Pricing_Matlab>
@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 
 /// GBM whose volatility is picked by a regime; the regimes switch by the CTMC generator `Q`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RegimeSwitchingDiffusion<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift rate (e.g. r - q).
   pub mu: T,
@@ -325,7 +326,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   /// Through the Euler engine for up to four regimes, the spot and the chain stepped in one
   /// kernel; a longer chain stays on this process's own sampler.
   fn sample(&self) -> [Array1<T>; 2] {
-    if self.vols.len() <= DEVICE_REGIMES {
+    if self.device_ready() {
       self.backend.system_sample(self)
     } else {
       let out = self.sampler().sample();
@@ -335,15 +336,19 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   }
 
   fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    if self.vols.len() <= DEVICE_REGIMES {
+    if self.device_ready() {
       self.backend.system_paths_map(self, m, f)
     } else {
       crate::traits::process::sample_map_chunked(self, m, f)
     }
   }
 
+  fn device_fallback(&self) -> Option<&'static str> {
+    (self.vols.len() > DEVICE_REGIMES).then_some("a device launch supports at most four regimes")
+  }
+
   fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    if self.vols.len() <= DEVICE_REGIMES {
+    if self.device_ready() {
       self.backend.system_paths(self, m)
     } else {
       crate::traits::process::sample_par_chunked(self, m)
@@ -351,7 +356,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   }
 
   fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    if self.vols.len() <= DEVICE_REGIMES {
+    if self.device_ready() {
       self.backend.try_system_sample(self)
     } else {
       Ok(<Self as ProcessExt<T>>::sample(self))
@@ -359,7 +364,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   }
 
   fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    if self.vols.len() <= DEVICE_REGIMES {
+    if self.device_ready() {
       self.backend.try_system_paths(self, m)
     } else {
       Ok(<Self as ProcessExt<T>>::sample_par(self, m))
@@ -476,6 +481,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RegimeSwitchingDiffusionSampler
     [s_path, z_path]
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyRegimeSwitchingDiffusion;
 
 #[cfg(test)]
 mod tests;

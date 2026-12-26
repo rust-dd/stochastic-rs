@@ -1,10 +1,10 @@
 //! Criterion benchmarks for cap, European swaption, and Bermudan swaption
 //! pricing.
 
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::Date;
 use ndarray::array;
 use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
@@ -45,8 +45,8 @@ fn flat_curve(rate: f64, max_t: f64) -> DiscountCurve<f64> {
 }
 
 fn bench_cap_npv(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let end = NaiveDate::from_ymd_opt(2034, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let end = Date::constant(2034, 1, 15);
   let schedule = ScheduleBuilder::new(valuation, end)
     .frequency(Frequency::Quarterly)
     .rule(DateGenerationRule::Forward)
@@ -80,10 +80,10 @@ fn bench_cap_npv(c: &mut Criterion) {
 }
 
 fn bench_european_swaption_black(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let expiry = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let expiry = Date::constant(2025, 1, 15);
   let start = expiry;
-  let end = NaiveDate::from_ymd_opt(2035, 1, 15).unwrap();
+  let end = Date::constant(2035, 1, 15);
   let fixed_schedule = ScheduleBuilder::new(start, end)
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
@@ -130,10 +130,10 @@ fn bench_european_swaption_black(c: &mut Criterion) {
 }
 
 fn bench_european_swaption_sabr(c: &mut Criterion) {
-  let valuation = NaiveDate::from_ymd_opt(2024, 1, 15).unwrap();
-  let expiry = NaiveDate::from_ymd_opt(2025, 1, 15).unwrap();
+  let valuation = Date::constant(2024, 1, 15);
+  let expiry = Date::constant(2025, 1, 15);
   let start = expiry;
-  let end = NaiveDate::from_ymd_opt(2035, 1, 15).unwrap();
+  let end = Date::constant(2035, 1, 15);
   let fixed_schedule = ScheduleBuilder::new(start, end)
     .frequency(Frequency::SemiAnnual)
     .rule(DateGenerationRule::Forward)
@@ -183,12 +183,7 @@ fn bench_bermudan_swaption_hw_tree(c: &mut Criterion) {
   let horizon: f64 = 10.0;
   let steps: usize = 100;
   let dt: f64 = horizon / steps as f64;
-  let model = HullWhiteTreeModel::new(HullWhiteParams {
-    mean_reversion: 0.1,
-    sigma: 0.015,
-    initial_rate: 0.04,
-    theta: 0.04,
-  });
+  let model = HullWhiteTreeModel::new(HullWhiteParams::new(0.1, 0.015, 0.04, 0.04));
   let tree = HullWhiteTree::new(model, horizon, steps);
   let coupon_levels: Vec<usize> = (5..=steps).step_by(5).collect();
   let accrual_factors = vec![dt * 5.0; coupon_levels.len()];
@@ -229,7 +224,7 @@ fn bench_jamshidian_hw_swaption(c: &mut Criterion) {
     0.01,
   );
   c.bench_function("option_jamshidian_hw_10y_semi", |b| {
-    b.iter(|| swpn.price(&curve))
+    b.iter(|| swpn.npv(&curve))
   });
 }
 
@@ -240,14 +235,7 @@ fn bench_bermudan_swaption_g2pp_tree(c: &mut Criterion) {
   let model = G2ppTreeModel::new(
     0.0_f64,
     0.0,
-    G2ppParams {
-      mean_reversion_x: 0.1,
-      mean_reversion_y: 0.5,
-      sigma_x: 0.01,
-      sigma_y: 0.005,
-      rho: -0.3,
-      phi: 0.04,
-    },
+    G2ppParams::new(0.1, 0.5, 0.01, 0.005, -0.3, 0.04),
   );
   let tree = G2ppTree::new(model, horizon, steps);
   let coupon_levels: Vec<usize> = (6..=steps).step_by(6).collect();

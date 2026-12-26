@@ -1,9 +1,9 @@
 //! Coupon and payment date schedules with business-day adjustment, stubs and end-of-month
 //! preservation.
 //!
-//! Reference: ISDA 2006 Definitions, Sections 4.15–4.16
+//! Reference: ISDA 2006 Definitions, §§ 4.15–4.16
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::SharedCalendar;
 use super::business_day::BusinessDayConvention;
@@ -17,10 +17,14 @@ use crate::traits::RealExt;
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Frequency {
+  /// One scheduled payment per year.
   Annual,
+  /// Two scheduled payments per year.
   #[default]
   SemiAnnual,
+  /// Four scheduled payments per year.
   Quarterly,
+  /// Twelve scheduled payments per year.
   Monthly,
 }
 
@@ -97,14 +101,23 @@ impl std::fmt::Display for DateGenerationRule {
 
 /// A generated schedule of dates.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Schedule {
   /// Unadjusted schedule dates.
-  pub dates: Vec<NaiveDate>,
+  pub dates: Vec<Date>,
   /// Business-day-adjusted schedule dates.
-  pub adjusted_dates: Vec<NaiveDate>,
+  pub adjusted_dates: Vec<Date>,
 }
 
 impl Schedule {
+  /// Use supplied dates as-is. Use ScheduleBuilder to generate or adjust dates.
+  pub const fn new(dates: Vec<Date>, adjusted_dates: Vec<Date>) -> Self {
+    Self {
+      dates,
+      adjusted_dates,
+    }
+  }
+
   /// Compute year fractions between consecutive adjusted dates.
   pub fn year_fractions<T: RealExt>(&self, convention: DayCountConvention) -> Vec<T> {
     self
@@ -136,8 +149,8 @@ pub enum StubConvention {
 /// Fluent builder for [`Schedule`].
 #[derive(Debug, Clone)]
 pub struct ScheduleBuilder {
-  effective: NaiveDate,
-  termination: NaiveDate,
+  effective: Date,
+  termination: Date,
   frequency: Frequency,
   calendar: Option<SharedCalendar>,
   convention: BusinessDayConvention,
@@ -148,7 +161,8 @@ pub struct ScheduleBuilder {
 }
 
 impl ScheduleBuilder {
-  pub fn new(effective: NaiveDate, termination: NaiveDate) -> Self {
+  /// Starts an unadjusted schedule between the two supplied dates.
+  pub fn new(effective: Date, termination: Date) -> Self {
     Self {
       effective,
       termination,
@@ -174,21 +188,25 @@ impl ScheduleBuilder {
     self
   }
 
+  /// Sets the spacing of consecutive unadjusted coupon dates.
   pub fn frequency(mut self, frequency: Frequency) -> Self {
     self.frequency = frequency;
     self
   }
 
+  /// Selects the holiday calendar for business-day adjustment.
   pub fn calendar(mut self, calendar: SharedCalendar) -> Self {
     self.calendar = Some(calendar);
     self
   }
 
+  /// Defines how a non-business date moves to a business day.
   pub fn convention(mut self, convention: BusinessDayConvention) -> Self {
     self.convention = convention;
     self
   }
 
+  /// Controls whether schedules retain month-end alignment.
   pub fn end_of_month(mut self, flag: bool) -> Self {
     self.end_of_month = flag;
     self
@@ -278,50 +296,44 @@ impl ScheduleBuilder {
   }
 }
 
-/// Approximate calendar months between two dates (sign-preserving). Used
-/// only to detect "is this a stub period?" — exact day-count is irrelevant.
-fn months_between(a: NaiveDate, b: NaiveDate) -> i32 {
-  use chrono::Datelike;
-  let years = b.year() - a.year();
+/// Signed distance in calendar months, ignoring the day of the month.
+fn months_between(a: Date, b: Date) -> i32 {
+  let years = i32::from(b.year() - a.year());
   let months = b.month() as i32 - a.month() as i32;
   years * 12 + months
 }
 
 fn generate_backward(
-  effective: NaiveDate,
-  termination: NaiveDate,
+  effective: Date,
+  termination: Date,
   period_months: i32,
   eom: bool,
-) -> Vec<NaiveDate> {
+) -> Vec<Date> {
   let mut dates = vec![termination];
-  let mut i = 1i32;
-  loop {
+  for i in 1..=months_between(effective, termination) / period_months {
     let d = add_months(termination, -period_months * i, eom);
     if d <= effective {
       break;
     }
     dates.push(d);
-    i += 1;
   }
   dates.push(effective);
   dates
 }
 
 fn generate_forward(
-  effective: NaiveDate,
-  termination: NaiveDate,
+  effective: Date,
+  termination: Date,
   period_months: i32,
   eom: bool,
-) -> Vec<NaiveDate> {
+) -> Vec<Date> {
   let mut dates = vec![effective];
-  let mut i = 1i32;
-  loop {
+  for i in 1..=months_between(effective, termination) / period_months {
     let d = add_months(effective, period_months * i, eom);
     if d >= termination {
       break;
     }
     dates.push(d);
-    i += 1;
   }
   dates.push(termination);
   dates

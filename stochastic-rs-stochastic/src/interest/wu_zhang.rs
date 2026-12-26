@@ -1,11 +1,11 @@
 //! `xn` independent forward–volatility pairs: a square-root variance scales its forward's noise.
 //!
 //! $$
-//! dv_{i,t}=\beta_i(\alpha_i-v_{i,t})dt+\nu_i\sqrt{v_{i,t}}\,dW_{i,t}^v,\quad
-//! dF_{i,t}=\lambda_i F_{i,t}\sqrt{v_{i,t}}\,dW_{i,t}^F,\quad dW_{i,t}^v\,dW_{i,t}^F = 0
+//! dv_{i,t}=\beta_i(\alpha_i-v_{i,t})dt+\nu_i\sqrt{v_{i,t}}\\,dW_{i,t}^v,\quad
+//! dF_{i,t}=\lambda_i F_{i,t}\sqrt{v_{i,t}}\\,dW_{i,t}^F,\quad dW_{i,t}^v\\,dW_{i,t}^F = 0
 //! $$
 //!
-//! Each `v_i` is a CIR that always steps by full truncation.
+//! Each variance follows the same Euler boundary convention, with full truncation by default.
 //!
 //! Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
 
@@ -25,7 +25,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Forward rates coupled to square-root stochastic volatility factors.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct WuZhang<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean reversion level for each dimension's volatility.
   pub alpha: Array1<T>,
@@ -45,6 +47,8 @@ pub struct WuZhang<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   pub t: Option<T>,
   /// Grid points sampled along the path; `dt = t / (n − 1)`.
   pub n: usize,
+  /// Defaults to full truncation, which keeps negative intermediate states.
+  pub boundary: VarianceBoundary,
   /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
   pub seed: S,
   /// The sampling backend: [`Cpu`] by default, a device handle after
@@ -125,12 +129,20 @@ impl<T: FloatExt, S: SeedExt> WuZhang<T, S> {
       xn,
       t,
       n,
+      boundary: VarianceBoundary::default(),
       seed,
     }
   }
 }
 
 impl<T: FloatExt, S: SeedExt, B> WuZhang<T, S, B> {
+  /// Apply a variance boundary after each Euler step. Defaults to full truncation.
+  #[must_use]
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
+  }
+
   /// The grid spacing: `n - 1` increments over the horizon, zero when the
   /// grid has no increment to take.
   fn dt(&self) -> T {
@@ -143,7 +155,7 @@ impl<T: FloatExt, S: SeedExt, B> WuZhang<T, S, B> {
 }
 
 /// One pair's recursion on tails pre-filled with `N(0, dt)`, the rate's first: each step moves
-/// the variance by full truncation and the rate by `lambda · √v⁺`.
+/// the variance before scaling the rate noise by the square root of the new observation.
 fn fill_wu_zhang_pair<T: FloatExt, S: SeedExt>(
   f: &mut [T],
   v: &mut [T],
@@ -154,6 +166,7 @@ fn fill_wu_zhang_pair<T: FloatExt, S: SeedExt>(
   nu: T,
   lambda: T,
   dt: T,
+  boundary: VarianceBoundary,
   seed: &S,
 ) {
   if f.is_empty() {
@@ -171,7 +184,6 @@ fn fill_wu_zhang_pair<T: FloatExt, S: SeedExt>(
   SimdNormal::<T>::new(T::zero(), sqrt_dt)
     .seeded(seed)
     .fill_slice(&mut v[1..]);
-  let boundary = VarianceBoundary::FullTruncation;
   let mut carried = v[0];
   for j in 1..f.len() {
     let f_old = f[j - 1].max(T::zero());
@@ -247,6 +259,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> PathSampler<T>
       m.nu[i],
       m.lambda[i],
       m.dt(),
+      m.boundary,
       &self.seed,
     );
   }
@@ -266,12 +279,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
     let (m, i) = (self.0, self.1);
-    crate::euler::EulerSpec::WuZhang {
+    crate::euler::VolatilitySpec::WuZhang {
+      boundary: m.boundary,
       alpha: m.alpha[i],
       beta: m.beta[i],
       nu: m.nu[i],
       lambda: m.lambda[i],
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -301,7 +316,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   }
 }
 
-backend_switch!([T: FloatExt, S: SeedExt] WuZhang<T, S> { alpha, beta, nu, lambda, x0, v0, xn, t, n, seed } via euler);
+backend_switch!([T: FloatExt, S: SeedExt] WuZhang<T, S> { alpha, beta, nu, lambda, x0, v0, xn, t, n, boundary, seed } via euler);
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
   for WuZhang<T, S, B>
@@ -328,6 +343,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       xn: self.xn,
       n: self.n,
       t: self.t,
+      boundary: self.boundary,
       seed: self.seed.derive(),
     }
   }
@@ -401,6 +417,7 @@ pub struct WuZhangSampler<T: FloatExt, S: SeedExt> {
   xn: usize,
   n: usize,
   t: Option<T>,
+  boundary: VarianceBoundary,
   seed: S,
 }
 
@@ -429,6 +446,7 @@ impl<T: FloatExt, S: SeedExt> WuZhangSampler<T, S> {
         self.nu[i],
         self.lambda[i],
         dt,
+        self.boundary,
         &self.seed,
       );
     }

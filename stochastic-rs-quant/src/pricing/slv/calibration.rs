@@ -1,19 +1,19 @@
 //! Guyon–Henry-Labordère particle calibration of the leverage `L(S, t)` by Gyöngy's theorem:
 //!
 //! $$
-//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}[V_t \mid S_t = K]}
+//! L^2(t,K) = \frac{\sigma_{\text{LV}}^2(t,K)}{\mathbb{E}\[V_t \mid S_t = K\]}
 //! $$
 //!
 //! $$
-//! \hat{\mathbb{E}}[V_t \mid S_t = K]
-//!   = \frac{\sum_i V^i_t\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
+//! \hat{\mathbb{E}}\[V_t \mid S_t = K\]
+//!   = \frac{\sum_i V^i_t\\,\delta_N(S^i_t - K)}{\sum_i \delta_N(S^i_t - K)},
 //! \qquad
 //! \delta_N(x) = \frac{e^{-\frac12 (x / h_N(t))^2}}{h_N(t)\sqrt{2\pi}},
 //! $$
 //!
 //! $$
-//! h_N(t) = \kappa\, S_0\, \sigma_{\text{LV}}(t, S_0)\,
-//!   \sqrt{\max(t, t_{\min})}\; N^{-1/5},
+//! h_N(t) = \kappa\\, S_0\\, \sigma_{\text{LV}}(t, S_0)\\,
+//!   \sqrt{\max(t, t_{\min})}\\; N^{-1/5},
 //! \qquad \kappa = 1.5,\ t_{\min} = 0.25,
 //! $$
 //!
@@ -32,6 +32,7 @@ use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
+use stochastic_rs_distributions::RealExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::traits::Grid2D;
@@ -39,7 +40,6 @@ use stochastic_rs_distributions::traits::Grid2D;
 use super::HestonSlvParams;
 use super::LeverageSurface;
 use crate::QuantError;
-use crate::total_order::ascending;
 
 /// Floor of the conditional-variance estimate before the square root.
 pub(super) const CONDITIONAL_VARIANCE_FLOOR: f64 = 1e-8;
@@ -55,6 +55,7 @@ const WINDOW_MASS: f64 = 1e-5;
 /// The particle method's tuning; the defaults are Guyon–Henry-Labordère's bandwidth constants and a
 /// cloud large enough for a production surface.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ParticleMethod<S: SeedExt = Unseeded> {
   /// Particles in the cloud, $N$.
   pub n_particles: usize,
@@ -83,16 +84,19 @@ impl Default for ParticleMethod {
 }
 
 impl<S: SeedExt> ParticleMethod<S> {
+  /// Sets the particle count in the conditional variance estimate.
   pub fn with_particles(mut self, n_particles: usize) -> Self {
     self.n_particles = n_particles;
     self
   }
 
+  /// Sets the time grid resolution in steps per year.
   pub fn with_steps_per_year(mut self, steps_per_year: usize) -> Self {
     self.steps_per_year = steps_per_year;
     self
   }
 
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> ParticleMethod<S2> {
     ParticleMethod {
       n_particles: self.n_particles,
@@ -103,11 +107,13 @@ impl<S: SeedExt> ParticleMethod<S> {
     }
   }
 
+  /// Scales the bandwidth used to smooth the particle estimate.
   pub fn with_bandwidth_factor(mut self, factor: f64) -> Self {
     self.bandwidth_factor = factor;
     self
   }
 
+  /// Sets the minimum time entering the bandwidth rule.
   pub fn with_bandwidth_t_min(mut self, t_min: f64) -> Self {
     self.bandwidth_t_min = t_min;
     self
@@ -148,13 +154,16 @@ impl<S: SeedExt> ParticleMethod<S> {
 /// The leverage surface and the cloud's spots at each requested maturity, in the given order: the
 /// particles the surface was read off, so the target grid prices without a second simulation.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct ParticleCalibration {
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
+  /// Simulated spot prices of the particles at each requested snapshot maturity.
   pub snapshots: Vec<Array1<f64>>,
 }
 
-/// `L` on `local_vol`'s nodes up to the last maturity, at `(r, q)`; `InsufficientData` with no
-/// maturity, `InvalidInput` for any input off its domain (`s0 ≤ 0`, `|ρ| > 1`, `< 2` particles, …).
+/// Leverage on the local volatility grid. Errors include `InvalidInput` for invalid parameters,
+/// `InsufficientData` for no maturities and `Numerical` for non-finite particles or estimates.
 pub fn calibrate_leverage(
   params: &HestonSlvParams,
   s0: f64,
@@ -207,7 +216,7 @@ pub fn calibrate_leverage(
 
     let row = leverage.row(k);
     let row = row.as_slice().expect("a leverage row is contiguous");
-    for p in 0..n {
+    for (p, state) in sorted.iter_mut().enumerate() {
       let l = interpolate_row(&spots, row, x[p].exp());
       // Full truncation, as `HestonSlv` steps: `v[p]` keeps its sign and every read is `v[p]⁺`.
       let vp = v[p].max(0.0);
@@ -216,29 +225,49 @@ pub fn calibrate_leverage(
       let dw_s = rho * dw_v + rho_bar * z_perp[p] * sqrt_dt;
       x[p] += (carry - 0.5 * l * l * vp) * dt + l * sqrt_v * dw_s;
       v[p] = v[p] + kappa * (theta - vp) * dt + sigma_mixed * sqrt_v * dw_v;
+      let spot = x[p].exp();
+      if !(x[p].is_finite() && spot.is_finite() && v[p].is_finite()) {
+        return Err(QuantError::Numerical {
+          what: "SLV particle state",
+          reason: format!(
+            "particle {p} at t = {t_next} has log spot {}, spot {spot} and variance {}",
+            x[p], v[p]
+          ),
+        });
+      }
+      *state = (spot, v[p].max(0.0));
     }
 
+    // Preserve path order for both the snapshot and the floating-point reduction.
     if next_snapshot < snapshot_maturities.len() && t_next == snapshot_maturities[next_snapshot] {
-      snapshots.push(Array1::from_iter(x.iter().map(|xp| xp.exp())));
+      snapshots.push(Array1::from_iter(sorted.iter().map(|&(s, _)| s)));
       next_snapshot += 1;
     }
-
-    for (slot, (xp, vp)) in sorted.iter_mut().zip(x.iter().zip(v.iter())) {
-      *slot = (xp.exp(), vp.max(0.0));
-    }
-    sorted.sort_unstable_by(|a, b| ascending(&a.0, &b.0));
+    let cloud_mean = sorted.iter().map(|&(_, v)| v).sum::<f64>() / n as f64;
     let h =
       bandwidth_scale * local_vol.eval(t_next, s0) * t_next.max(method.bandwidth_t_min).sqrt();
-    let half_width = window_half_width(h);
-    conditional
-      .par_iter_mut()
-      .zip(spots.par_iter())
-      .for_each(|(slot, &node)| *slot = conditional_variance(&sorted, node, h, half_width));
-    let cloud_mean = v.iter().map(|vp| vp.max(0.0)).sum::<f64>() / n as f64;
-    fill_gaps(&mut conditional, cloud_mean);
+    if !(cloud_mean.is_finite() && h.is_finite()) {
+      return Err(QuantError::Numerical {
+        what: "SLV particle regression",
+        reason: format!("mean variance {cloud_mean} and bandwidth {h} at t = {t_next}"),
+      });
+    }
+    if h == 0.0 {
+      conditional.fill(cloud_mean);
+    } else {
+      sorted.sort_unstable_by(|a, b| a.0.nan_last(&b.0));
+      let half_width = window_half_width(h);
+      conditional
+        .par_iter_mut()
+        .zip(spots.par_iter())
+        .try_for_each(|(slot, &node)| {
+          conditional_variance(&sorted, node, h, half_width).map(|estimate| *slot = estimate)
+        })?;
+      fill_gaps(&mut conditional, cloud_mean);
+    }
 
     for (i, &node) in spots.iter().enumerate() {
-      let cond = conditional[i].max(CONDITIONAL_VARIANCE_FLOOR);
+      let cond = conditional[i].max_or_nan(CONDITIONAL_VARIANCE_FLOOR);
       leverage[[k + 1, i]] = clamp_leverage(local_vol.eval(t_next, node) / cond.sqrt());
     }
   }
@@ -385,32 +414,51 @@ fn interpolate_row(spots: &[f64], row: &[f64], s: f64) -> f64 {
 /// `ΔK = √(−2h² ln(ε√(2π) h))`; unbounded once the kernel is so wide that no particle's mass falls
 /// below `ε`.
 fn window_half_width(h: f64) -> f64 {
-  let scaled = WINDOW_MASS * (2.0 * std::f64::consts::PI).sqrt() * h;
+  let scale = WINDOW_MASS * (2.0 * std::f64::consts::PI).sqrt();
+  let scaled = scale * h;
   if scaled >= 1.0 {
     f64::INFINITY
+  } else if h < f64::MIN_POSITIVE.sqrt() {
+    // Squaring a tiny bandwidth can lose the entire window before the square root.
+    h * (-2.0 * (scale.ln() + h.ln())).sqrt()
   } else {
     (-2.0 * h * h * scaled.ln()).sqrt()
   }
 }
 
-/// The Nadaraya–Watson estimate of $\mathbb{E}[V \mid S = K]$ over the
+/// The Nadaraya–Watson estimate of $\mathbb{E}\[V \mid S = K\]$ over the
 /// particles inside the window, `NaN` when none is.
-fn conditional_variance(sorted: &[(f64, f64)], node: f64, h: f64, half_width: f64) -> f64 {
+fn conditional_variance(
+  sorted: &[(f64, f64)],
+  node: f64,
+  h: f64,
+  half_width: f64,
+) -> Result<f64, QuantError> {
   let lo = sorted.partition_point(|&(s, _)| s < node - half_width);
   let hi = sorted.partition_point(|&(s, _)| s <= node + half_width);
   let inv_h = 1.0 / h;
   let (mut sum_w, mut sum_wv) = (0.0, 0.0);
   for &(s, v) in &sorted[lo..hi] {
-    let u = (s - node) * inv_h;
+    let u = if inv_h.is_finite() {
+      (s - node) * inv_h
+    } else {
+      (s - node) / h
+    };
     let w = (-0.5 * u * u).exp();
     sum_w += w;
     sum_wv += w * v;
   }
-  if sum_w > 0.0 {
-    sum_wv / sum_w
-  } else {
-    f64::NAN
+  if sum_w == 0.0 {
+    return Ok(f64::NAN);
   }
+  let estimate = sum_wv / sum_w;
+  if !estimate.is_finite() {
+    return Err(QuantError::Numerical {
+      what: "SLV conditional variance",
+      reason: format!("non-finite estimate at spot {node} with bandwidth {h}"),
+    });
+  }
+  Ok(estimate)
 }
 
 /// A node no particle reaches takes the nearest node's estimate; a row no

@@ -16,6 +16,7 @@ use crate::StatsError;
 
 /// State estimate (mean + covariance) on entry to / exit from a UKF step.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct UkfState {
   /// State posterior mean.
   pub mean: Array1<f64>,
@@ -23,9 +24,17 @@ pub struct UkfState {
   pub covariance: Array2<f64>,
 }
 
+impl UkfState {
+  /// Both covariance axes follow the order of the mean vector.
+  pub const fn new(mean: Array1<f64>, covariance: Array2<f64>) -> Self {
+    Self { mean, covariance }
+  }
+}
+
 /// Sigma-point parameters of [`unscented_kalman_step`] (Wan & van der Merwe 2000); all finite,
 /// `alpha > 0`, `n + kappa > 0` (`n` the state dimension) and `n + lambda` finite and positive.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct UkfTuning {
   /// Spread of the sigma points; `lambda = alpha^2 (n + kappa) - n` cancels `n + lambda` to 0
   /// below about 1e-8 and overflows it above about 1e154.
@@ -43,6 +52,32 @@ impl Default for UkfTuning {
       beta: 2.0,
       kappa: 0.0,
     }
+  }
+}
+
+impl UkfTuning {
+  /// Sets the sigma-point spread. Panics unless `alpha` is finite and positive.
+  #[must_use]
+  pub fn with_alpha(mut self, alpha: f64) -> Self {
+    assert_alpha(alpha);
+    self.alpha = alpha;
+    self
+  }
+
+  /// Sets the prior correction to the covariance weights. Panics unless `beta` is finite.
+  #[must_use]
+  pub fn with_beta(mut self, beta: f64) -> Self {
+    assert_beta(beta);
+    self.beta = beta;
+    self
+  }
+
+  /// Sets the scale offset. Panics unless `kappa` is finite. The step checks `n + kappa > 0`.
+  #[must_use]
+  pub fn with_kappa(mut self, kappa: f64) -> Self {
+    assert_kappa(kappa);
+    self.kappa = kappa;
+    self
   }
 }
 
@@ -124,14 +159,14 @@ where
   }
 
   let mut cov_pred = process_cov.to_owned();
+  let mut dx = Array1::<f64>::zeros(n);
   for i in 0..n_sigma {
-    let mut diff = Array1::<f64>::zeros(n);
     for j in 0..n {
-      diff[j] = x_pred[[i, j]] - mean_pred[j];
+      dx[j] = x_pred[[i, j]] - mean_pred[j];
     }
     for r in 0..n {
       for c in 0..n {
-        cov_pred[[r, c]] += wc[i] * diff[r] * diff[c];
+        cov_pred[[r, c]] += wc[i] * dx[r] * dx[c];
       }
     }
   }
@@ -161,8 +196,9 @@ where
     }
   }
   let mut s = measurement_cov.to_owned();
+  let mut cross = Array2::<f64>::zeros((n, m));
+  let mut dz = Array1::<f64>::zeros(m);
   for i in 0..n_sigma {
-    let mut dz = Array1::<f64>::zeros(m);
     for j in 0..m {
       dz[j] = z_pred_set[[i, j]] - z_mean[j];
     }
@@ -171,16 +207,8 @@ where
         s[[r, c]] += wc[i] * dz[r] * dz[c];
       }
     }
-  }
-  let mut cross = Array2::<f64>::zeros((n, m));
-  for i in 0..n_sigma {
-    let mut dx = Array1::<f64>::zeros(n);
     for j in 0..n {
       dx[j] = x_pred[[i, j]] - mean_pred[j];
-    }
-    let mut dz = Array1::<f64>::zeros(m);
-    for j in 0..m {
-      dz[j] = z_pred_set[[i, j]] - z_mean[j];
     }
     for r in 0..n {
       for c in 0..m {
@@ -214,9 +242,7 @@ where
 }
 
 #[track_caller]
-#[inline(never)]
-fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
-  let UkfTuning { alpha, beta, kappa } = tuning;
+fn assert_alpha(alpha: f64) {
   assert!(
     alpha.is_finite(),
     "tuning.alpha must satisfy `tuning.alpha.is_finite()`, got tuning.alpha = {alpha:?}"
@@ -225,14 +251,31 @@ fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
     alpha > 0.0,
     "tuning.alpha must satisfy `tuning.alpha > 0.0`, got tuning.alpha = {alpha:?}"
   );
+}
+
+#[track_caller]
+fn assert_beta(beta: f64) {
   assert!(
     beta.is_finite(),
     "tuning.beta must satisfy `tuning.beta.is_finite()`, got tuning.beta = {beta:?}"
   );
+}
+
+#[track_caller]
+fn assert_kappa(kappa: f64) {
   assert!(
     kappa.is_finite(),
     "tuning.kappa must satisfy `tuning.kappa.is_finite()`, got tuning.kappa = {kappa:?}"
   );
+}
+
+#[track_caller]
+#[inline(never)]
+fn assert_tuning(tuning: UkfTuning, n: usize, lambda: f64) {
+  let UkfTuning { alpha, beta, kappa } = tuning;
+  assert_alpha(alpha);
+  assert_beta(beta);
+  assert_kappa(kappa);
   let spread = n as f64 + kappa;
   assert!(
     spread > 0.0,
@@ -322,6 +365,31 @@ mod tests {
       .unwrap();
       assert!(state.mean.iter().all(|v| v.is_finite()));
     }
+  }
+
+  #[test]
+  fn three_observations_of_two_states_match_the_linear_update() {
+    let prior = UkfState::new(Array1::zeros(2), Array2::eye(2));
+    let state = unscented_kalman_step(
+      &prior,
+      |x| x.to_owned(),
+      |x| ndarray::array![x[0], x[1], x[0] + x[1]],
+      Array2::zeros((2, 2)).view(),
+      Array2::eye(3).view(),
+      ndarray::array![1.0, 2.0, 3.0].view(),
+      UkfTuning::default().with_alpha(1.0),
+    )
+    .unwrap();
+    // With unit prior and noise, the posterior precision is I + HᵀH and Hᵀy is [4, 5].
+    let mean = ndarray::array![7.0, 11.0] / 8.0;
+    let covariance = ndarray::array![[3.0, -1.0], [-1.0, 3.0]] / 8.0;
+    let tolerance = 32.0 * f64::EPSILON;
+    assert!((&state.mean - mean).iter().all(|v| v.abs() < tolerance));
+    assert!(
+      (&state.covariance - covariance)
+        .iter()
+        .all(|v| v.abs() < tolerance)
+    );
   }
 
   #[test]

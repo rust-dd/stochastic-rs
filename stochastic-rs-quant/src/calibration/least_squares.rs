@@ -6,20 +6,19 @@
 use std::cell::Cell;
 use std::cell::RefCell;
 
+use basin::EvaluationKind;
 use basin::Executor;
 use basin::Jacobian;
 use basin::LevenbergMarquardt;
 use basin::LmDamping;
-use basin::NllsState;
+use basin::PointState;
 use basin::Residual;
 use basin::Solver;
 use basin::State;
 use basin::StepOutcome;
-use basin::TerminationReason;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
-use stochastic_rs_distributions::RealExt;
 
 use crate::LossMetric;
 use crate::QuantError;
@@ -57,6 +56,7 @@ pub trait LeastSquaresProblem {
 }
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct LmOptions {
   pub tolerance: Option<f64>,
   pub patience: usize,
@@ -91,34 +91,25 @@ impl LmOptions {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LmReport {
-  /// The solver stopped at a stationary point, or at a fit [`settled`](Self::settled) as exact;
-  /// `message()` is `converged` exactly then.
+  /// The returned point is stationary, or a fit [`settled`](Self::settled) as exact, whatever
+  /// stopped the solve; `message()` is `converged` exactly then.
   pub converged: bool,
-  /// Residual evaluations, the budget's unit.
+  /// Residual evaluations, the budget's unit: the solve's, which the budget bounds, and `checked`.
   pub evaluations: usize,
+  /// Those of `evaluations` the first-order check at the returned point made, outside the budget:
+  /// at most `1 + 8p + 35` for `p` coordinates, zero or one when repricing settles an exact fit.
+  pub checked: usize,
   /// Stepper iterations, one that rejects its trial included: the cap's unit.
   pub iterations: usize,
-  reason: TerminationReason,
+  reason: SolverStop,
   /// The start's residuals and Jacobian evaluated finite; without them the fit has no iterate.
   pub started: bool,
   /// The fit stopped where `‖Dx‖ ≤ ε‖r‖`: no step the size of `x` moves a residual's last bit.
   pub flat: bool,
-  /// MINPACK's orthogonality measure `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the columns a step lowers
-  /// the cost along, where the solver stopped; NaN where it could not be evaluated, 0 otherwise.
+  /// The first-order reading at the returned point: `maxⱼ |Jⱼᵀr| / (‖Jⱼ‖‖r‖)` over the columns a
+  /// step lowers the cost along, or the root of the share a path step lowers it by; NaN if unread.
   pub stationarity: f64,
 }
-
-/// The bound on the measure of a converged fit: the crate's own fits read 6.6e-4 or less at a
-/// minimum, 1.7e-2 resting on a clamp, which stays converged, and 7.2e-2 or more short of one.
-const STATIONARY: f64 = 3e-3;
-
-/// The shares of a column's Gauss–Newton step the first-order check tries: the whole step
-/// overshoots where a bound's map bends the residual.
-const STEP_LADDER: [f64; 4] = [1.0, 0.25, 0.0625, 0.015625];
-
-/// The pricers' relative accuracy, the Fourier integrals' own tolerance: an rmse this share of
-/// the quotes' root mean square is noise, and its angle to the Jacobian means nothing.
-const PRICER_ACCURACY: f64 = 1e-8;
 
 /// `Jⱼᵀr / (‖Jⱼ‖‖r‖)` per column, signed; 0 for a zero column or a zero residual.
 fn column_cosines(residuals: &Array1<f64>, jacobian: &Array2<f64>) -> Vec<f64> {
@@ -167,18 +158,19 @@ pub(crate) fn cosines<P: LeastSquaresProblem>(
   Some(column_cosines(&residuals, &pulled_jacobian(problem, pull)?))
 }
 
-/// [`cosines`] from `jacobian`, `∂r/∂θ` in the natural parameters: a coordinate whose map has
-/// rounded onto its bound keeps a column there, where the optimiser's coordinates zero it.
-pub(crate) fn natural_cosines<P: LeastSquaresProblem>(
+/// The cosines before logistic scaling, so a coordinate rounded onto its bound keeps a column.
+/// Both the price and the pull must include any coupling between the bounded coordinates.
+pub(crate) fn unscaled_cosines<P: LeastSquaresProblem>(
   problem: &mut P,
   jacobian: Array2<f64>,
+  natural: impl FnOnce(&P) -> Array2<f64>,
   pull: Option<&Regularization>,
 ) -> Option<Vec<f64>> {
   let pull = pull.filter(|reg| reg.is_active());
   let residuals = pulled_residuals(problem, pull)?;
   let jacobian = match pull {
     Some(reg) => {
-      let rows = reg.jacobian_rows(Array2::eye(jacobian.ncols()));
+      let rows = reg.jacobian_rows(natural(problem));
       reg.augment_jacobian(jacobian, rows)
     }
     None => jacobian,
@@ -187,38 +179,8 @@ pub(crate) fn natural_cosines<P: LeastSquaresProblem>(
 }
 
 impl LmReport {
-  /// Why the fit stopped, in the crate's own words: a `CalibrationResult::message` that basin's
-  /// renames do not reach.
-  pub fn message(&self) -> &'static str {
-    match self.reason {
-      _ if self.flat => "flat objective",
-      TerminationReason::SolverConverged if self.converged => "converged",
-      TerminationReason::SolverConverged => "not stationary",
-      TerminationReason::MaxCostEvals | TerminationReason::MaxIter => "evaluation budget exhausted",
-      TerminationReason::NumericalNoProgress => "no numerical progress",
-      TerminationReason::SolverFailed => "solver failed",
-      _ => "stopped without convergence",
-    }
-  }
-
-  /// Whether the solver itself stopped on its tolerances, before the first-order check.
-  pub(crate) fn solver_converged(&self) -> bool {
-    self.reason == TerminationReason::SolverConverged
-  }
-
-  /// Where the solver stopped, a fit whose `rmse` is within `accuracy` of `market`'s root mean
-  /// square is converged: the pricers' accuracy is `1e-8`, an f32 surrogate's `8·f32::EPSILON`.
-  pub fn settled(self, rmse: f64, market: &[f64], accuracy: f64) -> Self {
-    let size = (market.iter().map(|q| q * q).sum::<f64>() / market.len() as f64).sqrt();
-    let exact = self.solver_converged() && !self.flat && rmse <= accuracy * size;
-    Self {
-      converged: self.converged || exact,
-      ..self
-    }
-  }
-
   /// The fit as a `Calibrated`: loss and worst error of `model` against `market`, and this stop,
-  /// converged only if stationary or exact; `Optimizer` when the start left nothing to step from.
+  /// converged if its point is stationary or exact; `Optimizer` when the start left none.
   pub(crate) fn calibrated<P>(
     &self,
     params: P,
@@ -246,15 +208,9 @@ impl LmReport {
     metrics: &[LossMetric],
     history: Vec<CalibrationHistory<P>>,
   ) -> Calibrated<P> {
-    let fit = Calibrated::repriced(params, market, model, metrics, self.converged);
-    let settled = self.settled(fit.loss.get(LossMetric::Rmse), market, PRICER_ACCURACY);
-    let fit = Calibrated {
-      converged: settled.converged,
-      ..fit
-    };
-    fit
+    Calibrated::repriced(params, market, model, metrics, self.converged)
       .with_iterations(self.iterations)
-      .with_message(settled.message())
+      .with_message(self.message())
       .with_history(history)
   }
 }
@@ -268,6 +224,8 @@ struct Objective<P> {
   /// The largest `|xⱼ|` a Jacobian was asked at, the size the flat rule gives each column.
   sizes: RefCell<Array1<f64>>,
   flat: Cell<bool>,
+  /// The flatness test has run on the current coordinates.
+  checked_here: Cell<bool>,
   /// An active pull only, so a zero-weight one leaves the fit as it is without one.
   regularization: Option<Regularization>,
   bounds: Option<Bounds>,
@@ -282,44 +240,12 @@ impl<P: LeastSquaresProblem> Objective<P> {
     if coordinates.as_ref() != Some(x) {
       model.set_params(x.view());
       *coordinates = Some(x.clone());
+      self.checked_here.set(false);
       *self.rows.borrow_mut() = None;
       *self.slopes.borrow_mut() = None;
     }
     // Reusing the same coordinates preserves the surrogate's cached forward pass.
     model
-  }
-}
-
-impl<P: LeastSquaresProblem> Objective<P> {
-  /// The largest `|Jⱼᵀr| / (‖Jⱼ‖‖r‖)` at `x` over the columns with a share `t` of whose
-  /// Gauss–Newton step, to either side, `‖r‖²` falls by half the `t(2 − t)·cos²·‖r‖²` it predicts.
-  fn stationarity(&self, x: &Array1<f64>) -> f64 {
-    let rows = Residual::residual(&self, x).and_then(|r| Ok((r, Jacobian::jacobian(&self, x)?)));
-    let Ok((r, j)) = rows else {
-      return if self.flat.get() { 0.0 } else { f64::NAN };
-    };
-    let cost = r.dot(&r);
-    let lowers = |column: usize, step: f64, predicted: f64| {
-      let mut beside = x.clone();
-      beside[column] += step;
-      Residual::residual(&self, &beside).is_ok_and(|q| q.dot(&q) < cost - 0.5 * predicted)
-    };
-    let cosines = column_cosines(&r, &j).into_iter().enumerate();
-    f64::max_or_nan_fold(cosines.map(|(column, cosine)| {
-      // A bound or a kink leaves an angle no step can use; a wrong Jacobian leaves one that the
-      // step against its own sign can.
-      let step = cosine * cost.sqrt() / j.column(column).dot(&j.column(column)).sqrt();
-      let open = cosine.abs() > STATIONARY
-        && STEP_LADDER.iter().any(|share| {
-          let predicted = share * (2.0 - share) * cosine * cosine * cost;
-          lowers(column, -share * step, predicted) || lowers(column, share * step, predicted)
-        });
-      if open || cosine.is_nan() {
-        cosine.abs()
-      } else {
-        0.0
-      }
-    }))
   }
 }
 
@@ -378,6 +304,7 @@ impl<P: LeastSquaresProblem> Jacobian for &Objective<P> {
       self.flat.set(true);
       return Err(());
     }
+    self.checked_here.set(true);
     let held = match &self.bounds {
       Some(bounds) => {
         *self.slopes.borrow_mut() = Some(jacobian.clone());
@@ -392,24 +319,69 @@ impl<P: LeastSquaresProblem> Jacobian for &Objective<P> {
 
 /// Runs basin with the calibrators' existing relative tolerances and residual budget.
 pub fn minimize<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> (P, LmReport) {
-  drive(problem, options, None)
+  solve(problem, options).finish(false)
 }
 
-/// [`minimize`] for a problem whose map folds or clamps at a box: a coordinate whose step reaches
-/// a bound the cost falls across, as `rooms` and `in_box::cut` tell, is set on it and held there.
-pub(crate) fn minimize_in_box<P: LeastSquaresProblem>(
+/// Solve now and check the returned point after the caller reprices its market.
+pub fn solve<P: LeastSquaresProblem>(problem: P, options: LmOptions) -> Solution<P> {
+  drive(problem, options, None, RestartPolicy::Immediate)
+}
+
+/// The eager boxed solve used by the direct stationarity tests.
+#[cfg(test)]
+fn minimize_in_box<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
 ) -> (P, LmReport) {
-  drive(problem, options, Some(Box::new(rooms)))
+  solve_in_box(problem, options, rooms).finish(false)
+}
+
+/// [`solve`] for a problem whose map folds or clamps at a box: a coordinate whose step reaches
+/// a bound the cost falls across, as `rooms` and `in_box::cut` tell, is set on it and held there.
+pub(crate) fn solve_in_box<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+) -> Solution<P> {
+  solve_in_box_with_policy(problem, options, rooms, RestartPolicy::Immediate)
+}
+
+/// How a boxed solve handles repeated active-set changes within the original budget.
+#[derive(Clone, Copy)]
+pub(super) enum RestartPolicy {
+  Immediate,
+  LimitRadius(f64),
+  SettleReentries,
+}
+
+/// As [`solve_in_box`], with an optional initial trust radius factor for repeated
+/// changes of the active set. Each new solve still uses the remaining budget.
+pub(super) fn solve_in_box_with_restart_bound<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+  restart_bound: Option<f64>,
+) -> Solution<P> {
+  let policy = restart_bound.map_or(RestartPolicy::Immediate, RestartPolicy::LimitRadius);
+  solve_in_box_with_policy(problem, options, rooms, policy)
+}
+
+pub(super) fn solve_in_box_with_policy<P: LeastSquaresProblem>(
+  problem: P,
+  options: LmOptions,
+  rooms: impl Fn(ArrayView1<f64>) -> Room + 'static,
+  policy: RestartPolicy,
+) -> Solution<P> {
+  drive(problem, options, Some(Box::new(rooms)), policy)
 }
 
 fn drive<P: LeastSquaresProblem>(
   problem: P,
   options: LmOptions,
   rooms: Option<Rooms>,
-) -> (P, LmReport) {
+  policy: RestartPolicy,
+) -> Solution<P> {
   let initial = problem.params();
   let max_iter = options.iteration_cap(initial.len());
   let objective = Objective {
@@ -419,8 +391,9 @@ fn drive<P: LeastSquaresProblem>(
     rows: RefCell::new(None),
     sizes: RefCell::new(Array1::zeros(initial.len())),
     flat: Cell::new(false),
+    checked_here: Cell::new(false),
     regularization: options.regularization.filter(Regularization::is_active),
-    bounds: rooms.map(|rooms| Bounds::new(rooms, initial.len())),
+    bounds: rooms.map(|rooms| Bounds::new(rooms, initial.len(), policy)),
     slopes: RefCell::new(None),
   };
   let tolerance = options.tolerance.unwrap_or(30.0 * f64::EPSILON);
@@ -433,83 +406,62 @@ fn drive<P: LeastSquaresProblem>(
     .patience
     .saturating_mul(initial.len().saturating_add(1));
   if options.patience == 0 || !tolerance.is_finite() || tolerance < 0.0 || initial.is_empty() {
-    return (
-      objective.model.into_inner(),
-      LmReport {
-        converged: false,
-        evaluations: 0,
+    return Solution {
+      objective,
+      run: Run {
+        best: initial,
+        reason: SolverStop::Failed,
         iterations: 0,
-        reason: TerminationReason::SolverFailed,
         started: false,
-        flat: false,
-        stationarity: 0.0,
       },
-    );
+    };
   }
-  let solver = || {
-    LevenbergMarquardt::<Array1<f64>, Array2<f64>>::new()
+  let dimension = initial.len();
+  let mut restarts = 0;
+  let solve = |from, budget, max_iter, opens: bool| {
+    let lm = LevenbergMarquardt::<Array1<f64>, Array2<f64>>::new()
       .with_damping(LmDamping::TrustRegion)
-      .with_absolute_gradient_tolerance(None)
+      .with_absolute_gradient_infinity_tolerance(None)
       .with_gradient_orthogonality_tolerance(gradient_tolerance)
       .with_relative_model_reduction_tolerance(tolerance)
-      .with_relative_trust_radius_tolerance(tolerance)
-  };
-  let solve = |from, budget, max_iter, opens| match options.pivoted_qr {
-    true => run(
-      &objective,
-      solver().with_pivoted_qr(),
-      from,
-      budget,
-      max_iter,
-      opens,
-    ),
-    false => run(&objective, solver(), from, budget, max_iter, opens),
-  };
-  let Run {
-    best,
-    reason,
-    iterations,
-    started,
-  } = restarted(&objective, initial, (budget, max_iter), solve);
-  let best = match &objective.bounds {
-    Some(bounds) => {
-      bounds.watch.set(false);
-      bounds.settled(&objective, best)
+      .with_relative_trust_radius_tolerance(tolerance);
+    // Allow one restart per coordinate. Even a refused projection resets the trust radius.
+    restarts += usize::from(!opens);
+    let lm = match policy {
+      RestartPolicy::LimitRadius(factor) if restarts > dimension => {
+        lm.with_initial_step_bound(factor)
+      }
+      _ => lm,
+    };
+    if options.pivoted_qr {
+      run(
+        &objective,
+        lm.with_pivoted_qr(),
+        from,
+        budget,
+        max_iter,
+        opens,
+      )
+    } else {
+      run(&objective, lm, from, budget, max_iter, opens)
     }
-    None => best,
   };
-  let stationarity = match reason == TerminationReason::SolverConverged {
-    true => objective.stationarity(&best),
-    false => 0.0,
-  };
-  let flat = objective.flat.get();
-  let converged =
-    reason == TerminationReason::SolverConverged && !flat && stationarity <= STATIONARY;
-  let evaluations = objective.evaluations.get();
-  let mut model = objective.model.into_inner();
-  if flat && !started {
-    model.accept();
+  let mut run = restarted(&objective, initial, (budget, max_iter), solve);
+  if let Some(bounds) = &objective.bounds {
+    run.best = bounds.settled(&objective, run.best);
   }
-  // A rejected or failed trial may be the last callback. Return the accepted fit.
-  model.set_params(best.view());
-  (
-    model,
-    LmReport {
-      converged,
-      evaluations,
-      iterations,
-      reason,
-      started: started || flat,
-      flat,
-      stationarity,
-    },
-  )
+  if objective.flat.get() && !run.started {
+    objective.model.borrow_mut().accept();
+  }
+  // The caller must reprice the accepted point, even after a rejected trial.
+  drop(objective.at(&run.best));
+  Solution { objective, run }
 }
 
 /// One solve: the last point it accepted, why it stopped, and its stepper iterations.
 struct Run {
   best: Array1<f64>,
-  reason: TerminationReason,
+  reason: SolverStop,
   iterations: usize,
   started: bool,
 }
@@ -525,17 +477,17 @@ fn run<'a, P, So>(
 ) -> Run
 where
   P: LeastSquaresProblem,
-  So: Solver<&'a Objective<P>, NllsState<Array1<f64>>, Error = ()>,
+  So: Solver<&'a Objective<P>, PointState<Array1<f64>>, Error = ()>,
 {
   let mut best = initial.clone();
   let mut iterations = 0;
   let mut started = false;
-  let reason = match Executor::new(objective, solver, NllsState::new(initial))
+  let reason = match Executor::new(objective, solver, PointState::new(initial))
     .max_iter(max_iter as u64)
-    .max_cost_evals(budget as u64)
+    .max_evaluations(EvaluationKind::Residual, budget as u64)
     .into_stepper()
   {
-    Err(()) => TerminationReason::SolverFailed,
+    Err(()) => SolverStop::Failed,
     Ok(mut stepper) => {
       started = true;
       // `into_stepper` evaluated the start last, so the trail opens with it.
@@ -543,18 +495,23 @@ where
         objective.model.borrow_mut().accept();
       }
       loop {
-        let cost = stepper.state().best_cost();
+        let cost = stepper
+          .state()
+          .best()
+          .map_or(f64::INFINITY, |(_, cost)| cost);
         match stepper.step() {
-          Err(()) => break TerminationReason::SolverFailed,
+          Err(()) => break SolverStop::Failed,
           Ok(outcome) => {
             // basin's LM moves its iterate only to a trial that lowers the cost.
-            if stepper.state().best_cost() < cost {
-              best.clone_from(stepper.state().best_param());
+            let improved = stepper.state().best().filter(|(_, lower)| *lower < cost);
+            if let Some((point, _)) = improved {
+              best.clone_from(point);
               objective.model.borrow_mut().accept();
             }
-            iterations = stepper.state().iter() as usize;
-            if let StepOutcome::Stopped(reason) = outcome {
-              break reason;
+            match outcome {
+              // The step that stops a solve is not counted: a converged pass ends under its cap.
+              StepOutcome::Continue => iterations = stepper.state().iter() as usize,
+              StepOutcome::Stopped(report) => break SolverStop::from(&report.termination),
             }
           }
         }
@@ -570,7 +527,9 @@ where
 }
 
 mod in_box;
+mod solution;
 mod trail;
+mod verdict;
 
 use in_box::Bounds;
 #[cfg(test)]
@@ -578,10 +537,19 @@ pub(crate) use in_box::HELD;
 pub(crate) use in_box::Room;
 use in_box::Rooms;
 use in_box::restarted;
+pub use solution::Solution;
+use stochastic_rs_stats::optim::SolverStop;
 pub(crate) use trail::Trail;
+pub(crate) use verdict::PRICER_ACCURACY;
+use verdict::STATIONARY;
+pub(crate) use verdict::boxed_stop;
+pub(crate) use verdict::exact;
 
 #[cfg(test)]
 pub(crate) mod checks;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod verdict_tests;

@@ -162,6 +162,7 @@ impl<T: Copy + Zero, const N: usize> Debug for Buffered<T, N> {
 /// One engine plus one single-draw buffer, the state of every leaf kernel.
 #[doc(hidden)]
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct StreamState<T: Copy + Zero, R: SimdRngExt, const N: usize> {
   pub rng: R,
   pub buf: Buffered<T, N>,

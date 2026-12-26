@@ -6,7 +6,7 @@ use crate::risk::xva;
 
 /// Exposure profile (EPE, ENE and PFE on a date grid) with its adjustments against a discount
 /// curve; each `hazard_rate` takes a flat rate or a `SurvivalCurve`.
-#[pyclass(name = "ExposureProfile", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "ExposureProfile")]
 pub struct PyExposureProfile {
   inner: xva::ExposureProfile,
 }
@@ -17,13 +17,17 @@ impl PyExposureProfile {
   #[staticmethod]
   #[pyo3(signature = (mtm, times, quantile=0.95))]
   fn from_mtm(
-    mtm: numpy::PyReadonlyArray2<'_, f64>,
+    py: Python<'_>,
+    mtm: numpy::PyArrayLike2<'_, f64, numpy::AllowTypeChange>,
     times: Vec<f64>,
     quantile: f64,
   ) -> PyResult<Self> {
+    let mtm = mtm.as_array().to_owned();
     Ok(Self {
-      inner: xva::ExposureProfile::try_from_mtm(mtm.as_array(), times, quantile)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
+      inner: super::query::detached(py, || {
+        xva::ExposureProfile::try_from_mtm(mtm.view(), times, quantile)
+      })?
+      .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?,
     })
   }
 
@@ -54,66 +58,75 @@ impl PyExposureProfile {
   /// Unilateral CVA against the counterparty's survival (flat rate or curve).
   fn cva(
     &self,
+    py: Python<'_>,
     hazard_rate: &Bound<'_, PyAny>,
     discount: &PyDiscountCurve,
     lgd: f64,
   ) -> PyResult<f64> {
-    Ok(xva::cva(
-      &self.inner,
-      &survival_input(hazard_rate)?,
-      &discount.inner,
-      lgd,
-    ))
+    let hazard_rate = survival_input(hazard_rate)?;
+    super::query::detached(py, || {
+      xva::cva(&self.inner, &hazard_rate, &discount.inner, lgd)
+    })
   }
 
   /// Unilateral DVA against the bank's own survival (flat rate or curve).
   fn dva(
     &self,
+    py: Python<'_>,
     own_hazard_rate: &Bound<'_, PyAny>,
     discount: &PyDiscountCurve,
     lgd_own: f64,
   ) -> PyResult<f64> {
-    Ok(xva::dva(
-      &self.inner,
-      &survival_input(own_hazard_rate)?,
-      &discount.inner,
-      lgd_own,
-    ))
+    let own_hazard_rate = survival_input(own_hazard_rate)?;
+    super::query::detached(py, || {
+      xva::dva(&self.inner, &own_hazard_rate, &discount.inner, lgd_own)
+    })
   }
 
   /// Bilateral CVA: counterparty default weighted by the bank's survival.
   fn bilateral_cva(
     &self,
+    py: Python<'_>,
     hazard_rate: &Bound<'_, PyAny>,
     own_hazard_rate: &Bound<'_, PyAny>,
     discount: &PyDiscountCurve,
     lgd: f64,
   ) -> PyResult<f64> {
-    Ok(xva::bilateral_cva(
-      &self.inner,
-      &survival_input(hazard_rate)?,
-      &survival_input(own_hazard_rate)?,
-      &discount.inner,
-      lgd,
-    ))
+    let hazard_rate = survival_input(hazard_rate)?;
+    let own_hazard_rate = survival_input(own_hazard_rate)?;
+    super::query::detached(py, || {
+      xva::bilateral_cva(
+        &self.inner,
+        &hazard_rate,
+        &own_hazard_rate,
+        &discount.inner,
+        lgd,
+      )
+    })
   }
 
   /// Symmetric FVA (`FCA − FBA`) for a funding spread.
-  fn fva(&self, discount: &PyDiscountCurve, funding_spread: f64) -> f64 {
-    xva::fva(&self.inner, &discount.inner, funding_spread)
+  fn fva(&self, py: Python<'_>, discount: &PyDiscountCurve, funding_spread: f64) -> PyResult<f64> {
+    super::query::detached(py, || {
+      xva::fva(&self.inner, &discount.inner, funding_spread)
+    })
   }
 
-  fn fca(&self, discount: &PyDiscountCurve, funding_spread: f64) -> f64 {
-    xva::fca(&self.inner, &discount.inner, funding_spread)
+  fn fca(&self, py: Python<'_>, discount: &PyDiscountCurve, funding_spread: f64) -> PyResult<f64> {
+    super::query::detached(py, || {
+      xva::fca(&self.inner, &discount.inner, funding_spread)
+    })
   }
 
-  fn fba(&self, discount: &PyDiscountCurve, funding_spread: f64) -> f64 {
-    xva::fba(&self.inner, &discount.inner, funding_spread)
+  fn fba(&self, py: Python<'_>, discount: &PyDiscountCurve, funding_spread: f64) -> PyResult<f64> {
+    super::query::detached(py, || {
+      xva::fba(&self.inner, &discount.inner, funding_spread)
+    })
   }
 }
 
 /// Payer swap exposure under Hull–White on a discount curve.
-#[pyclass(name = "HullWhiteSwapExposure", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "HullWhiteSwapExposure")]
 pub struct PyHullWhiteSwapExposure {
   inner: xva::irs::HullWhiteSwapExposure,
   /// No `fixed_rate` was given, so `profile` sets the swap at par on its curve.
@@ -158,29 +171,32 @@ impl PyHullWhiteSwapExposure {
   #[pyo3(signature = (curve, paths=10_000, quantile=0.95, seed=None))]
   fn profile(
     &self,
+    py: Python<'_>,
     curve: &PyDiscountCurve,
     paths: usize,
     quantile: f64,
     seed: Option<u64>,
-  ) -> PyExposureProfile {
-    let mut swap = self.inner.clone();
-    if self.at_par {
-      swap.fixed_rate = swap.par_rate(&curve.inner);
-    }
-    let inner = match seed {
-      Some(s) => swap.profile(
-        &curve.inner,
-        paths,
-        quantile,
-        &stochastic_rs_core::simd_rng::Deterministic::new(s),
-      ),
-      None => swap.profile(
-        &curve.inner,
-        paths,
-        quantile,
-        &stochastic_rs_core::simd_rng::Unseeded,
-      ),
-    };
-    PyExposureProfile { inner }
+  ) -> PyResult<PyExposureProfile> {
+    super::query::detached(py, || {
+      let mut swap = self.inner.clone();
+      if self.at_par {
+        swap.fixed_rate = swap.par_rate(&curve.inner);
+      }
+      let inner = match seed {
+        Some(s) => swap.profile(
+          &curve.inner,
+          paths,
+          quantile,
+          &stochastic_rs_core::simd_rng::Deterministic::new(s),
+        ),
+        None => swap.profile(
+          &curve.inner,
+          paths,
+          quantile,
+          &stochastic_rs_core::simd_rng::Unseeded,
+        ),
+      };
+      PyExposureProfile { inner }
+    })
   }
 }

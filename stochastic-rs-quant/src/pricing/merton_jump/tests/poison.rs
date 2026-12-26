@@ -28,8 +28,8 @@ fn a_poisoned_query_poisons_the_greeks_and_not_only_the_price() {
       price.is_nan(),
       "{name}: the price must already be NaN, else this pins nothing (got {price})"
     );
-    let got = m.greeks(s, k, r, q, tau, OT).as_array();
-    for (greek, v) in Greeks::COMPONENT_NAMES.iter().zip(got) {
+    let got = m.greeks(s, k, r, q, tau, OT).components();
+    for (greek, v) in got {
       assert!(v.is_nan(), "{name}: {greek} must be NaN, got {v}");
     }
   }
@@ -43,7 +43,7 @@ fn an_inadmissible_gamma_announces_itself_in_the_greeks_too() {
     let m = Merton1976Pricer {
       sigma: 0.2,
       lambda: 0.5,
-      gamma,
+      jump_fraction: gamma,
       m: 20,
       b: BsmCoc::Bsm1973,
     };
@@ -51,8 +51,8 @@ fn an_inadmissible_gamma_announces_itself_in_the_greeks_too() {
       m.price_call(S, K, R, Q, TAU).is_nan(),
       "gamma={gamma} price"
     );
-    let got = m.greeks(S, K, R, Q, TAU, OT).as_array();
-    for (greek, v) in Greeks::COMPONENT_NAMES.iter().zip(got) {
+    let got = m.greeks(S, K, R, Q, TAU, OT).components();
+    for (greek, v) in got {
       assert!(v.is_nan(), "gamma={gamma}: {greek} must be NaN, got {v}");
     }
   }
@@ -64,8 +64,8 @@ fn an_inadmissible_gamma_announces_itself_in_the_greeks_too() {
 fn an_overflowing_poisson_weight_is_not_a_degenerate_term() {
   let m = Merton1976Pricer::new(0.2, 1.0e9, 0.4, 50, BsmCoc::Bsm1973);
   assert!(m.price_call(S, K, R, Q, TAU).is_nan(), "price");
-  let got = m.greeks(S, K, R, Q, TAU, OT).as_array();
-  for (greek, v) in Greeks::COMPONENT_NAMES.iter().zip(got) {
+  let got = m.greeks(S, K, R, Q, TAU, OT).components();
+  for (greek, v) in got {
     assert!(v.is_nan(), "{greek} must be NaN, got {v}");
   }
   // The neighbouring finite regime still prices, so the narrowing did not
@@ -98,8 +98,8 @@ fn a_poisoned_query_poisons_a_degenerate_models_greeks_too() {
       price.is_nan(),
       "{name}: the price must already be NaN, else this pins nothing (got {price})"
     );
-    let got = m.greeks(s, k, r, q, tau, OT).as_array();
-    for (greek, v) in Greeks::COMPONENT_NAMES.iter().zip(got) {
+    let got = m.greeks(s, k, r, q, tau, OT).components();
+    for (greek, v) in got {
       assert!(v.is_nan(), "{name}: {greek} must be NaN, got {v}");
     }
   }
@@ -115,5 +115,5 @@ fn a_vanishing_maturity_answers_where_a_term_volatility_overflows() {
   let m = ordinary();
   let call = m.price_call(S, K, R, Q, 1e-320);
   assert!(call.is_nan() || call >= 0.0, "{call}");
-  assert_eq!(m.greeks(S, K, R, Q, 1e-320, OT).as_array().len(), 9);
+  assert_eq!(m.greeks(S, K, R, Q, 1e-320, OT).components().len(), 9);
 }

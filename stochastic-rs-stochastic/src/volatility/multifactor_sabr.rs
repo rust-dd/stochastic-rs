@@ -2,9 +2,9 @@
 //!
 //! $$
 //! \begin{aligned}
-//! dF_t &= \alpha_t\,F_t^{\beta(t)}\,dW^1_t,\\
-//! d\alpha_t &= \nu(t)\,\alpha_t\,dW^2_t,\\
-//! d\langle W^1, W^2\rangle_t &= \rho(t)\,dt,
+//! dF_t &= \alpha_t\\,F_t^{\beta(t)}\\,dW^1_t,\\\\
+//! d\alpha_t &= \nu(t)\\,\alpha_t\\,dW^2_t,\\\\
+//! d\langle W^1, W^2\rangle_t &= \rho(t)\\,dt,
 //! \end{aligned}
 //! $$
 //!
@@ -12,8 +12,8 @@
 //!
 //! $$
 //! \Delta W^1_i = z^1_i, \qquad
-//! \Delta W^2_i = \rho(t_i)\,z^1_i + \sqrt{1 - \rho(t_i)^2}\,z^2_i,\qquad
-//! \alpha_{i} = \alpha_{i-1}\exp(\nu\,\Delta W^2 - \tfrac12\nu^2\Delta t)
+//! \Delta W^2_i = \rho(t_i)\\,z^1_i + \sqrt{1 - \rho(t_i)^2}\\,z^2_i,\qquad
+//! \alpha_{i} = \alpha_{i-1}\exp(\nu\\,\Delta W^2 - \tfrac12\nu^2\Delta t)
 //! $$
 //!
 //! Reference: Hagan, Kumar, Lesniewski & Woodward (2002), Wilmott Magazine, 84-108
@@ -35,15 +35,17 @@ use crate::traits::ProcessExt;
 /// Dynamic / multi-factor SABR with piecewise-constant `beta`, `rho` and
 /// `nu` term structures. See module docs for the SDE and discretisation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultifactorSabr<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Initial forward-rate level.
+  /// Initial forward-rate level; `None` starts at zero.
   pub f0: Option<T>,
-  /// Initial volatility level $\alpha_0$.
+  /// Initial volatility level $\alpha_0$; `None` starts at zero, which freezes the volatility at
+  /// zero and the forward at `f0` for the whole path.
   pub alpha0: Option<T>,
   /// `K` sorted time breakpoints in $(0, T)$, making `K + 1` buckets; empty is the static SABR
   /// with the single bucket's coefficients.
   pub knots: Vec<T>,
-  /// Backbone exponent $\beta(t) \in [0, 1]$ per bucket. Length `K + 1`.
+  /// Backbone exponent $\beta(t) \in \[0, 1\]$ per bucket. Length `K + 1`.
   pub beta: Vec<T>,
   /// Correlation $\rho(t) \in (-1, 1)$ per bucket. Length `K + 1`.
   pub rho: Vec<T>,
@@ -193,7 +195,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   for MultifactorSabr<T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
-    crate::euler::EulerSpec::DynamicSabr
+    crate::euler::VolatilitySpec::DynamicSabr.into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -393,6 +395,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultifactorSabrSampler<T, S> {
     [f_, v]
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyMultifactorSabr;
 
 #[cfg(test)]
 mod tests;

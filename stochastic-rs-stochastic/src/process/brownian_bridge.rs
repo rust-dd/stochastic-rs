@@ -1,7 +1,7 @@
 //! A Brownian path pinned at both ends, the Doob h-transform of a Brownian motion.
 //!
 //! $$
-//! dX_s=\frac{x_T-X_s}{T-s}\,ds+\sigma\,dW_s
+//! dX_s=\frac{x_T-X_s}{T-s}\\,ds+\sigma\\,dW_s
 //! $$
 //!
 //! In closed form, as below; `mc::brownian_bridge_qmc` is the QMC construction.
@@ -32,6 +32,7 @@ use crate::traits::ProcessExt;
 /// A Brownian path pinned at `X_0 = x0` and `X_T = xt`: each interior point is drawn from its
 /// exact conditional law given the previous one, so the grid adds no bias, and the last is `xt`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct BrownianBridge<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Diffusion scale σ multiplying `dW_s` in the bridge SDE.
   pub sigma: T,
@@ -311,7 +312,7 @@ impl<T: FloatExt> PathSampler<T> for BrownianBridgeSampler<T> {
   }
 }
 
-py_process_1d!(PyBrownianBridge, BrownianBridge,
+py_process_1d!(PyBrownianBridge, BrownianBridge, "BrownianBridge",
   sig: (sigma, n, x0=None, xt=None, t=None, seed=None, dtype=None),
   params: (sigma: f64, n: usize, x0: Option<f64>, xt: Option<f64>, t: Option<f64>),
   device

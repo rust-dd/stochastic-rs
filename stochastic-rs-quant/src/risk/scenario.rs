@@ -52,10 +52,20 @@ pub enum CurveShift<T: RealExt> {
   Parallel(T),
   /// Twist: linear interpolation between `short_shift` (at `t=0`) and
   /// `long_shift` (at the longest node).
-  Twist { short_shift: T, long_shift: T },
+  Twist {
+    /// Additive shift at the short end of the yield curve.
+    short_shift: T,
+    /// Parallel shift at the long end of the curve.
+    long_shift: T,
+  },
   /// Key-rate shift — additive bump of the zero rate at the single tenor
   /// `pillar` only (with no contagion to neighbours).
-  KeyRate { pillar: T, amount: T },
+  KeyRate {
+    /// Curve tenor at which the local rate shock is applied.
+    pillar: T,
+    /// Additive rate shift at the selected tenor.
+    amount: T,
+  },
   /// An additive shift per curve pillar, aligned to the pillars.
   AtPillars(Array1<T>),
 }
@@ -123,6 +133,7 @@ fn nearest_pillar_index<T: RealExt>(times: &Array1<T>, target: T) -> usize {
 
 /// Single stress scenario.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Scenario<T: RealExt> {
   /// Human-readable scenario name.
   pub name: String,
@@ -188,6 +199,7 @@ impl<T: RealExt> Scenario<T> {
 
 /// Outcome of a single scenario evaluation.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ScenarioResult<T: RealExt> {
   /// Scenario name.
   pub name: String,

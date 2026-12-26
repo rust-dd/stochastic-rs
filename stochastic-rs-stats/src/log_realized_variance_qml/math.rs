@@ -20,16 +20,8 @@ pub(super) fn measurement_moments(block_degrees_of_freedom: usize) -> LogChiSqua
 
 pub(super) fn validate_config(config: LogRealizedVarianceQmlConfig) {
   assert_block_size(config.block_degrees_of_freedom);
-  assert!(
-    config.minimum_observations >= 4,
-    "minimum_observations must satisfy `minimum_observations >= 4`, got minimum_observations = {:?}",
-    config.minimum_observations
-  );
-  assert!(
-    config.max_iterations_per_start > 0,
-    "max_iterations_per_start must satisfy `max_iterations_per_start > 0`, got max_iterations_per_start = {:?}",
-    config.max_iterations_per_start
-  );
+  assert_minimum_observations(config.minimum_observations);
+  assert_max_iterations_per_start(config.max_iterations_per_start);
   validate_bounds(config.bounds);
 }
 
@@ -66,6 +58,7 @@ pub(super) fn validate_bounds(bounds: LogRealizedVarianceQmlBounds) {
   );
 }
 
+#[track_caller]
 pub(super) fn validate_parameters(parameters: LogRealizedVarianceParameters) {
   if let Some((name, predicate, value)) = first_inadmissible(parameters) {
     panic!("{name} must satisfy `{predicate}`, got {name} = {value:?}");
@@ -124,9 +117,25 @@ pub(super) fn validate_observations(
 }
 
 #[track_caller]
-fn assert_block_size(block_degrees_of_freedom: usize) {
+pub(super) fn assert_block_size(block_degrees_of_freedom: usize) {
   assert!(
     block_degrees_of_freedom > 0,
     "block_degrees_of_freedom must satisfy `block_degrees_of_freedom > 0`, got block_degrees_of_freedom = {block_degrees_of_freedom:?}"
+  );
+}
+
+pub(super) fn assert_minimum_observations(minimum_observations: usize) {
+  assert!(
+    minimum_observations >= 4,
+    "minimum_observations must satisfy `minimum_observations >= 4`, got minimum_observations = {:?}",
+    minimum_observations
+  );
+}
+
+pub(super) fn assert_max_iterations_per_start(max_iterations_per_start: usize) {
+  assert!(
+    max_iterations_per_start > 0,
+    "max_iterations_per_start must satisfy `max_iterations_per_start > 0`, got max_iterations_per_start = {:?}",
+    max_iterations_per_start
   );
 }

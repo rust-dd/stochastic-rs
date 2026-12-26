@@ -113,40 +113,33 @@ because that's where the empirical mean lands well within tolerance.
 
 ## 2. Golden numerics from a paper
 
-When a test asserts agreement with a paper's published table:
+Keep the paper's model inputs fixed and vary the query. Take each reference
+price from the paper. Cite the parameter set and the location of each value
+so the next reader can check both.
 
 ```rust
-/// Call price 6.8061 at (S=100, K=100, T=0.5, σ²=0.04, κ=2, θ=0.04, σ_v=0.5, ρ=-0.5).
-/// Reference: Heston (1993), RFS 6(2), 327-343, Table 1, row 4, DOI 10.1093/rfs/6.2.327
+use stochastic_rs_quant::pricing::heston::HestonParams;
+use stochastic_rs_quant::pricing::heston::HestonPricer;
+use stochastic_rs_quant::traits::ModelPricer;
+
+/// Fang and Oosterlee (2008), §5.3, equation (53) and the reference calls in Tables 4 and 5.
+/// <https://ir.cwi.nl/pub/13283/13283B.pdf#page=15>
 #[test]
-fn heston_table1_row4() {
-    // Model parameters on the struct.
-    let model = HestonPricer::new(HestonParams { v0: 0.04, kappa: 2.0, theta: 0.04, sigma: 0.5, rho: -0.5 });
-    // Market query at the call: s, k, r, q, tau.
-    let call = model.price_call(100.0, 100.0, 0.0, 0.0, 0.5);
-    assert!(
-        (call - 6.8061).abs() < 5e-3,
-        "call = {call}, expected 6.8061 ± 5e-3"
-    );
+fn heston_calls_at_both_published_maturities() {
+  let params = HestonParams::new(0.0175, 1.5768, 0.0398, 0.5751, -0.5711);
+  let model = HestonPricer::new(params);
+  for (tau, want, tolerance) in [(1.0, 5.785155450, 3e-8), (10.0, 22.318945791, 1e-9)] {
+    let call = model.price_call(100.0, 100.0, 0.0, 0.0, tau);
+    assert!((call - want).abs() < tolerance, "T={tau}, got {call}, expected {want}");
+  }
 }
 ```
 
-The model/query split is what makes a paper's *whole* table one test
-rather than one test per row — build the model once and sweep the query,
-taking every `want` from the published table and none from your own run:
-
-```rust
-// (strike, published call price) — transcribe these from the paper.
-for &(k, want) in &TABLE_1_ROWS {
-    let call = model.price_call(100.0, k, 0.0, 0.0, 0.5);
-    assert!((call - want).abs() < 5e-3, "K={k}: {call} vs {want}");
-}
-```
-
-Cite the paper + table + row in the doc comment so a future reader can
-verify the constant against the published source. Mark the tolerance
-explicitly (`5e-3` here corresponds to fewer than 0.1 % relative
-error).
+The paper reports both prices to nine decimal places. For the one-year
+call, the independent high-precision integral in
+`stochastic-rs-quant/src/pricing/fourier/cos/tests.rs` differs from the
+printed value by about `1.6e-8`. The ten-year call agrees within `1e-9`.
+Use a tolerance that accounts for the accuracy of each reference.
 
 ## 3. No `#[test] fn debug_*`
 
@@ -192,17 +185,21 @@ when someone ran with `--no-default-features`.
 Verification: the release-checklist mandates `cargo test --workspace
 --no-default-features` to catch missing gates.
 
-## 5. Tests in `tests/` vs in-module `#[cfg(test)]`
+## 5. Tests in `tests/it/` vs in-module `#[cfg(test)]`
 
 | Location | Use for |
 |---|---|
 | `src/foo.rs` `#[cfg(test)] mod tests { ... }` | Unit tests of the module's own functions |
-| `tests/foo_integration.rs` | Cross-crate / cross-module integration |
+| `tests/it/foo_integration.rs` | Cross-crate / cross-module integration |
 
-Workspace integration tests live in `tests/` directories at each
-sub-crate root and in the umbrella crate. They use only the public
-API (no `crate::` access) and exercise multi-module flows like
-"calibrate a Heston, build a vol surface, price a basket".
+Add new integration tests under `tests/it/` and register each top-level module
+in `tests/it/main.rs`. Cargo's test discovery is disabled in these manifests.
+Use the public API of the crate under test. Run a module with
+`cargo test -p <crate> --test it <module>::`.
+
+Tests that change the process environment (`device_handle_env`), install a
+global logger (`feller_warning_log`) or replace the allocator (`mc_memory`)
+have separate `[[test]]` entries. Keep their process state isolated.
 
 ## 6. Tolerance taxonomy
 
@@ -224,7 +221,7 @@ Either:
 
 ## 6b. Law tests: the model's own closed form
 
-`stochastic-rs-stochastic/tests/laws.rs` holds each process to what its
+`stochastic-rs-stochastic/tests/it/laws.rs` holds each process to what its
 source paper states, as opposed to `device_law`, which holds a device to
 this crate's CPU sampler. The distinction earns its keep: the two
 literature bugs of September 2026 (the fractional Brownian field's

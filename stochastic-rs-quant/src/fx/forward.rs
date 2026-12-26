@@ -1,7 +1,7 @@
 //! FX forward by covered interest parity:
 //!
 //! $$
-//! F = S \cdot e^{(r_d - r_f)\,\tau}
+//! F = S \cdot e^{(r_d - r_f)\\,\tau}
 //! $$
 //!
 //! with `S` the spot, `r_d` the domestic (quote) rate, `r_f` the foreign (base) rate, `τ` in years.
@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 
 /// FX forward pricer using covered interest parity (CIP).
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FxForward<T: RealExt> {
   /// The currency pair (base / quote).
   pub pair: CurrencyPair,
@@ -38,6 +39,7 @@ impl<T: RealExt> std::fmt::Display for FxForward<T> {
 }
 
 impl<T: RealExt> FxForward<T> {
+  /// Uses spot in quote units per base unit and time to delivery in years.
   pub fn new(pair: CurrencyPair, s: T, r_d: T, r_f: T, tau: T) -> Self {
     Self {
       pair,
@@ -50,7 +52,7 @@ impl<T: RealExt> FxForward<T> {
 
   /// Forward exchange rate under continuous compounding.
   ///
-  /// $F = S \cdot e^{(r_d - r_f)\,\tau}$
+  /// $F = S \cdot e^{(r_d - r_f)\\,\tau}$
   pub fn forward_rate(&self) -> T {
     self.s * ((self.r_d - self.r_f) * self.tau).exp()
   }
@@ -85,14 +87,14 @@ impl<T: RealExt> FxForward<T> {
 
   /// Implied domestic rate given a forward rate and foreign rate.
   ///
-  /// $r_d = r_f + \frac{1}{\tau}\ln\!\left(\frac{F}{S}\right)$
+  /// $r_d = r_f + \frac{1}{\tau}\ln\\!\left(\frac{F}{S}\right)$
   pub fn implied_domestic_rate(s: T, forward: T, r_f: T, tau: T) -> T {
     r_f + (forward / s).ln() / tau
   }
 
   /// Implied foreign rate given a forward rate and domestic rate.
   ///
-  /// $r_f = r_d - \frac{1}{\tau}\ln\!\left(\frac{F}{S}\right)$
+  /// $r_f = r_d - \frac{1}{\tau}\ln\\!\left(\frac{F}{S}\right)$
   pub fn implied_foreign_rate(s: T, forward: T, r_d: T, tau: T) -> T {
     r_d - (forward / s).ln() / tau
   }

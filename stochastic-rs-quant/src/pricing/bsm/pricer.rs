@@ -7,6 +7,7 @@ use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::VanillaEuropeanCall;
 
+/// Cost-of-carry convention for converting rates into the asset drift.
 #[derive(Default, Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum BsmCoc {
@@ -41,19 +42,25 @@ pub enum BsmCoc {
 /// assert!(atm > otm);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BsmPricer {
-  /// Volatility
-  pub sigma: f64,
+  pub(crate) sigma: f64,
   /// Cost-of-carry convention
   pub b: BsmCoc,
 }
 
 impl BsmPricer {
-  /// Panics for a negative or infinite `sigma`, a negative one flipping `d₁` into a wrong price; a
-  /// NaN is kept, as `AnalyticBsEngine` reads one off an unlinked handle and must price NaN.
+  /// Panics unless `sigma` is finite and nonnegative or is NaN. NaN propagates a missing
+  /// volatility quote from an unlinked handle through `AnalyticBsEngine`.
   pub fn new(sigma: f64, b: BsmCoc) -> Self {
     assert_handle_sigma(sigma);
     Self { sigma, b }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.sigma, p.b);
+    /// Volatility
+    sigma: f64 => with_sigma,
   }
 
   /// The carry `b` at the query's rates, `(r, q)` domestic and foreign under Garman–Kohlhagen;
@@ -113,6 +120,7 @@ impl BsmPricer {
 
   /// Black volatility implied by `c_price` under this convention's carry [`b`](Self::b), whatever
   /// `sigma` is; NaN for a price outside the no-arbitrage bounds.
+  // One argument per term of the query.
   #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,

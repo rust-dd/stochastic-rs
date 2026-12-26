@@ -1,9 +1,11 @@
 //! Python bindings for day counts, business-day conventions, holiday calendars and schedules; every
 //! Rust enum is chosen by a string, so Python imports no foreign enum type.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyDate;
+use stochastic_rs_distributions::python::value_error_on_panic;
 
 use crate::calendar::business_day::BusinessDayConvention;
 use crate::calendar::day_count::DayCountConvention;
@@ -16,6 +18,27 @@ use crate::calendar::schedule::Frequency;
 use crate::calendar::schedule::Schedule;
 use crate::calendar::schedule::ScheduleBuilder;
 use crate::calendar::schedule::StubConvention;
+
+fn civil_date(date: &Bound<'_, PyDate>) -> PyResult<Date> {
+  Date::new(
+    date.getattr("year")?.extract()?,
+    date.getattr("month")?.extract()?,
+    date.getattr("day")?.extract()?,
+  )
+  .map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+fn python_date(py: Python<'_>, date: Date) -> PyResult<Bound<'_, PyDate>> {
+  PyDate::new(py, date.year().into(), date.month() as u8, date.day() as u8)
+}
+
+fn map_date<'py>(
+  date: &Bound<'py, PyDate>,
+  f: impl FnOnce(Date) -> Date,
+) -> PyResult<Bound<'py, PyDate>> {
+  let input = civil_date(date)?;
+  python_date(date.py(), value_error_on_panic(|| f(input))?)
+}
 
 fn parse_day_count(name: &str) -> PyResult<DayCountConvention> {
   match name {
@@ -49,7 +72,8 @@ fn parse_day_count(name: &str) -> PyResult<DayCountConvention> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "DayCount", from_py_object)]
+/// Convention for computing the year fraction between two dates.
+#[pyclass(dict, module = "stochastic_rs", name = "DayCount", from_py_object)]
 #[derive(Clone)]
 pub struct PyDayCount {
   inner: DayCountConvention,
@@ -59,19 +83,23 @@ pub struct PyDayCount {
 impl PyDayCount {
   #[new]
   fn new(name: &str) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    value_error_on_panic(|| -> PyResult<Self> {
       Ok(Self {
         inner: parse_day_count(name)?,
       })
     })?
   }
 
-  fn year_fraction(&self, d1: NaiveDate, d2: NaiveDate) -> f64 {
-    self.inner.year_fraction::<f64>(d1, d2)
+  fn year_fraction(&self, d1: &Bound<'_, PyDate>, d2: &Bound<'_, PyDate>) -> PyResult<f64> {
+    Ok(
+      self
+        .inner
+        .year_fraction::<f64>(civil_date(d1)?, civil_date(d2)?),
+    )
   }
 
-  fn day_count(&self, d1: NaiveDate, d2: NaiveDate) -> i64 {
-    self.inner.day_count(d1, d2)
+  fn day_count(&self, d1: &Bound<'_, PyDate>, d2: &Bound<'_, PyDate>) -> PyResult<i64> {
+    Ok(self.inner.day_count(civil_date(d1)?, civil_date(d2)?))
   }
 
   fn __repr__(&self) -> String {
@@ -93,7 +121,9 @@ fn parse_bdc(name: &str) -> PyResult<BusinessDayConvention> {
   }
 }
 
+/// Adjustment rule for a payment date that falls on a non-business day.
 #[pyclass(
+  dict,
   module = "stochastic_rs",
   name = "BusinessDayConvention",
   from_py_object
@@ -107,15 +137,19 @@ pub struct PyBusinessDayConvention {
 impl PyBusinessDayConvention {
   #[new]
   fn new(name: &str) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    value_error_on_panic(|| -> PyResult<Self> {
       Ok(Self {
         inner: parse_bdc(name)?,
       })
     })?
   }
 
-  fn adjust(&self, date: NaiveDate, calendar: &PyCalendar) -> NaiveDate {
-    self.inner.adjust(date, &calendar.inner)
+  fn adjust<'py>(
+    &self,
+    date: &Bound<'py, PyDate>,
+    calendar: &PyCalendar,
+  ) -> PyResult<Bound<'py, PyDate>> {
+    map_date(date, |d| self.inner.adjust(d, &calendar.inner))
   }
 
   fn __repr__(&self) -> String {
@@ -148,7 +182,8 @@ fn parse_joint_mode(name: &str) -> PyResult<JointMode> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "Calendar", from_py_object)]
+/// Business-day calendar for a market, including its holidays.
+#[pyclass(dict, module = "stochastic_rs", name = "Calendar", from_py_object)]
 #[derive(Clone)]
 pub struct PyCalendar {
   inner: Calendar,
@@ -158,7 +193,7 @@ pub struct PyCalendar {
 impl PyCalendar {
   #[new]
   fn new(name: &str) -> PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| -> PyResult<Self> {
+    value_error_on_panic(|| -> PyResult<Self> {
       Ok(Self {
         inner: Calendar::new(parse_holiday_calendar(name)?),
       })
@@ -237,40 +272,50 @@ impl PyCalendar {
     })
   }
 
-  fn is_weekend(&self, date: NaiveDate) -> bool {
-    self.inner.is_weekend(date)
+  fn is_weekend(&self, date: &Bound<'_, PyDate>) -> PyResult<bool> {
+    Ok(self.inner.is_weekend(civil_date(date)?))
   }
 
-  fn is_holiday(&self, date: NaiveDate) -> bool {
-    self.inner.is_holiday(date)
+  fn is_holiday(&self, date: &Bound<'_, PyDate>) -> PyResult<bool> {
+    Ok(self.inner.is_holiday(civil_date(date)?))
   }
 
-  fn is_business_day(&self, date: NaiveDate) -> bool {
-    self.inner.is_business_day(date)
+  fn is_business_day(&self, date: &Bound<'_, PyDate>) -> PyResult<bool> {
+    Ok(self.inner.is_business_day(civil_date(date)?))
   }
 
-  fn next_business_day(&self, date: NaiveDate) -> NaiveDate {
-    self.inner.next_business_day(date)
+  fn next_business_day<'py>(&self, date: &Bound<'py, PyDate>) -> PyResult<Bound<'py, PyDate>> {
+    map_date(date, |d| self.inner.next_business_day(d))
   }
 
-  fn previous_business_day(&self, date: NaiveDate) -> NaiveDate {
-    self.inner.previous_business_day(date)
+  fn previous_business_day<'py>(&self, date: &Bound<'py, PyDate>) -> PyResult<Bound<'py, PyDate>> {
+    map_date(date, |d| self.inner.previous_business_day(d))
   }
 
-  fn advance(&self, date: NaiveDate, business_days: i32) -> NaiveDate {
-    self.inner.advance(date, business_days)
+  fn advance<'py>(
+    &self,
+    date: &Bound<'py, PyDate>,
+    business_days: i32,
+  ) -> PyResult<Bound<'py, PyDate>> {
+    map_date(date, |d| self.inner.advance(d, business_days))
   }
 
-  fn business_days_between(&self, d1: NaiveDate, d2: NaiveDate) -> i64 {
-    self.inner.business_days_between(d1, d2)
+  fn business_days_between(&self, d1: &Bound<'_, PyDate>, d2: &Bound<'_, PyDate>) -> PyResult<i64> {
+    Ok(
+      self
+        .inner
+        .business_days_between(civil_date(d1)?, civil_date(d2)?),
+    )
   }
 
-  fn add_holiday(&mut self, date: NaiveDate) {
-    self.inner.add_holiday(date);
+  fn add_holiday(&mut self, date: &Bound<'_, PyDate>) -> PyResult<()> {
+    self.inner.add_holiday(civil_date(date)?);
+    Ok(())
   }
 
-  fn remove_holiday(&mut self, date: NaiveDate) {
-    self.inner.remove_holiday(date);
+  fn remove_holiday(&mut self, date: &Bound<'_, PyDate>) -> PyResult<()> {
+    self.inner.remove_holiday(civil_date(date)?);
+    Ok(())
   }
 }
 
@@ -296,7 +341,8 @@ fn parse_stub(name: &str) -> PyResult<StubConvention> {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "ScheduleBuilder")]
+/// Payment schedule generator with calendar and business-day adjustments.
+#[pyclass(dict, module = "stochastic_rs", name = "ScheduleBuilder")]
 pub struct PyScheduleBuilder {
   inner: Option<ScheduleBuilder>,
   direction: DateGenerationRule,
@@ -306,8 +352,10 @@ pub struct PyScheduleBuilder {
 #[pymethods]
 impl PyScheduleBuilder {
   #[new]
-  fn new(effective: NaiveDate, termination: NaiveDate) -> pyo3::PyResult<Self> {
-    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+  fn new(effective: &Bound<'_, PyDate>, termination: &Bound<'_, PyDate>) -> PyResult<Self> {
+    let effective = civil_date(effective)?;
+    let termination = civil_date(termination)?;
+    value_error_on_panic(|| Self {
       inner: Some(ScheduleBuilder::new(effective, termination)),
       direction: DateGenerationRule::Backward,
       imm: false,
@@ -390,7 +438,7 @@ impl PyScheduleBuilder {
     };
     let b = self.inner.take().expect("live builder");
     Ok(PySchedule {
-      inner: b.rule(rule).build(),
+      inner: value_error_on_panic(|| b.rule(rule).build())?,
     })
   }
 }
@@ -404,7 +452,8 @@ impl PyScheduleBuilder {
   }
 }
 
-#[pyclass(module = "stochastic_rs", name = "Schedule")]
+/// Payment dates and accrual periods produced by a schedule builder.
+#[pyclass(dict, module = "stochastic_rs", name = "Schedule")]
 pub struct PySchedule {
   inner: Schedule,
 }
@@ -412,13 +461,23 @@ pub struct PySchedule {
 #[pymethods]
 impl PySchedule {
   #[getter]
-  fn dates(&self) -> Vec<NaiveDate> {
-    self.inner.dates.clone()
+  fn dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDate>>> {
+    self
+      .inner
+      .dates
+      .iter()
+      .map(|&date| python_date(py, date))
+      .collect()
   }
 
   #[getter]
-  fn adjusted_dates(&self) -> Vec<NaiveDate> {
-    self.inner.adjusted_dates.clone()
+  fn adjusted_dates<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDate>>> {
+    self
+      .inner
+      .adjusted_dates
+      .iter()
+      .map(|&date| python_date(py, date))
+      .collect()
   }
 
   fn year_fractions(&self, dcc: PyDayCount) -> Vec<f64> {
@@ -426,20 +485,33 @@ impl PySchedule {
   }
 }
 
+/// Return the signed number of calendar days between two dates.
 #[pyfunction]
 #[pyo3(name = "days_between")]
-pub fn py_days_between(d1: NaiveDate, d2: NaiveDate, dcc: PyDayCount) -> i64 {
-  days_between(d1, d2, dcc.inner)
+pub fn py_days_between(
+  d1: &Bound<'_, PyDate>,
+  d2: &Bound<'_, PyDate>,
+  dcc: PyDayCount,
+) -> PyResult<i64> {
+  Ok(days_between(civil_date(d1)?, civil_date(d2)?, dcc.inner))
 }
 
+/// Return the Gregorian date of Easter Sunday in the requested year.
 #[pyfunction]
 #[pyo3(name = "easter_sunday")]
-pub fn py_easter_sunday(year: i32) -> NaiveDate {
-  crate::calendar::holiday::easter_sunday(year)
+pub fn py_easter_sunday(py: Python<'_>, year: i32) -> PyResult<Bound<'_, PyDate>> {
+  python_date(
+    py,
+    value_error_on_panic(|| crate::calendar::holiday::easter_sunday(year))?,
+  )
 }
 
+/// Return the third Wednesday of a quarterly IMM month.
 #[pyfunction]
 #[pyo3(name = "imm_date")]
-pub fn py_imm_date(year: i32, quarter_month: u32) -> NaiveDate {
-  crate::calendar::date_math::imm_date(year, quarter_month)
+pub fn py_imm_date(py: Python<'_>, year: i32, quarter_month: u32) -> PyResult<Bound<'_, PyDate>> {
+  python_date(
+    py,
+    value_error_on_panic(|| crate::calendar::date_math::imm_date(year, quarter_month))?,
+  )
 }

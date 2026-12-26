@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// SARIMA(p, d, q)(P, D, Q)ₛ. The seasonal and plain polynomials are multiplied with their
 /// cross-terms, run as one SARMA pass, then the seasonal and the plain differences are inverted.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sarima<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Non-seasonal AR coefficients, length p
   pub non_seasonal_ar_coefs: Array1<T>,
@@ -495,8 +496,8 @@ fn inverse_seasonal_difference<T: FloatExt>(y: &Array1<T>, s: usize) -> Array1<T
   x
 }
 
-py_process_1d!(PySarima, Sarima,
-  sig: (non_seasonal_ar_coefs, non_seasonal_ma_coefs, seasonal_ar_coefs, seasonal_ma_coefs, d, d_seasonal, s, sigma, n, seed=None, dtype=None),
-  params: (non_seasonal_ar_coefs: Vec<f64>, non_seasonal_ma_coefs: Vec<f64>, seasonal_ar_coefs: Vec<f64>, seasonal_ma_coefs: Vec<f64>, d: usize, d_seasonal: usize, s: usize, sigma: f64, n: usize),
+py_process_1d!(PySarima, Sarima, "Sarima",
+  sig: (non_seasonal_ar_coefs, non_seasonal_ma_coefs, seasonal_ar_coefs, seasonal_ma_coefs, d, seasonal_d, s, sigma, n, seed=None, dtype=None),
+  params: (non_seasonal_ar_coefs: Vec<f64>, non_seasonal_ma_coefs: Vec<f64>, seasonal_ar_coefs: Vec<f64>, seasonal_ma_coefs: Vec<f64>, d: usize, seasonal_d: usize, s: usize, sigma: f64, n: usize),
   device
 );

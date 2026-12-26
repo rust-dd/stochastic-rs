@@ -1,3 +1,11 @@
+use super::query::detached;
+use super::results::PyCgmysvCalibrationResult;
+use super::results::PyDoubleHestonCalibrationResult;
+use super::results::PyHkdeCalibrationResult;
+use super::results::PyLevyCalibrationResult;
+use super::results::PyRBergomiCalibrationResult;
+use super::results::PySvjCalibrationResult;
+use crate::traits::Calibrator;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -6,7 +14,8 @@ use super::calibration_basic::quotes;
 use super::calibration_basic::quotes_as;
 use super::parse_option_type;
 
-#[pyclass(name = "SVJCalibrator", unsendable)]
+/// Fit stochastic volatility and jumps to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "SvjCalibrator")]
 pub struct PySvjCalibrator {
   inner: crate::calibration::svj::SvjCalibrator,
 }
@@ -31,31 +40,19 @@ impl PySvjCalibrator {
     })?
   }
 
-  /// Returns `(v0, kappa, theta, sigma_v, rho, lambda, mu_j, sigma_j, converged, loss_rmse)`.
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, f64, f64, f64, bool, f64)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PySvjCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("SVJ calibration failed: {e}")))?;
-    let p = fit.params;
-    Ok((
-      p.v0,
-      p.kappa,
-      p.theta,
-      p.sigma,
-      p.rho,
-      p.lambda,
-      p.mu_j,
-      p.sigma_j,
-      fit.converged,
-      fit.rmse(),
+    let p = &fit.params;
+    Ok(PySvjCalibrationResult::from_fit(
+      &fit, p.v0, p.kappa, p.theta, p.sigma, p.rho, p.lambda, p.mu_j, p.sigma_j,
     ))
   }
 }
 
-#[pyclass(name = "DoubleHestonCalibrator", unsendable)]
+/// Fit a two-factor Heston model to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "DoubleHestonCalibrator")]
 pub struct PyDoubleHestonCalibrator {
   inner: crate::calibration::double_heston::DoubleHestonCalibrator,
 }
@@ -80,35 +77,29 @@ impl PyDoubleHestonCalibrator {
     })?
   }
 
-  /// Returns `(v1_0, kappa1, theta1, sigma1, rho1, v2_0, kappa2, theta2, sigma2, rho2)`, then
-  /// `converged` and `loss_rmse`, as one tuple.
-  #[allow(clippy::type_complexity)]
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, f64, f64, f64, f64, f64, bool, f64)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyDoubleHestonCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("Double-Heston calibration failed: {e}")))?;
-    let (a, b) = (fit.params.first, fit.params.second);
-    Ok((
-      a.v0,
-      a.kappa,
-      a.theta,
-      a.sigma,
-      a.rho,
-      b.v0,
-      b.kappa,
-      b.theta,
-      b.sigma,
-      b.rho,
-      fit.converged,
-      fit.rmse(),
+    let p = &fit.params;
+    Ok(PyDoubleHestonCalibrationResult::from_fit(
+      &fit,
+      p.first.v0,
+      p.first.kappa,
+      p.first.theta,
+      p.first.sigma,
+      p.first.rho,
+      p.second.v0,
+      p.second.kappa,
+      p.second.theta,
+      p.second.sigma,
+      p.second.rho,
     ))
   }
 }
 
-#[pyclass(name = "LevyCalibrator", unsendable)]
+/// Fit a selected Lévy model to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "LevyCalibrator")]
 pub struct PyLevyCalibrator {
   inner: crate::calibration::levy::LevyCalibrator,
 }
@@ -139,25 +130,24 @@ impl PyLevyCalibrator {
     })?
   }
 
-  /// Returns `(params_vec, converged, loss_rmse, iterations)`.
-  fn calibrate(&self) -> PyResult<(Vec<f64>, bool, f64, usize)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyLevyCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("Lévy calibration failed: {e}")))?;
-    let iterations = fit.iterations.unwrap_or_default();
-    Ok((
+    use crate::traits::CalibrationResult;
+    Ok(PyLevyCalibrationResult::new(
       fit.params.values.clone(),
-      fit.converged,
       fit.rmse(),
-      iterations,
+      fit.converged,
+      fit.iterations,
+      fit.message,
+      fit.max_error,
     ))
   }
 }
 
-#[pyclass(name = "HKDECalibrator", unsendable)]
+/// Fit a Heston model with double-exponential jumps to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "HkdeCalibrator")]
 pub struct PyHkdeCalibrator {
   inner: crate::calibration::hkde::HkdeCalibrator,
 }
@@ -182,34 +172,19 @@ impl PyHkdeCalibrator {
     })?
   }
 
-  /// Returns `(v0, kappa, theta, sigma_v, rho, lambda, p_up, eta1, eta2, converged, loss_rmse)`.
-  #[allow(clippy::type_complexity)]
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, f64, f64, f64, f64, bool, f64)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyHkdeCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("HKDE calibration failed: {e}")))?;
-    let p = fit.params;
-    Ok((
-      p.v0,
-      p.kappa,
-      p.theta,
-      p.sigma,
-      p.rho,
-      p.lambda,
-      p.p_up,
-      p.eta1,
-      p.eta2,
-      fit.converged,
-      fit.rmse(),
+    let p = &fit.params;
+    Ok(PyHkdeCalibrationResult::from_fit(
+      &fit, p.v0, p.kappa, p.theta, p.sigma, p.rho, p.lambda, p.p_up, p.eta1, p.eta2,
     ))
   }
 }
 
 /// Rough Bergomi calibrator (Wasserstein-1 path matching, projected Adam).
-#[pyclass(name = "RBergomiCalibrator", unsendable)]
+#[pyclass(dict, module = "stochastic_rs", name = "RBergomiCalibrator")]
 pub struct PyRBergomiCalibrator {
   inner:
     crate::calibration::rbergomi::RBergomiCalibrator<stochastic_rs_core::simd_rng::Deterministic>,
@@ -241,14 +216,9 @@ impl PyRBergomiCalibrator {
           terminal_samples,
         })
         .collect();
-      let params = RBergomiParams {
-        hurst,
-        rho,
-        eta,
-        xi0: RBergomiXi0::Constant(xi0),
-      };
+      let params = RBergomiParams::new(hurst, rho, eta, RBergomiXi0::Constant(xi0));
       let config = RBergomiCalibrationConfig {
-        paths,
+        n_paths: paths,
         ..RBergomiCalibrationConfig::default()
       };
       let options =
@@ -260,32 +230,27 @@ impl PyRBergomiCalibrator {
     })?
   }
 
-  /// Returns `(hurst, rho, eta, xi0_const, final_loss, iterations, converged)`.
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, usize, bool)> {
-    use crate::calibration::rbergomi::RBergomiXi0;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyRBergomiCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("rBergomi calibration failed: {e}")))?;
     let p = &fit.params;
-    let xi0_const = match &p.xi0 {
-      RBergomiXi0::Constant(c) => *c,
-      _ => 0.0,
+    let crate::calibration::rbergomi::RBergomiXi0::Constant(xi0) = &p.xi0 else {
+      return Err(PyValueError::new_err("expected a constant xi0 calibration"));
     };
-    Ok((
+    Ok(PyRBergomiCalibrationResult::from_fit(
+      &fit,
       p.hurst,
       p.rho,
       p.eta,
-      xi0_const,
+      *xi0,
       fit.loss.get(crate::LossMetric::Mse),
-      fit.iterations.unwrap_or_default(),
-      fit.converged,
     ))
   }
 }
 
-#[pyclass(name = "CgmysvCalibrator", unsendable)]
+/// Fit a CGMY model with stochastic volatility to option price quotes.
+#[pyclass(dict, module = "stochastic_rs", name = "CgmysvCalibrator")]
 pub struct PyCgmysvCalibrator {
   inner: crate::calibration::cgmysv::CgmysvCalibrator,
 }
@@ -301,18 +266,13 @@ impl PyCgmysvCalibrator {
     })
   }
 
-  /// Returns `(alpha, lambda_plus, lambda_minus, kappa, eta, zeta, rho, v0)`, then `converged`,
-  /// `loss_rmse` and `iterations`, as one tuple.
-  #[allow(clippy::type_complexity)]
-  fn calibrate(&self) -> PyResult<(f64, f64, f64, f64, f64, f64, f64, f64, bool, f64, usize)> {
-    use crate::traits::CalibrationResult;
-    use crate::traits::Calibrator;
-    let fit = self
-      .inner
-      .calibrate(None)
+  /// Return the fitted parameters, errors and solver diagnostics.
+  fn calibrate(&self, py: Python<'_>) -> PyResult<PyCgmysvCalibrationResult> {
+    let fit = detached(py, || self.inner.calibrate(None))?
       .map_err(|e| PyValueError::new_err(format!("CGMYSV calibration failed: {e}")))?;
     let p = &fit.params;
-    Ok((
+    Ok(PyCgmysvCalibrationResult::from_fit(
+      &fit,
       p.alpha,
       p.lambda_plus,
       p.lambda_minus,
@@ -321,9 +281,6 @@ impl PyCgmysvCalibrator {
       p.zeta,
       p.rho,
       p.v0,
-      fit.converged,
-      fit.rmse(),
-      fit.iterations.unwrap_or_default(),
     ))
   }
 }

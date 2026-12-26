@@ -9,23 +9,46 @@ use std::fmt;
 pub enum CopulaError {
   /// A parameter outside its domain; `constraint` is the failed predicate, in the assert form.
   InvalidParameter {
+    /// Parameter that failed validation.
     name: &'static str,
+    /// Observed value that failed validation.
     value: f64,
+    /// Condition violated by the reported value.
     constraint: String,
   },
   /// The copula was queried before `fit`, `set_theta` or a correlation matrix gave it parameters.
   NotFitted,
   /// The data's column count does not match the copula's dimension.
-  DimensionMismatch { expected: usize, got: usize },
+  DimensionMismatch {
+    /// Required dimension of the input.
+    expected: usize,
+    /// Observed size of the supplied input.
+    got: usize,
+  },
   /// Fewer observations than the fit needs.
-  InsufficientData { needed: usize, got: usize },
-  /// A pseudo-observation outside `[0, 1]`.
-  MarginalOutOfRange,
+  InsufficientData {
+    /// Minimum number of observations required by the method.
+    needed: usize,
+    /// Observed size of the supplied input.
+    got: usize,
+  },
+  /// A value outside `[0, 1]` or a NaN, including a NaN in raw marginal data.
+  MarginalOutOfRange {
+    /// Zero-based row within the supplied view.
+    row: usize,
+    /// Zero-based input column, or argument index for separate series.
+    column: usize,
+    /// The offending value, including any NaN payload.
+    value: f64,
+  },
   /// A pseudo-observation at 0 or 1, which every parametric fit and the gof test refuse, as ranks
   /// `k/(n + 1)` never reach an end; the empirical copula ranks raw series itself, so takes none.
   MarginalOnBoundary {
+    /// Row containing the invalid observation.
     row: usize,
+    /// Column of the offending coordinate in the observation matrix.
     column: usize,
+    /// Observed value that failed validation.
     value: f64,
   },
   /// A column fails the uniformity test of
@@ -63,7 +86,12 @@ impl fmt::Display for CopulaError {
       CopulaError::InsufficientData { needed, got } => {
         write!(f, "too few observations: {got}, at least {needed} needed")
       }
-      CopulaError::MarginalOutOfRange => f.write_str("marginal values must lie in [0, 1]"),
+      CopulaError::MarginalOutOfRange { row, column, value } => {
+        if !value.is_nan() {
+          f.write_str("marginal values must lie in [0, 1]: ")?;
+        }
+        write!(f, "column {column} holds {value:?} at row {row}")
+      }
       CopulaError::MarginalOnBoundary { row, column, value } => write!(
         f,
         "pseudo-observations must lie inside (0, 1): column {column} holds {value:?} at row {row}"

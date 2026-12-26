@@ -1,13 +1,13 @@
 //! Cap, Floor, and Collar instruments priced as sums of caplets/floorlets.
 //!
 //! $$
-//! \mathrm{Cap} = \sum_{i=1}^{n} N_i\,\alpha_i\,P(t,t_i)\,
+//! \mathrm{Cap} = \sum_{i=1}^{n} N_i\\,\alpha_i\\,P(t,t_i)\\,
 //!   \mathrm{BlackCall}(F_i,K,\tau_i,\sigma_i)
 //! $$
 //!
 //! Reference: Hull (2021), "Options, Futures, and Other Derivatives", 11th ed., §29.2
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::caplet::caplet_price;
 use super::types::CapFloorValuation;
@@ -23,6 +23,7 @@ use crate::traits::RealExt;
 
 /// Interest-rate cap struck at `strike` on the floating coupons of `leg`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Cap<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$ applied to every caplet.
   pub strike: T,
@@ -38,10 +39,11 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
     Self { strike, leg, vol }
   }
 
-  /// Valuation summary.
+  /// Valuation summary; NaN while a caplet that fixed before the valuation date has no observed
+  /// rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -61,7 +63,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
   /// Present value of the cap.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -74,6 +76,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Cap<T, V> {
 
 /// Interest-rate floor struck at `strike` on the floating coupons of `leg`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Floor<T: RealExt, V: VolatilityModel<T>> {
   /// Fixed strike $K$ applied to every floorlet.
   pub strike: T,
@@ -89,10 +92,11 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
     Self { strike, leg, vol }
   }
 
-  /// Valuation summary.
+  /// Valuation summary; NaN while a caplet that fixed before the valuation date has no observed
+  /// rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -112,7 +116,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
   /// Present value of the floor.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -125,6 +129,7 @@ impl<T: RealExt, V: VolatilityModel<T>> Floor<T, V> {
 
 /// Zero-cost collar constructed from a long cap and a short floor.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Collar<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> {
   /// Long cap leg.
   pub cap: Cap<T, VC>,
@@ -138,10 +143,10 @@ impl<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> Collar<T, VC, V
     Self { cap, floor }
   }
 
-  /// Valuation summary (long cap minus long floor).
+  /// Valuation summary (long cap minus long floor); NaN as the cap's and the floor's are.
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -159,7 +164,7 @@ impl<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> Collar<T, VC, V
   /// Net present value of the collar.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     expiry_day_count: DayCountConvention,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
@@ -170,13 +175,14 @@ impl<T: RealExt, VC: VolatilityModel<T>, VF: VolatilityModel<T>> Collar<T, VC, V
   }
 }
 
+// The leg, its strike and vol, then the valuation's date, day counts and curves.
 #[allow(clippy::too_many_arguments)]
 fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
   leg: &Leg<T>,
   strike: T,
   vol: &V,
   kind: InterestRateOptionKind,
-  valuation_date: NaiveDate,
+  valuation_date: Date,
   expiry_day_count: DayCountConvention,
   discount_day_count: DayCountConvention,
   curves: &(impl CurveProvider<T> + ?Sized),
@@ -191,18 +197,19 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
     let Cashflow::Floating(coupon) = cashflow else {
       continue;
     };
-    if coupon.period.payment_date < valuation_date {
+    if coupon.period.payment_date() < valuation_date {
       continue;
     }
-    let tau = expiry_day_count.year_fraction(valuation_date, coupon.period.accrual_start);
-    let tau_payment = discount_day_count.year_fraction(valuation_date, coupon.period.payment_date);
+    let tau = expiry_day_count.year_fraction(valuation_date, coupon.period.accrual_start());
+    let tau_payment =
+      discount_day_count.year_fraction(valuation_date, coupon.period.payment_date());
     let discount_factor = curves.discount_curve().discount_factor(tau_payment);
     let forward = coupon.observed_rate.unwrap_or_else(|| {
       coupon
         .index
-        .forward_rate(curves, valuation_date, &coupon.period)
+        .forward_rate(curves, valuation_date, discount_day_count, &coupon.period)
     }) + coupon.spread;
-    let annuity = discount_factor * coupon.notional * coupon.period.accrual_factor;
+    let annuity = discount_factor * coupon.notional * coupon.period.accrual_factor();
     total_annuity += annuity;
 
     let caplet = if tau <= T::zero() || coupon.observed_rate.is_some() {
@@ -210,14 +217,14 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
         InterestRateOptionKind::Cap => (forward - strike).max_or_nan(T::zero()),
         InterestRateOptionKind::Floor => (strike - forward).max_or_nan(T::zero()),
       };
-      coupon.notional * coupon.period.accrual_factor * discount_factor * payoff
+      coupon.notional * coupon.period.accrual_factor() * discount_factor * payoff
     } else {
       caplet_price(
         forward,
         strike,
         tau,
         coupon.notional,
-        coupon.period.accrual_factor,
+        coupon.period.accrual_factor(),
         discount_factor,
         vol,
         kind,
@@ -227,7 +234,7 @@ fn price_cap_floor<T: RealExt, V: VolatilityModel<T> + ?Sized>(
     total_npv += caplet;
     caplet_prices.push(caplet);
     forward_rates.push(forward);
-    accrual_factors.push(coupon.period.accrual_factor);
+    accrual_factors.push(coupon.period.accrual_factor());
   }
 
   CapFloorValuation {

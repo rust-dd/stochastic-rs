@@ -9,33 +9,26 @@ use super::common::build_one_factor_trinomial_tree;
 use super::common::correlated_joint_probabilities;
 use super::common::require_finite;
 use super::common::require_non_negative;
-use crate::calibration::tree_swaption::G2ppParams;
 use crate::instruments::option::BermudanSwaption;
 use crate::instruments::option::BermudanSwaptionValuation;
 use crate::instruments::option::BermudanTree;
 use crate::instruments::option::bermudan::g2pp_valuation;
 use crate::lattice::tree::TrinomialTree;
+use crate::pricing::G2ppParams;
 use crate::traits::RealExt;
 
 /// Two-factor Gaussian G2++ tree model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppTreeModel<T: RealExt> {
-  /// Initial first factor.
-  pub initial_x: T,
-  /// Initial second factor.
-  pub initial_y: T,
-  /// Constant deterministic shift.
-  pub phi: T,
-  /// Mean reversion of the first factor.
-  pub mean_reversion_x: T,
-  /// Mean reversion of the second factor.
-  pub mean_reversion_y: T,
-  /// Volatility of the first factor.
-  pub sigma_x: T,
-  /// Volatility of the second factor.
-  pub sigma_y: T,
-  /// Correlation between the two Gaussian factors.
-  pub rho: T,
+  pub(crate) initial_x: T,
+  pub(crate) initial_y: T,
+  pub(crate) phi: T,
+  pub(crate) mean_reversion_x: T,
+  pub(crate) mean_reversion_y: T,
+  pub(crate) sigma_x: T,
+  pub(crate) sigma_y: T,
+  pub(crate) rho: T,
 }
 
 impl<T: RealExt> G2ppTreeModel<T> {
@@ -54,6 +47,26 @@ impl<T: RealExt> G2ppTreeModel<T> {
     };
     model.check();
     model
+  }
+
+  checked_inputs! {
+    |p| { p.check(); p };
+    /// Initial first factor.
+    initial_x: T => with_initial_x,
+    /// Initial second factor.
+    initial_y: T => with_initial_y,
+    /// Constant deterministic shift.
+    phi: T => with_phi,
+    /// Mean reversion of the first factor.
+    mean_reversion_x: T => with_mean_reversion_x,
+    /// Mean reversion of the second factor.
+    mean_reversion_y: T => with_mean_reversion_y,
+    /// Volatility of the first factor.
+    sigma_x: T => with_sigma_x,
+    /// Volatility of the second factor.
+    sigma_y: T => with_sigma_y,
+    /// Correlation between the two Gaussian factors.
+    rho: T => with_rho,
   }
 
   fn check(&self) {
@@ -85,22 +98,18 @@ impl<T: RealExt> TwoFactorShortRateModel<T> for G2ppTreeModel<T> {
 /// OU factor trees joined by Brigo–Mercurio's `ρ/36` pattern, scaled where a branch lacks the mass;
 /// so on 4 to 64 steps a year a 1y×2y payer is 8–22 % high at `ρ = −0.95`, 54–85 % at `−0.99`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct G2ppTree<T: RealExt> {
-  /// Underlying model.
-  pub model: G2ppTreeModel<T>,
-  /// First-factor lattice.
-  pub x_tree: TrinomialTree<T>,
-  /// Second-factor lattice.
-  pub y_tree: TrinomialTree<T>,
-  /// Maturity horizon.
-  pub horizon: T,
-  /// Time step.
-  pub dt: T,
+  model: G2ppTreeModel<T>,
+  x_tree: TrinomialTree<T>,
+  y_tree: TrinomialTree<T>,
+  horizon: T,
+  dt: T,
 }
 
 impl<T: RealExt> G2ppTree<T> {
   /// `steps` levels up to `horizon`; panics unless `horizon` is finite and positive, `steps > 0`
-  /// and the model passes the checks of [`G2ppTreeModel::new`], which a struct literal skips.
+  /// and the model passes the checks of [`G2ppTreeModel::new`].
   pub fn new(model: G2ppTreeModel<T>, horizon: T, steps: usize) -> Self {
     model.check();
     let x_factor = OrnsteinUhlenbeckFactor {
@@ -124,6 +133,55 @@ impl<T: RealExt> G2ppTree<T> {
       y_tree,
       horizon,
     }
+  }
+
+  /// Underlying model.
+  pub fn model(&self) -> &G2ppTreeModel<T> {
+    &self.model
+  }
+
+  /// First-factor lattice.
+  pub fn x_tree(&self) -> &TrinomialTree<T> {
+    &self.x_tree
+  }
+
+  /// Second-factor lattice.
+  pub fn y_tree(&self) -> &TrinomialTree<T> {
+    &self.y_tree
+  }
+
+  /// Maturity horizon.
+  pub fn horizon(&self) -> T {
+    self.horizon
+  }
+
+  /// Time step.
+  pub fn dt(&self) -> T {
+    self.dt
+  }
+
+  /// Number of transitions between time zero and maturity.
+  pub fn steps(&self) -> usize {
+    self.x_tree.branches.len()
+  }
+
+  /// Rebuild the lattice with the new dynamics on the same time grid.
+  #[must_use]
+  pub fn with_model(self, model: G2ppTreeModel<T>) -> Self {
+    Self::new(model, self.horizon, self.steps())
+  }
+
+  /// Keep the number of steps and rescale the time grid.
+  #[must_use]
+  pub fn with_horizon(self, horizon: T) -> Self {
+    let steps = self.steps();
+    Self::new(self.model, horizon, steps)
+  }
+
+  /// Rediscretize the model up to the same maturity.
+  #[must_use]
+  pub fn with_steps(self, steps: usize) -> Self {
+    Self::new(self.model, self.horizon, steps)
   }
 
   /// Price a zero-coupon bond maturing at the tree horizon.

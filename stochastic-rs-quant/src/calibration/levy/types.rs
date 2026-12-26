@@ -7,7 +7,7 @@ use crate::traits::ToModel;
 pub enum LevyModelType {
   /// Variance Gamma:
   /// $$
-  /// \psi(\xi)=-\frac{1}{\nu}\ln\!\bigl(1-i\theta\nu\xi+\tfrac12\sigma^2\nu\xi^2\bigr)
+  /// \psi(\xi)=-\frac{1}{\nu}\ln\\!\bigl(1-i\theta\nu\xi+\tfrac12\sigma^2\nu\xi^2\bigr)
   /// $$
   VarianceGamma,
   /// Normal Inverse Gaussian:
@@ -17,7 +17,7 @@ pub enum LevyModelType {
   Nig,
   /// Cgmy:
   /// $$
-  /// \psi(\xi)=C\,\Gamma(-Y)\bigl[(M-i\xi)^Y-M^Y+(G+i\xi)^Y-G^Y\bigr]
+  /// \psi(\xi)=C\\,\Gamma(-Y)\bigl\[(M-i\xi)^Y-M^Y+(G+i\xi)^Y-G^Y\bigr\]
   /// $$
   Cgmy,
   /// Merton Jump-Diffusion:
@@ -35,6 +35,7 @@ pub enum LevyModelType {
 /// Calibrated parameter set for a Lévy model — the parameter vector together
 /// with its [`LevyModelType`] tag (the vector layout depends on the model).
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct LevyParams {
   /// Calibrated parameter vector. Layout is model-specific.
   pub values: Vec<f64>,
@@ -42,15 +43,27 @@ pub struct LevyParams {
   pub model_type: LevyModelType,
 }
 
+impl LevyParams {
+  /// Keep the model-specific parameter order. The calibrator checks the start against its model.
+  pub const fn new(model_type: LevyModelType, values: Vec<f64>) -> Self {
+    Self { model_type, values }
+  }
+}
+
 /// The five Lévy Fourier models behind one enum, so a Lévy fit's
 /// [`ToModel::to_model`](crate::traits::ToModel::to_model) stays a concrete `ModelPricer`.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum LevyModel {
+  /// Brownian motion evaluated at a gamma clock.
   VarianceGamma(crate::pricing::fourier::VarianceGammaFourier),
+  /// Normal inverse Gaussian mixture.
   Nig(crate::pricing::fourier::NigFourier),
+  /// Tempered stable jumps with two exponential tail rates.
   Cgmy(crate::pricing::fourier::CgmyFourier),
+  /// Gaussian log jumps at Poisson arrival times.
   MertonJd(crate::pricing::fourier::MertonJdFourier),
+  /// Double-exponential log jumps at Poisson arrival times.
   Kou(crate::pricing::fourier::KouFourier),
 }
 

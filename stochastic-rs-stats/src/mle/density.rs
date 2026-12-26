@@ -89,6 +89,7 @@ impl DensityApprox {
   }
 
   /// The mean and variance of the four methods whose transition law is a normal.
+  #[inline(always)]
   fn normal_moments(
     &self,
     model: &dyn DiffusionModel,
@@ -115,9 +116,9 @@ impl DensityApprox {
   /// Ozaki's (1992, eqs. 2.6-2.9) local linearisation, `σ` at `x₀` as in `sde::dcOzaki`: NaN where
   /// `K` has no logarithm; where `x₀μ_x = 0`, his eq. 2.12, the step's mean and Euler's variance.
   /// $$
-  /// E = x_0 + \mu\,\frac{e^{\mu_x\Delta}-1}{\mu_x},\qquad
+  /// E = x_0 + \mu\\,\frac{e^{\mu_x\Delta}-1}{\mu_x},\qquad
   /// K = \frac{1}{\Delta}\ln\frac{E}{x_0},\qquad
-  /// V = \sigma^2\,\frac{e^{2K\Delta}-1}{2K}
+  /// V = \sigma^2\\,\frac{e^{2K\Delta}-1}{2K}
   /// $$
   fn moments_ozaki(model: &dyn DiffusionModel, x0: f64, t0: f64, dt: f64) -> (f64, f64) {
     let mu = model.drift(x0, t0);
@@ -167,7 +168,7 @@ impl DensityApprox {
   /// The Milstein step's log-density (Elerian 1998, Theorem 2.1), `−∞` below its support; `None`
   /// where the diffusion is flat in `x` and the step Euler's. In logs: `cosh` overflows from 710.
   /// $$
-  /// p(x) = \frac{z^{-1/2}\cosh\sqrt{cz}}{|A|\sqrt{2\pi}}\,e^{-(c+z)/2},\quad
+  /// p(x) = \frac{z^{-1/2}\cosh\sqrt{cz}}{|A|\sqrt{2\pi}}\\,e^{-(c+z)/2},\quad
   /// z = \frac{x-B}{A},\quad A = \tfrac12\sigma\sigma_x\Delta,\quad
   /// B = x_0 + \mu\Delta - A - \frac{\sigma}{2\sigma_x},\quad c = \frac{1}{\sigma_x^2\Delta}
   /// $$
@@ -209,13 +210,13 @@ impl DensityApprox {
   /// Kessler's second-order moments as `sde::dcKessler` (2.0.21, with its errata) states them, the
   /// variance with its `x₀²` terms cancelled by hand; not positive, it leaves no density.
   /// $$
-  /// E = x_0 + \mu\Delta + c\,\tfrac{\Delta^2}{2},\qquad
+  /// E = x_0 + \mu\Delta + c\\,\tfrac{\Delta^2}{2},\qquad
   /// c = \mu\mu_x + \tfrac12\sigma^2\mu_{xx},
   /// $$
   /// $$
   /// V = \sigma^2\Delta +
-  /// \bigl\{2\mu\sigma\sigma_x + \sigma^2(2\mu_x + \sigma_x^2 + \sigma\sigma_{xx})\bigr\}
-  /// \tfrac{\Delta^2}{2} - \mu c\,\Delta^3 - \tfrac14 c^2\Delta^4
+  /// \bigl\\{2\mu\sigma\sigma_x + \sigma^2(2\mu_x + \sigma_x^2 + \sigma\sigma_{xx})\bigr\\}
+  /// \tfrac{\Delta^2}{2} - \mu c\\,\Delta^3 - \tfrac14 c^2\Delta^4
   /// $$
   fn moments_kessler(model: &dyn DiffusionModel, x0: f64, t0: f64, dt: f64) -> (f64, f64) {
     let mu = model.drift(x0, t0);

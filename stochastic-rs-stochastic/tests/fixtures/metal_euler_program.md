@@ -21,8 +21,8 @@ To record a new baseline with all other GPU work stopped:
 ```sh
 STOCHASTIC_RS_PROGRAM_FIXTURE=/absolute/fresh/path/metal_euler_program.txt \
 STOCHASTIC_RS_PROGRAM_BASELINE_LABEL='revision=<sha>; metal-oxide=<version>; artifact=<metallib sha256>; GPU=<name>; OS=<version>; Xcode=<version>; SDK=<version>; math=Fast; Euler=metal-oxide' \
-cargo test -p stochastic-rs-stochastic --features metal --test euler_program_metal --locked \
-  record_program_paths -- --ignored --exact --test-threads=1
+cargo test -p stochastic-rs-stochastic --features metal --test it --locked \
+  euler_program_metal::record_program_paths -- --ignored --exact --test-threads=1
 ```
 
 The recorder creates its destination exclusively. Copy the captured file here
@@ -31,8 +31,8 @@ updates it:
 
 ```sh
 METAL_OXIDE_BACKEND=classic \
-cargo test -p stochastic-rs-stochastic --features metal --test euler_program_metal --locked \
-  program_paths_match_recording -- --ignored --exact --test-threads=1
+cargo test -p stochastic-rs-stochastic --features metal --test it --locked \
+  euler_program_metal::program_paths_match_recording -- --ignored --exact --test-threads=1
 ```
 
 Repeat with `METAL_OXIDE_BACKEND=metal4` to verify the other runtime backend.

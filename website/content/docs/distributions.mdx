@@ -12,7 +12,7 @@ The `stochastic-rs-distributions` crate ships **35** `Simd*` distributions plus 
 - a stateless `Simd<Name><T>` law that implements `rand::distr::Distribution<T>`;
 - a seeded stream (`.seeded(&seed)`) with a SIMD bulk fill, `fill_slice`;
 - a [`DistributionExt`](/docs/concepts/distribution-ext) impl — `Option`-valued closed-form pdf / cdf / characteristic function / moments;
-- a Python class (`PyNormal`, `PyBeta`, …) that samples.
+- a Python class (`Normal`, `Beta`, …) with sampling and closed-form methods.
 
 The other nine:
 
@@ -89,32 +89,32 @@ The four `Truncated*` wrappers are not a family to choose among: each restricts 
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_distributions_normal.rs" />
+<RustExample path="tests/it/doctest_distributions_normal.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-d = srs.PyNormal(mu=0.0, sigma=1.0, seed=42)
+d = srs.Normal(mu=0.0, sigma=1.0, seed=42)
 samples = d.sample(10_000)                   # numpy.ndarray, shape (10_000,)
 matrix = d.sample_par(100, 10_000)           # shape (100, 10_000)
 ```
 </Tab>
 </Tabs>
 
-The Python classes sample (`sample(n)`, `sample_par(m, n)`); the closed-form analytics are on the Rust side.
+All 26 Python laws support `sample(n)`, `sample_par(m, n)` and the [closed-form queries](#closed-form-analytics). Calling an unavailable formula raises `NotImplementedError`.
 
 ### Beta — bounded support distribution
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_distributions_beta.rs" />
+<RustExample path="tests/it/doctest_distributions_beta.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-d = srs.PyBeta(alpha=2.0, beta=5.0, seed=42)
+d = srs.Beta(alpha=2.0, beta=5.0, seed=42)
 samples = d.sample(1000)
 print(samples.min(), samples.max())          # in [0, 1]
 ```
@@ -125,13 +125,13 @@ print(samples.min(), samples.max())          # in [0, 1]
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_distributions_poisson.rs" />
+<RustExample path="tests/it/doctest_distributions_poisson.rs" />
 </Tab>
 <Tab value="Python">
 ```python
 import stochastic_rs as srs
 
-d = srs.PyPoissonD(lambda_=4.0, seed=42)
+d = srs.PoissonDistribution(lambda_=4.0, seed=42)
 counts = d.sample(10_000)                    # int dtype
 print(counts.mean(), counts.var())           # both ≈ 4.0
 ```
@@ -142,57 +142,47 @@ print(counts.mean(), counts.var())           # both ≈ 4.0
 
 ### Construction
 
-A distribution is a stateless law: `new(args)` takes its parameters only, and `.seeded(&seed)` binds it to a seeded stream, a `Seeded<D>` — pass [`Unseeded`](/docs/concepts/seeding) for an auto-seeded stream or [`Deterministic::new(u64)`](/docs/concepts/seeding) for a reproducible one. Every float parameter must be finite (a truncation bound may be infinite but not NaN), or `new` panics naming the parameter. The [seeding page](/docs/concepts/seeding) covers `SeedExt::reseed`, the `R: SimdRngExt` engine parameter of `Seeded<D, R>` and the experimental `unstable-dual-stream-rng` feature. `SimdNormal` stands in for any distribution below:
-
-```rust
-use stochastic_rs::distributions::SimdDistribution;
-use stochastic_rs::distributions::normal::SimdNormal;
-use stochastic_rs::simd_rng::Deterministic;
-use stochastic_rs::simd_rng::Unseeded;
-
-// the law: parameters only, `Copy` and `Send + Sync`
-let law = SimdNormal::<f64>::new(/* mu */ 0.0, /* sigma */ 1.0);
-
-// auto-seeded stream
-let mut s = law.seeded(&Unseeded);
-
-// reproducible stream
-let mut s = law.seeded(&Deterministic::new(42));
-
-// share one seed source across sub-components
-let shared = Deterministic::new(42);
-let mut s = law.seeded(&shared);
-```
+A distribution is a stateless law: `new(args)` takes its parameters only, and `.seeded(&seed)` binds it to a seeded stream, a `Seeded<D>` — pass [`Unseeded`](/docs/concepts/seeding) for an auto-seeded stream or [`Deterministic::new(u64)`](/docs/concepts/seeding) for a reproducible one. Every float parameter must be finite (a truncation bound may be infinite but not NaN), or `new` panics naming the parameter. The [seeding page](/docs/concepts/seeding) covers `SeedExt::reseed`, the `R: SimdRngExt` engine parameter of `Seeded<D, R>` and the experimental `unstable-dual-stream-rng` feature.
 
 ### Sampling
 
-```rust
-use rand::distr::Distribution;
-use stochastic_rs::distributions::DistributionSampler;
-use stochastic_rs::simd_rng::SeedExt;
+Use the re-exported `Distribution` trait to draw from an external generator. For buffered draws, bind the law to a stream once and pass a slice to `fill_slice`.
 
-// One scalar draw from the rng you pass: the law itself holds no stream.
-// `SeedExt` brings `.rng()` into scope.
-let mut rng = Deterministic::new(0).rng();
-let x: f64 = law.sample(&mut rng);
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/normal_stream.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-// The seeded stream: buffered single draws and SIMD bulk fills, all on `&mut self`
-let y = s.sample();
-let mut buf = vec![0.0_f64; 10_000];
-s.fill_slice(&mut buf);
+stream = srs.Normal(0.0, 1.0, seed=42)
+sample = stream.sample(1)[0]
+batch = stream.sample(10_000)
+assert batch.shape == (10_000,)
 ```
+</Tab>
+</Tabs>
 
-`Seeded::clone` is a snapshot (both copies continue identically), and `s.fork(i)` derives an independent child stream for worker `i`.
+For an auto-seeded stream, use `law.seeded(&stochastic_rs::simd_rng::Unseeded)`. To share one seed source across several streams, bind each law to the same `Deterministic` value by reference.
+
+`Seeded::clone` is a snapshot (both copies continue identically), and `stream.fork(i)` derives an independent child stream for worker `i`.
 
 ### Closed-form analytics
 
 `DistributionExt` is `f64`-only (not generic over `T`) and every method returns `Option`, `Some` where the distribution has a closed form. It lives on the law, not on the stream:
 
-```rust
-use stochastic_rs::traits::DistributionExt;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/normal_analytics.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-let pdf = law.pdf(0.5).unwrap();            // Some for every law with a closed-form density
-let cdf = law.cdf(0.5).unwrap();
-let cf = law.characteristic_function(2.0);  // Option<Complex64>
-let m2 = law.variance().expect("a closed-form variance");
+law = srs.Normal(0.0, 1.0, seed=42)
+print(law.pdf(0.5), law.cdf(0.5), law.characteristic_function(2.0))
+assert law.variance() == 1.0
 ```
+</Tab>
+</Tabs>

@@ -15,11 +15,15 @@ use crate::pricing::digital::vanilla_payoff;
 use crate::traits::ModelPricer;
 use crate::traits::VanillaEuropeanCall;
 
+/// Time discretization for the option pricing PDE.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum FiniteDifferenceMethod {
+  /// Advances from known values at the current time level.
   Explicit,
+  /// Solves for all spatial nodes at the next time level.
   Implicit,
+  /// Averages the spatial operator across adjacent time levels.
   #[default]
   CrankNicolson,
 }
@@ -42,13 +46,11 @@ pub enum FiniteDifferenceMethod {
 /// assert!(american >= european);
 /// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct FiniteDifferencePricer {
-  /// Volatility
-  pub sigma: f64,
-  /// Time steps
-  pub t_n: usize,
-  /// Price steps
-  pub s_n: usize,
+  sigma: f64,
+  t_n: usize,
+  s_n: usize,
   /// European or American exercise.
   pub option_style: OptionStyle,
   /// Pricing method
@@ -78,6 +80,16 @@ impl FiniteDifferencePricer {
       option_style,
       method,
     }
+  }
+
+  checked_inputs! {
+    |p| Self::new(p.sigma, p.t_n, p.s_n, p.option_style, p.method);
+    /// Volatility
+    sigma: f64 => with_sigma,
+    /// Time steps
+    t_n: usize => with_t_n,
+    /// Price steps
+    s_n: usize => with_s_n,
   }
 
   /// Solve the PDE for one option direction at one query point: the payoff at `s` itself at

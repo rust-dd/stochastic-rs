@@ -1,7 +1,7 @@
 //! Feller–logistic diffusion: CIR's square-root diffusion under a logistic drift.
 //!
 //! $$
-//! dX_t=\kappa(\theta-X_t)X_t\,dt+\sigma\sqrt{X_t}\,dW_t
+//! dX_t=\kappa(\theta-X_t)X_t\\,dt+\sigma\sqrt{X_t}\\,dW_t
 //! $$
 
 use ndarray::Array1;
@@ -22,6 +22,7 @@ use crate::traits::ProcessExt;
 /// Feller–logistic diffusion
 /// dX_t = kappa (theta - X_t) X_t dt + sigma sqrt(X_t) dW_t
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct FellerLogistic<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion / logistic-growth speed κ.
   pub kappa: T,
@@ -260,7 +261,7 @@ impl<T: FloatExt> PathSampler<T> for FellerLogisticSampler<T> {
   }
 }
 
-py_process_1d!(PyFellerLogistic, FellerLogistic,
+py_process_1d!(PyFellerLogistic, FellerLogistic, "FellerLogistic",
   sig: (kappa, theta, sigma, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (kappa: f64, theta: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
   device

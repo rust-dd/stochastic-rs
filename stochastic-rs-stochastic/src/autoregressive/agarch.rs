@@ -1,7 +1,7 @@
 //! Asymmetric GARCH(p, q): a negative observation loads the variance by an extra `delta`.
 //!
 //! $$
-//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\delta_i\mathbf 1_{\{X_{t-i}<0\}})X_{t-i}^2
+//! \sigma_t^2=\omega+\sum_{i=1}^p(\alpha_i+\delta_i\mathbf 1_{\\{X_{t-i}<0\\}})X_{t-i}^2
 //! +\sum_{j=1}^q\beta_j\sigma_{t-j}^2
 //! $$
 //!
@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// Asymmetric GARCH(p, q): [`GjrGarch`](crate::autoregressive::gjr_garch::GjrGarch)'s recursion
 /// (1993) with the threshold loading named `delta`; `new` enforces `Σα + Σδ/2 + Σβ < 1`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Agarch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,
@@ -96,12 +97,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.delta.len() == 1 && self.beta.len() == 1,
       "Agarch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::ThresholdGarch {
+    crate::euler::VolatilitySpec::ThresholdGarch {
       omega: self.omega,
       alpha: self.alpha[0],
       gamma: self.delta[0],
       beta: self.beta[0],
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {
@@ -316,7 +318,7 @@ impl<T: FloatExt> PathSampler<T> for AgarchSampler<T> {
   }
 }
 
-py_process_1d!(PyAgarch, Agarch,
+py_process_1d!(PyAgarch, Agarch, "Agarch",
   sig: (omega, alpha, delta, beta, n, seed=None, dtype=None),
   params: (omega: f64, alpha: Vec<f64>, delta: Vec<f64>, beta: Vec<f64>, n: usize),
   device

@@ -14,39 +14,101 @@ use super::model::CgmysvParams;
 use crate::OptionType;
 use crate::pricing::barrier::BarrierType;
 use crate::pricing::digital::expired;
+use crate::pricing::digital::in_log_domain;
 use crate::pricing::digital::vanilla_payoff;
-use crate::pricing::mc_stats::off_domain;
+use crate::pricing::exotic::BarrierOption;
 use crate::pricing::mc_stats::pathless;
 use crate::traits::ProcessExt;
 
 /// Monte Carlo pricer for the CGMYSV model.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CgmysvPricer<S: SeedExt = Unseeded> {
-  /// CGMYSV model parameters.
-  pub params: CgmysvParams,
-  /// Spot price.
-  pub s: f64,
-  /// Risk-free rate.
-  pub r: f64,
-  /// Continuous dividend yield.
-  pub q: f64,
-  /// Number of Monte Carlo paths ($N$).
-  pub n_paths: usize,
-  /// Number of time steps per path ($M$).
-  pub n_steps: usize,
-  /// Truncation terms for the jump series ($J$).
-  pub n_jumps: usize,
+  params: CgmysvParams,
+  n_paths: usize,
+  n_steps: usize,
+  n_jumps: usize,
   /// Each call samples from a clone, so a `Deterministic` seed replays.
   pub seed: S,
 }
 
+impl CgmysvPricer {
+  /// Panics on invalid parameters, zero paths or steps, or if adding the initial time or
+  /// arrival to the step or jump count would overflow.
+  #[track_caller]
+  pub fn new(params: CgmysvParams, n_paths: usize, n_steps: usize, n_jumps: usize) -> Self {
+    params.check();
+    assert!(
+      n_paths > 0,
+      "n_paths must satisfy `n_paths > 0`, got n_paths = {n_paths:?}"
+    );
+    assert!(
+      (1..usize::MAX).contains(&n_steps),
+      "n_steps must satisfy `(1..usize::MAX).contains(&n_steps)`, got n_steps = {n_steps:?}"
+    );
+    assert!(
+      n_jumps < usize::MAX,
+      "n_jumps must satisfy `n_jumps < usize::MAX`, got n_jumps = {n_jumps:?}"
+    );
+    Self {
+      params,
+      n_paths,
+      n_steps,
+      n_jumps,
+      seed: Unseeded,
+    }
+  }
+}
+
 impl<S: SeedExt> CgmysvPricer<S> {
+  /// Parameters of the CGMY process and its CIR clock.
+  pub fn params(&self) -> &CgmysvParams {
+    &self.params
+  }
+
+  /// Panics if the parameters fail [`CgmysvParams::new`]'s checks.
+  #[track_caller]
+  pub fn with_params(self, params: CgmysvParams) -> Self {
+    CgmysvPricer::new(params, self.n_paths, self.n_steps, self.n_jumps).with_seed(self.seed)
+  }
+
+  /// Paths per price estimate.
+  pub fn n_paths(&self) -> usize {
+    self.n_paths
+  }
+
+  /// Panics on zero paths.
+  #[track_caller]
+  pub fn with_n_paths(self, n_paths: usize) -> Self {
+    CgmysvPricer::new(self.params, n_paths, self.n_steps, self.n_jumps).with_seed(self.seed)
+  }
+
+  /// Time steps per path, excluding the initial spot.
+  pub fn n_steps(&self) -> usize {
+    self.n_steps
+  }
+
+  /// Panics unless the step count is in `1..usize::MAX`.
+  #[track_caller]
+  pub fn with_n_steps(self, n_steps: usize) -> Self {
+    CgmysvPricer::new(self.params, self.n_paths, n_steps, self.n_jumps).with_seed(self.seed)
+  }
+
+  /// Explicit jump terms per path, excluding the normal remainder.
+  pub fn n_jumps(&self) -> usize {
+    self.n_jumps
+  }
+
+  /// Panics at `usize::MAX`, which leaves no room for the initial arrival.
+  #[track_caller]
+  pub fn with_n_jumps(self, n_jumps: usize) -> Self {
+    CgmysvPricer::new(self.params, self.n_paths, self.n_steps, n_jumps).with_seed(self.seed)
+  }
+
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> CgmysvPricer<S2> {
     CgmysvPricer {
       params: self.params,
-      s: self.s,
-      r: self.r,
-      q: self.q,
       n_paths: self.n_paths,
       n_steps: self.n_steps,
       n_jumps: self.n_jumps,
@@ -56,8 +118,8 @@ impl<S: SeedExt> CgmysvPricer<S> {
 
   /// Generate risk-neutral price paths $S_{n,m}$ and variance paths $v_{n,m}$.
   ///
-  /// $S_{n,m} = S_0\exp\!\bigl((r-q)\,t_m + L_{n,m} - \omega(t_m)\bigr)$
-  fn generate_price_paths(&self, tau: f64) -> (Array2<f64>, Array2<f64>) {
+  /// $S_{n,m} = S_0\exp\\!\bigl((r-q)\\,t_m + L_{n,m} - \omega(t_m)\bigr)$
+  fn generate_price_paths(&self, s: f64, r: f64, q: f64, tau: f64) -> (Array2<f64>, Array2<f64>) {
     let p = &self.params;
     let n = self.n_steps + 1;
 
@@ -81,51 +143,51 @@ impl<S: SeedExt> CgmysvPricer<S> {
 
     let dt = tau / self.n_steps as f64;
     let mut omega = vec![0.0_f64; n];
-    for m in 1..=self.n_steps {
-      omega[m] = p.omega(m as f64 * dt);
+    for (m, slot) in omega.iter_mut().enumerate().skip(1) {
+      *slot = p.omega(m as f64 * dt);
     }
 
     let mut s_paths = Array2::zeros((self.n_paths, n));
     let mut v_paths = Array2::zeros((self.n_paths, n));
     for (i, lv) in results.into_iter().enumerate() {
       v_paths.row_mut(i).assign(&lv[1]);
-      s_paths[[i, 0]] = self.s;
+      s_paths[[i, 0]] = s;
       for m in 1..=self.n_steps {
         let t_m = m as f64 * dt;
-        s_paths[[i, m]] = self.s * ((self.r - self.q) * t_m + lv[0][m] - omega[m]).exp();
+        s_paths[[i, m]] = s * ((r - q) * t_m + lv[0][m] - omega[m]).exp();
       }
     }
 
     (s_paths, v_paths)
   }
 
-  /// The estimate off the simulation: `payoff` at `tau = 0`; NaN past expiry, for a NaN query and,
-  /// before expiry, for a non-finite one or a spot or strike that is not positive.
-  fn off_paths(&self, k: f64, tau: f64, payoff: impl FnOnce() -> f64) -> Option<McEstimate<f64>> {
-    let finite = [self.s, k, self.r, self.q].iter().all(|x| x.is_finite());
-    let off = || !finite || off_domain(&[self.s, k], &[self.r, self.q], tau);
-    let value = expired(tau, &[self.r, self.q], payoff).or_else(|| off().then_some(f64::NAN));
-    value.map(pathless)
-  }
-
   /// Price a European option via Monte Carlo (Section 4.1); its payoff at `tau = 0`, NaN for a
   /// NaN query or, before expiry, a spot or strike that is not positive, as the three below.
-  pub fn price_european(&self, k: f64, tau: f64, option_type: OptionType) -> McEstimate<f64> {
-    if let Some(expired) = self.off_paths(k, tau, || vanilla_payoff(option_type, self.s, k)) {
+  pub fn price_european(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    option_type: OptionType,
+  ) -> McEstimate<f64> {
+    if let Some(expired) = off_paths(s, k, r, q, tau, || vanilla_payoff(option_type, s, k)) {
       return expired;
     }
-    let (s_paths, _) = self.generate_price_paths(tau);
-    self.european_on_paths(&s_paths, k, tau, option_type)
+    let (s_paths, _) = self.generate_price_paths(s, r, q, tau);
+    self.european_on_paths(&s_paths, k, r, tau, option_type)
   }
 
   fn european_on_paths(
     &self,
     s_paths: &Array2<f64>,
     k: f64,
+    r: f64,
     tau: f64,
     option_type: OptionType,
   ) -> McEstimate<f64> {
-    let discount = (-self.r * tau).exp();
+    let discount = (-r * tau).exp();
     let payoffs: Vec<f64> = (0..self.n_paths)
       .map(|i| {
         let s_t = s_paths[[i, self.n_steps]];
@@ -137,13 +199,21 @@ impl<S: SeedExt> CgmysvPricer<S> {
   }
 
   /// An American option by Longstaff–Schwartz (§4.2) on Rachev et al.'s (2011, Ch. 15) basis
-  /// $\{1,\,S_t,\,S_t^2,\,\sigma_t,\,\sigma_t^2,\,\sigma_t S_t\}$.
-  pub fn price_american(&self, k: f64, tau: f64, option_type: OptionType) -> McEstimate<f64> {
-    if let Some(expired) = self.off_paths(k, tau, || vanilla_payoff(option_type, self.s, k)) {
+  /// $\\{1,\\,S_t,\\,S_t^2,\\,\sigma_t,\\,\sigma_t^2,\\,\sigma_t S_t\\}$.
+  pub fn price_american(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    option_type: OptionType,
+  ) -> McEstimate<f64> {
+    if let Some(expired) = off_paths(s, k, r, q, tau, || vanilla_payoff(option_type, s, k)) {
       return expired;
     }
-    let (s_paths, v_paths) = self.generate_price_paths(tau);
-    self.american_on_paths(&s_paths, &v_paths, k, tau, option_type)
+    let (s_paths, v_paths) = self.generate_price_paths(s, r, q, tau);
+    self.american_on_paths(&s_paths, &v_paths, k, r, tau, option_type)
   }
 
   fn american_on_paths(
@@ -151,6 +221,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
     s_paths: &Array2<f64>,
     v_paths: &Array2<f64>,
     k: f64,
+    r: f64,
     tau: f64,
     option_type: OptionType,
   ) -> McEstimate<f64> {
@@ -184,7 +255,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
         .iter()
         .map(|&i| {
           let steps_fwd = cf_time[i] - step;
-          cf[i] * (-self.r * dt * steps_fwd as f64).exp()
+          cf[i] * (-r * dt * steps_fwd as f64).exp()
         })
         .collect();
 
@@ -220,7 +291,7 @@ impl<S: SeedExt> CgmysvPricer<S> {
       }
     }
 
-    let disc = (-self.r * dt).exp();
+    let disc = (-r * dt).exp();
     let payoffs: Vec<f64> = (0..n)
       .map(|i| cf[i] * disc.powi(cf_time[i] as i32))
       .collect();
@@ -229,21 +300,25 @@ impl<S: SeedExt> CgmysvPricer<S> {
     let mean = payoffs.iter().sum::<f64>() / np;
     let variance = payoffs.iter().map(|&p| (p - mean).powi(2)).sum::<f64>() / (np - 1.0);
 
-    McEstimate {
-      mean,
-      std_err: (variance / np).sqrt(),
-      n_samples: n,
-    }
+    McEstimate::new(mean, (variance / np).sqrt(), n)
   }
 
   /// Price an Asian option (arithmetic average) via Monte Carlo (Section 4.3); at `tau = 0` the
   /// payoff on the spot.
-  pub fn price_asian(&self, k: f64, tau: f64, option_type: OptionType) -> McEstimate<f64> {
-    if let Some(expired) = self.off_paths(k, tau, || vanilla_payoff(option_type, self.s, k)) {
+  pub fn price_asian(
+    &self,
+    s: f64,
+    k: f64,
+    r: f64,
+    q: f64,
+    tau: f64,
+    option_type: OptionType,
+  ) -> McEstimate<f64> {
+    if let Some(expired) = off_paths(s, k, r, q, tau, || vanilla_payoff(option_type, s, k)) {
       return expired;
     }
-    let (s_paths, _) = self.generate_price_paths(tau);
-    let discount = (-self.r * tau).exp();
+    let (s_paths, _) = self.generate_price_paths(s, r, q, tau);
+    let discount = (-r * tau).exp();
 
     let payoffs: Vec<f64> = (0..self.n_paths)
       .map(|i| {
@@ -256,74 +331,101 @@ impl<S: SeedExt> CgmysvPricer<S> {
     mc_stats(&payoffs, discount)
   }
 
-  /// Price a barrier option via Monte Carlo (Section 4.3); at `tau = 0` the payoff of an option
-  /// the spot leaves alive.
+  /// Monitors the initial spot and every step. A knock-out pays its rebate at the first hit,
+  /// a knock-in at expiry if the barrier was never hit.
   pub fn price_barrier(
     &self,
-    k: f64,
+    option: &BarrierOption,
+    s: f64,
+    r: f64,
+    q: f64,
     tau: f64,
-    barrier: f64,
-    barrier_type: BarrierType,
-    option_type: OptionType,
   ) -> McEstimate<f64> {
-    let knocked = match barrier_type {
-      BarrierType::DownAndOut | BarrierType::DownAndIn => self.s <= barrier,
-      BarrierType::UpAndOut | BarrierType::UpAndIn => self.s >= barrier,
-    };
-    let knock_in = matches!(barrier_type, BarrierType::DownAndIn | BarrierType::UpAndIn);
-    let at_expiry = || {
-      if barrier.is_nan() || self.s.is_nan() || k.is_nan() {
-        return f64::NAN;
-      }
-      let payoff = vanilla_payoff(option_type, self.s, k);
-      if knocked == knock_in { payoff } else { 0.0 }
-    };
-    if let Some(expired) = self.off_paths(k, tau, at_expiry) {
-      return expired;
-    }
-    if barrier.is_nan() {
+    let BarrierOption {
+      strike: k,
+      barrier: h,
+      rebate,
+      barrier_type,
+      option_type,
+    } = *option;
+    if !h.is_finite() || s.is_nan() || k.is_nan() {
       return pathless(f64::NAN);
     }
-    let (s_paths, _) = self.generate_price_paths(tau);
-    let discount = (-self.r * tau).exp();
+    let up = matches!(barrier_type, BarrierType::UpAndOut | BarrierType::UpAndIn);
+    let knock_in = matches!(barrier_type, BarrierType::DownAndIn | BarrierType::UpAndIn);
+    let breached = |x: f64| if up { x >= h } else { x <= h };
+    let knocked = breached(s);
+    let at_expiry = || {
+      if knocked == knock_in {
+        vanilla_payoff(option_type, s, k)
+      } else {
+        rebate
+      }
+    };
+    if let Some(expired) = off_paths(s, k, r, q, tau, at_expiry) {
+      return expired;
+    }
+    if knocked {
+      return if knock_in {
+        self.price_european(s, k, r, q, tau, option_type)
+      } else {
+        pathless(rebate)
+      };
+    }
+    if rebate.is_nan() {
+      return pathless(f64::NAN);
+    }
 
-    let payoffs: Vec<f64> = (0..self.n_paths)
-      .map(|i| {
-        let mut knocked = false;
-        for m in 1..=self.n_steps {
-          let s_m = s_paths[[i, m]];
-          match barrier_type {
-            BarrierType::DownAndOut | BarrierType::DownAndIn => {
-              if s_m <= barrier {
-                knocked = true;
-                break;
-              }
+    let (s_paths, _) = self.generate_price_paths(s, r, q, tau);
+    let dt = tau / self.n_steps as f64;
+    let discount = (-r * tau).exp();
+    // Only a nonzero knock-out rebate mixes payment dates. For a common date, keep the
+    // original reduction order and discount once after computing the sample statistics.
+    let mixed_dates = !knock_in && rebate != 0.0;
+    let terminal_discount = if mixed_dates { discount } else { 1.0 };
+    let payoffs: Vec<f64> = s_paths
+      .rows()
+      .into_iter()
+      .map(|path| {
+        let mut hit = false;
+        for (step, &spot) in path.iter().enumerate() {
+          if spot.is_nan() {
+            return f64::NAN;
+          }
+          if breached(spot) {
+            if !knock_in {
+              return if mixed_dates {
+                rebate * (-r * (step as f64 * dt)).exp()
+              } else {
+                0.0
+              };
             }
-            BarrierType::UpAndOut | BarrierType::UpAndIn => {
-              if s_m >= barrier {
-                knocked = true;
-                break;
-              }
-            }
+            hit = true;
+            break;
           }
         }
-
-        let alive = match barrier_type {
-          BarrierType::DownAndOut | BarrierType::UpAndOut => !knocked,
-          BarrierType::DownAndIn | BarrierType::UpAndIn => knocked,
-        };
-
-        if alive {
-          let s_t = s_paths[[i, self.n_steps]];
-          vanilla_payoff(option_type, s_t, k)
+        if knock_in && !hit {
+          rebate
         } else {
-          0.0
+          terminal_discount * vanilla_payoff(option_type, path[self.n_steps], k)
         }
       })
       .collect();
-
-    mc_stats(&payoffs, discount)
+    mc_stats(&payoffs, if mixed_dates { 1.0 } else { discount })
   }
+}
+
+fn off_paths(
+  s: f64,
+  k: f64,
+  r: f64,
+  q: f64,
+  tau: f64,
+  payoff: impl FnOnce() -> f64,
+) -> Option<McEstimate<f64>> {
+  expired(tau, &[r, q], payoff)
+    .or_else(|| (!in_log_domain(&[s, k], &[r, q])).then_some(f64::NAN))
+    .map(pathless)
 }
 
 /// Compute MC price estimate and standard error from discounted payoffs.
@@ -331,11 +433,11 @@ fn mc_stats(payoffs: &[f64], discount: f64) -> McEstimate<f64> {
   let n = payoffs.len() as f64;
   let mean = payoffs.iter().sum::<f64>() / n;
   let variance = payoffs.iter().map(|&p| (p - mean).powi(2)).sum::<f64>() / (n - 1.0);
-  McEstimate {
-    mean: discount * mean,
-    std_err: discount * (variance / n).sqrt(),
-    n_samples: payoffs.len(),
-  }
+  McEstimate::new(
+    discount * mean,
+    discount * (variance / n).sqrt(),
+    payoffs.len(),
+  )
 }
 
 #[cfg(test)]
@@ -347,39 +449,25 @@ mod tests {
 
   /// Table 2 call-side params with corrected v₀ (paper PDF: 0.006381, actual ≈ 0.01115).
   fn paper_params() -> CgmysvParams {
-    CgmysvParams {
-      alpha: 0.5184,
-      lambda_plus: 25.4592,
-      lambda_minus: 4.6040,
-      kappa: 1.0029,
-      eta: 0.0711,
-      zeta: 0.3443,
-      rho: -2.0283,
-      v0: 0.01115,
-    }
+    CgmysvParams::new(
+      0.5184, 25.4592, 4.6040, 1.0029, 0.0711, 0.3443, -2.0283, 0.01115,
+    )
   }
 
+  const S: f64 = 2488.11;
+  const R: f64 = 0.01213;
+  const Q: f64 = 0.01884;
+
   fn paper_pricer(n_paths: usize) -> CgmysvPricer {
-    CgmysvPricer {
-      params: paper_params(),
-      s: 2488.11,
-      r: 0.01213,
-      q: 0.01884,
-      n_paths,
-      n_steps: 100,
-      n_jumps: 1024,
-      seed: Unseeded,
-    }
+    CgmysvPricer::new(paper_params(), n_paths, 100, 1024)
   }
 
   /// Table 4: Lewis's call against the paper's FFT `19.659` at `K = 2500`; the maturities are
   /// Tables 4–6's S&P 500 days, kept as literals.
   #[test]
   fn table4_lewis_call() {
-    let model = CgmysvModel {
-      params: paper_params(),
-    };
-    let call = LewisPricer::price_call(&model, 2488.11, 2500.0, 0.01213, 0.01884, 28.0 / 365.0);
+    let model = CgmysvModel::new(paper_params());
+    let call = LewisPricer::price_call(&model, S, 2500.0, R, Q, 28.0 / 365.0);
     println!("Table 4 — European call (K=2500, T=28d)");
     println!("  Lewis:     {call:.4}");
     println!("  Paper FFT: 19.6590");
@@ -394,8 +482,8 @@ mod tests {
   fn table4_european_mc() {
     let pricer = paper_pricer(5000);
     let tau = 28.0 / 365.0;
-    let call = pricer.price_european(2500.0, tau, OptionType::Call);
-    let put = pricer.price_european(2500.0, tau, OptionType::Put);
+    let call = pricer.price_european(S, 2500.0, R, Q, tau, OptionType::Call);
+    let put = pricer.price_european(S, 2500.0, R, Q, tau, OptionType::Put);
     println!("Table 4 — European MC (K=2500, T=28d, N=5000)");
     println!("  Call: {call}  (paper: 19.6840 ± 0.2551)");
     println!("  Put:  {put}  (paper: 32.6914 ± 0.7617)");
@@ -415,8 +503,8 @@ mod tests {
   fn table8_asian_positive() {
     let pricer = paper_pricer(2000);
     let tau = 25.0 / 365.0;
-    let call = pricer.price_asian(2500.0, tau, OptionType::Call);
-    let put = pricer.price_asian(2500.0, tau, OptionType::Put);
+    let call = pricer.price_asian(S, 2500.0, R, Q, tau, OptionType::Call);
+    let put = pricer.price_asian(S, 2500.0, R, Q, tau, OptionType::Put);
     println!("Table 8 — Asian MC (K=2500, T=25d, N=2000)");
     println!("  Call: {call}  (paper: 21.6513 ± 0.1937)");
     println!("  Put:  {put}  (paper:  9.9964 ± 0.3679)");
@@ -429,14 +517,15 @@ mod tests {
   fn table9_barrier_knockout() {
     let pricer = paper_pricer(2000);
     let tau = 25.0 / 365.0;
-    let eu = pricer.price_european(2500.0, tau, OptionType::Call);
-    let barrier = pricer.price_barrier(
+    let eu = pricer.price_european(S, 2500.0, R, Q, tau, OptionType::Call);
+    let option = BarrierOption::new(
       2500.0,
-      tau,
       2400.0,
+      0.0,
       BarrierType::DownAndOut,
       OptionType::Call,
     );
+    let barrier = pricer.price_barrier(&option, S, R, Q, tau);
     println!("Table 9 — Barrier MC (K=2500, T=25d, N=2000)");
     println!("  DO call:   {barrier}  (paper: 16.5518 ± 0.1749)");
     println!("  EU call:   {eu}");
@@ -452,9 +541,9 @@ mod tests {
   fn american_put_geq_european() {
     let pricer = paper_pricer(3000);
     let tau = 28.0 / 365.0;
-    let (s_paths, v_paths) = pricer.generate_price_paths(tau);
-    let eu = pricer.european_on_paths(&s_paths, 2500.0, tau, OptionType::Put);
-    let am = pricer.american_on_paths(&s_paths, &v_paths, 2500.0, tau, OptionType::Put);
+    let (s_paths, v_paths) = pricer.generate_price_paths(S, R, Q, tau);
+    let eu = pricer.european_on_paths(&s_paths, 2500.0, R, tau, OptionType::Put);
+    let am = pricer.american_on_paths(&s_paths, &v_paths, 2500.0, R, tau, OptionType::Put);
     println!("American vs European put (K=2500, T=28d, N=3000, common paths)");
     println!("  American: {am}");
     println!("  European: {eu}");
@@ -468,9 +557,7 @@ mod tests {
   /// φ(0) = 1 and, the chf being drift-free, φ(-i) = E[e^X] = 1.
   #[test]
   fn chf_sanity() {
-    let model = CgmysvModel {
-      params: paper_params(),
-    };
+    let model = CgmysvModel::new(paper_params());
     let tau = 28.0 / 365.0;
     let phi0 = model.chf(tau, num_complex::Complex64::new(0.0, 0.0));
     let phi_ni = model.chf(tau, num_complex::Complex64::new(0.0, -1.0));

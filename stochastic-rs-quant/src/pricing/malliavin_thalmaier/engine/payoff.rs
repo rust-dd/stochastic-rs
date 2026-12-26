@@ -5,26 +5,47 @@ use crate::traits::FloatExt;
 #[non_exhaustive]
 pub enum MtPayoff<T: FloatExt> {
   /// Vanilla call `(S^{asset}_T − K)₊`.
-  Call { asset: usize, strike: T },
+  Call {
+    /// Zero-based index of the underlying in the joint path.
+    asset: usize,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Vanilla put `(K − S^{asset}_T)₊`.
-  Put { asset: usize, strike: T },
+  Put {
+    /// Zero-based index of the underlying in the joint path.
+    asset: usize,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Digital put on 2 assets: `1(0≤S₁≤K₁)·1(0≤S₂≤K₂)`.
-  DigitalPut2D { strikes: [T; 2] },
+  DigitalPut2D {
+    /// Exercise levels in the same order as the quoted instruments.
+    strikes: [T; 2],
+  },
   /// Basket call `(Σ wᵢ Sᵢ − K)₊`.
-  BasketCall { weights: Vec<T>, strike: T },
+  BasketCall {
+    /// Contributions of the individual assets to the basket.
+    weights: Vec<T>,
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
   /// Worst-of put `(K − min Sᵢ)₊`.
-  WorstOfPut { strike: T },
+  WorstOfPut {
+    /// Exercise price in units of the underlying.
+    strike: T,
+  },
 }
 
 impl<T: FloatExt> MtPayoff<T> {
-  /// Payoff at the terminal prices `st`; NaN when a price it reads is NaN.
+  /// Returns NaN if a terminal price it reads or a strike is NaN.
   pub fn evaluate(&self, st: &[T]) -> T {
     match self {
       Self::Call { asset, strike } => (st[*asset] - *strike).max_or_nan(T::zero()),
       Self::Put { asset, strike } => (*strike - st[*asset]).max_or_nan(T::zero()),
       Self::DigitalPut2D { strikes } => {
         assert_eq!(st.len(), 2, "DigitalPut2D requires exactly two assets");
-        if st[0].is_nan() || st[1].is_nan() {
+        if st.iter().chain(strikes).any(|x| x.is_nan()) {
           T::nan()
         } else if st[0] >= T::zero()
           && st[0] <= strikes[0]
@@ -116,6 +137,15 @@ mod tests {
       strikes: [100.0, 100.0],
     };
     assert!(digital.evaluate(&[f64::NAN, 50.0]).is_nan());
+    assert!(digital.evaluate(&[50.0, f64::NAN]).is_nan());
+  }
+
+  #[test]
+  fn digital_put_propagates_a_nan_in_either_strike() {
+    for strikes in [[f64::NAN, 100.0], [100.0, f64::NAN]] {
+      let digital = MtPayoff::DigitalPut2D { strikes };
+      assert!(digital.evaluate(&[50.0, 50.0]).is_nan(), "{strikes:?}");
+    }
   }
 
   #[test]

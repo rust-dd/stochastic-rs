@@ -25,6 +25,7 @@ use crate::traits::ProcessExt;
 /// GARCH(p, q), started at its unconditional variance `omega / (1 − Σα − Σβ)`; `new` enforces
 /// the stationarity `Σα + Σβ < 1` that makes it finite.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Garch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Constant term in conditional variance dynamics.
   pub omega: T,
@@ -95,11 +96,12 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1 && self.beta.len() == 1,
       "Garch: a launch carries order (1, 1); sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::Garch {
+    crate::euler::VolatilitySpec::Garch {
       omega: self.omega,
       alpha: self.alpha[0],
       beta: self.beta[0],
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {
@@ -303,7 +305,7 @@ impl<T: FloatExt> PathSampler<T> for GarchSampler<T> {
   }
 }
 
-py_process_1d!(PyGarch, Garch,
+py_process_1d!(PyGarch, Garch, "Garch",
   sig: (omega, alpha, beta, n, seed=None, dtype=None),
   params: (omega: f64, alpha: Vec<f64>, beta: Vec<f64>, n: usize),
   device

@@ -90,6 +90,26 @@ fn no_raw_step_across_a_bound_leaves_its_coordinate_where_it_was() {
   }
 }
 
+/// A NaN or infinite raw coordinate of Variance Gamma, the share of `ν`'s room among them, is no
+/// model: each row is NaN, a step the solver rejects.
+#[test]
+fn a_nan_or_infinite_variance_gamma_coordinate_prices_nan_rows() {
+  let model = LevyModelType::VarianceGamma;
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, quotes());
+  let mut problem = LevyProblem::new(&calibrator, default_params(model));
+  let base = problem.params();
+  for j in 0..3 {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+      let mut x = base.clone();
+      x[j] = value;
+      problem.set_params(x.view());
+      let rows = problem.residuals().unwrap();
+      let nan = rows.len() == STRIKES.len() && rows.iter().all(|r| r.is_nan());
+      assert!(nan, "{j} at {value}: {rows}");
+    }
+  }
+}
+
 /// `β = (u − v − 1)/2` spans `[−49.99, 48.99]`: at either end of `u`'s box, each step of `v`
 /// across its own moves the model's `β`.
 #[test]
@@ -245,7 +265,7 @@ fn the_natural_jacobian_matches_central_differences() {
       LevyModelType::VarianceGamma,
       ndarray::array![0.2, -0.1, 1.3],
     ),
-    (LevyModelType::VarianceGamma, ndarray::array![2.4, 0.5, 0.7]),
+    (LevyModelType::VarianceGamma, ndarray::array![4.4, 0.5, 0.7]),
     (LevyModelType::Nig, ndarray::array![0.3, 20.0, 0.5]),
     (LevyModelType::Nig, ndarray::array![-1.3, -7.0, 0.5]),
     (LevyModelType::Nig, ndarray::array![45.0, 20.0, 0.5]),
@@ -264,40 +284,120 @@ fn the_natural_jacobian_matches_central_differences() {
   }
 }
 
-/// Kou on the Heston reference from its default start and three that end on `p`'s and `η₁`'s
-/// bounds under both Apple's libm and glibc's: each held parameter is reported as its bound.
-#[test]
-fn a_parameter_held_on_its_bound_is_reported_on_it() {
+fn heston_quotes() -> Vec<OptionQuote> {
   let heston = [
     25.095178, 20.976171, 17.106937, 13.548230, 10.361869, 7.604362, 5.317953, 3.519953, 2.193310,
   ];
   let rows = STRIKES.iter().zip(heston);
   let quotes = rows.map(|(&k, price)| OptionQuote::new(k, 1.0, price, OptionType::Call));
-  let quotes = quotes.collect::<Vec<_>>();
-  for values in [
-    default_params(LevyModelType::Kou),
-    vec![
-      0.8017750140506811,
-      8.915867989722884,
-      0.6704299757246529,
-      9.605403898749048,
-      25.686786353841043,
-    ],
-    vec![
-      1.6756961353153987,
-      6.603725777301496,
-      0.6329321150453943,
-      36.26626736821878,
-      77.2608822389938,
-    ],
-    vec![
-      0.6769692410964633,
-      6.06811831591065,
-      0.3954486265557783,
-      35.54301445378511,
-      85.08377283772047,
-    ],
+  quotes.collect()
+}
+
+/// The saved start alternated between seating and releasing η₁ before p and λ could settle.
+#[test]
+fn kou_fits_the_heston_reference_along_the_jump_intensity_ridge() {
+  let model = LevyModelType::Kou;
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, heston_quotes());
+  let displaced = vec![
+    0.09676699838971459,
+    6.26298591811792,
+    0.701819424477435,
+    99.9999999999418,
+    10.741259817034006,
+  ];
+  for start in [None, Some(LevyParams::new(model, displaced))] {
+    let fit = calibrator.calibrate(start).unwrap();
+    let p = &fit.params.values;
+    assert!(fit.converged && fit.rmse() < 0.00224, "{fit:?}");
+    assert!(p[2] == 0.01 && p[3] == 100.0, "{p:?}");
+  }
+}
+
+/// The nominal v and θ stencils both cross the switch. The small reference step does not.
+#[test]
+fn the_variance_gamma_price_derivatives_stay_on_each_side_of_the_cap_switch() {
+  use crate::calibration::least_squares::checks::jacobian_gaps;
+  let model = LevyModelType::VarianceGamma;
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, quotes());
+  let mut problem = LevyProblem::new(&calibrator, default_params(model));
+  let errors = [0.197899, 0.197901].map(|theta| {
+    let point = ndarray::array![0.0002, theta, 0.9];
+    let gaps = jacobian_gaps(&mut problem, point.view(), |_, _| 2.5e-7);
+    [0, 1].map(|j| gaps[j].0 / gaps[j].1)
+  });
+  assert!(errors.iter().flatten().all(|&e| e < 1e-4), "{errors:?}");
+}
+
+/// At a lower box edge only the increasing coordinate is available, even at the switch.
+#[test]
+fn the_variance_gamma_cap_switch_at_a_floor_uses_the_feasible_derivative() {
+  use super::coordinates::stencil_bounds;
+  use super::coordinates::to_values;
+  let model = LevyModelType::VarianceGamma;
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, quotes());
+  let mut problem = LevyProblem::new(&calibrator, default_params(model));
+  for (j, point) in [
+    (0, [0.0001, 0.198 - 0.00005, 0.9]),
+    (1, [2.0 * 1.198, -1.0, 0.9]),
   ] {
+    problem.set_params(ndarray::ArrayView1::from(&point));
+    let mut moved = point;
+    moved[j] += 1e-7;
+    let slope = (to_values(model, &moved)[2] - to_values(model, &point)[2]) / 1e-7;
+    let pull = problem.natural_jacobian()[(2, j)];
+    assert!((pull - slope).abs() < 2e-5, "{point:?}: {pull} vs {slope}");
+    assert_eq!(
+      stencil_bounds(model, &point)[j],
+      coordinate_bounds(model)[j]
+    );
+    assert!(problem.jacobian().unwrap().iter().all(|x| x.is_finite()));
+  }
+}
+
+/// Compare with independently repriced central differences near the logarithmic singularity.
+#[test]
+fn the_variance_gamma_share_resolves_the_steep_price_slope() {
+  use crate::calibration::least_squares::checks::jacobian_error;
+  let model = LevyModelType::VarianceGamma;
+  let start = vec![0.5, 0.6, 1.36];
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, calls(model, &start, true));
+  let mut problem = LevyProblem::new(&calibrator, start);
+  let point = problem.params();
+  let error = jacobian_error(&mut problem, point.view(), |_, _| 1e-5);
+  assert!(error < 1e-4, "{error:e}");
+}
+
+/// The quotes are rounded to the nearest 1e-6. Their generating parameters lie below ν's cap.
+#[test]
+fn variance_gamma_fits_rounded_quotes_beside_the_moment_cap() {
+  let model = LevyModelType::VarianceGamma;
+  let market = calls(model, &[0.5, 0.6, 1.36], true);
+  let calibrator = LevyCalibrator::new(model, 100.0, 0.05, 0.0, market);
+  let displaced = LevyParams::new(model, vec![1.385, -0.496, 1.144]);
+  for start in [None, Some(displaced)] {
+    let fit = calibrator.calibrate(start).unwrap();
+    assert!(fit.converged && fit.rmse() < 5e-7, "{fit:?}");
+  }
+}
+
+/// Kou from its Heston-reference fit, and from it with `η₁` 0.05 under or `p` 1e-8 over its bound:
+/// the cost falls across both bounds and the rest is fitted, so the first Jacobians hold both.
+#[test]
+fn a_parameter_held_on_its_bound_is_reported_on_it() {
+  let quotes = heston_quotes();
+  let fit = [
+    0.1019814039302243,
+    1.861275865851886,
+    0.01,
+    100.0,
+    10.69542399138686,
+  ];
+  let beside = |i: usize, value: f64| {
+    let mut values = fit.to_vec();
+    values[i] = value;
+    values
+  };
+  for values in [fit.to_vec(), beside(3, 99.95), beside(2, 0.01 + 1e-8)] {
     let start = LevyParams {
       values: values.clone(),
       model_type: LevyModelType::Kou,
@@ -308,5 +408,46 @@ fn a_parameter_held_on_its_bound_is_reported_on_it() {
       fitted[2] == 0.01 && fitted[3] == 100.0,
       "{values:?}: {fitted:?}"
     );
+  }
+}
+
+/// Even finite entries can yield ∞ − ∞ in the Variance Gamma compensator.
+#[test]
+fn an_indeterminate_variance_gamma_moment_is_not_a_valid_start() {
+  let model = LevyModelType::VarianceGamma;
+  let start = LevyParams::new(model, vec![f64::MAX, -f64::MAX, 2.0]);
+  let c = LevyCalibrator::new(model, 100.0, 0.02, 0.0, quotes());
+  assert!(matches!(
+    c.calibrate(Some(start)),
+    Err(crate::QuantError::InvalidInput { what: "start", .. })
+  ));
+}
+
+/// At a compensator's frequency the normalized characteristic function must equal one.
+#[test]
+fn the_martingale_condition_holds_over_each_models_coordinate_box() {
+  use super::coordinates::to_values;
+  use super::types::LevyModel;
+  use crate::pricing::fourier::FourierModelExt;
+  use num_complex::Complex64;
+  for model in MODELS {
+    let bounds = coordinate_bounds(model);
+    for mut index in 0..3_usize.pow(bounds.len() as u32) {
+      let mut point = default_params(model);
+      for (x, &(lo, hi)) in point.iter_mut().zip(&bounds) {
+        *x = [lo, 0.5 * (lo + hi), hi][index % 3];
+        index /= 3;
+      }
+      let p = to_values(model, &point);
+      let at = |m: &dyn FourierModelExt| m.chf(1.0, -Complex64::i());
+      let moment = match LevyModel::of(model, &p) {
+        LevyModel::VarianceGamma(m) => at(&m),
+        LevyModel::Nig(m) => at(&m),
+        LevyModel::Cgmy(m) => at(&m),
+        LevyModel::MertonJd(m) => at(&m),
+        LevyModel::Kou(m) => at(&m),
+      };
+      assert!((moment - 1.0).norm() < 1e-9, "{model:?} {p:?}: {moment}");
+    }
   }
 }

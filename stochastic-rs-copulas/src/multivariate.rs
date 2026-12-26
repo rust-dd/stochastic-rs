@@ -4,6 +4,10 @@
 //! F_{X_1,\dots,X_d}(x)=C\left(F_1(x_1),\dots,F_d(x_d)\right)
 //! $$
 //!
+use ndarray::ArrayView2;
+
+use crate::bivariate::conditional::check_unit;
+use crate::error::CopulaError;
 pub use crate::traits::MultivariateExt;
 
 pub(crate) mod correlation_matrix;
@@ -19,7 +23,18 @@ pub mod rvine;
 #[cfg(test)]
 pub(crate) mod spectrum;
 pub mod t;
+mod vine;
 mod vine_order;
+
+fn check_cube(x: ArrayView2<f64>, dim: usize) -> Result<(), CopulaError> {
+  if x.ncols() != dim {
+    return Err(CopulaError::DimensionMismatch {
+      expected: dim,
+      got: x.ncols(),
+    });
+  }
+  check_unit(x)
+}
 
 /// `values` with NaN on every row of `x` that has a coordinate at 0 or 1, where a copula has no
 /// density.
@@ -39,11 +54,17 @@ pub(crate) fn on_open_cube(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MultivariateFamily {
+  /// Canonical vine with a central conditioning variable at each level.
   CVine,
+  /// Drawable vine with dependence organized along a chain.
   DVine,
+  /// Gaussian dependence between transformed marginal scores.
   Gaussian,
+  /// Hierarchical composition of Archimedean generators.
   NestedArchimedean,
+  /// Regular vine with a general sequence of conditioning trees.
   RVine,
+  /// Multivariate Student dependence with a common tail parameter.
   TMultivariate,
 }
 

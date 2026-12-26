@@ -9,6 +9,7 @@ use num_complex::Complex64;
 
 use super::FourierModelExt;
 use crate::OptionType;
+use crate::error::check_positive;
 use crate::pricing::digital::expired;
 use crate::pricing::digital::in_log_domain;
 use crate::pricing::digital::vanilla_payoff;
@@ -67,13 +68,12 @@ pub(super) fn settled_surface(
 ///
 /// Evaluates call prices across a grid of strikes with a single FFT pass.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CarrMadanPricer {
-  /// Number of FFT points (must be a power of 2).
-  pub n: usize,
+  n: usize,
   /// Dampening parameter (typically 0.75 for calls).
   pub alpha: f64,
-  /// Integration step size (default 0.25).
-  pub eta: f64,
+  eta: f64,
 }
 
 impl Default for CarrMadanPricer {
@@ -87,6 +87,7 @@ impl Default for CarrMadanPricer {
 }
 
 impl CarrMadanPricer {
+  /// Sets the Fourier grid size and damping. Panics unless `n` is a power of two.
   pub fn new(n: usize, alpha: f64) -> Self {
     assert!(
       n.is_power_of_two(),
@@ -99,6 +100,28 @@ impl CarrMadanPricer {
     }
   }
 
+  checked_inputs! {
+    |p| Self {
+      eta: p.eta,
+      ..Self::new(p.n, p.alpha)
+    };
+    /// Number of FFT points (must be a power of 2).
+    n: usize => with_n,
+  }
+
+  /// Integration step size (default 0.25).
+  pub fn eta(&self) -> f64 {
+    self.eta
+  }
+
+  /// Sets the frequency spacing. Panics unless it is finite and positive.
+  #[must_use]
+  pub fn with_eta(mut self, eta: f64) -> Self {
+    check_positive("eta", eta);
+    self.eta = eta;
+    self
+  }
+
   /// The default grid, with `eta` refined until it spans `|ln s| + truncation_half_width(l_factor)`
   /// either side of `ln K = 0`; panics unless `s`, `l_factor` and `c₂` are finite and positive.
   ///
@@ -108,7 +131,7 @@ impl CarrMadanPricer {
   /// use stochastic_rs_quant::pricing::fourier::{CarrMadanPricer, HestonFourier};
   /// use stochastic_rs_quant::pricing::heston::HestonParams;
   ///
-  /// let p = HestonParams { v0: 0.04, kappa: 1.5, theta: 0.04, sigma: 0.3, rho: -0.6 };
+  /// let p = HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.6);
   /// let heston = HestonFourier::new(p);
   /// let pricer = CarrMadanPricer::cumulant_sized(&heston, /* t */ 5.0, /* s */ 100.0, 12.0);
   /// let price = pricer.price_call(&heston, 100.0, 100.0, 0.05, 0.0, 5.0);

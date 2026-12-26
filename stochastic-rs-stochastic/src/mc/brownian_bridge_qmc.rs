@@ -2,8 +2,8 @@
 //! next the midpoint given both ends, so the leading dimensions carry the coarse features (§3.1).
 //!
 //! $$
-//! W_{t_j} = \frac{(t_r - t_j)\,W_{t_l} + (t_j - t_l)\,W_{t_r}}{t_r - t_l} +
-//!   \sqrt{\frac{(t_j - t_l)(t_r - t_j)}{t_r - t_l}}\;\Phi^{-1}(u_k),
+//! W_{t_j} = \frac{(t_r - t_j)\\,W_{t_l} + (t_j - t_l)\\,W_{t_r}}{t_r - t_l} +
+//!   \sqrt{\frac{(t_j - t_l)(t_r - t_j)}{t_r - t_l}}\\;\Phi^{-1}(u_k),
 //! $$
 //!
 //! Reference: Caflisch, Morokoff & Owen (1997), JCF 1(1), 27-46, DOI 10.21314/JCF.1997.005
@@ -300,10 +300,12 @@ mod tests {
 }
 
 #[cfg(feature = "python")]
+/// Sample BrownianBridgeQmc paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "BrownianBridgeQmc", module = "stochastic_rs", dict)]
 pub struct PyBrownianBridgeQmc {
   inner: BrownianBridgeQmc,
+  dtype: stochastic_rs_core::python::Dtype,
 }
 
 #[cfg(feature = "python")]
@@ -312,8 +314,13 @@ impl PyBrownianBridgeQmc {
   /// Sobol-driven Brownian paths on `steps` equispaced steps to `horizon`, by Brownian-bridge
   /// bisection; a `seed` switches on the Owen-type scramble of the sequence.
   #[new]
-  #[pyo3(signature = (steps, horizon, seed=None))]
-  fn new(steps: usize, horizon: f64, seed: Option<u64>) -> pyo3::PyResult<Self> {
+  #[pyo3(signature = (steps, horizon, seed=None, dtype=None))]
+  fn new(
+    steps: usize,
+    horizon: f64,
+    seed: Option<u64>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
+  ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
       let inner = match seed {
         Some(s) => BrownianBridgeQmc::scrambled(
@@ -323,28 +330,33 @@ impl PyBrownianBridgeQmc {
         ),
         None => BrownianBridgeQmc::new(steps, horizon),
       };
-      Self { inner }
+      Self {
+        inner,
+        dtype: dtype.unwrap_or_default(),
+      }
     })
   }
 
   /// `(n_paths, steps)` array of Brownian levels `W_{t_1} … W_{t_m}`.
-  fn paths<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    n_paths: usize,
-  ) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
-    use numpy::IntoPyArray;
-    self.inner.paths::<f64>(n_paths).into_pyarray(py)
+  fn paths(&self, py: pyo3::Python<'_>, n_paths: usize) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+    use stochastic_rs_core::python::Dtype;
+    match self.dtype {
+      Dtype::F32 => crate::python_paths::one(py, || self.inner.paths::<f32>(n_paths)),
+      Dtype::F64 => crate::python_paths::one(py, || self.inner.paths::<f64>(n_paths)),
+    }
   }
 
   /// `(n_paths, steps)` array of Brownian increments.
-  fn increments<'py>(
+  fn increments(
     &self,
-    py: pyo3::Python<'py>,
+    py: pyo3::Python<'_>,
     n_paths: usize,
-  ) -> pyo3::Bound<'py, numpy::PyArray2<f64>> {
-    use numpy::IntoPyArray;
-    self.inner.increments::<f64>(n_paths).into_pyarray(py)
+  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+    use stochastic_rs_core::python::Dtype;
+    match self.dtype {
+      Dtype::F32 => crate::python_paths::one(py, || self.inner.increments::<f32>(n_paths)),
+      Dtype::F64 => crate::python_paths::one(py, || self.inner.increments::<f64>(n_paths)),
+    }
   }
 
   #[getter]

@@ -13,6 +13,7 @@ use crate::calibration::Knob;
 use crate::calibration::heston::HestonCalibrator;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::error::check_grid_shape;
+use crate::pricing::digital::vanilla_payoff;
 use crate::pricing::dupire::Dupire;
 use crate::pricing::heston::HestonParams;
 use crate::pricing::slv::FokkerPlanckMethod;
@@ -27,12 +28,29 @@ use crate::traits::ToModel;
 
 /// The calibrated model: the parameters and the leverage that makes them reprice the surface.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct HestonSlvFit {
+  /// Model parameters associated with this evaluation.
   pub params: HestonSlvParams,
+  /// State-dependent multiplier of the diffusion coefficient.
   pub leverage: LeverageSurface,
   /// The rates the leverage is anchored to.
   pub r: f64,
+  /// Continuous dividend yield used to construct the forward.
   pub q: f64,
+}
+
+impl HestonSlvFit {
+  /// Combine parameters and a leverage surface with the rates used to build it.
+  /// As a starting point for [`HestonSlvCalibrator`], only `params.heston` seeds the fit.
+  pub fn new(params: HestonSlvParams, leverage: LeverageSurface, r: f64, q: f64) -> Self {
+    Self {
+      params,
+      leverage,
+      r,
+      q,
+    }
+  }
 }
 
 impl ToModel for Calibrated<HestonSlvFit, Option<Calibrated<HestonParams>>> {
@@ -49,7 +67,9 @@ impl ToModel for Calibrated<HestonSlvFit, Option<Calibrated<HestonParams>>> {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum LeverageMethod<S: SeedExt = Unseeded> {
+  /// Estimates the conditional variance from simulated particles.
   Particle(ParticleMethod<S>),
+  /// Recovers the conditional variance from the joint density.
   FokkerPlanck(FokkerPlanckMethod),
 }
 
@@ -78,7 +98,7 @@ pub struct HestonSlvCalibrator<S: SeedExt = Unseeded> {
   pub maturities: Vec<f64>,
   /// Present call prices, shape `(maturities.len(), strikes.len())`.
   pub calls: Array2<f64>,
-  /// Mixing fraction $\eta \in [0, 1]$.
+  /// Mixing fraction $\eta \in \[0, 1\]$.
   pub eta: f64,
   /// Pinned Heston parameters; `None` fits them to the calls.
   pub heston_params: Option<HestonParams>,
@@ -123,14 +143,17 @@ impl HestonSlvCalibrator {
 }
 
 impl<S: SeedExt> HestonSlvCalibrator<S> {
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -197,6 +220,7 @@ impl<S: SeedExt> HestonSlvCalibrator<S> {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -373,7 +397,11 @@ impl<S: SeedExt> HestonSlvCalibrator<S> {
           let discount = (-self.r * self.maturities[j]).exp();
           let paths = cloud.len() as f64;
           for &k in &self.strikes {
-            model.push(discount * cloud.iter().map(|s| (s - k).max(0.0)).sum::<f64>() / paths);
+            let payoff = cloud
+              .iter()
+              .map(|&s| vanilla_payoff(OptionType::Call, s, k))
+              .sum::<f64>();
+            model.push(discount * payoff / paths);
           }
         }
         Ok((run.leverage, model))
@@ -471,12 +499,7 @@ impl<S: SeedExt> Calibrator for HestonSlvCalibrator<S> {
     let (leverage, model) = self.leverage_and_model_prices(&params, &local_vol)?;
     let market = self.calls.iter().copied().collect::<Vec<_>>();
     let leverage_finite = leverage.values().iter().all(|l| l.is_finite());
-    let fit = HestonSlvFit {
-      params,
-      leverage,
-      r: self.r,
-      q: self.q,
-    };
+    let fit = HestonSlvFit::new(params, leverage, self.r, self.q);
     let mut fit = Calibrated::repriced(fit, &market, &model, self.options.loss_metrics, true);
     let stalled = heston_fit.as_ref().filter(|f| !f.converged);
     let inner = stalled.map(|heston| heston.message.as_deref().unwrap_or("not converged"));

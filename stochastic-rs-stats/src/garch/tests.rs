@@ -67,7 +67,8 @@ fn check_fit(
   let r = lcg_garch_returns();
   let fit = fit_garch(r.view(), spec).unwrap();
   assert_close(fit.backcast, BACKCAST, 1e-12, "backcast");
-  assert!(fit.converged, "simplex did not converge");
+  assert!(fit.converged, "{}", fit.message);
+  assert_eq!(fit.message, "converged");
   assert!(
     fit.log_likelihood >= loglik - 1e-7,
     "worse likelihood than arch: {} vs {loglik}",
@@ -365,6 +366,60 @@ fn transform_round_trips_every_kind() {
   }
 }
 
+/// Sobol's points 1 to 3, `(½, ½)`, `(¾, ¼)` and `(¼, ¾)`, are GARCH(1,1)'s persistence and the
+/// share of it on `α`, at a backcast of one.
+#[test]
+fn the_cover_and_the_groups_are_those_declared() {
+  let (mean, spec) = (3e-4, GarchSpec::garch(1, 1));
+  let declared = [
+    [mean, 0.5, 0.25, 0.25],
+    [mean, 0.25, 0.1875, 0.5625],
+    [mean, 0.75, 0.1875, 0.0625],
+  ];
+  let cover = starts::cover(&spec, mean, 1.0);
+  assert_eq!(cover.len(), declared.len());
+  for (start, want) in cover.iter().zip(&declared) {
+    let natural = transform::to_natural(&spec, start);
+    for (got, want) in natural.iter().zip(want) {
+      assert_close(*got, *want, 1e-12, "a cover start");
+    }
+  }
+  for kind in [GarchSpec::garch, GarchSpec::gjr, GarchSpec::egarch] {
+    let arch = kind(2, 0);
+    assert!(starts::cover(&arch, mean, 1.0).is_empty(), "{arch:?}");
+    let groups = |p: usize, q: usize| starts::starts(&kind(p, q), mean, 1.0).len();
+    let counts = [groups(1, 1), groups(1, 2), groups(2, 1)];
+    assert_eq!(counts, [4, 12, 12], "{:?}", arch.kind);
+  }
+}
+
+/// A variance lag's far end has the whole of `Σβ` on it, at the persistence the point has; an
+/// order with one lag of each kind declares none.
+#[test]
+fn a_lags_far_end_carries_its_kinds_total() {
+  let far = |spec: GarchSpec, k: usize, theta: &[f64]| {
+    let (_, names) = transform::words(&spec);
+    let weights = transform::weights(spec, &names);
+    weights[k].parameter.far.as_ref().map(|far| far(theta))
+  };
+  let spec = GarchSpec::garch(1, 2);
+  let theta = transform::to_unconstrained(&spec, &[1e-3, 0.05, 0.08, 0.6, 0.3]);
+  assert!(far(spec, 0, &theta).is_none());
+  let second = far(spec, 2, &theta).expect("two variance lags");
+  assert_eq!(second[..3], theta[..3]);
+  assert_eq!(second[3], f64::NEG_INFINITY);
+  assert_close(
+    second[4],
+    (0.9_f64 / 0.08).ln(),
+    1e-12,
+    "the second lag's logit",
+  );
+  for kind in [GarchSpec::garch, GarchSpec::gjr, GarchSpec::egarch] {
+    let (one, at) = (kind(1, 1), [0.0; 6]);
+    assert!((0..one.n_params() - 2).all(|k| far(one, k, &at).is_none()));
+  }
+}
+
 #[test]
 fn param_names_follow_the_layout() {
   assert_eq!(
@@ -418,4 +473,80 @@ fn a_variance_past_the_double_range_is_a_numerical_error() {
       "{level:e}"
     );
   }
+}
+
+/// A pinned difference can revisit the centre after walking a free coordinate.
+/// One bit in that free coordinate must still select a distinct evaluation.
+#[test]
+fn pinned_points_reuse_only_identical_likelihoods() {
+  let mut recent = RecentCosts::default();
+  let calls = std::cell::Cell::new(0);
+  let mut cost = |at: f64| {
+    recent.evaluate(vec![1.0, at], |p| {
+      calls.set(calls.get() + 1);
+      p[1]
+    })
+  };
+  let centre = 0.125_f64;
+  assert_eq!(cost(centre), centre);
+  assert_eq!(cost(centre.next_up()), centre.next_up());
+  assert_eq!(cost(centre.next_down()), centre.next_down());
+  assert_eq!(cost(centre), centre);
+  assert_eq!(calls.get(), 3);
+  assert_eq!(cost(-0.0).to_bits(), (-0.0_f64).to_bits());
+  assert_eq!(cost(0.0).to_bits(), 0.0_f64.to_bits());
+  assert_eq!(calls.get(), 5);
+}
+
+/// A negative shock, a positive shock and the pre-sample half-weight for GJR.
+#[test]
+fn one_news_lag_uses_the_previous_shock_and_the_full_backcast() {
+  for (spec, natural, expected) in [
+    (
+      GarchSpec::garch(1, 1),
+      &[0.5, 0.25, 0.5, 0.25][..],
+      [1.75, 2.6875, 1.421875],
+    ),
+    (
+      GarchSpec::gjr(1, 2),
+      &[0.5, 0.25, 0.5, -0.25, 0.25, 0.125][..],
+      [1.75, 1.9375, 1.453125],
+    ),
+  ] {
+    let mut variances = [0.0; 3];
+    recursion::variance_path(
+      &spec,
+      natural,
+      &[-1.5, 1.5, 0.5],
+      2.0,
+      &mut [0.0; 3],
+      &mut variances,
+    );
+    assert_eq!(variances, expected);
+  }
+}
+
+/// EGARCH's second lag sees the same standardized innovation a step later,
+/// with a separate slope for its sign and no innovation before the sample.
+#[test]
+fn two_news_lags_apply_both_slopes_to_each_innovation() {
+  let spec = GarchSpec::egarch(2, 1).with_mean(MeanSpec::Zero);
+  let omega = 0.125;
+  let natural = [omega, 0.125, 0.25, -0.0625, 0.125, 0.5];
+  let centre = std::f64::consts::FRAC_2_SQRT_PI / std::f64::consts::SQRT_2;
+  let backcast = 2.0_f64;
+  let first = omega + 0.5 * backcast.ln();
+  let second = omega + (0.125 * (1.0 - centre) + 0.0625) + 0.5 * first;
+  let third =
+    omega + (0.125 * (2.0 - centre) - 0.125) + (0.25 * (1.0 - centre) - 0.125) + 0.5 * second;
+  let mut variances = [0.0; 3];
+  recursion::variance_path(
+    &spec,
+    &natural,
+    &[-first.exp().sqrt(), 2.0 * second.exp().sqrt(), 0.0],
+    backcast,
+    &mut [0.0; 3],
+    &mut variances,
+  );
+  assert_eq!(variances, [first.exp(), second.exp(), third.exp()]);
 }

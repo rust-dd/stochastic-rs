@@ -1,7 +1,7 @@
 //! Kou's double-exponential jump diffusion, stepped in the log-price with log-jumps of law `D`.
 //!
 //! $$
-//! \log Y\sim p\,\mathrm{Exp}(\eta_1)-(1-p)\,\mathrm{Exp}(\eta_2),\quad
+//! \log Y\sim p\\,\mathrm{Exp}(\eta_1)-(1-p)\\,\mathrm{Exp}(\eta_2),\quad
 //! dS/S=\cdots+d\left(\sum(J-1)\right)
 //! $$
 //!
@@ -29,118 +29,25 @@ use crate::traits::ProcessExt;
 /// Kou's (2002) jump diffusion, <https://www.columbia.edu/~sk75/MagSci02.pdf>. No `Default`: the
 /// crate ships no double-exponential `D`, and a Gaussian one is Merton (1976) under Kou's name.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Kou<T, D, S: SeedExt = Unseeded, B = Cpu>
 where
   T: FloatExt,
   D: Distribution<T> + Send + Sync,
 {
-  /// Drift rate μ of the log-price (this field is named `alpha`, not the
-  /// module header's jump-size rates η₁/η₂).
-  pub alpha: T,
-  /// Diffusion scale σ of the continuous (Brownian) component.
-  pub sigma: T,
-  /// Jump (Poisson) intensity λ, the one rate the sampler and the engine read.
-  pub lambda: T,
-  /// Jump-size compensator (an `E[Y−1]`-like term), subtracted from the drift scaled by `lambda`;
-  /// not a mean-reversion level, which Kou's process does not have.
-  pub theta: T,
-  /// Number of points sampled along the Kou path.
-  pub n: usize,
-  /// Initial value; `None` starts at zero.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
+  alpha: T,
+  sigma: T,
+  lambda: T,
+  theta: T,
+  n: usize,
+  x0: Option<T>,
+  t: Option<T>,
   jumps: JumpDriver<D, S>,
-  /// The diffusion's seed; the jumps draw from a child of it taken at construction.
-  pub seed: S,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  seed: S,
+  backend: B,
 }
 
-impl<T, D, S: SeedExt> Kou<T, D, S>
-where
-  T: FloatExt,
-  D: Distribution<T> + Send + Sync,
-{
-  /// Jumps of law `jump_dist` arrive at rate `lambda`, their seed a child of `seed`. Panics unless
-  /// every parameter is finite, `lambda >= 0`, `n >= 2` and a given `t` is positive and finite.
-  pub fn new(
-    alpha: T,
-    sigma: T,
-    lambda: T,
-    theta: T,
-    jump_dist: D,
-    n: usize,
-    x0: Option<T>,
-    t: Option<T>,
-    seed: S,
-  ) -> Self {
-    assert!(
-      alpha.is_finite(),
-      "alpha must satisfy `alpha.is_finite()`, got alpha = {alpha:?}"
-    );
-    assert!(
-      sigma.is_finite(),
-      "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
-    );
-    Self::check_lambda(lambda);
-    assert!(
-      theta.is_finite(),
-      "theta must satisfy `theta.is_finite()`, got theta = {theta:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    Self {
-      backend: Cpu,
-      alpha,
-      sigma,
-      lambda,
-      theta,
-      n,
-      x0,
-      t,
-      jumps: JumpDriver::new(jump_dist, &seed),
-      seed,
-    }
-  }
-}
-
-impl<T, D, S: SeedExt, B> Kou<T, D, S, B>
-where
-  T: FloatExt,
-  D: Distribution<T> + Send + Sync,
-{
-  fn check_lambda(lambda: T) {
-    require!(lambda.is_finite(), lambda);
-    require!(lambda >= T::zero(), lambda);
-  }
-
-  /// Replace `lambda`; panics unless `lambda >= 0` and `lambda` is finite.
-  pub fn with_lambda(mut self, lambda: T) -> Self {
-    Self::check_lambda(lambda);
-    self.lambda = lambda;
-    self
-  }
-
-  /// Replace the jump-size law.
-  pub fn with_jump_law(mut self, law: D) -> Self {
-    self.jumps.law = law;
-    self
-  }
-
-  /// The jump-size law.
-  pub fn jump_law(&self) -> &D {
-    &self.jumps.law
-  }
-}
+mod parameters;
 
 impl<T, D, S: SeedExt, B> Kou<T, D, S, B>
 where
@@ -409,8 +316,9 @@ where
 }
 
 #[cfg(feature = "python")]
+/// Sample Kou paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "Kou", module = "stochastic_rs", dict)]
 pub struct PyKou {
   inner_f32: Option<Kou<f32, crate::traits::CallableDist<f32>>>,
   inner_f64: Option<Kou<f64, crate::traits::CallableDist<f64>>>,
@@ -421,8 +329,8 @@ pub struct PyKou {
 }
 
 #[cfg(feature = "python")]
-#[pyo3::prelude::pymethods]
-impl PyKou {
+py_process_methods!(PyKou, array1, py_dispatch, {
+  callbacks: [jumps.law],
   #[new]
   #[pyo3(signature = (alpha, sigma, lambda_, theta, distribution, n, x0=None, t=None, seed=None, dtype=None))]
   fn new(
@@ -430,12 +338,12 @@ impl PyKou {
     sigma: f64,
     lambda_: f64,
     theta: f64,
-    distribution: pyo3::Py<pyo3::PyAny>,
+    distribution: crate::python_params::Callable,
     n: usize,
     x0: Option<f64>,
     t: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
   ) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| {
       let mut s = Self {
@@ -444,9 +352,9 @@ impl PyKou {
         seeded_f32: None,
         seeded_f64: None,
       };
-      match dtype.unwrap_or("f64") {
+      match dtype.unwrap_or_default().as_str() {
         "f32" => {
-          let jump_dist = crate::traits::CallableDist::new(distribution);
+          let jump_dist = crate::traits::CallableDist::new(distribution.0);
           match seed {
             Some(sd) => {
               s.seeded_f32 = Some(Kou::new(
@@ -477,7 +385,7 @@ impl PyKou {
           }
         }
         _ => {
-          let jump_dist = crate::traits::CallableDist::new(distribution);
+          let jump_dist = crate::traits::CallableDist::new(distribution.0);
           match seed {
             Some(sd) => {
               s.seeded_f64 = Some(Kou::new(
@@ -503,43 +411,4 @@ impl PyKou {
       s
     })
   }
-
-  fn sample<'py>(&self, py: pyo3::Python<'py>) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| inner
-        .sample()
-        .into_pyarray(py)
-        .into_py_any(py)
-        .unwrap())
-    })
-  }
-
-  /// `m` paths as an `(m, n)` array. The GIL is released while they are generated; the Python
-  /// law runs on rayon workers, one call at a time.
-  fn sample_par<'py>(
-    &self,
-    py: pyo3::Python<'py>,
-    m: usize,
-  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    stochastic_rs_distributions::python::runtime_error_on_panic(|| {
-      use numpy::IntoPyArray;
-      use numpy::ndarray::Array2;
-      use pyo3::IntoPyObjectExt;
-
-      use crate::traits::ProcessExt;
-      py_dispatch!(self, |inner| {
-        let paths = py.detach(|| inner.sample_par(m));
-        let n = paths.first().map_or(0, |p| p.len());
-        let mut result = Array2::zeros((m, n));
-        for (i, path) in paths.iter().enumerate() {
-          result.row_mut(i).assign(path);
-        }
-        result.into_pyarray(py).into_py_any(py).unwrap()
-      })
-    })
-  }
-}
+});

@@ -20,7 +20,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Gaussian increments scaled to the process time grid.
 #[derive(Debug, Copy, Clone)]
+#[non_exhaustive]
 pub struct Gn<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Increments drawn, with no leading zero; `dt = t / n`.
   pub n: usize,
@@ -68,7 +70,7 @@ impl<T: FloatExt, S: SeedExt, B> Gn<T, S, B> {
     self
   }
 
-  /// Replace the seed strategy's value.
+  /// Seed the Brownian increments without changing their variance `t / n`.
   pub fn with_seed(mut self, seed: S) -> Self {
     self.seed = seed;
     self
@@ -216,6 +218,7 @@ impl<T: FloatExt> PathSampler<T> for GnSampler<T> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> Gn<T, S, B> {
+  /// Writes Gaussian increments into caller-provided storage.
   pub fn fill_slice(&self, out: &mut [T]) {
     let len = self.n.min(out.len());
     if len == 0 {
@@ -232,7 +235,7 @@ impl<T: FloatExt, S: SeedExt, B> Gn<T, S, B> {
   }
 }
 
-py_process_1d!(PyGn, Gn,
+py_process_1d!(PyGn, Gn, "Gn",
   sig: (n, t=None, seed=None, dtype=None),
   params: (n: usize, t: Option<f64>),
   device

@@ -5,11 +5,24 @@ use stochastic_rs_stochastic::diffusion::cir::Cir;
 use stochastic_rs_stochastic::diffusion::gbm::Gbm;
 use stochastic_rs_stochastic::diffusion::ou::Ou;
 use stochastic_rs_stochastic::params::VarianceBoundary;
+use stochastic_rs_stochastic::traits::DistributionExt;
 
 use crate::mle::DensityApprox;
 use crate::mle::DiffusionModel;
 use crate::mle::fit_mle;
 use crate::traits::ProcessExt;
+
+#[test]
+fn replacing_gbm_parameters_refreshes_the_terminal_law_and_keeps_the_stream() {
+  let mut model = Gbm::new(0.02, 0.1, 21, 80.0, Some(1.5), Deterministic::new(42));
+  let fresh = Gbm::new(0.08, 0.35, 21, 80.0, Some(1.5), Deterministic::new(42));
+  let _ = model.sample();
+  let _ = fresh.sample();
+  model.set_params(&[0.08, 0.35]);
+  assert_eq!(model.mean(), fresh.mean());
+  assert_eq!(model.variance(), fresh.variance());
+  assert_eq!(model.sample(), fresh.sample());
+}
 
 #[test]
 fn gbm_process_ext_with_mle() {

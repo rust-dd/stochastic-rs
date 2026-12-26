@@ -1,6 +1,7 @@
 //! Inputs and outputs of the momentum signals, weighting schemes and portfolio engine.
 
 use crate::error::QuantError;
+use crate::error::check_finite;
 
 /// Generic model output contract for momentum and portfolio construction.
 pub trait ModelEstimate {
@@ -28,6 +29,7 @@ pub trait ModelEstimate {
 
 /// Generic model estimate per asset used by public API consumers.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct AssetModelEstimate {
   /// Asset identifier.
   pub ticker: String,
@@ -41,6 +43,27 @@ pub struct AssetModelEstimate {
   pub calibration_window: usize,
   /// Model error metric (e.g. rolling MAPE).
   pub rolling_error: f64,
+}
+
+impl AssetModelEstimate {
+  /// Supply an asset forecast and the model diagnostics behind it.
+  pub fn new(
+    ticker: impl Into<String>,
+    annualized_return: f64,
+    implied_vol: f64,
+    model_label: impl Into<String>,
+    calibration_window: usize,
+    rolling_error: f64,
+  ) -> Self {
+    Self {
+      ticker: ticker.into(),
+      annualized_return,
+      implied_vol,
+      model_label: model_label.into(),
+      calibration_window,
+      rolling_error,
+    }
+  }
 }
 
 impl ModelEstimate for AssetModelEstimate {
@@ -71,6 +94,7 @@ impl ModelEstimate for AssetModelEstimate {
 
 /// Computed momentum score and associated diagnostics.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MomentumScore {
   /// Asset identifier.
   pub ticker: String,
@@ -88,12 +112,37 @@ pub struct MomentumScore {
   pub model_error: f64,
 }
 
+impl MomentumScore {
+  /// Supply a scored forecast for portfolio construction or decile analysis.
+  pub fn new(
+    ticker: impl Into<String>,
+    predicted_return: f64,
+    predicted_vol: f64,
+    momentum_score: f64,
+    model_label: impl Into<String>,
+    calibration_window: usize,
+    model_error: f64,
+  ) -> Self {
+    Self {
+      ticker: ticker.into(),
+      predicted_return,
+      predicted_vol,
+      momentum_score,
+      model_label: model_label.into(),
+      calibration_window,
+      model_error,
+    }
+  }
+}
+
 /// Weighting policy inside long/short baskets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WeightScheme {
+  /// Allocates the same weight to each selected asset.
   #[default]
   Equal,
+  /// Scales the allocation by each selected asset's score.
   ScoreWeighted,
 }
 
@@ -114,6 +163,7 @@ impl std::str::FromStr for WeightScheme {
 
 /// Long/short momentum portfolio output.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct MomentumPortfolio {
   /// Long allocations `(ticker, weight)`.
   pub long_positions: Vec<(String, f64)>,
@@ -127,6 +177,7 @@ pub struct MomentumPortfolio {
 
 /// Decile aggregation of momentum scores.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct DecileBucket {
   /// 1-based decile id.
   pub decile: usize,
@@ -142,6 +193,7 @@ pub struct DecileBucket {
 
 /// Build-time options for momentum portfolio construction.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MomentumBuildConfig {
   /// Number of long names.
   pub long_n: usize,
@@ -161,5 +213,38 @@ impl Default for MomentumBuildConfig {
       weighting: WeightScheme::Equal,
       target_return: None,
     }
+  }
+}
+
+impl MomentumBuildConfig {
+  /// Choose how many of the highest ranked assets to buy.
+  #[must_use]
+  pub fn with_long_n(mut self, long_n: usize) -> Self {
+    self.long_n = long_n;
+    self
+  }
+
+  /// Choose how many of the lowest ranked assets to short. Zero disables the short basket.
+  #[must_use]
+  pub fn with_short_n(mut self, short_n: usize) -> Self {
+    self.short_n = short_n;
+    self
+  }
+
+  /// Choose how to allocate weights within each basket.
+  #[must_use]
+  pub fn with_weighting(mut self, weighting: WeightScheme) -> Self {
+    self.weighting = weighting;
+    self
+  }
+
+  /// Set the optimizer target or clear it with `None`. Panics on a non-finite return.
+  #[must_use]
+  pub fn with_target_return(mut self, target_return: Option<f64>) -> Self {
+    if let Some(target_return) = target_return {
+      check_finite("target_return", target_return);
+    }
+    self.target_return = target_return;
+    self
   }
 }

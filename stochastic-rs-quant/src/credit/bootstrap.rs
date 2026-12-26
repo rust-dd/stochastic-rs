@@ -2,13 +2,13 @@
 //! Brent root that reprices the `k`-th quote given `h_1, …, h_{k−1}`.
 //!
 //! $$
-//! h(t)=h_k\quad\text{for }t\in(t_{k-1},t_k]
+//! h(t)=h_k\quad\text{for }t\in(t_{k-1},t_k\]
 //! $$
 //!
 //! Reference: O'Kane & Turnbull (2003), "Valuation of Credit Default Swaps", Lehman Brothers QCR
-//! Reference: ISDA (2009), "The ISDA CDS Standard Model"
+//! Reference: ISDA (2009), "The ISDA CDS Standard Model", <https://www.cdsmodel.com>
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use ndarray::Array1;
 use stochastic_rs_distributions::brent;
 
@@ -24,9 +24,10 @@ use crate::traits::RealExt;
 
 /// A single CDS quote fed into [`bootstrap_hazard`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CdsQuote {
   /// Contract maturity, after the bootstrap's effective and valuation dates.
-  pub maturity: NaiveDate,
+  pub maturity: Date,
   /// Finite par (fair) running spread in decimal form (e.g. 0.01 = 100 bps).
   pub spread: f64,
   /// Recovery rate of this quote in `[0, 1)`; `None` takes `bootstrap_hazard`'s `default_recovery`.
@@ -38,8 +39,25 @@ pub struct CdsQuote {
 }
 
 impl CdsQuote {
+  /// Use the supplied premium conventions. A missing recovery rate uses the curve default.
+  pub const fn new(
+    maturity: Date,
+    spread: f64,
+    recovery_rate: Option<f64>,
+    frequency: Frequency,
+    premium_day_count: DayCountConvention,
+  ) -> Self {
+    Self {
+      maturity,
+      spread,
+      recovery_rate,
+      frequency,
+      premium_day_count,
+    }
+  }
+
   /// Build a quote with ISDA defaults (quarterly schedule, ACT/360).
-  pub fn isda(maturity: NaiveDate, spread: f64) -> Self {
+  pub fn isda(maturity: Date, spread: f64) -> Self {
     Self {
       maturity,
       spread,
@@ -53,8 +71,8 @@ impl CdsQuote {
 /// Hazards repricing each quote at par; `InvalidQuote` for a quote off its fields' domains or that
 /// no hazard reprices, `InsufficientData` for none; panics unless `0 ≤ default_recovery < 1`.
 pub fn bootstrap_hazard<T: RealExt>(
-  valuation_date: NaiveDate,
-  effective_date: NaiveDate,
+  valuation_date: Date,
+  effective_date: Date,
   quotes: &[CdsQuote],
   default_recovery: T,
   discount: &(impl CurveProvider<T> + ?Sized),
@@ -158,8 +176,8 @@ pub fn bootstrap_hazard<T: RealExt>(
 fn defect<T: RealExt>(
   quote: &CdsQuote,
   recovery: T,
-  effective_date: NaiveDate,
-  valuation_date: NaiveDate,
+  effective_date: Date,
+  valuation_date: Date,
 ) -> Option<String> {
   let (spread, maturity) = (T::from_f64_fast(quote.spread), quote.maturity);
   if !spread.is_finite() {

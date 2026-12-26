@@ -28,9 +28,9 @@ use crate::traits::ModelPricer;
 
 /// Black–Scholes prices of Rubinstein's (1991) simple and complex choosers and forward start.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ChooserPricer {
-  /// Annualised Black–Scholes volatility.
-  pub sigma: f64,
+  sigma: f64,
 }
 
 impl ChooserPricer {
@@ -39,6 +39,11 @@ impl ChooserPricer {
   pub fn new(sigma: f64) -> Self {
     assert_sigma(sigma);
     Self { sigma }
+  }
+
+  checked_inputs! {
+    /// Annualised Black–Scholes volatility.
+    sigma: f64 => with_sigma,
   }
 
   /// The simple chooser $W$, the better leg at `choice_time = 0` and `|s - strike|` at `tau = 0`;
@@ -75,7 +80,7 @@ impl ChooserPricer {
       + k * (-r * tau).exp() * norm_cdf(-y + v * sqrt_t1)
   }
 
-  /// The complex chooser through $S^*$, where its legs are equal, and the better leg deciding at 0;
+  /// The complex chooser through $S^\*$, where its legs are equal, and the better leg deciding at 0;
   /// NaN for `choice_time` off `[0, min(call_tau, put_tau)]` or a spot not positive before expiry.
   pub fn price_complex(&self, option: &ComplexChooserOption, s: f64, r: f64, q: f64) -> f64 {
     let ComplexChooserOption {
@@ -116,7 +121,7 @@ impl ChooserPricer {
       + k_put * (-r * t_put).exp() * cdf(-d2, -y2 + v * t_put.sqrt(), rho2)
   }
 
-  /// Bisection for $C(S^*, t_1) = P(S^*, t_1)$.
+  /// Bisection for $C(S^\*, t\_1) = P(S^\*, t\_1)$.
   fn critical_price(&self, option: &ComplexChooserOption, s: f64, r: f64, q: f64) -> f64 {
     let mut lo = 1e-6;
     let mut hi = 1e6_f64.max(s * 100.0);

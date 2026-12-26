@@ -23,6 +23,7 @@ use crate::traits::ProcessExt;
 /// ARCH(p): the conditional variance is `omega` plus the `alpha`-weighted last `p` squared
 /// observations, started at `omega`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Arch<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Omega (constant term in variance)
   pub omega: T,
@@ -78,11 +79,12 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       self.alpha.len() == 1,
       "Arch: a launch carries order one; sample through `ProcessExt`, which keeps a higher order on the host"
     );
-    crate::euler::EulerSpec::Garch {
+    crate::euler::VolatilitySpec::Garch {
       omega: self.omega,
       alpha: self.alpha[0],
       beta: T::zero(),
     }
+    .into()
   }
 
   fn initial_value(&self) -> T {
@@ -266,7 +268,7 @@ impl<T: FloatExt> PathSampler<T> for ArchSampler<T> {
   }
 }
 
-py_process_1d!(PyArch, Arch,
+py_process_1d!(PyArch, Arch, "Arch",
   sig: (omega, alpha, n, seed=None, dtype=None),
   params: (omega: f64, alpha: Vec<f64>, n: usize),
   device

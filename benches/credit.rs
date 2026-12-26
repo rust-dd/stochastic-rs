@@ -1,10 +1,10 @@
 //! Credit benches: Merton PD / equity / spread formulas, daily-grid CDS valuation, a 5-quote hazard
 //! bootstrap and the 10Y transition matrix from a generator by matrix exponential.
 
-use chrono::NaiveDate;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
+use jiff::civil::date as d;
 use ndarray::Array1;
 use ndarray::arr2;
 use ndarray::array;
@@ -20,10 +20,6 @@ use stochastic_rs::quant::credit::SurvivalCurve;
 use stochastic_rs::quant::credit::bootstrap_hazard;
 use stochastic_rs::quant::curves::DiscountCurve;
 use stochastic_rs::quant::curves::InterpolationMethod;
-
-fn d(y: i32, m: u32, day: u32) -> NaiveDate {
-  NaiveDate::from_ymd_opt(y, m, day).unwrap()
-}
 
 fn flat_discount() -> DiscountCurve<f64> {
   let times = array![0.25_f64, 1.0, 3.0, 5.0, 10.0, 30.0];

@@ -16,13 +16,18 @@ use crate::OptionQuote;
 use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
+use crate::calibration::finite_or_nan;
 use crate::calibration::least_squares::LeastSquaresProblem;
+use crate::calibration::least_squares::Room;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize;
+use crate::calibration::least_squares::solve_in_box;
+use crate::calibration::periodic_map;
+use crate::calibration::periodic_slope;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::scale_columns;
 use crate::calibration::stencil::derivative;
+use crate::calibration::stencil::room;
 use crate::calibration::stencil::step;
 use crate::pricing::sabr::SabrParams;
 use crate::pricing::sabr::SabrPricer;
@@ -32,6 +37,11 @@ use crate::traits::ToModel;
 const RHO_BOUND: f64 = 0.9999;
 const ALPHA_MIN: f64 = 1e-6;
 const NU_MIN: f64 = 1e-6;
+const BOUNDS: [(f64, f64); 3] = [
+  (ALPHA_MIN, f64::INFINITY),
+  (NU_MIN, f64::INFINITY),
+  (-RHO_BOUND, RHO_BOUND),
+];
 const DEFAULT_START: SabrParams = SabrParams {
   alpha: 0.2,
   beta: 1.0,
@@ -48,14 +58,15 @@ impl<D> ToModel for Calibrated<SabrParams, D> {
 }
 
 impl SabrParams {
-  /// Into the fit's box, `α = |α|` and `ν = |ν|` floored at `1e-6`; a NaN stays NaN.
+  /// Into the fit's box, `α = |α|` and `ν = |ν|` floored at `1e-6`; non-finite `β` or `ρ` gives NaN.
   pub fn project_in_place(&mut self) {
     self.alpha = self.alpha.abs().max_or_nan(ALPHA_MIN);
-    self.beta = self.beta.clamp(0.0, 1.0);
+    self.beta = finite_or_nan(self.beta).clamp(0.0, 1.0);
     self.nu = self.nu.abs().max_or_nan(NU_MIN);
-    self.rho = self.rho.clamp(-RHO_BOUND, RHO_BOUND);
+    self.rho = finite_or_nan(self.rho).clamp(-RHO_BOUND, RHO_BOUND);
   }
 
+  /// Returns a copy projected onto the parameter bounds.
   pub fn projected(mut self) -> Self {
     self.project_in_place();
     self
@@ -103,6 +114,7 @@ pub struct SabrCalibrator {
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from `α = 0.2, β = 1, ρ = 0, ν = 0.8`.
   pub start: Option<SabrParams>,
@@ -124,14 +136,17 @@ impl SabrCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -147,6 +162,7 @@ impl SabrCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -179,8 +195,10 @@ impl crate::traits::Calibrator for SabrCalibrator {
       reflections: Array1::ones(3),
       trail: Trail::new(),
     };
-    let (problem, report) = minimize(problem, lm);
+    let mut solution = solve_in_box(problem, lm, room_in_box);
+    let problem = solution.problem();
     let model = problem.model_prices(&problem.params);
+    let (problem, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       problem.params,
       &problem.market,
@@ -191,12 +209,34 @@ impl crate::traits::Calibrator for SabrCalibrator {
   }
 }
 
+/// Trial steps reflect at the two floors and both correlation bounds. The starting point
+/// still uses the calibrator's public projection.
+fn fold(x: ArrayView1<f64>) -> (Array1<f64>, Array1<f64>) {
+  let mut point = x.to_owned();
+  let mut slopes = Array1::ones(3);
+  for j in 0..2 {
+    let floor = BOUNDS[j].0;
+    if x[j] < floor {
+      point[j] = 2.0 * floor - x[j];
+      slopes[j] = -1.0;
+    }
+  }
+  point[2] = periodic_map(x[2], -RHO_BOUND, RHO_BOUND);
+  slopes[2] = periodic_slope(x[2], -RHO_BOUND, RHO_BOUND);
+  (point, slopes)
+}
+
+fn room_in_box(x: ArrayView1<f64>) -> Room {
+  let (point, slopes) = fold(x);
+  room(&point, &BOUNDS, slopes.view())
+}
+
 struct SabrProblem<'a> {
   calibrator: &'a SabrCalibrator,
   market: Vec<f64>,
   forwards: Vec<f64>,
   params: SabrParams,
-  /// `dθⱼ/dxⱼ` of the reflections `α = |x₀|`, `ν = |x₁|` at the optimiser's raw coordinates.
+  /// Slopes of the three folds in optimiser order (α, ν, ρ).
   reflections: Array1<f64>,
   trail: Trail<SabrParams>,
 }
@@ -227,15 +267,10 @@ impl SabrProblem<'_> {
   /// step.
   fn difference_jacobian(&self, scale: f64) -> Array2<f64> {
     let point = self.params.as_lm_vec();
-    let bounds = [
-      (ALPHA_MIN, f64::INFINITY),
-      (NU_MIN, f64::INFINITY),
-      (-RHO_BOUND, RHO_BOUND),
-    ];
     let mut jacobian = Array2::zeros((self.market.len(), point.len()));
     for (j, mut column) in jacobian.columns_mut().into_iter().enumerate() {
       let x = point[j];
-      column.assign(&derivative(x, scale * step(x), bounds[j], |value| {
+      column.assign(&derivative(x, scale * step(x), BOUNDS[j], |value| {
         let mut moved = point.clone();
         moved[j] = value;
         let (alpha, nu, rho) = (moved[0], moved[1], moved[2]);
@@ -254,15 +289,11 @@ impl SabrProblem<'_> {
 
 impl LeastSquaresProblem for SabrProblem<'_> {
   fn set_params(&mut self, x: ArrayView1<f64>) {
-    let sign = |x: f64| if x < 0.0 { -1.0 } else { 1.0 };
-    self.reflections = ndarray::array![sign(x[0]), sign(x[1]), 1.0];
-    self.params = SabrParams {
-      alpha: x[0],
-      beta: self.params.beta,
-      rho: x[2],
-      nu: x[1],
-    }
-    .projected();
+    let (point, slopes) = fold(x);
+    self.reflections = slopes;
+    self.params.alpha = point[0];
+    self.params.nu = point[1];
+    self.params.rho = point[2];
   }
 
   fn params(&self) -> Array1<f64> {
@@ -299,7 +330,8 @@ impl LeastSquaresProblem for SabrProblem<'_> {
 
   /// The reorder from the optimiser's `(α, ν, ρ)` to Hagan's `(α, ρ, ν)`.
   fn natural_jacobian(&self) -> Array2<f64> {
-    ndarray::array![[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]
+    let order = ndarray::array![[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+    scale_columns(order, self.reflections.view())
   }
 }
 

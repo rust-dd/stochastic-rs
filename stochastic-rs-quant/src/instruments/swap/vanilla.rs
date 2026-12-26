@@ -1,11 +1,13 @@
 //! Vanilla interest-rate swaps on a fixed and a floating leg.
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
+use super::shared::check_floating_leg;
 use super::shared::fixed_leg_bpv_annuity;
 use super::types::SwapValuation;
 use crate::calendar::DayCountConvention;
 use crate::calendar::Schedule;
+use crate::cashflows::Cashflow;
 use crate::cashflows::CashflowPricer;
 use crate::cashflows::CurveProvider;
 use crate::cashflows::FloatingIndex;
@@ -17,22 +19,101 @@ use crate::traits::RealExt;
 
 /// Vanilla interest-rate swap backed by fixed and floating legs.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VanillaInterestRateSwap<T: RealExt> {
   /// Pay/receive direction.
-  pub direction: SwaptionDirection,
+  direction: SwaptionDirection,
   /// Contract notional.
-  pub notional: T,
+  notional: T,
   /// Fixed coupon rate.
-  pub fixed_rate: T,
+  fixed_rate: T,
   /// Leg paying `fixed_rate` on `notional`; `direction` says which side pays it.
-  pub fixed_leg: Leg<T>,
+  fixed_leg: Leg<T>,
   /// Leg paying the floating-index fixings, opposite the fixed leg.
-  pub floating_leg: Leg<T>,
+  floating_leg: Leg<T>,
 }
 
 impl<T: RealExt> VanillaInterestRateSwap<T> {
+  /// Pay/receive direction.
+  pub fn direction(&self) -> SwaptionDirection {
+    self.direction
+  }
+
+  /// Contract notional.
+  pub fn notional(&self) -> T {
+    self.notional
+  }
+
+  /// Fixed coupon rate.
+  pub fn fixed_rate(&self) -> T {
+    self.fixed_rate
+  }
+
+  /// Leg paying `fixed_rate` on `notional`; `direction` says which side pays it.
+  pub fn fixed_leg(&self) -> &Leg<T> {
+    &self.fixed_leg
+  }
+
+  /// Leg paying the floating-index fixings, opposite the fixed leg.
+  pub fn floating_leg(&self) -> &Leg<T> {
+    &self.floating_leg
+  }
+
+  /// Select which side pays the fixed leg.
+  #[must_use]
+  pub fn with_direction(mut self, direction: SwaptionDirection) -> Self {
+    self.direction = direction;
+    self
+  }
+
+  /// Apply the new constant notional to both legs.
+  #[must_use]
+  pub fn with_notional(mut self, notional: T) -> Self {
+    self.fixed_leg.set_bullet_notional(notional);
+    self.floating_leg.set_bullet_notional(notional);
+    self.notional = notional;
+    self
+  }
+
+  /// Apply the fixed rate to all fixed coupons.
+  #[must_use]
+  pub fn with_fixed_rate(mut self, fixed_rate: T) -> Self {
+    self.fixed_leg.set_fixed_rate(fixed_rate);
+    self.fixed_rate = fixed_rate;
+    self
+  }
+
+  /// Replace the fixed leg, applying this swap’s notional and fixed rate.
+  /// Panics unless the leg consists of one or more fixed coupons.
+  #[must_use]
+  pub fn with_fixed_leg(mut self, mut fixed_leg: Leg<T>) -> Self {
+    assert!(
+      !fixed_leg.cashflows().is_empty()
+        && fixed_leg
+          .cashflows()
+          .iter()
+          .all(|c| matches!(c, Cashflow::Fixed(_))),
+      "a fixed leg must contain one or more fixed coupons"
+    );
+    fixed_leg.set_bullet_notional(self.notional);
+    fixed_leg.set_fixed_rate(self.fixed_rate);
+    self.fixed_leg = fixed_leg;
+    self
+  }
+
+  /// Replace the floating leg at the current notional, retaining any observed fixings.
+  /// Panics unless the leg consists of one or more floating coupons.
+  #[must_use]
+  pub fn with_floating_leg(mut self, mut floating_leg: Leg<T>) -> Self {
+    check_floating_leg(&floating_leg, false);
+    floating_leg.set_bullet_notional(self.notional);
+    self.floating_leg = floating_leg;
+    self
+  }
+
   /// Build a vanilla fixed-versus-floating swap.
   // One argument per term of the swap.
+  /// Panics unless the fixed and floating legs each have at least one accrual period.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     direction: SwaptionDirection,
@@ -47,11 +128,15 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   ) -> Self {
     assert!(
       fixed_schedule.adjusted_dates.len() >= 2,
-      "fixed schedule must contain at least two dates"
+      "fixed_schedule must satisfy `fixed_schedule.adjusted_dates.len() >= 2`, got \
+       fixed_schedule.adjusted_dates.len() = {}",
+      fixed_schedule.adjusted_dates.len()
     );
     assert!(
       float_schedule.adjusted_dates.len() >= 2,
-      "floating schedule must contain at least two dates"
+      "float_schedule must satisfy `float_schedule.adjusted_dates.len() >= 2`, got \
+       float_schedule.adjusted_dates.len() = {}",
+      float_schedule.adjusted_dates.len()
     );
 
     let fixed_leg = Leg::fixed_rate(
@@ -104,10 +189,11 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
     )
   }
 
-  /// Swap valuation summary.
+  /// Swap valuation summary; NaN while a floating coupon that fixed before the valuation date has
+  /// no observed rate ([`Leg::with_fixings`]).
   pub fn valuation(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> SwapValuation<T> {
@@ -145,7 +231,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Net present value.
   pub fn npv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -157,7 +243,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Fair fixed rate implied by the current curves.
   pub fn fair_rate(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -169,7 +255,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Absolute basis-point value of the fixed rate.
   pub fn bpv(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {
@@ -181,7 +267,7 @@ impl<T: RealExt> VanillaInterestRateSwap<T> {
   /// Signed DV01 with respect to a 1 bp bump in the fixed rate.
   pub fn dv01(
     &self,
-    valuation_date: NaiveDate,
+    valuation_date: Date,
     discount_day_count: DayCountConvention,
     curves: &(impl CurveProvider<T> + ?Sized),
   ) -> T {

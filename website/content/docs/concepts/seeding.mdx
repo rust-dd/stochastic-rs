@@ -6,21 +6,48 @@ since: 2.2.0
 status: stable
 ---
 
-Every stochastic source takes a [`SeedExt`](#seedext) strategy. A process takes it by value as the last constructor argument, `new(args…, seed)`; a distribution is a stateless law that binds to a seeded stream with `.seeded(&seed)` (see [Distributions](/docs/distributions#construction)); a Monte Carlo pricer or estimator in `quant` holds its `seed`, `Unseeded` until `with_seed(seed)` sets it, and draws each call from a clone of it, so a `Deterministic` seed gives the same value at every call. The `quant` routines that draw paths for you take `&seed` per call instead and advance it — `generate_gbm_paths`, `MultiHestonParams::sample`, `HullWhiteSwapExposure::profile` and `mtm_matrix`, and `simulate_rbergomi_terminal_samples` — so two calls on one `Deterministic` seed draw different paths, and a fresh `Deterministic::new(s)` replays the first.
+Every stochastic source takes a [`SeedExt`](#seedext) strategy. Processes own the last argument to `new(args…, seed)`. A [distribution](/docs/distributions#construction) binds its law to a stream with `.seeded(&seed)`.
+
+Monte Carlo pricers in `quant` default to `Unseeded`. After `.with_seed(Deterministic::new(s))`, each call draws from a snapshot of the same stream. Path generators such as `generate_gbm_paths`, `MultiHestonParams::sample`, `HullWhiteSwapExposure::profile` and `mtm_matrix`, and `simulate_rbergomi_terminal_samples` borrow `&seed` and advance it. To replay their first result, pass a fresh `&Deterministic::new(s)`.
 
 ## The two seed strategies
 
-```rust
-use stochastic_rs::simd_rng::Deterministic;
-use stochastic_rs::simd_rng::Unseeded;
-```
+Rust imports the seed types from `stochastic_rs::simd_rng`. In Python, omit `seed` for a fresh stream or pass an integer for replay.
 
 | Strategy                  | Behaviour                                       | When to use                              |
 |---------------------------|-------------------------------------------------|------------------------------------------|
 | **`Unseeded`**            | Auto-seeded from a globally unique sequence.    | Production sampling that need not be reproducible. |
 | **`Deterministic::new(u64)`** | Reproducible stream rooted at the seed.     | Unit tests, regression baselines, calibration sweeps. |
 
-<RustExample path="tests/doctest_concepts_seeding_gbm.rs" />
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_gbm.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+fresh = srs.Gbm(0.05, 0.2, 1_000, 100.0)
+p = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+replay = srs.Gbm(0.05, 0.2, 1_000, 100.0, seed=42)
+np.testing.assert_array_equal(p.sample(), replay.sample())
+```
+</Tab>
+</Tabs>
+
+## Fitting and training
+
+A call to `random_walk_metropolis`, `fit_diffusion_bayesian` or `ParticleFilter::new` takes `&seed` and advances it once. `fit_sv_particle_mle` reserves 33 positions in a deterministic stream, one for the fit and 32 for its stationarity check. Use a fresh `&Deterministic::new(s)` to replay the same fit.
+
+| Configuration | Default root | Choose another source |
+|---|---:|---|
+| `ShapiroFranciaConfig` | 42 | `.with_bootstrap_seed(seed)` |
+| `LeybourneMcCabeConfig` | 1234 | `.with_bootstrap_seed(seed)` |
+| `SabrSmileCalibrator` | 3 | `.with_seed(seed)` |
+| `TrainConfig` | 42 | `.with_random_seed(seed)` |
+
+The bootstrap tests take their configuration by value. Pass `config.clone()` to repeat one. SABR calibration and network training take a snapshot of the configured source for each run. A deterministic source replays the basin hops or training split and shuffle. `Unseeded` draws a fresh stream each time. The [surrogate constructor](/docs/ai) takes a separate `&seed` for the initial weights and biases.
 
 ## Auto-seeding and contention
 
@@ -30,14 +57,13 @@ use stochastic_rs::simd_rng::Unseeded;
 
 `SeedExt` lets a process or distribution accept either strategy:
 
-```rust
-pub trait SeedExt: Clone + Send + Sync + 'static {
-  fn rng(&self) -> SimdRng; // single-stream RNG
-  fn rng_ext<R: SimdRngExt>(&self) -> R; // generic backing RNG (see below)
-  fn reseed(&self, seed: u64) {} // optional in-place reset
-  fn next_seed(&self) -> u64; // fresh seed, advancing state like rng()/rng_ext()
-}
-```
+The `SeedExt` trait is a Rust interface. Python constructs the seed source internally.
+
+<Tabs items={['Rust']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/rng_seed.rs" />
+</Tab>
+</Tabs>
 
 `Unseeded` and `Deterministic` are its public implementations; the trait is sealed by a hidden supertrait, outside the stability promise. A `Deterministic` clone is a snapshot of its state, not a shared handle.
 
@@ -55,7 +81,22 @@ This is the whole-struct `Clone` a caller invokes from outside. It is unrelated 
 
 `SeedExt::reseed(seed)` resets a `Deterministic` source without rebuilding the process — for example a calibration loop that sweeps many seeds for one parameterised process:
 
-<RustExample path="tests/doctest_concepts_seeding_reseed.rs" />
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_reseed.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+# Start a fresh Python process for each seed.
+paths = [srs.Fbm(0.7, 256, t=1.0, seed=i).sample() for i in range(1, 6)]
+replay = srs.Fbm(0.7, 256, t=1.0, seed=5).sample()
+np.testing.assert_array_equal(paths[-1], replay)
+```
+</Tab>
+</Tabs>
 
 | Source           | `reseed(s)` behaviour                                         |
 |------------------|---------------------------------------------------------------|
@@ -79,23 +120,19 @@ Parallel sampling is bit-reproducible too: `sample_par` / `sample_map` return bi
 
 `SimdRngExt` lets a seeded stream be generic over its backing SIMD RNG. The default is the single-stream [`SimdRng`](https://docs.rs/stochastic-rs-core/latest/stochastic_rs_core/simd_rng/struct.SimdRng.html); the experimental dual-stream [`SimdRngDual`](https://docs.rs/stochastic-rs-core/latest/stochastic_rs_core/simd_rng_dual/struct.SimdRngDual.html) comes with the [`unstable-dual-stream-rng`](#unstable-dual-stream-rng-feature) cargo feature.
 
-```rust
-pub trait SimdRngExt: rand::Rng + Clone + Debug + Sized + Send + Sync + 'static {
-  fn new() -> Self;
-  fn from_seed(seed: u64) -> Self;
-  fn next_i32(&mut self) -> i32;
-  fn next_f64(&mut self) -> f64;
-  fn next_f32(&mut self) -> f32;
-  fn fill_uniform_f64(&mut self, out: &mut [f64]);
-  fn fill_uniform_f32(&mut self, out: &mut [f32]);
-}
-```
+The engine supplies `new()` and `from_seed(seed)` constructors, the scalar draws `next_i32()`, `next_f32()` and `next_f64()`, and the bulk fills `fill_uniform_f32(out)` and `fill_uniform_f64(out)`.
 
 Through the `rand::Rng` supertrait, any `SimdRngExt` (including `SimdRng`) works wherever a `rand::Rng` is expected — e.g. `rand::distr::Distribution::sample`. The trait is sealed: `SimdRng` and `SimdRngDual` are its only implementations. The lane-level items the ziggurat kernels call (`next_i32x8`, `next_i32x8_pair`, `HAS_PAIR_ILP`) are hidden and outside the stability promise.
 
 A seeded stream names its engine, `Seeded<D, R: SimdRngExt = SimdRng>`, so one stateless law serves both:
 
-<RustExample path="tests/doctest_concepts_seeding_dual_stream.rs" />
+The choice of RNG engine is a Rust type parameter and a Cargo feature.
+
+<Tabs items={['Rust']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_dual_stream.rs" />
+</Tab>
+</Tabs>
 
 ## `unstable-dual-stream-rng` feature
 
@@ -106,7 +143,7 @@ stochastic-rs = { version = "3.0.0-rc.5", features = ["unstable-dual-stream-rng"
 
 Unlocks `SimdRngDual`, the engine of a `Seeded::<SimdNormal<f64>, SimdRngDual>` or `Seeded::<SimdExp<f64>, SimdRngDual>` stream.
 
-`SimdRngDual` carries two independent xoshiro engines. The ziggurat fill in `SimdNormal` / `SimdExp` draws one batch from each per iteration, and with no data dependency between them an out-of-order core overlaps the two batches' table lookups. On Apple Silicon that makes bulk Normal fills 2–6 % faster; Exp fills measure at parity and uniform fills gain nothing (numbers on [Benchmarks](/docs/benchmarks#dual-stream-rng)).
+`SimdRngDual` carries two independent xoshiro engines. The ziggurat fills in `SimdNormal` and `SimdExp` draw one batch from each per iteration, so a CPU can overlap their table lookups. The [measured effect on normal fills](/docs/benchmarks#dual-stream-rng) varies with buffer length and hardware.
 
 Trade-offs:
 
@@ -119,4 +156,20 @@ The feature is off by default and outside the stability promise. Enable it only 
 
 ## End-to-end example
 
-<RustExample path="tests/doctest_concepts_seeding_end_to_end.rs" />
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_concepts_seeding_end_to_end.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+fresh = srs.Fbm(0.7, 256, t=1.0).sample()
+sweep = [srs.Fbm(0.7, 256, t=1.0, seed=i).sample() for i in range(1, 11)]
+a = srs.Fbm(0.7, 256, t=1.0, seed=42).sample()
+b = srs.Fbm(0.7, 256, t=1.0, seed=42).sample()
+np.testing.assert_array_equal(a, b)
+```
+</Tab>
+</Tabs>

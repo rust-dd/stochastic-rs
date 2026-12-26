@@ -5,6 +5,7 @@
 
 /// An ISO 4217 currency.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Currency {
   /// ISO 4217 alphabetic code (e.g. "USD").
   pub code: &'static str,
@@ -12,10 +13,29 @@ pub struct Currency {
   pub numeric: u16,
   /// Full English name.
   pub name: &'static str,
-  /// Common symbol (e.g. "$").
+  /// Several currencies share a symbol such as `$`. Use the ISO code for identity.
   pub symbol: &'static str,
   /// Number of minor-unit decimal places (e.g. 2 for cents).
   pub minor_unit: u8,
+}
+
+impl Currency {
+  /// The minor unit counts decimal places, e.g. two for a US dollar.
+  pub const fn new(
+    code: &'static str,
+    numeric: u16,
+    name: &'static str,
+    symbol: &'static str,
+    minor_unit: u8,
+  ) -> Self {
+    Self {
+      code,
+      numeric,
+      name,
+      symbol,
+      minor_unit,
+    }
+  }
 }
 
 impl std::fmt::Display for Currency {
@@ -27,6 +47,7 @@ impl std::fmt::Display for Currency {
 macro_rules! define_currencies {
   ($( $name:ident { $code:literal, $num:literal, $cname:literal, $sym:literal, $mu:literal } ),* $(,)?) => {
     $(
+      /// Currency identified by its ISO code.
       pub const $name: Currency = Currency {
         code: $code, numeric: $num, name: $cname, symbol: $sym, minor_unit: $mu,
       };

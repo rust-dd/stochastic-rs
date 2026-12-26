@@ -326,3 +326,49 @@ fn g2pp_reflects_a_correlation_past_its_bound() {
   assert!((rho(-1.2) + 0.798).abs() < 1e-15 && (rho(1.2) - 0.798).abs() < 1e-15);
   assert!(rho(-1.2) != rho(-1.3));
 }
+
+/// A vertex whose `a` or `σ` is NaN or infinite, which the tree refuses, costs NaN, no model, and
+/// does not panic.
+#[test]
+fn a_vertex_the_black_karasinski_tree_refuses_costs_nan() {
+  let curve = flat_curve();
+  let quotes = grid(&[(1.0, 2.0)]);
+  let start = BlackKarasinskiParams {
+    mean_reversion: 0.1,
+    sigma: 0.2,
+    initial_rate: 0.03,
+    long_run_rate: 0.03,
+  };
+  let cost =
+    BlackKarasinskiSwaptionCalibrator::new(&quotes, &curve, 1.0, 8, start).cost(&start, None);
+  for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    for x in [vec![bad, 0.2], vec![0.1, bad]] {
+      let Ok(at) = cost.cost(&x);
+      assert!(at.is_nan(), "{x:?}: {at}");
+    }
+  }
+}
+
+/// A NaN reversion or volatility projects to NaN, so its vertex costs NaN: no model.
+#[test]
+fn a_nan_g2pp_coordinate_projects_to_nan_and_costs_nan() {
+  let curve = flat_curve();
+  let quotes = grid(&[(1.0, 2.0)]);
+  let start = G2ppParams {
+    mean_reversion_x: 0.5,
+    mean_reversion_y: 0.05,
+    sigma_x: 0.01,
+    sigma_y: 0.006,
+    rho: -0.7,
+    phi: 0.03,
+  };
+  let cost = G2ppSwaptionCalibrator::new(&quotes, &curve, 1.0, start).cost(0.03, None);
+  for j in 0..4 {
+    let mut x = vec![0.5, 0.05, 0.01, 0.006, -0.7];
+    x[j] = f64::NAN;
+    let p = cost.params(&x);
+    let values = [p.mean_reversion_x, p.mean_reversion_y, p.sigma_x, p.sigma_y];
+    let Ok(at) = cost.cost(&x);
+    assert!(values[j].is_nan() && at.is_nan(), "{j}: {p:?} costs {at}");
+  }
+}

@@ -2,7 +2,7 @@
 //! floating tenor for projected fixings:
 //!
 //! $$
-//! \text{PV}_{\text{float}} = \sum_j D_{\text{OIS}}(t_j)\,\delta_j\,L_{\text{forecast}}(t_{j-1}, t_j)\,N
+//! \text{PV}\_{\text{float}} = \sum\_j D\_{\text{OIS}}(t\_j)\\,\delta\_j\\,L\_{\text{forecast}}(t\_{j-1}, t\_j)\\,N
 //! $$
 //!
 //! Reference: Bianchetti (2009), arXiv:0905.2770
@@ -17,6 +17,7 @@ use crate::traits::RealExt;
 
 /// Multi-curve framework holding a discount curve and tenor-specific forecast curves.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultiCurve<T: RealExt> {
   /// OIS / SOFR discount curve used for present value computation.
   pub discount: DiscountCurve<T>,
@@ -47,7 +48,8 @@ impl<T: RealExt> MultiCurve<T> {
       .map(|(_, c)| c)
   }
 
-  /// Projected simple forward rate from the forecast curve for `tenor` over `[t1, t2]`.
+  /// Projected simple forward rate from the forecast curve for `tenor` over `[t1, t2]`; `None` for
+  /// an unknown `tenor`, NaN unless `t2 > t1 >= 0`.
   ///
   /// $$
   /// L(t_1, t_2) = \frac{1}{\delta}\left(\frac{D_{\text{forecast}}(t_1)}{D_{\text{forecast}}(t_2)} - 1\right)
@@ -58,7 +60,8 @@ impl<T: RealExt> MultiCurve<T> {
       .map(|fc| fc.simple_forward_rate(t1, t2))
   }
 
-  /// Basis spread between a forecast curve and the OIS discount curve.
+  /// Basis spread between a forecast curve and the OIS discount curve; `None` for an unknown
+  /// `tenor`, NaN unless `t2 > t1 >= 0`.
   ///
   /// $$
   /// s(t_1, t_2) = L_{\text{forecast}}(t_1, t_2) - L_{\text{OIS}}(t_1, t_2)
@@ -99,7 +102,8 @@ impl<T: RealExt> MultiCurve<T> {
     Some(pv)
   }
 
-  /// Present value of a fixed leg using OIS discounting.
+  /// Present value of a fixed leg using OIS discounting; NaN for a payment time before the
+  /// origin.
   pub fn pv_fixed_leg(&self, schedule: ArrayView1<T>, fixed_rate: T, notional: T) -> T {
     let n = schedule.len();
     if n < 2 {
@@ -121,8 +125,8 @@ impl<T: RealExt> MultiCurve<T> {
   /// over a period that runs backwards, and where no period has length.
   ///
   /// $$
-  /// S = \frac{\sum_j D_{\text{OIS}}(t_j)\,\delta_j\,L_{\text{forecast}}(t_{j-1}, t_j)}
-  ///          {\sum_j D_{\text{OIS}}(t_j)\,\delta_j}
+  /// S = \frac{\sum_j D_{\text{OIS}}(t_j)\\,\delta_j\\,L_{\text{forecast}}(t_{j-1}, t_j)}
+  ///          {\sum_j D_{\text{OIS}}(t_j)\\,\delta_j}
   /// $$
   pub fn fair_swap_rate(&self, tenor: RateTenor, schedule: ArrayView1<T>) -> Option<T> {
     let fc = self.forecast(tenor)?;

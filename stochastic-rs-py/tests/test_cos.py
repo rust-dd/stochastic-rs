@@ -20,7 +20,7 @@ def black_scholes_call(s, k, r, q, tau, sigma):
 def test_cos_engine_reproduces_the_black_scholes_call_and_put_on_a_strike_array():
     s, r, q, tau, sigma = 100.0, 0.05, 0.02, 1.0, 0.2
     strikes = np.array([60.0, 80.0, 90.0, 100.0, 110.0, 120.0, 150.0])
-    model = sr.BSMFourier(sigma)
+    model = sr.BsmFourier(sigma)
     for engine in (sr.CosEngine(), sr.CosEngine(256, 10.0)):
         calls = engine.price_strikes(model, s, strikes, r, q, tau)
         puts = engine.price_strikes(model, s, strikes, r, q, tau, option_type="put")
@@ -33,14 +33,14 @@ def test_cos_engine_reproduces_the_black_scholes_call_and_put_on_a_strike_array(
 
 def test_cos_engine_prices_every_fourier_model_as_its_own_quadrature_does():
     models = [
-        sr.BSMFourier(0.2),
+        sr.BsmFourier(0.2),
         sr.HestonFourier(0.04, 1.5, 0.04, 0.3, -0.7),
         sr.DoubleHestonFourier(0.02, 1.5, 0.02, 0.3, -0.7, 0.02, 0.5, 0.02, 0.2, -0.3),
         sr.BatesFourier(0.04, 1.5, 0.04, 0.3, -0.7, 0.5, -0.05, 0.1),
-        sr.HKDEFourier(0.04, 1.5, 0.04, 0.3, -0.7, 0.5, 0.4, 10.0, 5.0),
+        sr.HkdeFourier(0.04, 1.5, 0.04, 0.3, -0.7, 0.5, 0.4, 10.0, 5.0),
         sr.VarianceGammaFourier(0.2, -0.1, 0.2),
-        sr.CGMYFourier(1.0, 5.0, 10.0, 0.5),
-        sr.MertonJDFourier(0.2, 0.5, -0.05, 0.1),
+        sr.CgmyFourier(1.0, 5.0, 10.0, 0.5),
+        sr.MertonJdFourier(0.2, 0.5, -0.05, 0.1),
         sr.KouFourier(0.2, 0.5, 0.4, 10.0, 5.0),
     ]
     engine = sr.CosEngine()
@@ -60,17 +60,17 @@ def test_cos_engine_refuses_a_bad_grid_a_bad_option_type_and_a_model_it_cannot_p
             sr.CosEngine(l=l)
         with pytest.raises(ValueError, match=message):
             sr.CosEngine(256, l)
-    engine, model = sr.CosEngine(), sr.BSMFourier(0.2)
+    engine, model = sr.CosEngine(), sr.BsmFourier(0.2)
     assert sr.CosEngine(l=10.0).price(model, 100.0, 90.0, 0.05, 0.02, 1.0) == engine.price(model, 100.0, 90.0, 0.05, 0.02, 1.0)
     with pytest.raises(ValueError, match="option_type must be 'call' or 'put', got 'x'"):
         engine.price(model, 100.0, 100.0, 0.05, 0.02, 1.0, option_type="x")
-    models = "BSMFourier, HestonFourier, DoubleHestonFourier, BatesFourier, HKDEFourier, VarianceGammaFourier, CGMYFourier, MertonJDFourier, KouFourier, NigFourier"
+    models = "BsmFourier, HestonFourier, DoubleHestonFourier, BatesFourier, HkdeFourier, VarianceGammaFourier, CgmyFourier, MertonJdFourier, KouFourier, NigFourier, RoughHeston"
     with pytest.raises(TypeError, match=re.escape(f"model must be one of the Fourier models ({models}), got CarrMadanPricer")):
         engine.price(sr.CarrMadanPricer(), 100.0, 100.0, 0.05, 0.02, 1.0)
 
 
 def test_cos_engine_answers_the_payoff_at_expiry_and_nan_off_its_query_domain():
-    engine, model = sr.CosEngine(), sr.BSMFourier(0.25)
+    engine, model = sr.CosEngine(), sr.BsmFourier(0.25)
     strikes = np.array([90.0, 0.0, 110.0])
     prices = engine.price_strikes(model, 100.0, strikes, 0.05, 0.0, 1.0)
     assert math.isnan(prices[1]) and math.isnan(engine.price(model, 100.0, 0.0, 0.05, 0.0, 1.0))

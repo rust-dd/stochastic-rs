@@ -13,17 +13,21 @@ Every process carries its sampling backend as a type parameter and is re-typed w
 | fGN noise | `Fgn` (1) | `FgnBackend<T>` | SIMD + `ndrustfft` | vDSP FFT | metal-oxide FFT pipeline, `f32` only | cuFFT + Philox, `f32` / `f64` |
 | Sheet | `Fbs` (1) | `SheetBackend<T>` | SIMD + `ndrustfft` | same as `Cpu` | metal-oxide sheet pipeline, `f32` only | cuFFT + Philox, `f32` / `f64` |
 | Euler engine, one component | 89 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | Euler–Maruyama kernel compiled by metal-oxide, `f32` only | NVRTC kernel, `f32` / `f64` |
-| Euler engine, systems | 39 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | the same kernel, up to four components | the same kernel |
+| Euler engine, systems | 40 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | the same kernel, up to four components | the same kernel |
 | Euler engine, fractional | `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms`, `Cfou`, `JumpFou`, `JumpFouCustom` (11, counted above) | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | fGN pipeline feeds the same Metal kernel | fGN pipeline feeds the same NVRTC kernel |
 
 `Metal` needs Apple Silicon with macOS 15 or newer, since its kernels ship as a metallib built for macOS 15; on an earlier macOS the device answers `DeviceError::Unavailable`, and `Cpu` runs every process there.
 
-Every process reaches a device: `Fgn` and `Fbs` through pipelines of their own, the other 128 through the Euler engine. The engine covers the diffusions; the stochastic-volatility models under both their Euler and quadratic-exponential schemes; the short-rate models, including the curve-driven ones; the fractional processes; the jump models (a process generic over its jump-size law when that law is `SimdNormal` or `SimdExp`, and `Bates` under its `LogNormalJump` too); the Lévy processes and subordinators; the order-(1,1) conditional-variance and first-order lag models; the noise generators; the Riemann–Liouville and Volterra models under the Markov lift of their kernel; the rough-volatility models with a memory integral, `Lfsm`, `Arima` and `Sarima` on the host's exact scheme for grids up to 512 points; the point processes in count mode; and the matrix and basket models within the limits below.
+Every process reaches a device: `Fgn` and `Fbs` through pipelines of their own, the other 129 through the Euler engine. The engine covers the diffusions; the stochastic-volatility models under both their Euler and quadratic-exponential schemes; the short-rate models, including the curve-driven ones; the fractional processes; the jump models (a process generic over its jump-size law when that law is `SimdNormal` or `SimdExp`, and `Bates` under its `LogNormalJump` too); the Lévy processes and subordinators; the order-(1,1) conditional-variance and first-order lag models; the noise generators; the Riemann–Liouville and Volterra models under the Markov lift of their kernel; the rough-volatility models with a memory integral, `Lfsm`, `Arima` and `Sarima` on the host's exact scheme for grids up to 512 points; the point processes in count mode; and the matrix and basket models within the limits below.
+
+CUDA and Metal step `RlHeston` with a Brownian bridge and a joint quadratic-exponential update. In Rust, change the grid with `with_hurst`, `with_degree`, `with_points` or `with_horizon`. These setters rebuild the device weights and keep the selected backend and the current position in the random stream.
 
 ## What stays on the host
 
 The engine steps a bounded forward recursion over four scalar state slots and four shocks. These configurations exceed it and sample on the host, bit-identically to the `Cpu` build, whatever the backend; `device_fallback()` names the reason:
 
+- **Lifted Heston grids.** `LiftedHeston` runs on the host above 176 factors. At `hurst = 0.5` it uses one constant kernel factor regardless of the requested count. In Rust, use `with_factors` and `with_ratio` to change the factor grid.
+- **Volterra kernels with more than 176 nodes.** `VolterraSde`, `VolterraSquareRoot` and `GaussianPolynomialVolatility` use the host above this limit. `GaussianPolynomialVolatility` also uses the host for polynomials with more than eight coefficients.
 - **History models on a long grid.** `Fheston`, `FbatesSvj`, `RoughBergomi`, `Lfsm`, `Arima`, `Sarima` and `Volterra`'s reference-convolution branch read their whole past each step, which the kernels carry for grids up to 512 points.
 - **Coefficients of the state written as a Rust closure, a Python callable or a `Grid2D`** (`Cheyette`'s `sigma(t, x)`, `VolterraSde`'s drift and diffusion, `HestonSlv`'s leverage). Written as an `Expr`, the same coefficient runs on the device — see below. A coefficient of time alone, such as Hull–White's `theta(t)`, is tabulated on the grid and runs on the device, whether it is a Rust function or a Python callable.
 - **Too many coupled dimensions.** `Wishart` above `d = 2` or below degree 3; `Lmm`, `MultiGbm` and `Mcgns` above four components; `MultifactorHeston` with three or more factors; `RegimeSwitchingDiffusion` with five or more regimes; `MultivariateHawkes` above two components or with per-pair decays.
@@ -31,7 +35,7 @@ The engine steps a bounded forward recursion over four scalar state slots and fo
 - **Jump-size laws other than `SimdNormal` / `SimdExp`** for the processes generic over one (`Merton`, `Kou`, `LevyDiffusion`, `Bates`, `JumpFou`, `JumpFouCustom`); `Bates` also draws its `LogNormalJump` on a device.
 - **Dense jump counts.** A process whose kernel reads the step's Poisson count, past `λ·dt = 25` expected events a step, where the kernels' 64-event count would cut the tail.
 - **Lag order above one** for `Ar`, `Ma` and the GARCH family.
-- **`Svcgmy`** with `4κη/ζ² < 1`, where the exact variance step needs a Poisson mixture.
+- **`Svcgmy`** uses the host when `4κη/ζ² < 1` or `j > 402`. Below one degree of freedom, the exact variance step needs a Poisson mixture. Above 402 terms, the series can exceed the device buffer.
 - **`InverseAlphaStableSubordinator`** with more than 512 `u_steps`.
 - **`Fbs`** when `m − 1` or `n − 1` is not a power of two.
 
@@ -39,20 +43,28 @@ The engine steps a bounded forward recursion over four scalar state slots and fo
 
 `Cheyette`, `VolterraSde` and `HestonSlv` take their coefficients as `Fn2D` callables of time and state. A Rust closure or a Python callable of the state runs on the host only (a closure of time alone is tabulated on the grid and reaches the device). Written as an `Expr`, the same coefficient reaches the device:
 
-```rust
-use stochastic_rs::traits::Expr;
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_site/coefficient.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import stochastic_rs as srs
 
-// σ(t, x) = 0.01 + 0.4 |x|, a displaced local volatility
-let sigma = (Expr::lit(0.01) + Expr::x().abs() * 0.4).compile()?;
-let cheyette = Cheyette::<f32, _>::new(f0, 0.5, sigma, 252, Some(1.0), seed).on::<Cuda>();
+# Python callables run on the host. A Rust Expr can execute on the device.
+model = srs.Cheyette(lambda t: 0.03, 0.5, lambda t, x: 0.01 + 0.4 * abs(x), 252)
+assert not model.device_ready()
+print(model.device_fallback())
 ```
+</Tab>
+</Tabs>
 
 `Expr::t()` and `Expr::x()` are the time and the state, `Expr::lit` a constant; the arithmetic operators, `sqrt`, `exp`, `ln`, `abs`, `tanh`, `powf`, `max` and `min` build the tree. `Expr::compile()` (or `Fn2D::try_from`) turns it into a postfix `Program` of at most 62 operations on a stack of at most 8, and returns a `ProgramError` for a tree no kernel could run; `HestonSlv::new(.., leverage.compile()?, ..)` is the shape. The host evaluates the same program, so host and device compute the same coefficient, not a tabulation of it.
 
 ## What the device path does
 
 - **fGN noise.** The circulant-embedding FFT runs on the device, one launch per `sample_par` batch.
-- **Sheets.** `Fbs` runs its two-dimensional circulant embedding as a pipeline beside the fGN one; the embedding's eigenvalue roots are computed once on the host when the process is built.
+- **Sheets.** `Fbs` builds the eigenvalue roots for its two-dimensional circulant embedding on the host. When the covariance needs a wider embedding, CUDA and Metal size their FFTs and batches for that embedding, then return only the requested grid. In Rust, `with_hurst`, `with_r`, `with_rows` and `with_cols` rebuild the embedding while keeping the selected backend and the current position in the random stream.
 - **Fractional diffusions.** `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms` and `Cfou` take their increments from the fGN pipeline in device memory and run the whole recursion in the Euler kernel, so a batch crosses the bus once. On an M-series Metal device against the host: fOU with 2000 paths of 512 steps took 5.8 ms against 101 ms, fBM with 4000 paths of 1024 steps 19.2 ms against 252 ms.
 - **Euler engine.** The whole Euler–Maruyama recursion of a path runs in one kernel thread; `sample_par(m)` is one launch for all `m` paths. A system writes one plane per component, so a Heston draw comes back as two arrays. A square-root state steps under the process's `VarianceBoundary` (Lord, Koekkoek & van Dijk 2010), as on the host. The CUDA and Metal kernels run one generator and counter layout from two sources (C for CUDA, Rust for Metal), so `Metal` and `Cuda` agree seed for seed up to `f32` libm rounding.
 - **Host backends.** `Cpu` is the process's own sampler; `Accelerate` differs from it only for the fGN family (vDSP FFT).
@@ -67,18 +79,18 @@ A handle keeps what it compiled and allocated between calls — kernels, FFT pla
 
 | Backend | Precision | Same seed, same device | Bit-identical to `Cpu` |
 |---|---|---|---|
-| `Cpu` | `f32` / `f64` | yes, thread-count independent | — |
+| `Cpu` | `f32` / `f64` | yes, for a fixed build and target across thread counts | — |
 | `Accelerate` | `f32` / `f64` | reproducible-effort only (vDSP reduction order can differ across core types) | no |
-| `Metal` | `f32` (an `f64` process is a compile error) | yes | no |
-| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | yes | no |
+| `Metal` | `f32` (an `f64` process is a compile error) | deterministic draws, no bitwise guarantee | no |
+| `Cuda` | `f32` / `f64` (a failing `f64` launch is reported, never replaced by the `f32` kernel) | deterministic draws, no bitwise guarantee | no |
 
-The device seed is drawn from the process's own seed source, so the device follows the host's rule: two processes built from the same `Deterministic` seed value give the same paths, consecutive calls on one process advance the stream, and an `Unseeded` process draws fresh entropy every call. Host and device paths agree in distribution, not bit for bit, because the device draws its own stream.
+The device draws its launch seed from the process. Two fresh processes with the same `Deterministic` seed start at the same stream position. Consecutive calls advance that stream. Floating-point results can vary with the hardware and driver. See [reproducibility per backend](/docs/concepts/backends#reproducibility-per-backend).
 
 Probing a device, handling its failures and choosing an ordinal are on [Sampling backends](/docs/concepts/backends).
 
 ## From Python
 
-89 process classes take `device=` (`PyGbm(..., dtype="f32", device="metal")`); the ones without it, listed on [Python bindings](/docs/python#devices), sample on the host. The name is one of `"cpu"`, `"accelerate"`, `"cuda"`, `"metal"`, optionally with an ordinal (`"cuda:1"`); one the build does not carry raises `ValueError` with a rebuild hint, and the device is probed when the object is built. Arrays come back in the class's dtype, and the `f32`-only Metal backend needs `dtype="f32"`. A class also answers `device_ready()` and `device_fallback()` for the configuration it holds. The published wheels are CPU-only; the device backends need a source build — `maturin develop --features metal` on a Mac, `--features cuda` on an NVIDIA machine. See [Python bindings](/docs/python#devices).
+Device-capable process classes take `device=` (`Gbm(..., dtype="f32", device="metal")`); the ones without it, listed on [Python bindings](/docs/python#devices), sample on the host. The name is one of `"cpu"`, `"accelerate"`, `"cuda"`, `"metal"`, optionally with an ordinal (`"cuda:1"`); one the build does not carry raises `ValueError` with a rebuild hint, and the device is probed when the object is built. Arrays come back in the class's dtype, and the `f32`-only Metal backend needs `dtype="f32"`. A class also answers `device_ready()` and `device_fallback()` for the configuration it holds. The published wheels are CPU-only; the device backends need a source build — `maturin develop --features metal` on a Mac, `--features cuda` on an NVIDIA machine. See [Python bindings](/docs/python#devices).
 
 ## Trying the CUDA back-end without a CUDA machine
 
@@ -97,7 +109,7 @@ The variance of fractional Brownian motion sampled on the GPU sits on the `t^{2H
 | fGN, `n` = 4096, `m` = 2000, `f64` | ≈ 0.55 s | ≈ 0.22 s (2.5×) |
 | fGN, `n` = 16384, `m` = 1000, `f64` | ≈ 0.65 s | ≈ 0.36 s (1.8×) |
 
-The fGN pipeline is FFT-bound and already wins at these sizes; the gap widens with `m`. For the Euler engine on a T4, `dtype="f32"` is the setting to use: the card runs double precision at 1/32 of its single-precision rate. Current Euler-engine numbers on the T4 are on [Benchmarks](/docs/benchmarks#euler-engine--cpu-against-cuda).
+The T4 finished both batches faster than the Colab host. For the separate GBM measurements in both `f32` and `f64`, see the [T4 Euler benchmark](/docs/benchmarks#euler-engine--cpu-against-cuda).
 
 ## Stability
 

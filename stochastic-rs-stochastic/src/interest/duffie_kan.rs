@@ -1,7 +1,7 @@
 //! Duffie–Kan two-factor affine short-rate model, without jumps.
 //!
 //! $$
-//! dX_t=K(\Theta-X_t)dt+\sqrt{A+BX_t}\,dW_t,\quad r_t=\ell_0+\ell^\top X_t
+//! dX_t=K(\Theta-X_t)dt+\sqrt{A+BX_t}\\,dW_t,\quad r_t=\ell_0+\ell^\top X_t
 //! $$
 //!
 
@@ -20,54 +20,27 @@ use crate::traits::ProcessExt;
 /// Duffie–Kan two-factor model without jumps: `a1..c2` and `alpha`, `beta`, `gamma` are the
 /// numeric form of the module's `K(Θ-X)dt+√(A+BX)dW`; each field's doc names its term.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DuffieKan<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Loading on `r_t` inside the shared diffusion scale `alpha*r + beta*x + gamma`, which
-  /// `sigma1` and `sigma2` scale again.
-  pub alpha: T,
-  /// Diffusion-loading coefficient on `x_t`, shared between both factors'
-  /// diffusion scaling.
-  pub beta: T,
-  /// Diffusion-loading intercept (constant term), shared between both
-  /// factors' diffusion scaling.
-  pub gamma: T,
-  /// Instantaneous correlation ρ between the two driving Brownian motions
-  /// `dW1`/`dW2`.
-  pub rho: T,
-  /// Coefficient of `r_t` in r's own drift (factor-1 equation).
-  pub a1: T,
-  /// Coefficient of `x_t` in r's drift (cross-factor coupling,
-  /// factor-1 equation).
-  pub b1: T,
-  /// Constant drift intercept for r's equation (factor-1 equation).
-  pub c1: T,
-  /// Diffusion scale multiplying r's shared affine loading
-  /// (factor-1 equation).
-  pub sigma1: T,
-  /// Coefficient of `r_t` in x's drift (cross-factor coupling,
-  /// factor-2 equation).
-  pub a2: T,
-  /// Coefficient of `x_t` in x's own drift (factor-2 equation).
-  pub b2: T,
-  /// Constant drift intercept for x's equation (factor-2 equation).
-  pub c2: T,
-  /// Diffusion scale multiplying x's shared affine loading
-  /// (factor-2 equation).
-  pub sigma2: T,
-  /// Number of points sampled along each of the `r`/`x` paths.
-  pub n: usize,
-  /// Initial short rate r₀.
-  pub r0: Option<T>,
-  /// Initial value; `None` starts at zero.
-  /// Of the auxiliary factor; the short rate starts at `r0`.
-  pub x0: Option<T>,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  alpha: T,
+  beta: T,
+  gamma: T,
+  rho: T,
+  a1: T,
+  b1: T,
+  c1: T,
+  sigma1: T,
+  a2: T,
+  b2: T,
+  c2: T,
+  sigma2: T,
+  n: usize,
+  r0: Option<T>,
+  x0: Option<T>,
+  t: Option<T>,
+  seed: S,
   cgns: Cgns<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> DuffieKan<T, S> {
@@ -133,6 +106,68 @@ impl<T: FloatExt, S: SeedExt> DuffieKan<T, S> {
 }
 
 impl<T: FloatExt, S: SeedExt, B> DuffieKan<T, S, B> {
+  parameter_getters! {
+    /// Loading on `r_t` inside the shared diffusion scale `alpha*r + beta*x + gamma`, which
+    /// `sigma1` and `sigma2` scale again.
+    alpha: T,
+
+    /// Diffusion-loading coefficient on `x_t`, shared between both factors'
+    /// diffusion scaling.
+    beta: T,
+
+    /// Diffusion-loading intercept (constant term), shared between both
+    /// factors' diffusion scaling.
+    gamma: T,
+
+    /// Instantaneous correlation ρ between the two driving Brownian motions
+    /// `dW1`/`dW2`.
+    rho: T,
+
+    /// Coefficient of `r_t` in r's own drift (factor-1 equation).
+    a1: T,
+
+    /// Coefficient of `x_t` in r's drift (cross-factor coupling,
+    /// factor-1 equation).
+    b1: T,
+
+    /// Constant drift intercept for r's equation (factor-1 equation).
+    c1: T,
+
+    /// Diffusion scale multiplying r's shared affine loading
+    /// (factor-1 equation).
+    sigma1: T,
+
+    /// Coefficient of `r_t` in x's drift (cross-factor coupling,
+    /// factor-2 equation).
+    a2: T,
+
+    /// Coefficient of `x_t` in x's own drift (factor-2 equation).
+    b2: T,
+
+    /// Constant drift intercept for x's equation (factor-2 equation).
+    c2: T,
+
+    /// Diffusion scale multiplying x's shared affine loading
+    /// (factor-2 equation).
+    sigma2: T,
+
+    /// Number of points sampled along each of the `r`/`x` paths.
+    n: usize,
+
+    /// Initial short rate r₀; `None` starts at zero.
+    r0: Option<T>,
+
+    /// Initial value; `None` starts at zero.
+    /// Of the auxiliary factor; the short rate starts at `r0`.
+    x0: Option<T>,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
+    seed: &S,
+  }
+
   fn check_alpha(alpha: T) {
     require!(alpha.is_finite(), alpha);
   }
@@ -506,7 +541,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for DuffieKanSampler<T, S> {
   }
 }
 
-py_process_2x1d!(PyDuffieKan, DuffieKan,
+py_process_2x1d!(PyDuffieKan, DuffieKan, "DuffieKan",
   sig: (alpha, beta, gamma_, rho, a1, b1, c1, sigma1, a2, b2, c2, sigma2, n, r0=None, x0=None, t=None, seed=None, dtype=None),
   params: (alpha: f64, beta: f64, gamma_: f64, rho: f64, a1: f64, b1: f64, c1: f64, sigma1: f64, a2: f64, b2: f64, c2: f64, sigma2: f64, n: usize, r0: Option<f64>, x0: Option<f64>, t: Option<f64>),
   device

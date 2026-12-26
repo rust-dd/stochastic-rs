@@ -15,8 +15,11 @@ fn sabr_pricer_basic() {
     pr.price_put(s, k, r, q, tau),
   );
   assert!(c >= 0.0 && p >= 0.0);
-  let d = pr.sabr_fx_forward_delta(s, k, r, q, tau, 1.0);
-  assert!(d.is_finite());
+  let call = pr.sabr_fx_forward_delta(s, k, r, q, tau, OptionType::Call);
+  let put = pr.sabr_fx_forward_delta(s, k, r, q, tau, OptionType::Put);
+  let spread = (-q * tau).exp() * (k / forward_fx(s, tau, r, q));
+  assert!(call > 0.0 && put < 0.0);
+  assert!((call - put - spread).abs() < 1e-14);
 }
 
 /// A non-positive spot (hence forward) or strike is a query outside the domain: NaN, never a panic.
@@ -103,7 +106,7 @@ fn sabr_model_pricer_matches_pre_refactor_goldens() {
   assert!((fwd - 102.27550341644461).abs() < TOL, "forward {fwd}");
   let sigma = m.sigma(S, K, R, Q, TAU);
   assert!((sigma - 0.11646804397344582).abs() < TOL, "sigma {sigma}");
-  let delta = m.sabr_fx_forward_delta(S, K, R, Q, TAU, 1.0);
+  let delta = m.sabr_fx_forward_delta(S, K, R, Q, TAU, OptionType::Call);
   assert!((delta - 0.38215989178925835).abs() < TOL, "delta {delta}");
   let iv = m.implied_volatility(3.0, S, K, R, Q, TAU, OptionType::Call);
   assert!((iv - 0.12131352686290568).abs() < TOL, "iv {iv}");
@@ -148,10 +151,13 @@ fn sabr_one_model_prices_a_grid() {
   }
 }
 
+/// `(K, F, tau, alpha, beta, rho, nu, implied vol)`.
+type HaganCase = (f64, f64, f64, f64, f64, f64, f64, f64);
+
 /// Hagan (2002, Eq. A.69a) general-β implied vol — reference values.
 #[test]
 fn hagan_implied_vol_reference() {
-  let cases: &[(f64, f64, f64, f64, f64, f64, f64, f64)] = &[
+  let cases: &[HaganCase] = &[
     (
       100.0,
       100.0,
@@ -334,7 +340,7 @@ fn alpha_from_atm_vol_close_roots_reference() {
 #[test]
 fn hagan_matches_an_independent_high_precision_implementation() {
   // (K, F, tau, alpha, beta, rho, nu, mpmath value at 40 digits)
-  let cases: &[(f64, f64, f64, f64, f64, f64, f64, f64)] = &[
+  let cases: &[HaganCase] = &[
     (100.0, 100.0, 1.0, 0.2, 1.0, -0.3, 0.5, 0.20210416666666668),
     (110.0, 100.0, 1.0, 0.2, 1.0, -0.3, 0.5, 0.19666956015138031),
     (90.0, 100.0, 1.0, 0.2, 1.0, -0.3, 0.5, 0.21189336164560343),

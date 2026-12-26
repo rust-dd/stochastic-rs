@@ -2,7 +2,7 @@
 //!
 //! $$
 //! X_t=\int_{\mathbb{R}}\left(\max(t-u,0)^{H-1/\alpha}-\max(-u,0)^{H-1/\alpha}\right)
-//! \,dL_u^{\alpha}
+//! \\,dL_u^{\alpha}
 //! $$
 //!
 //! Reference: Stoev & Taqqu (2004), Fractals 12, 95–121, DOI 10.1142/S0218348X04002379
@@ -24,6 +24,7 @@ use crate::traits::ProcessExt;
 /// Linear (Lévy) fractional stable motion by a one-sided moving average of α-stable innovations:
 /// `X_i = X_{i-1} + Σ_{k<i} w_k ξ_{i-1-k}`, `w_k = dt^d ((k+1)^d − k^d)`, `d = H − 1/α`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Lfsm<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Stability index of the Levy-stable driver (`0 < alpha <= 2`).
   /// Smaller values produce heavier tails and larger jumps.
@@ -342,7 +343,7 @@ impl<T: FloatExt> PathSampler<T> for LfsmSampler<T> {
   }
 }
 
-py_process_1d!(PyLfsm, Lfsm,
+py_process_1d!(PyLfsm, Lfsm, "Lfsm",
   sig: (alpha, beta, hurst, scale, n, x0=None, t=None, seed=None, dtype=None),
   params: (alpha: f64, beta: f64, hurst: f64, scale: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

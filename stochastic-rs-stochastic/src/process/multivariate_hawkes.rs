@@ -1,7 +1,7 @@
 //! D-dimensional self-exciting point process with exponential kernels and cross-excitation.
 //!
 //! $$
-//! \lambda_i(t) = \mu_i + \sum_{j=1}^{D}\sum_{T_k^j < t} \alpha_{ij}\,e^{-\beta_{ij}(t - T_k^j)},
+//! \lambda_i(t) = \mu_i + \sum_{j=1}^{D}\sum_{T_k^j < t} \alpha_{ij}\\,e^{-\beta_{ij}(t - T_k^j)},
 //! \quad i = 1,\dots,D
 //! $$
 //!
@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 /// D-dimensional Hawkes process with exponential kernels. The output is one `Array1<T>` of event
 /// times per component, each as long as that component's own event count.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct MultivariateHawkes<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Baseline intensities $\mu_i > 0$, length D.
   pub mu: Array1<T>,
@@ -449,6 +450,13 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for MultivariateHawkesSampler<'_, T
     self.sample_inner()
   }
 }
+
+#[cfg(feature = "python")]
+mod python;
+
+#[cfg(feature = "python")]
+#[doc(hidden)]
+pub use python::PyMultivariateHawkes;
 
 #[cfg(test)]
 mod tests {

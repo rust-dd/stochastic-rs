@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::RwLock;
 use std::sync::Weak;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 
 use super::observable::Observable;
 use super::observable::ObservableBase;
@@ -28,11 +28,11 @@ use crate::fx::currency;
 use crate::traits::RealExt;
 
 struct FixingInner<T: RealExt> {
-  fixings: RwLock<BTreeMap<NaiveDate, T>>,
+  fixings: RwLock<BTreeMap<Date, T>>,
   observable: ObservableBase,
 }
 
-type DatedFixing<T> = (NaiveDate, T);
+type DatedFixing<T> = (Date, T);
 
 /// Observable map of realised fixings by fixing date, cheap to clone (a shared `Arc`); coupons
 /// read past fixings from it and pricers refresh when one arrives.
@@ -80,7 +80,7 @@ impl<T: RealExt> FixingHistory<T> {
   }
 
   /// Add or overwrite a fixing and notify observers if the value changed.
-  pub fn add_fixing(&self, date: NaiveDate, value: T) -> bool {
+  pub fn add_fixing(&self, date: Date, value: T) -> bool {
     let changed = {
       let mut map = self.inner.fixings.write().expect("fixings poisoned");
       match map.get(&date) {
@@ -98,7 +98,7 @@ impl<T: RealExt> FixingHistory<T> {
   }
 
   /// The fixing on `date`, if one is stored.
-  pub fn get(&self, date: NaiveDate) -> Option<T> {
+  pub fn get(&self, date: Date) -> Option<T> {
     self
       .inner
       .fixings
@@ -109,7 +109,7 @@ impl<T: RealExt> FixingHistory<T> {
   }
 
   /// Most recent fixing at or before `date`.
-  pub fn last_before(&self, date: NaiveDate) -> Option<(NaiveDate, T)> {
+  pub fn last_before(&self, date: Date) -> Option<(Date, T)> {
     self
       .inner
       .fixings
@@ -121,10 +121,7 @@ impl<T: RealExt> FixingHistory<T> {
   }
 
   /// The fixings at or before `date` and at or after it, read under one lock.
-  pub(crate) fn bracket(
-    &self,
-    date: NaiveDate,
-  ) -> (Option<DatedFixing<T>>, Option<DatedFixing<T>>) {
+  pub(crate) fn bracket(&self, date: Date) -> (Option<DatedFixing<T>>, Option<DatedFixing<T>>) {
     let map = self.inner.fixings.read().expect("fixings poisoned");
     let before = map.range(..=date).next_back().map(|(d, v)| (*d, *v));
     let after = map.range(date..).next().map(|(d, v)| (*d, *v));
@@ -147,7 +144,7 @@ impl<T: RealExt> FixingHistory<T> {
   }
 
   /// All stored fixings in chronological order.
-  pub fn entries(&self) -> Vec<(NaiveDate, T)> {
+  pub fn entries(&self) -> Vec<(Date, T)> {
     self
       .inner
       .fixings
@@ -172,6 +169,7 @@ impl<T: RealExt> Observable for FixingHistory<T> {
 /// IBOR-style index with canonical conventions, a calendar, and a fixing
 /// history. Wraps the basic [`IborIndex`] used by the cashflow engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NamedIborIndex<T: RealExt> {
   /// Underlying typed index consumed by coupons.
   pub index: IborIndex<T>,
@@ -206,6 +204,7 @@ impl<T: RealExt> NamedIborIndex<T> {
 /// Overnight index with canonical conventions, a calendar, and a fixing
 /// history. Wraps the basic [`OvernightIndex`] used by the cashflow engine.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct NamedOvernightIndex<T: RealExt> {
   /// Underlying typed index consumed by coupons.
   pub index: OvernightIndex<T>,
@@ -321,20 +320,15 @@ mod tests {
   #[test]
   fn fixing_history_lookup_and_latest() {
     let hist = FixingHistory::<f64>::new();
-    let d1 = NaiveDate::from_ymd_opt(2024, 1, 2).unwrap();
-    let d2 = NaiveDate::from_ymd_opt(2024, 1, 10).unwrap();
-    let d3 = NaiveDate::from_ymd_opt(2024, 1, 20).unwrap();
+    let d1 = Date::constant(2024, 1, 2);
+    let d2 = Date::constant(2024, 1, 10);
+    let d3 = Date::constant(2024, 1, 20);
     hist.add_fixing(d1, 0.053);
     hist.add_fixing(d2, 0.052);
     hist.add_fixing(d3, 0.051);
     assert_eq!(hist.get(d2), Some(0.052));
-    assert_eq!(
-      hist.get(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap()),
-      None
-    );
-    let (d, v) = hist
-      .last_before(NaiveDate::from_ymd_opt(2024, 1, 15).unwrap())
-      .unwrap();
+    assert_eq!(hist.get(Date::constant(2024, 1, 15)), None);
+    let (d, v) = hist.last_before(Date::constant(2024, 1, 15)).unwrap();
     assert_eq!(d, d2);
     assert!((v - 0.052).abs() < 1e-12);
     assert_eq!(hist.len(), 3);

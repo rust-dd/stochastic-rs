@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use std::sync::Arc;
 
 use criterion::Criterion;
@@ -14,8 +14,8 @@ use stochastic_rs::quant::calendar::schedule::Frequency;
 use stochastic_rs::quant::calendar::schedule::ScheduleBuilder;
 
 fn bench_day_count(c: &mut Criterion) {
-  let d1 = NaiveDate::from_ymd_opt(2020, 1, 15).unwrap();
-  let d2 = NaiveDate::from_ymd_opt(2030, 7, 15).unwrap();
+  let d1 = Date::constant(2020, 1, 15);
+  let d2 = Date::constant(2030, 7, 15);
 
   let mut group = c.benchmark_group("day_count");
   group.bench_function("act_360", |b| {
@@ -39,15 +39,15 @@ fn bench_is_business_day(c: &mut Criterion) {
     ("tokyo", HolidayCalendar::Tokyo),
   ] {
     let cal = Calendar::new(kind);
-    let date = NaiveDate::from_ymd_opt(2024, 7, 4).unwrap();
+    let date = Date::constant(2024, 7, 4);
     group.bench_function(name, |b| b.iter(|| cal.is_business_day(date)));
   }
   group.finish();
 }
 
 fn bench_schedule_generation(c: &mut Criterion) {
-  let eff = NaiveDate::from_ymd_opt(2020, 1, 15).unwrap();
-  let term = NaiveDate::from_ymd_opt(2050, 1, 15).unwrap();
+  let eff = Date::constant(2020, 1, 15);
+  let term = Date::constant(2050, 1, 15);
   let cal: SharedCalendar = Arc::new(Calendar::new(HolidayCalendar::Target));
 
   c.bench_function("schedule_30y_semi_annual", |b| {

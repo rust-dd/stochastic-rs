@@ -1,7 +1,7 @@
 //! Bump-and-reprice Greeks on pricing closures and bucket DV01, one curve pillar shifted at a
 //! time.
 //!
-//! Reference: Hagan & West (2006), "Methods for Constructing a Yield Curve", Wilmott Magazine
+//! Reference: Hagan & West (2008), Wilmott Mag., May, 70–81
 //! Reference: Ho (1992), "Key Rate Durations", Journal of Fixed Income 2(2), 29–44
 
 use ndarray::Array1;
@@ -12,6 +12,7 @@ use crate::traits::RealExt;
 
 /// Aggregate sensitivities container.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Sensitivities<T: RealExt> {
   /// Per-pillar DV01 (e.g. PnL per 1 bp parallel bump at each pillar).
   pub bucket_dv01: Array1<T>,

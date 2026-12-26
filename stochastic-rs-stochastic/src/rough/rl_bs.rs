@@ -1,7 +1,7 @@
 //! Fractional Black–Scholes in closed form, applied pointwise to an [`RlFbm`] path: no Euler step.
 //!
 //! $$
-//! S_t = S_0\,\exp\!\left(rt - \tfrac{1}{2}\sigma^2 t^{2H} + \sigma W^H_t\right)
+//! S_t = S_0\\,\exp\\!\left(rt - \tfrac{1}{2}\sigma^2 t^{2H} + \sigma W^H_t\right)
 //! $$
 //!
 //! Solves `dS = rS dt + σS dW^H` under Wick–Itô–Skorokhod integration (Hu & Øksendal 2003).
@@ -25,27 +25,18 @@ use crate::traits::ProcessExt;
 
 /// Fractional Black–Scholes asset path driven by RL-fBM.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RlBlackScholes<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Hurst exponent.
-  pub hurst: T,
-  /// Initial spot $S_0$.
-  pub s0: T,
-  /// Risk-free rate $r$.
-  pub r: T,
-  /// Volatility $\sigma$.
-  pub sigma: T,
-  /// Number of simulation points.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Quadrature degree.
-  pub degree: Option<usize>,
-  /// Seed strategy.
-  pub seed: S,
+  hurst: T,
+  s0: T,
+  r: T,
+  sigma: T,
+  n: usize,
+  t: Option<T>,
+  degree: Option<usize>,
+  seed: S,
   fbm: RlFbm<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 impl<T: FloatExt, S: SeedExt> RlBlackScholes<T, S> {
@@ -62,35 +53,14 @@ impl<T: FloatExt, S: SeedExt> RlBlackScholes<T, S> {
     degree: Option<usize>,
     seed: S,
   ) -> Self {
-    assert!(
-      hurst.is_finite(),
-      "hurst must satisfy `hurst.is_finite()`, got hurst = {hurst:?}"
-    );
-    assert!(
-      s0.is_finite(),
-      "s0 must satisfy `s0.is_finite()`, got s0 = {s0:?}"
-    );
-    assert!(
-      r.is_finite(),
-      "r must satisfy `r.is_finite()`, got r = {r:?}"
-    );
-    assert!(
-      sigma.is_finite(),
-      "sigma must satisfy `sigma.is_finite()`, got sigma = {sigma:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      s0 > T::zero(),
-      "s0 must satisfy `s0 > T::zero()`, got s0 = {s0:?}"
-    );
-    assert!(
-      sigma >= T::zero(),
-      "sigma must satisfy `sigma >= T::zero()`, got sigma = {sigma:?}"
-    );
+    super::check_hurst_finite(hurst);
+    super::check_s0_finite(s0);
+    Self::check_r(r);
+    Self::check_sigma_finite(sigma);
+    crate::precondition::check_t(t);
+    crate::precondition::check_n(n);
+    Self::check_s0(s0);
+    Self::check_sigma(sigma);
     Self {
       backend: Cpu,
       hurst,
@@ -103,6 +73,82 @@ impl<T: FloatExt, S: SeedExt> RlBlackScholes<T, S> {
       seed,
       fbm: RlFbm::new(hurst, n, t, degree, Unseeded),
     }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> RlBlackScholes<T, S, B> {
+  parameter_getters! {
+    /// Hurst exponent.
+    hurst: T,
+
+    /// Initial spot $S_0$.
+    s0: T,
+
+    /// Risk-free rate $r$.
+    r: T,
+
+    /// Volatility $\sigma$.
+    sigma: T,
+
+    /// Number of simulation points.
+    n: usize,
+
+    /// Horizon of the path; `None` is a unit horizon.
+    t: Option<T>,
+
+    /// Quadrature degree.
+    degree: Option<usize>,
+
+    /// Seed strategy.
+    seed: &S,
+  }
+
+  fn rebuild_lift(&mut self) {
+    self.fbm = RlFbm::new(self.hurst, self.n, self.t, self.degree, Unseeded);
+  }
+
+  rl_grid_setters!();
+
+  fn check_s0(s0: T) {
+    require!(s0 > T::zero(), s0);
+  }
+
+  /// Panics unless the value is finite and positive.
+  #[must_use]
+  pub fn with_s0(mut self, s0: T) -> Self {
+    super::check_s0_finite(s0);
+    Self::check_s0(s0);
+    self.s0 = s0;
+    self
+  }
+
+  fn check_r(r: T) {
+    require!(r.is_finite(), r);
+  }
+
+  /// Panics unless the value is finite.
+  #[must_use]
+  pub fn with_r(mut self, r: T) -> Self {
+    Self::check_r(r);
+    self.r = r;
+    self
+  }
+
+  fn check_sigma_finite(sigma: T) {
+    require!(sigma.is_finite(), sigma);
+  }
+
+  fn check_sigma(sigma: T) {
+    require!(sigma >= T::zero(), sigma);
+  }
+
+  /// Panics unless the value is finite and nonnegative.
+  #[must_use]
+  pub fn with_sigma(mut self, sigma: T) -> Self {
+    Self::check_sigma_finite(sigma);
+    Self::check_sigma(sigma);
+    self.sigma = sigma;
+    self
   }
 }
 
@@ -292,6 +338,12 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for RlBlackScholesSampler<T, S> {
   }
 }
 
+py_process_1d!(PyRlBlackScholes, RlBlackScholes, "RlBlackScholes",
+  sig: (hurst, s0, r, sigma, n, t=None, degree=None, seed=None, dtype=None),
+  params: (hurst: f64, s0: f64, r: f64, sigma: f64, n: usize, t: Option<f64>, degree: Option<usize>),
+  device
+);
+
 #[cfg(test)]
 mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
@@ -336,7 +388,7 @@ mod tests {
   }
 
   /// The expected value of the terminal price under fBS is
-  /// $\mathbb{E}[S_T] = S_0 e^{rT}$ (Hu–Øksendal 2003 Cor. 4.4). Monte Carlo.
+  /// $\mathbb{E}\[S_T\] = S_0 e^{rT}$ (Hu–Øksendal 2003 Cor. 4.4). Monte Carlo.
   #[test]
   fn terminal_expectation_matches_risk_neutral_forward() {
     let s0 = 100.0_f64;

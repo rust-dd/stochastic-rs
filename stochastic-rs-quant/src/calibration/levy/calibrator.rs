@@ -2,10 +2,11 @@ use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
 
-use super::coordinates::coordinate_bounds;
+use super::coordinates::coordinate_step;
 use super::coordinates::fold;
 use super::coordinates::natural_jacobian;
 use super::coordinates::room_in_box;
+use super::coordinates::stencil_bounds;
 use super::coordinates::to_coordinates;
 use super::coordinates::to_values;
 use super::loss::default_params;
@@ -19,13 +20,13 @@ use crate::QuantError;
 use crate::calibration::Calibrated;
 use crate::calibration::CalibrationOptions;
 use crate::calibration::least_squares::LeastSquaresProblem;
+use crate::calibration::least_squares::RestartPolicy;
 use crate::calibration::least_squares::Trail;
-use crate::calibration::least_squares::minimize_in_box;
+use crate::calibration::least_squares::solve_in_box_with_policy;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::scale_columns;
 use crate::calibration::stencil::derivative;
-use crate::calibration::stencil::step;
 use crate::pricing::cf_quadrature::Rule;
 use crate::pricing::cf_quadrature::Walk;
 
@@ -34,10 +35,12 @@ use crate::pricing::cf_quadrature::Walk;
 /// Reference: Marquardt (1963), J. Soc. Ind. Appl. Math. 11(2), 431–441, DOI 10.1137/0111030
 #[derive(Clone, Debug)]
 pub struct LevyCalibrator {
+  /// Family of Lévy dynamics being fitted.
   pub model_type: LevyModelType,
   s: f64,
   r: f64,
   q: f64,
+  /// Market observations entering the calibration objective.
   pub quotes: Vec<OptionQuote>,
   /// `None` starts from the model's default parameters.
   pub start: Option<LevyParams>,
@@ -60,14 +63,17 @@ impl LevyCalibrator {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -82,6 +88,7 @@ impl LevyCalibrator {
     self
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
@@ -148,8 +155,15 @@ impl crate::traits::Calibrator for LevyCalibrator {
     let model_type = self.model_type;
     let lm = self.options.lm(false, param_count(model_type))?;
     let rooms = move |x: ArrayView1<f64>| room_in_box(model_type, x);
-    let (fitted, report) = minimize_in_box(LevyProblem::new(self, values), lm, rooms);
+    // When η₁ is large, its weak slope can change sign at each step along Kou's p–λ ridge.
+    let policy = match model_type {
+      LevyModelType::Kou => RestartPolicy::SettleReentries,
+      _ => RestartPolicy::Immediate,
+    };
+    let mut solution = solve_in_box_with_policy(LevyProblem::new(self, values), lm, rooms, policy);
+    let fitted = solution.problem();
     let model = fitted.compute_model_prices();
+    let (fitted, report) = solution.repriced(&model, |p| &p.market);
     report.calibrated(
       fitted.params,
       &fitted.market,
@@ -222,10 +236,11 @@ impl<'a> LevyProblem<'a> {
     let columns = jacobian
       .columns_mut()
       .into_iter()
-      .zip(coordinate_bounds(model_type));
+      .zip(stencil_bounds(model_type, &self.folded));
     for (j, (mut column, bounds)) in columns.enumerate() {
       let x = self.folded[j];
-      column.assign(&derivative(x, scale * step(x), bounds, |value| {
+      let h = scale * coordinate_step(model_type, &self.folded, j);
+      column.assign(&derivative(x, h, bounds, |value| {
         let mut moved = self.folded.clone();
         moved[j] = value;
         let moved = to_values(model_type, &moved);

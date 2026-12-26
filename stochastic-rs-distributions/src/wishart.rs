@@ -2,14 +2,14 @@
 //! stream's [`sample_inverse`](crate::Seeded::sample_inverse) draws `X⁻¹ ~ IW_p(ν, V⁻¹)`.
 //!
 //! $$
-//! X \sim \mathcal{W}_p(\nu, V)
-//! \iff X = \sum_{i=1}^{\nu} Z_i Z_i^\top,\ Z_i \sim \mathcal{N}_p(0, V),
+//! X \sim \mathcal{W}\_p(\nu, V)
+//! \iff X = \sum\_{i=1}^{\nu} Z\_i Z\_i^\top,\ Z\_i \sim \mathcal{N}\_p(0, V),
 //! $$
 //!
 //! $$
-//! f(X) = \frac{|X|^{(\nu - p - 1)/2}\,
+//! f(X) = \frac{|X|^{(\nu - p - 1)/2}\\,
 //!              \exp(-\tfrac{1}{2} \mathrm{tr}(V^{-1} X))}
-//!             {2^{\nu p / 2}\, |V|^{\nu/2}\, \Gamma_p(\nu/2)},\qquad
+//!             {2^{\nu p / 2}\\, |V|^{\nu/2}\\, \Gamma_p(\nu/2)},\qquad
 //! \Gamma_p(a) = \pi^{p(p-1)/4} \prod_{j=1}^{p} \Gamma(a - (j-1)/2),
 //! $$
 //!
@@ -93,8 +93,8 @@ impl<T: SimdFloatExt, G: Rng + ?Sized> BartlettSource<T> for AnyRng<'_, G> {
 }
 
 impl<T: SimdFloatExt> SimdWishart<T> {
-  /// Wishart$(\nu, V)$ for a $p \times p$ positive-definite `scale`, $p \ge 1$, Cholesky-factorised
-  /// once here. Panics on an empty, non-square or non-SPD `scale`, or on $\nu \le p - 1$.
+  /// Panics unless the finite scale is square and nonempty with positive Cholesky pivots, ν is
+  /// finite and each `(ν − j) / 2` stays positive for zero-based diagonal index `j`.
   pub fn new(nu: T, scale: Array2<T>) -> Self {
     assert!(
       nu.is_finite(),
@@ -152,6 +152,7 @@ impl<T: SimdFloatExt> SimdWishart<T> {
     &self.scale
   }
 
+  /// Dimension of one multivariate draw.
   pub fn dim(&self) -> usize {
     self.p
   }

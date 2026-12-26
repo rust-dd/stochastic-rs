@@ -19,20 +19,19 @@ _N = 64
 # Constructor calls run in the child, where `sr` is the extension and `law()` a Python jump law.
 # Bates' `alpha` and `beta` are kappa * theta and kappa: 0.08 and 2.0 mean kappa 2.0, theta 0.04.
 _CASES = {
-    "merton": f"sr.PyMerton(alpha=0.05, sigma=0.2, lambda_=5.0, theta=0.0, distribution=law(), n={_N}, x0=1.0, t=1.0, seed=1)",
-    "kou": f"sr.PyKou(alpha=0.05, sigma=0.2, lambda_=5.0, theta=0.0, distribution=law(), n={_N}, x0=1.0, t=1.0, seed=1)",
-    "levy_diffusion": f"sr.PyLevyDiffusion(gamma_=0.05, sigma=0.2, distribution=law(), lambda_=5.0, n={_N}, x0=1.0, t=1.0, seed=1)",
-    "jump_fou": f"sr.PyJumpFou(hurst=0.7, theta=1.0, mu=0.0, sigma=0.2, distribution=law(), lambda_=5.0, n={_N}, x0=0.0, t=1.0, seed=1)",
-    "jump_fou_custom": f"sr.PyJumpFOUCustom(hurst=0.7, theta=1.0, mu=0.0, sigma=0.2, jump_times=lambda: 0.2, jump_sizes=law(), n={_N}, x0=0.0, t=1.0)",
-    "bates": f"sr.PyBates(lambda_=5.0, k=0.0, alpha=0.08, beta=2.0, sigma=0.3, rho=-0.5, distribution=law(), n={_N}, mu=0.05, s0=1.0, v0=0.04, t=1.0, seed=1)",
-    "customjt": f"sr.PyCustomJt(distribution=lambda: 0.1, n={_N - 1})",
+    "merton": f"sr.Merton(alpha=0.05, sigma=0.2, lambda_=5.0, theta=0.0, distribution=law(), n={_N}, x0=1.0, t=1.0, seed=1)",
+    "kou": f"sr.Kou(alpha=0.05, sigma=0.2, lambda_=5.0, theta=0.0, distribution=law(), n={_N}, x0=1.0, t=1.0, seed=1)",
+    "levy_diffusion": f"sr.LevyDiffusion(gamma_=0.05, sigma=0.2, distribution=law(), lambda_=5.0, n={_N}, x0=1.0, t=1.0, seed=1)",
+    "jump_fou": f"sr.JumpFou(hurst=0.7, theta=1.0, mu=0.0, sigma=0.2, distribution=law(), lambda_=5.0, n={_N}, x0=0.0, t=1.0, seed=1)",
+    "jump_fou_custom": f"sr.JumpFouCustom(hurst=0.7, theta=1.0, mu=0.0, sigma=0.2, jump_times=lambda: 0.2, jump_sizes=law(), n={_N}, x0=0.0, t=1.0)",
+    "bates": f"sr.Bates(lambda_=5.0, k=0.0, alpha=0.08, beta=2.0, sigma=0.3, rho=-0.5, distribution=law(), n={_N}, mu=0.05, s0=1.0, v0=0.04, t=1.0, seed=1)",
+    "customjt": f"sr.CustomJt(distribution=lambda: 0.1, n={_N - 1})",
 }
 
 _WORKER = """
 import json
 import random
 
-import numpy as np
 import stochastic_rs as sr
 
 
@@ -42,13 +41,12 @@ def law():
 
 
 out = {ctor}.sample_par({m})
-arrays = out if isinstance(out, tuple) else (out,)
-print(json.dumps([list(np.asarray(a).shape) for a in arrays]))
+print(json.dumps(list(out.shape)))
 """
 
 
-def _shapes(ctor: str, m: int) -> list[list[int]]:
-    """Shapes of the arrays `sample_par(m)` returns, taken in a child
+def _shape(ctor: str, m: int) -> list[int]:
+    """Shape of the array `sample_par(m)` returns, taken in a child
     interpreter that is killed if it does not finish."""
     try:
         result = subprocess.run(
@@ -69,11 +67,11 @@ def _shapes(ctor: str, m: int) -> list[list[int]]:
 
 @pytest.mark.parametrize("name", _CASES)
 def test_sample_par_with_python_law_finishes(name):
-    shapes = _shapes(_CASES[name], _PATHS)
-    assert shapes and all(shape == [_PATHS, _N] for shape in shapes)
+    expected = [_PATHS, 2, _N] if name == "bates" else [_PATHS, _N]
+    assert _shape(_CASES[name], _PATHS) == expected
 
 
 @pytest.mark.parametrize("name", _CASES)
 def test_sample_par_of_no_paths_is_empty(name):
-    shapes = _shapes(_CASES[name], 0)
-    assert shapes and all(shape[0] == 0 for shape in shapes)
+    expected = [0, 2, _N] if name == "bates" else [0, _N]
+    assert _shape(_CASES[name], 0) == expected

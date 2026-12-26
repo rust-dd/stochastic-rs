@@ -4,6 +4,8 @@ use ndarray::Array1;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
+use stochastic_rs_distributions::RealExt;
+use stochastic_rs_stats::optim::SolverStop;
 
 use super::loss::empirical_wasserstein_1;
 use super::params::RBergomiCalibrationConfig;
@@ -19,7 +21,6 @@ use crate::calibration::CalibrationOptions;
 use crate::calibration::Knob;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::pricing::rbergomi::RBergomiPricer;
-use crate::total_order::ascending;
 use crate::traits::ToModel;
 
 impl<D> ToModel for Calibrated<RBergomiParams, D> {
@@ -61,32 +62,8 @@ impl RBergomiCalibrator {
     config: RBergomiCalibrationConfig,
   ) -> Self {
     assert_spot_and_rates(s, r, q);
-    for (name, count) in [
-      ("config.paths", config.paths),
-      ("config.steps_per_year", config.steps_per_year),
-      ("config.msoe_terms", config.msoe_terms),
-    ] {
-      assert!(
-        count > 0,
-        "{name} must satisfy `{name} > 0`, got {name} = {count}"
-      );
-    }
-    let rate = config.learning_rate;
-    assert!(
-      rate.is_finite() && rate > 0.0,
-      "config.learning_rate must satisfy `config.learning_rate.is_finite() && config.learning_rate > 0.0`, got config.learning_rate = {rate:?}"
-    );
-    let eps = config.finite_diff_eps;
-    assert!(
-      eps.is_finite() && eps > 0.0,
-      "config.finite_diff_eps must satisfy `config.finite_diff_eps.is_finite() && config.finite_diff_eps > 0.0`, got config.finite_diff_eps = {eps:?}"
-    );
-    let tol = config.improvement_tol;
-    assert!(
-      tol.is_finite() && tol >= 0.0,
-      "config.improvement_tol must satisfy `config.improvement_tol.is_finite() && config.improvement_tol >= 0.0`, got config.improvement_tol = {tol:?}"
-    );
-    market_slices.sort_by(|a, b| ascending(&a.tau, &b.tau));
+    config.check();
+    market_slices.sort_by(|a, b| a.tau.nan_last(&b.tau));
     Self {
       s,
       r,
@@ -101,6 +78,7 @@ impl RBergomiCalibrator {
 }
 
 impl<S: SeedExt> RBergomiCalibrator<S> {
+  /// Selects the random stream used for reproducible simulations.
   pub fn with_seed<S2: SeedExt>(self, seed: S2) -> RBergomiCalibrator<S2> {
     RBergomiCalibrator {
       s: self.s,
@@ -114,14 +92,17 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
     }
   }
 
+  /// Spot price used to form forwards at each expiry.
   pub fn s(&self) -> f64 {
     self.s
   }
 
+  /// Risk-free rate used for discounting.
   pub fn r(&self) -> f64 {
     self.r
   }
 
+  /// Continuous dividend yield entering the forward price.
   pub fn q(&self) -> f64 {
     self.q
   }
@@ -131,29 +112,29 @@ impl<S: SeedExt> RBergomiCalibrator<S> {
     &self.market_slices
   }
 
+  /// Applies the supplied stopping criteria and calibration settings.
   pub fn with_options(mut self, options: CalibrationOptions) -> Self {
     self.options = options;
     self
   }
 
-  /// Returns `L(theta)` and the per-maturity `W1` contributions, at a base the seed draws.
+  /// Mean and per-maturity Wasserstein losses. Non-finite trials give NaN at positive maturities.
   pub fn loss(&self, params: &RBergomiParams) -> (f64, Vec<(f64, f64)>) {
     self.loss_at(params, self.seed.clone().next_seed())
   }
 
   fn loss_at(&self, params: &RBergomiParams, base: u64) -> (f64, Vec<(f64, f64)>) {
-    let p = params.clone().projected();
     let mut per_maturity = Vec::with_capacity(self.market_slices.len());
 
     for (idx, slice) in self.market_slices.iter().enumerate() {
       let seed = Deterministic::new(slice_seed(base, idx, slice.tau));
       let model_samples = simulate_rbergomi_terminal_samples(
-        &p,
+        params,
         self.s,
         self.r,
         self.q,
         slice.tau,
-        self.config.paths,
+        self.config.n_paths,
         self.config.steps_per_year,
         self.config.msoe_terms,
         &seed,
@@ -343,7 +324,7 @@ fn slice_seed(base: u64, idx: usize, tau: f64) -> u64 {
 
 /// Why the Adam loop ended; the fit converged only on `config`'s own criterion.
 #[derive(Clone, Copy, PartialEq)]
-enum Exit {
+pub(super) enum Exit {
   StopLoss,
   Improvement,
   NoDescent,
@@ -351,12 +332,12 @@ enum Exit {
 }
 
 impl Exit {
-  fn message(self) -> &'static str {
+  pub(super) fn message(self) -> &'static str {
     match self {
       Exit::StopLoss => "loss reached stop_loss",
       Exit::Improvement => "improvement below improvement_tol",
-      Exit::NoDescent => "no descent step",
-      Exit::Cap => "iteration cap reached",
+      Exit::NoDescent => SolverStop::NoProgress.words(),
+      Exit::Cap => SolverStop::IterationCap.words(),
     }
   }
 }

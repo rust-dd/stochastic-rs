@@ -2,7 +2,7 @@
 //!
 //! $$
 //! dX_t=\left(\frac{a_{-1}}{X_t}+a_0+a_1 X_t+a_2 X_t^2\right)dt
-//! +\sqrt{b_0+b_1 X_t+b_2 X_t^{b_3}}\,dW_t
+//! +\sqrt{b_0+b_1 X_t+b_2 X_t^{b_3}}\\,dW_t
 //! $$
 //!
 //! Reference: Aït-Sahalia (1996), Rev. Financ. Stud. 9(2), 385–426, DOI 10.1093/rfs/9.2.385
@@ -22,7 +22,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Nonlinear short-rate diffusion stepped with Euler–Maruyama.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AitSahalia<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inverse-state drift coefficient a₋₁ in `a₋₁/X_t + a_0 + a_1 X_t + a_2 X_t²`.
   pub am1: T,
@@ -302,7 +304,7 @@ impl<T: FloatExt> PathSampler<T> for AitSahaliaSampler<T> {
   }
 }
 
-py_process_1d!(PyAitSahalia, AitSahalia,
+py_process_1d!(PyAitSahalia, AitSahalia, "AitSahalia",
   sig: (am1, a0, a1, a2, b0, b1, b2, b3, n, x0=None, t=None, seed=None, dtype=None),
   params: (am1: f64, a0: f64, a1: f64, a2: f64, b0: f64, b1: f64, b2: f64, b3: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

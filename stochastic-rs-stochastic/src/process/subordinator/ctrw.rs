@@ -22,19 +22,57 @@ use crate::traits::ProcessExt;
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub enum CtrwWaitingLaw<T: FloatExt> {
-  Exponential { rate: T },
-  Gamma { shape: T, rate: T },
-  InverseGaussian { mu: T, lambda: T },
-  PositiveStable { alpha: T, scale: T },
+  /// Memoryless waiting times parameterized by rate.
+  Exponential {
+    /// Inverse time scale of the waiting-time law.
+    rate: T,
+  },
+  /// Waiting times with separate shape and rate.
+  Gamma {
+    /// Shape parameter of the waiting-time law.
+    shape: T,
+    /// Inverse time scale of the waiting-time law.
+    rate: T,
+  },
+  /// Positive waiting times specified by mean and shape.
+  InverseGaussian {
+    /// Mean of the inverse Gaussian waiting time.
+    mu: T,
+    /// Shape parameter of the inverse Gaussian waiting time.
+    lambda: T,
+  },
+  /// One-sided stable waiting times.
+  PositiveStable {
+    /// Stability index of the jump or waiting-time law.
+    alpha: T,
+    /// Scale parameter of the stable law.
+    scale: T,
+  },
 }
 
 /// Jump-size distribution for Ctrw.
 #[non_exhaustive]
 #[derive(Debug, Clone)]
 pub enum CtrwJumpLaw<T: FloatExt> {
-  Normal { mean: T, std: T },
-  SymmetricStable { alpha: T, scale: T },
-  Rademacher { scale: T },
+  /// Gaussian jump sizes with a location and standard deviation.
+  Normal {
+    /// Center of the Gaussian jump-size law.
+    mean: T,
+    /// Standard deviation of one Gaussian jump.
+    std: T,
+  },
+  /// Centered stable jumps with matching left and right tails.
+  SymmetricStable {
+    /// Stability index of the jump or waiting-time law.
+    alpha: T,
+    /// Scale parameter of the stable law.
+    scale: T,
+  },
+  /// Equally likely jumps of opposite sign.
+  Rademacher {
+    /// Magnitude of a jump, with either sign equally likely.
+    scale: T,
+  },
 }
 
 impl<T: FloatExt> CtrwWaitingLaw<T> {
@@ -94,6 +132,7 @@ fn assert_positive<T: FloatExt>(name: &str, value: T) {
 
 /// Continuous-time random walk sampled on a fixed output grid.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Ctrw<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Inter-arrival-time (waiting-time) distribution between jumps.
   pub waiting: CtrwWaitingLaw<T>,

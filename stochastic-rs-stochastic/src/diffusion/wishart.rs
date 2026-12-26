@@ -1,7 +1,7 @@
 //! The Wishart process on the PSD cone (Bru 1991), `α ≥ d − 1`, exact on the grid by identity (14).
 //!
 //! $$
-//! dX_t = (\alpha\, a^\top a + b X_t + X_t b^\top)\,dt + \sqrt{X_t}\,dW_t\,a +
+//! dX_t = (\alpha\\, a^\top a + b X_t + X_t b^\top)\\,dt + \sqrt{X_t}\\,dW_t\\,a +
 //! a^\top dW_t^\top \sqrt{X_t}
 //! $$
 //!
@@ -22,37 +22,31 @@ use stochastic_rs_distributions::non_central_chi_squared::SimdNonCentralChiSquar
 use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::device::Cpu;
-use crate::linalg::determinant;
 use crate::linalg::expm;
 use crate::linalg::extended_cholesky;
 use crate::linalg::invert_matrix;
 use crate::linalg::solve_lower;
 use crate::linalg::swap_symmetric;
 use crate::precondition::assert_entries;
+use crate::precondition::check_n;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Positive semidefinite matrix process with exact grid transitions.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Wishart<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
-  /// Degree α ≥ d − 1.
-  pub alpha: T,
-  /// Drift matrix `b` (`d × d`).
-  pub b: Array2<T>,
-  /// Volatility matrix `a` (`d × d`); only `aᵀa` enters the law.
-  pub a: Array2<T>,
-  /// Initial positive semidefinite matrix.
-  pub x0: Array2<T>,
-  /// Number of grid points including the initial one.
-  pub n: usize,
-  /// Horizon of the path; `None` is a unit horizon.
-  pub t: Option<T>,
-  /// Seed: [`Unseeded`] or a [`Deterministic` seed](stochastic_rs_core::simd_rng::Deterministic).
-  pub seed: S,
+  alpha: T,
+  b: Array2<T>,
+  a: Array2<T>,
+  x0: Array2<T>,
+  n: usize,
+  t: Option<T>,
+  seed: S,
   step: StepMaps<T>,
-  /// The sampling backend: [`Cpu`] by default, a device handle after
-  /// [`on`](Self::on).
-  pub backend: B,
+  backend: B,
 }
 
 /// The maps of Proposition 6 for one grid step, computed once.
@@ -96,7 +90,7 @@ impl<T: FloatExt> StepMaps<T> {
 /// `(m_t, q_t)` of Proposition 4 from one block exponential (Van Loan 1978): `exp(t [[b, aᵀa],
 /// [0, −bᵀ]]) = [[m_t, q_t m_t⁻ᵀ], [0, m_t⁻ᵀ]]`, so `q_t` is the top-right block times `m_tᵀ`.
 ///
-/// $$ q_t = \int_0^t e^{sb}\,a^\top a\,e^{sb^\top}\,ds $$
+/// $$ q_t = \int_0^t e^{sb}\\,a^\top a\\,e^{sb^\top}\\,ds $$
 fn drift_maps<T: FloatExt>(a: &Array2<T>, b: &Array2<T>, t: T) -> (Array2<T>, Array2<T>) {
   let d = a.nrows();
   let ata = a.t().dot(a);
@@ -227,17 +221,50 @@ impl<T: FloatExt, S: SeedExt> Wishart<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      alpha.is_finite(),
-      "alpha must satisfy `alpha.is_finite()`, got alpha = {alpha:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
-    assert_entries("b", "b[(i, j)].is_finite()", &b, |v| v.is_finite());
-    assert_entries("a", "a[(i, j)].is_finite()", &a, |v| v.is_finite());
-    assert_entries("x0", "x0[(i, j)].is_finite()", &x0, |v| v.is_finite());
+    Self::check_alpha(alpha);
+    check_t(t);
+    Self::check_b(&b);
+    Self::check_a(&a);
+    Self::check_x0(&x0);
+    Self::check_dimensions(&b, &a, &x0);
+    let d = x0.nrows();
+    Self::check_degree(alpha, d);
+    check_n(n);
+    Self::check_initial_matrix(&x0);
+    let dt = t.unwrap_or(T::one()) / T::from_usize_(n.max(2) - 1);
+    let step = StepMaps::new(&a, &b, dt);
+    Self {
+      backend: Cpu,
+      alpha,
+      b,
+      a,
+      x0,
+      n,
+      t,
+      seed,
+      step,
+    }
+  }
+}
+
+impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
+  fn check_alpha(alpha: T) {
+    require!(alpha.is_finite(), alpha);
+  }
+
+  fn check_b(b: &Array2<T>) {
+    assert_entries("b", "b[(i, j)].is_finite()", b, |v| v.is_finite());
+  }
+
+  fn check_a(a: &Array2<T>) {
+    assert_entries("a", "a[(i, j)].is_finite()", a, |v| v.is_finite());
+  }
+
+  fn check_x0(x0: &Array2<T>) {
+    assert_entries("x0", "x0[(i, j)].is_finite()", x0, |v| v.is_finite());
+  }
+
+  fn check_dimensions(b: &Array2<T>, a: &Array2<T>, x0: &Array2<T>) {
     let d = x0.nrows();
     assert!(
       x0.nrows() >= 1,
@@ -258,30 +285,20 @@ impl<T: FloatExt, S: SeedExt> Wishart<T, S> {
       "b.dim() must satisfy `b.dim() == (d, d)`, got b.dim() = {:?}, d = {d:?}",
       b.dim()
     );
+  }
+
+  fn check_degree(alpha: T, d: usize) {
     assert!(
       alpha >= T::from_usize_(d - 1),
       "alpha must satisfy `alpha >= T::from_usize_(d - 1)`, got alpha = {alpha:?}, d = {d:?}"
     );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert_symmetric(&x0, "x0");
-    let _ = extended_cholesky(&x0);
-    let dt = t.unwrap_or(T::one()) / T::from_usize_(n.max(2) - 1);
-    let step = StepMaps::new(&a, &b, dt);
-    Self {
-      backend: Cpu,
-      alpha,
-      b,
-      a,
-      x0,
-      n,
-      t,
-      seed,
-      step,
-    }
   }
-}
 
-impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
+  fn check_initial_matrix(x0: &Array2<T>) {
+    assert_symmetric(x0, "x0");
+    let _ = extended_cholesky(x0);
+  }
+
   /// Matrix dimension `d`.
   pub fn dim(&self) -> usize {
     self.x0.nrows()
@@ -306,25 +323,31 @@ impl<T: FloatExt, S: SeedExt, B> Wishart<T, S, B> {
     out
   }
 
-  /// Laplace transform `E[exp(Tr(v X_t))]` of Proposition 4, eq. (10), for symmetric `v` in the
-  /// convergence domain, which holds every negative semidefinite `v`:
+  /// Laplace transform `E[exp(Tr(v X_t))]` (Prop. 4). Returns +∞ at divergence, NaN for invalid
+  /// queries. Requires finite symmetric `d × d` input and finite `t >= 0`.
   /// $$
-  /// \exp\bigl(\operatorname{Tr}[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top]\bigr)
+  /// \exp\bigl(\operatorname{Tr}\[v (I - 2 q_t v)^{-1} m_t x_0 m_t^\top\]\bigr)
   ///   \big/ \det(I - 2 q_t v)^{\alpha/2}
   /// $$
   pub fn laplace_transform(&self, v: &Array2<T>, t: T) -> T {
     let d = self.dim();
-    let two = T::from_f64_fast(2.0);
-    let (m, q) = drift_maps(&self.a, &self.b, t);
-    let k = &Array2::<T>::eye(d) - &q.dot(v).mapv(|x| x * two);
-    let det = determinant(&k);
-    assert!(
-      det > T::zero(),
-      "v lies outside the convergence domain of the Laplace transform"
-    );
-    let inner = v.dot(&invert_matrix(&k)).dot(&m).dot(&self.x0).dot(&m.t());
-    let trace = (0..d).fold(T::zero(), |acc, i| acc + inner[(i, i)]);
-    trace.exp() / det.powf(self.alpha / two)
+    if t < T::zero()
+      || !t.is_finite()
+      || v.dim() != (d, d)
+      || v != v.t()
+      || !v.iter().all(|x| x.is_finite())
+    {
+      return T::nan();
+    }
+    if v.iter().all(|&x| x == T::zero())
+      || (d == 1 && self.alpha == T::zero() && self.x0[(0, 0)] == T::zero())
+    {
+      return T::one();
+    }
+    if t == T::zero() {
+      return (v * &self.x0).sum().exp();
+    }
+    transform::evaluate(&self.a, &self.b, &self.x0, self.alpha, v, t)
   }
 
   /// One exact step (Algorithm 3): `X ↦ θ Y θᵀ` with
@@ -425,7 +448,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
        `ProcessExt`, which keeps the rest on the host"
     );
     let flat = |m: &Array2<T>| [m[(0, 0)], m[(0, 1)], m[(1, 0)], m[(1, 1)]];
-    crate::euler::EulerSpec::WishartTwo {
+    crate::euler::VolatilitySpec::WishartTwo {
       m: flat(&p.step.m),
       theta: flat(&p.step.theta),
       theta_inv: flat(&p.step.theta_inv),
@@ -435,6 +458,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
         T::zero()
       },
     }
+    .into()
   }
 
   fn initial_state(&self) -> [T; 4] {
@@ -491,7 +515,9 @@ fn slots_to_matrices<T: FloatExt>(slots: [Array1<T>; 3]) -> Array3<T> {
 
 backend_switch!([T: FloatExt, S: SeedExt] Wishart<T, S> { alpha, b, a, x0, n, t, seed, step } via euler);
 
+mod parameters;
 mod sampler;
+mod transform;
 
 #[doc(hidden)]
 pub use sampler::WishartSampler;

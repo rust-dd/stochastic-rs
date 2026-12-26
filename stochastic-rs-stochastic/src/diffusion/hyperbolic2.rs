@@ -2,7 +2,7 @@
 //!
 //! $$
 //! dX_t=\frac{\sigma^2}{2}
-//! \left(\beta-\frac{\gamma(X_t-\mu)}{\sqrt{\delta^2+(X_t-\mu)^2}}\right)dt+\sigma\,dW_t
+//! \left(\beta-\frac{\gamma(X_t-\mu)}{\sqrt{\delta^2+(X_t-\mu)^2}}\right)dt+\sigma\\,dW_t
 //! $$
 //!
 //! For `γ > |β|` and `δ > 0` its invariant law is hyperbolic, `∝ exp(−γ√(δ² + (x−μ)²) + β(x−μ))`.
@@ -23,7 +23,9 @@ use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
+/// Hyperbolic diffusion with an adjustable center and skew.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Hyperbolic2<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Skew β, the constant term inside the bracket `β − γ(X_t−μ)/√(δ²+(X_t−μ)²)`.
   pub beta: T,
@@ -278,7 +280,7 @@ impl<T: FloatExt> PathSampler<T> for Hyperbolic2Sampler<T> {
   }
 }
 
-py_process_1d!(PyHyperbolic2, Hyperbolic2,
+py_process_1d!(PyHyperbolic2, Hyperbolic2, "Hyperbolic2",
   sig: (beta, gamma, delta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (beta: f64, gamma: f64, delta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

@@ -2,8 +2,8 @@
 //! and the fractional FFT.
 //!
 //! $$
-//! C(K)=\frac{e^{-\alpha k}}{\pi}\int_0^\infty e^{-ivk}\,\psi_T(v)\,dv,\quad
-//! \psi_T(v)=\frac{e^{-rT}\,\phi_T(v-(1+\alpha)i)}{\alpha^2+\alpha-v^2+i(2\alpha+1)v}
+//! C(K)=\frac{e^{-\alpha k}}{\pi}\int_0^\infty e^{-ivk}\\,\psi_T(v)\\,dv,\quad
+//! \psi_T(v)=\frac{e^{-rT}\\,\phi_T(v-(1+\alpha)i)}{\alpha^2+\alpha-v^2+i(2\alpha+1)v}
 //! $$
 //!
 //! Reference: Carr & Madan (1999), J. Comput. Finance 2(4), 61–73
@@ -21,6 +21,7 @@ mod hybrid;
 mod levy;
 mod pricer;
 mod quadrature;
+mod rough_heston;
 
 pub use bsm::BsmFourier;
 pub use cos::CosEngine;
@@ -44,12 +45,15 @@ pub use levy::VarianceGammaFourier;
 pub use pricer::CarrMadanPricer;
 pub use quadrature::GilPelaezPricer;
 pub use quadrature::LewisPricer;
+pub use rough_heston::RoughHeston;
+pub use rough_heston::RoughHestonCf;
+pub use rough_heston::RoughHestonParams;
 
 /// Trait for models that expose a characteristic function of the log-price,
 /// enabling pricing via Fourier inversion.
 pub trait FourierModelExt {
-  /// $E^{\mathbb{Q}}[e^{i\xi X_T}]$ of $X_T = \ln(S_T/F_T)$, $F_T = S_0 e^{(r-q)T}$: drift-free, so
-  /// $E[e^{X_T}] = 1$, and a pricer applies the carry $e^{i\xi(r-q)T}$ from its query.
+  /// $E^{\mathbb{Q}}\[e^{i\xi X_T}\]$ of $X_T = \ln(S_T/F_T)$, $F_T = S_0 e^{(r-q)T}$: drift-free, so
+  /// $E\[e^{X_T}\] = 1$, and a pricer applies the carry $e^{i\xi(r-q)T}$ from its query.
   fn chf(&self, t: f64, xi: Complex64) -> Complex64;
 
   /// Cumulants of $X_T = \ln(S_T/F_T)$ at maturity `t`.
@@ -71,22 +75,29 @@ impl<T: FourierModelExt> crate::traits::ModelPricer for T {
 /// [`LewisPricer::price_call`] is the vanilla European call on the forward $Se^{(r-q)\tau}$.
 impl<T: FourierModelExt> crate::traits::VanillaEuropeanCall for T {}
 
-pub(crate) fn gamma_neg_y(y: f64) -> f64 {
-  if y.abs() < 1e-8 {
-    return 1e15;
+/// `(e^w − 1)/w`, 1 at `w = 0`; its numerator `expm1(Re w)·cos(Im w) − 2 sin²(Im w/2)` plus
+/// `i·e^{Re w}·sin(Im w)`, with no `e^w − 1` subtraction.
+pub(crate) fn expm1_over_complex(w: Complex64) -> Complex64 {
+  if w == Complex64::ZERO {
+    return Complex64::ONE;
   }
-  if y < 0.0 {
-    return stochastic_rs_distributions::special::gamma(-y);
-  }
-  if (y - 1.0).abs() < 1e-8 {
-    return stochastic_rs_distributions::special::gamma(-0.999);
-  }
-  let g = stochastic_rs_distributions::special::gamma(y);
-  let sin_val = (std::f64::consts::PI * y).sin();
-  if sin_val.abs() < 1e-8 || g.abs() < 1e-8 {
-    return 1e15;
-  }
-  -std::f64::consts::PI / (y * sin_val * g)
+  expm1_complex(w) / w
+}
+
+fn expm1_complex(w: Complex64) -> Complex64 {
+  let (u, v) = (w.re, w.im);
+  Complex64::new(
+    u.exp_m1() * v.cos() - 2.0 * (0.5 * v).sin().powi(2),
+    u.exp() * v.sin(),
+  )
+}
+
+/// (exp(z) − 1 − z)/z² for |z| ≤ 0.01. The first omitted term is at most 10⁻¹²/8!.
+fn exp_remainder_over_square(z: Complex64) -> Complex64 {
+  0.5
+    * (3..=7)
+      .rev()
+      .fold(Complex64::ONE, |p, n| 1.0 + z * p / f64::from(n))
 }
 
 #[cfg(test)]

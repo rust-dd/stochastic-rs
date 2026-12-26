@@ -2,9 +2,9 @@
 //!
 //! $$
 //! W(\tau) = (\hat\beta_1 - \hat\beta_2)^\top
-//!           [\hat V(\hat\beta_1) + \hat V(\hat\beta_2)]^{-1}
+//!           \[\hat V(\hat\beta_1) + \hat V(\hat\beta_2)\]^{-1}
 //!           (\hat\beta_1 - \hat\beta_2),\qquad t_\tau = \lfloor \tau T \rfloor,\quad
-//!           \tau \in [\pi_0, 1-\pi_0]
+//!           \tau \in \[\pi_0, 1-\pi_0\]
 //! $$
 //!
 //! $$
@@ -17,6 +17,8 @@
 //! Reference: Andrews (1993), Econometrica 61(4), 821-856, DOI: 10.2307/2951764
 //! Reference: Andrews & Ploberger (1994), Econometrica 62(6), 1383-1414, DOI: 10.2307/2951753
 //! Reference: Hansen (1997), J. Bus. Econ. Stat. 15(1), 60-67, DOI: 10.1080/07350015.1997.10524687
+
+mod config;
 
 use ndarray::Array1;
 use ndarray::Array2;
@@ -32,6 +34,7 @@ use crate::input::assert_alpha;
 use crate::input::reject_constant;
 use crate::input::validate;
 use crate::input::validate_rows;
+use crate::stationarity::common::regression_at_unit_scale;
 use crate::traits::RealExt;
 
 /// Which aggregation of the local Wald statistic to report.
@@ -40,7 +43,7 @@ use crate::traits::RealExt;
 pub enum AndrewsPlobergerStatistic {
   /// $\sup_\tau W(\tau)$, the Sup-Wald of Quandt (1960) and Andrews (1993).
   Sup,
-  /// $\ln \{ (1/N) \sum_\tau \exp[W(\tau)/2] \}$, Andrews–Ploberger's Exp-Wald, optimal against a
+  /// $\ln \\{ (1/N) \sum_\tau \exp\[W(\tau)/2\] \\}$, Andrews–Ploberger's Exp-Wald, optimal against a
   /// Pitman drift with large $\xi$.
   Exp,
   /// $(1/N) \sum_\tau W(\tau)$, Andrews–Ploberger's Avg-Wald, optimal under small $\xi$.
@@ -50,6 +53,7 @@ pub enum AndrewsPlobergerStatistic {
 /// Configuration of the Andrews / Andrews–Ploberger test, which panics unless `0 < pi0 < 0.5`,
 /// `0 < alpha < 1` (`alpha >= 0.01` on its table) and `x` has a column.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct AndrewsPlobergerConfig {
   /// Aggregation choice.
   pub statistic: AndrewsPlobergerStatistic,
@@ -73,18 +77,20 @@ impl Default for AndrewsPlobergerConfig {
 /// Andrews / Andrews–Ploberger test (null: constant regression parameters); the table holds the
 /// 1 %, 5 % and 10 % levels for `pi0 = 0.15` and `1 <= k <= 5`, and is `None` off it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct AndrewsPlobergerTest {
   /// Test statistic.
   pub statistic: f64,
   /// Upper bound on the p-value, the smallest of `0.01`, `0.05`, `0.10` whose critical value the
   /// statistic reaches, else `1.0`: a rejection at a tabulated `alpha` reads `p_value == alpha`.
   pub p_value: Option<f64>,
+  /// Reference cutoffs at the reported significance levels, when available.
   pub critical_values: Option<CriticalValues>,
   /// Whether the parameter-constancy null is rejected at `alpha`; `None` off the table.
   pub rejects_null: Option<bool>,
   /// Statistic actually computed (Sup, Exp, or Avg-Wald).
   pub statistic_kind: AndrewsPlobergerStatistic,
-  /// $\tau^* = \arg\max_\tau W(\tau)$: the break estimate under Sup-Wald, a diagnostic otherwise.
+  /// $\tau^\* = \arg\max_\tau W(\tau)$: the break estimate under Sup-Wald, a diagnostic otherwise.
   pub breakpoint_frac: f64,
   /// Local Wald statistic on the trimmed grid `[pi0, 1-pi0]`.
   pub wald_path: Vec<(f64, f64)>,
@@ -107,11 +113,7 @@ pub fn andrews_ploberger_test(
   x: ArrayView2<f64>,
   cfg: AndrewsPlobergerConfig,
 ) -> Result<AndrewsPlobergerTest, StatsError> {
-  assert!(
-    cfg.pi0 > 0.0 && cfg.pi0 < 0.5,
-    "pi0 must satisfy `0.0 < pi0 < 0.5`, got pi0 = {:?}",
-    cfg.pi0
-  );
+  config::assert_pi0(cfg.pi0);
   assert_alpha(cfg.alpha);
   let k = x.ncols();
   assert!(
@@ -148,6 +150,8 @@ pub fn andrews_ploberger_test(
     });
   }
 
+  let (y_unit, _, x) = regression_at_unit_scale(y_slice.into_owned(), x);
+  let y = ArrayView1::from(&y_unit);
   let mut wald_path: Vec<(f64, f64)> = Vec::with_capacity(t1_hi - t1_lo + 1);
   for t1 in t1_lo..=t1_hi {
     let w = local_wald(y.view(), x.view(), t1, k);

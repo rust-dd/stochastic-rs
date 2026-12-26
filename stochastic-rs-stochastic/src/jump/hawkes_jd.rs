@@ -1,8 +1,8 @@
 //! Log-price of a geometric Brownian motion with normal log-jumps, at most one per grid step.
 //!
 //! $$
-//! \frac{dS_t}{S_{t^-}} = \mu\,dt + \sigma\,dW_t + (Y-1)\,dN_t,\quad
-//! d\lambda_t = \beta(\mu_\lambda - \lambda_t)\,dt + \alpha\,dN_t
+//! \frac{dS_t}{S_{t^-}} = \mu\\,dt + \sigma\\,dW_t + (Y-1)\\,dN_t,\quad
+//! d\lambda_t = \beta(\mu_\lambda - \lambda_t)\\,dt + \alpha\\,dN_t
 //! $$
 //!
 //! Jumps arrive by a self-exciting Hawkes process, which clusters volatility and correlates jumps.
@@ -26,6 +26,7 @@ use crate::traits::ProcessExt;
 
 /// Log-price with Gbm diffusion, self-exciting Hawkes arrivals and log-normal jump sizes.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct HawkesJd<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Drift $\mu$.
   pub mu: T,
@@ -332,7 +333,7 @@ impl<T: FloatExt> PathSampler<T> for HawkesJdSampler<T> {
   }
 }
 
-py_process_1d!(PyHawkesJD, HawkesJd,
+py_process_1d!(PyHawkesJD, HawkesJd, "HawkesJd",
   sig: (mu, sigma, mu_lambda, alpha, beta, mu_j, sigma_j, n, x0=None, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, mu_lambda: f64, alpha: f64, beta: f64, mu_j: f64, sigma_j: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

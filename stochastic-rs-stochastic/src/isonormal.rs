@@ -1,7 +1,7 @@
 //! Isonormal Gaussian process `W` over a Hilbert space, whose inner product is its covariance.
 //!
 //! $$
-//! \mathbb{E}[W(h)W(g)] = \langle h, g \rangle_{\mathcal H}
+//! \mathbb{E}\[W(h)W(g)\] = \langle h, g \rangle_{\mathcal H}
 //! $$
 //!
 //! `f64` only: `ndrustfft`, `Complex64` and `gauss_quad` have no `f32` twin; `Fgn` is generic.
@@ -34,6 +34,7 @@ use crate::traits::FloatExt;
 /// let mut iso_normal = IsoNormal::new(inner_product, index_functions, Deterministic::new(7));
 /// let _path = iso_normal.path();
 /// ```
+#[derive(Clone)]
 pub struct IsoNormal<F, S: SeedExt = Unseeded>
 where
   F: Fn(usize, usize) -> f64,
@@ -59,6 +60,7 @@ impl<F, S: SeedExt> IsoNormal<F, S>
 where
   F: Fn(usize, usize) -> f64,
 {
+  /// Uses the inner product to construct the covariance over the supplied index functions.
   pub fn new(inner_product: F, index_functions: Vec<usize>, seed: S) -> Self {
     IsoNormal {
       inner_product,
@@ -181,7 +183,7 @@ pub fn fbm_custom_inc_cov(idx: usize, hurst: f64) -> f64 {
   }
 }
 
-// ARFIMA autocovariance function
+/// ARFIMA autocovariance at the requested lag, including the innovation variance σ².
 pub fn arfima_acf(idx: i32, d: f64, sigma: f64) -> f64 {
   if idx == 0 {
     sigma.powi(2) * gamma(1.0 - 2.0 * d) / (gamma(1.0 - d).powi(2))
@@ -191,7 +193,7 @@ pub fn arfima_acf(idx: i32, d: f64, sigma: f64) -> f64 {
   }
 }
 
-// L2 inner product function using quad for numerical integration
+/// Integral of the product on the unit interval by five-point Gauss–Legendre quadrature.
 pub fn l2_unit_inner_product<F1, F2>(function1: F1, function2: F2) -> f64
 where
   F1: Fn(f64) -> f64,
@@ -202,12 +204,13 @@ where
   quad.integrate(0.0, 1.0, integrand)
 }
 
-// Fractional Lévy Ornstein–Uhlenbeck inner product (unstable).
-// Reference: Fink & Klüppelberg (2011), Bernoulli 17(1), 484–506, DOI 10.3150/10-BEJ281
+/// Fractional Lévy Ornstein–Uhlenbeck inner product. Panics unless `0 < d < 1` and the
+/// normalization is nonzero.
+/// Reference: Fink & Klüppelberg (2011), Bernoulli 17(1), 484–506, DOI 10.3150/10-BEJ281
 pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
   assert!(
     d > 0.0 && d < 1.0,
-    "isonormal::cov_ld: parameter 'd' must be in the open interval (0, 1) (got {d})"
+    "d must satisfy `d > 0.0 && d < 1.0`, got d = {d:?}"
   );
 
   let gamma_term = gamma(2.0 * d + 2.0);
@@ -215,7 +218,7 @@ pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
   let denominator = 2.0 * gamma_term * sin_term;
   assert!(
     denominator != 0.0,
-    "isonormal::cov_ld: degenerate denominator (likely d at the boundary of its domain; got d={d})"
+    "denominator must satisfy `denominator != 0.0`, got denominator = {denominator:?}, d = {d:?}"
   );
 
   let t_term = t.abs().powf(2.0 * d + 1.0);
@@ -227,11 +230,17 @@ pub fn cov_ld(t: f64, s: f64, d: f64, e_l1_squared: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  #[should_panic(expected = "d must satisfy `d > 0.0 && d < 1.0`, got d = 1.0")]
+  fn rejects_the_upper_memory_boundary() {
+    let _ = super::cov_ld(1.0, 0.5, 1.0, 1.0);
+  }
+
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
 
-  fn fbm_space(seed: u64) -> IsoNormal<impl Fn(usize, usize) -> f64, Deterministic> {
+  fn fbm_space(seed: u64) -> IsoNormal<impl Fn(usize, usize) -> f64 + Clone, Deterministic> {
     IsoNormal::new(
       |_, idx| fbm_custom_inc_cov(idx, 0.7),
       (0..64).collect(),
@@ -243,6 +252,16 @@ mod tests {
   fn a_seeded_space_is_a_function_of_the_seed() {
     assert_eq!(fbm_space(1).path(), fbm_space(1).path());
     assert_ne!(fbm_space(1).path(), fbm_space(2).path());
+  }
+
+  #[test]
+  fn a_clone_reuses_the_cached_transform_and_resumes_the_seed() {
+    let mut space = fbm_space(1);
+    let first = space.path();
+    let mut copy = space.clone();
+    let next = space.path();
+    assert_ne!(first, next);
+    assert_eq!(copy.path(), next);
   }
 
   #[test]

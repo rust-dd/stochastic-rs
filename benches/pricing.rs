@@ -10,6 +10,7 @@ use criterion::criterion_main;
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::aview1;
+use stochastic_rs::num_complex::Complex64;
 use stochastic_rs::quant::OptionType;
 use stochastic_rs::quant::instruments::option::caplet::black_forward_caplet;
 use stochastic_rs::quant::pricing::AutocallablePricer;
@@ -41,6 +42,9 @@ use stochastic_rs::quant::pricing::fourier::GilPelaezPricer;
 use stochastic_rs::quant::pricing::fourier::HestonFourier;
 use stochastic_rs::quant::pricing::fourier::KouFourier;
 use stochastic_rs::quant::pricing::fourier::LewisPricer;
+use stochastic_rs::quant::pricing::fourier::RoughHeston;
+use stochastic_rs::quant::pricing::fourier::RoughHestonCf;
+use stochastic_rs::quant::pricing::fourier::RoughHestonParams;
 use stochastic_rs::quant::pricing::heston::HestonParams;
 use stochastic_rs::quant::pricing::heston::HestonPricer;
 use stochastic_rs::quant::pricing::lookback::LookbackPricer;
@@ -66,13 +70,7 @@ fn heston_pricer(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let model = HestonPricer::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  });
+  let model = HestonPricer::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7));
   group.bench_function("call_grid_9x1y", |b| {
     b.iter(|| {
       STRIKES
@@ -108,13 +106,7 @@ fn fourier(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let heston = HestonFourier::new(HestonParams {
-    v0: 0.04,
-    kappa: 1.5,
-    theta: 0.04,
-    sigma: 0.3,
-    rho: -0.7,
-  });
+  let heston = HestonFourier::new(HestonParams::new(0.04, 1.5, 0.04, 0.3, -0.7));
   group.bench_function("gil_pelaez_9", |b| {
     b.iter(|| {
       STRIKES
@@ -166,18 +158,47 @@ fn fourier(c: &mut Criterion) {
   group
     .sample_size(30)
     .measurement_time(Duration::from_secs(5));
-  let kou = KouFourier {
-    sigma: 0.2,
-    lambda: 0.8,
-    p_up: 0.4,
-    eta1: 10.0,
-    eta2: 5.0,
-  };
+  let kou = KouFourier::new(0.2, 0.8, 0.4, 10.0, 5.0);
   group.bench_function("kou_gil_pelaez_9", |b| {
     b.iter(|| {
       STRIKES
         .iter()
         .map(|&k| GilPelaezPricer::price_call(&kou, S, k, R, Q, 1.0))
+        .sum::<f64>()
+    })
+  });
+  group.finish();
+}
+
+fn fourier_rough_heston(c: &mut Criterion) {
+  let mut group = c.benchmark_group("pricing/fourier_rough_heston");
+  group
+    .sample_size(20)
+    .measurement_time(Duration::from_secs(5));
+  let params = RoughHestonParams::new(0.04, 1.0, 0.04, 0.4, -0.65, 0.05);
+  let xi = Complex64::new(3.0, -0.5);
+  for (name, cf) in [
+    ("pade44", RoughHestonCf::default()),
+    ("adams200", RoughHestonCf::ADAMS),
+    ("lifted20", RoughHestonCf::LIFTED),
+  ] {
+    let model = RoughHeston::new(params, cf);
+    group.bench_function(format!("chf_{name}"), |b| {
+      b.iter(|| model.chf(black_box(1.0), black_box(xi)))
+    });
+    group.bench_function(format!("cumulants_{name}"), |b| {
+      b.iter(|| model.cumulants(black_box(1.0)))
+    });
+    group.bench_function(format!("lewis_{name}_1"), |b| {
+      b.iter(|| LewisPricer::price_call(&model, S, black_box(100.0), R, Q, 1.0))
+    });
+  }
+  let pade = RoughHeston::new(params, RoughHestonCf::default());
+  group.bench_function("lewis_pade44_9", |b| {
+    b.iter(|| {
+      STRIKES
+        .iter()
+        .map(|&k| LewisPricer::price_call(&pade, S, k, R, Q, 1.0))
         .sum::<f64>()
     })
   });
@@ -228,12 +249,7 @@ fn bsm_and_sabr(c: &mut Criterion) {
   group
     .sample_size(50)
     .measurement_time(Duration::from_secs(4));
-  let params = SabrParams {
-    alpha: 0.2,
-    beta: 1.0,
-    rho: -0.3,
-    nu: 0.6,
-  };
+  let params = SabrParams::new(0.2, 1.0, -0.3, 0.6);
   let sabr = SabrPricer::new(params);
   group.bench_function("hagan_vol_9", |b| {
     b.iter(|| {
@@ -242,6 +258,15 @@ fn bsm_and_sabr(c: &mut Criterion) {
         .iter()
         .map(|&k| hagan_implied_vol(k, S, 1.0, params))
         .sum::<f64>()
+    })
+  });
+  // Keep the summed row for comparison. Independent strikes avoid a dependency on the previous sum.
+  group.bench_function("hagan_vol_9_independent", |b| {
+    b.iter(|| {
+      let params = black_box(&params);
+      for &k in black_box(&STRIKES) {
+        black_box(hagan_implied_vol(k, S, 1.0, params));
+      }
     })
   });
   group.bench_function("price_call_9", |b| {
@@ -274,66 +299,32 @@ fn bench_exotics(c: &mut Criterion) {
     .sample_size(50)
     .measurement_time(Duration::from_secs(4));
   let barrier = BarrierPricer::new(0.25);
-  let up_out = BarrierOption {
-    strike: 100.0,
-    barrier: 130.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let up_out = BarrierOption::new(100.0, 130.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   group.bench_function("barrier_up_out_call", |b| {
     b.iter(|| black_box(&barrier).price(black_box(&up_out), S, R, Q, 1.0))
   });
   let double = DoubleBarrierPricer::new(0.25);
-  let corridor = DoubleBarrierOption {
-    strike: 100.0,
-    lower: 70.0,
-    upper: 130.0,
-    option_type: OptionType::Call,
-  };
+  let corridor = DoubleBarrierOption::new(100.0, 70.0, 130.0, OptionType::Call);
   group.bench_function("double_barrier", |b| {
     b.iter(|| black_box(&double).price(black_box(&corridor), S, R, Q, 1.0))
   });
   let lookback = LookbackPricer::new(0.25);
-  let floating = LookbackOption {
-    strike: None,
-    running_min: None,
-    running_max: None,
-    option_type: OptionType::Call,
-  };
+  let floating = LookbackOption::new(None, None, None, OptionType::Call);
   group.bench_function("lookback_floating", |b| {
     b.iter(|| black_box(&lookback).price(black_box(&floating), S, R, Q, 1.0))
   });
   let chooser = ChooserPricer::new(0.3);
-  let complex = ComplexChooserOption {
-    call_strike: 105.0,
-    call_tau: 1.0,
-    put_strike: 95.0,
-    put_tau: 0.75,
-    choice_time: 0.4,
-  };
+  let complex = ComplexChooserOption::new(105.0, 1.0, 95.0, 0.75, 0.4);
   group.bench_function("chooser_complex", |b| {
     b.iter(|| black_box(&chooser).price_complex(black_box(&complex), S, R, Q))
   });
   let compound = CompoundPricer::new(0.25);
-  let call_on_call = CompoundOption {
-    outer_strike: 5.0,
-    outer_tau: 0.25,
-    inner_strike: 100.0,
-    compound_type: CompoundType::CallOnCall,
-  };
+  let call_on_call = CompoundOption::new(5.0, 0.25, 100.0, CompoundType::CallOnCall);
   group.bench_function("compound_call_on_call", |b| {
     b.iter(|| black_box(&compound).price(black_box(&call_on_call), S, R, Q, 1.0))
   });
   let cliquet = CliquetPricer::new(0.25);
-  let collar = CliquetOption {
-    notional: 100.0,
-    periods: 12,
-    local_floor: Some(0.0),
-    local_cap: Some(0.05),
-    global_floor: None,
-    global_cap: None,
-  };
+  let collar = CliquetOption::new(100.0, 12, Some(0.0), Some(0.05), None, None);
   group.bench_function("cliquet_12_periods", |b| {
     b.iter(|| black_box(&cliquet).price(black_box(&collar), R, Q, 1.0))
   });
@@ -346,13 +337,7 @@ fn bench_mc_exotics(c: &mut Criterion) {
     .sample_size(10)
     .measurement_time(Duration::from_secs(10));
   let barrier = McBarrierPricer::new(0.2, 20_000, 252).with_seed(Deterministic::new(1));
-  let up_and_out = BarrierOption {
-    strike: 100.0,
-    barrier: 120.0,
-    rebate: 0.0,
-    barrier_type: BarrierType::UpAndOut,
-    option_type: OptionType::Call,
-  };
+  let up_and_out = BarrierOption::new(100.0, 120.0, 0.0, BarrierType::UpAndOut, OptionType::Call);
   group.bench_function("mc_barrier_20k_paths_252_steps", |b| {
     b.iter(|| {
       black_box(&barrier).price(
@@ -365,28 +350,21 @@ fn bench_mc_exotics(c: &mut Criterion) {
     })
   });
   let cliquet = McCliquetPricer::new(0.2, 20_000).with_seed(Deterministic::new(2));
-  let capped = CliquetOption {
-    notional: 100.0,
-    periods: 12,
-    local_floor: Some(0.0),
-    local_cap: Some(0.08),
-    global_floor: Some(0.0),
-    global_cap: Some(0.5),
-  };
+  let capped = CliquetOption::new(100.0, 12, Some(0.0), Some(0.08), Some(0.0), Some(0.5));
   group.bench_function("mc_cliquet_20k", |b| {
     b.iter(|| black_box(&cliquet).price(black_box(&capped), R, Q, 1.0))
   });
   let autocallable = AutocallablePricer::new(0.3, 20_000, 8).with_seed(Deterministic::new(3));
-  let note = AutocallableNote {
-    notional: 100.0,
-    observation_times: Array1::from_iter((1..=8).map(|i| 0.25 * i as f64)),
-    autocall_barrier: 1.0,
-    coupon_barrier: 0.75,
-    coupon: 0.025,
-    knock_in_barrier: 0.65,
-    knock_in_style: KnockInStyle::Continuous,
-    memory: false,
-  };
+  let note = AutocallableNote::new(
+    100.0,
+    Array1::from_iter((1..=8).map(|i| 0.25 * i as f64)),
+    1.0,
+    0.75,
+    0.025,
+    0.65,
+    KnockInStyle::Continuous,
+    false,
+  );
   group.bench_function("autocallable_20k_continuous", |b| {
     b.iter(|| black_box(&autocallable).price(black_box(&note), S, 0.03, 0.01))
   });
@@ -431,24 +409,11 @@ fn bench_mc_exotics(c: &mut Criterion) {
 
 /// The two-asset set of Kohatsu-Higa & Yasuda (2008), RIMS Kokyuroku 1580, §7.
 fn mt_paper_params() -> MultiHestonParams<f64> {
-  let asset = |vol: f64| AssetParams {
-    s: 100.0,
-    v0: vol * vol,
-    kappa: 1.0,
-    theta: vol * vol,
-    xi: 0.0,
-    rho: 0.0,
-  };
+  let asset = |vol: f64| AssetParams::new(100.0, vol * vol, 1.0, vol * vol, 0.0, 0.0);
   let mut cross_corr = Array2::<f64>::eye(2);
   cross_corr[[0, 1]] = 0.2;
   cross_corr[[1, 0]] = 0.2;
-  MultiHestonParams {
-    assets: vec![asset(0.25), asset(0.20)],
-    cross_corr,
-    r: 0.0,
-    tau: 1.0,
-    n_steps: 9,
-  }
+  MultiHestonParams::new(vec![asset(0.25), asset(0.20)], cross_corr, 0.0, 1.0, 9)
 }
 
 fn bench_malliavin_thalmaier(c: &mut Criterion) {
@@ -475,6 +440,7 @@ criterion_group!(
   benches,
   heston_pricer,
   fourier,
+  fourier_rough_heston,
   bsm_and_sabr,
   bench_exotics,
   bench_mc_exotics,

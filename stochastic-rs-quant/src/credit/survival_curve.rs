@@ -2,7 +2,7 @@
 //! forward hazard `h(t₁, t₂)` between grid times `t₁ < t₂`.
 //!
 //! $$
-//! Q(t)=\mathbb{P}(\tau>t)=\exp\!\left(-\int_0^t h(s)\,ds\right),\qquad
+//! Q(t)=\mathbb{P}(\tau>t)=\exp\\!\left(-\int_0^t h(s)\\,ds\right),\qquad
 //! h(t_1,t_2)=-\frac{\ln Q(t_2)-\ln Q(t_1)}{t_2-t_1}
 //! $$
 //!
@@ -14,7 +14,6 @@ use std::fmt::Display;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 
-use crate::total_order::ascending;
 use crate::traits::RealExt;
 
 /// Interpolation rule for survival probabilities between calibrated nodes.
@@ -40,11 +39,22 @@ impl Display for HazardInterpolation {
 
 /// Single calibrated node of a survival curve.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SurvivalPoint<T: RealExt> {
   /// Year fraction from the valuation date.
   pub time: T,
   /// Risk-neutral survival probability $Q(t)$.
   pub survival_probability: T,
+}
+
+impl<T: RealExt> SurvivalPoint<T> {
+  /// Time is measured in years from the survival curve origin.
+  pub const fn new(time: T, survival_probability: T) -> Self {
+    Self {
+      time,
+      survival_probability,
+    }
+  }
 }
 
 /// Calibrated survival curve $Q(t)=\mathbb{P}(\tau>t)$.
@@ -67,7 +77,7 @@ impl<T: RealExt> SurvivalCurve<T> {
       );
     }
     let mut pts = points;
-    pts.sort_by(|a, b| ascending(&a.time, &b.time));
+    pts.sort_by(|a, b| a.time.nan_last(&b.time));
     if pts.is_empty() || pts[0].time > T::zero() {
       pts.insert(
         0,
@@ -112,17 +122,19 @@ impl<T: RealExt> SurvivalCurve<T> {
     Self::from_survival_probs(times, survivals.view(), method)
   }
 
-  /// Build from times and piecewise-constant forward hazards, `hazards[i]` on $[t_{i-1}, t_i)$ and
-  /// the first on $[0, t_0)$; panics on unequal lengths and as [`new`](Self::new) does.
+  /// Build from times and piecewise-constant forward hazards, `hazards[i]` on $\[t_{i-1}, t_i)$ and
+  /// the first on $\[0, t_0)$; panics on unequal lengths and as [`new`](Self::new) does.
   pub fn from_hazard_rates(
     times: ArrayView1<T>,
     hazards: ArrayView1<T>,
     method: HazardInterpolation,
   ) -> Self {
-    assert_eq!(
+    assert!(
+      times.len() == hazards.len(),
+      "hazards must satisfy `times.len() == hazards.len()`, got times.len() = {}, \
+       hazards.len() = {}",
       times.len(),
-      hazards.len(),
-      "times and hazards must have matching lengths"
+      hazards.len()
     );
     let mut survivals = Array1::zeros(times.len());
     let mut cum_log = T::zero();
@@ -196,7 +208,7 @@ impl<T: RealExt> SurvivalCurve<T> {
     T::one() - self.survival_probability(t)
   }
 
-  /// Conditional default probability over $(t_1, t_2]$.
+  /// Conditional default probability over $(t_1, t_2\]$.
   ///
   /// $$\mathbb{P}(t_1<\tau\le t_2\mid\tau>t_1)=1-\frac{Q(t_2)}{Q(t_1)}.$$
   pub fn conditional_default_probability(&self, t1: T, t2: T) -> T {

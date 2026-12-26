@@ -2,6 +2,7 @@
 //! the Carr–Madan inversion in [`super::pricer`].
 
 use super::pricer::floor_price;
+use super::pricer::put_from_call;
 use crate::CallPut;
 use crate::OptionType;
 use crate::pricing::digital::expired;
@@ -23,33 +24,26 @@ use crate::traits::VanillaEuropeanCall;
 /// assert!(atm > otm);
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct HestonStochCorrPricer {
   // Variance process  dv = κ_v(θ_v − v)dt + σ_v√v dW^v
-  /// Initial variance.
-  pub v0: f64,
-  /// Mean-reversion speed of variance.
-  pub kappa_v: f64,
-  /// Long-run variance.
-  pub theta_v: f64,
-  /// Vol-of-vol.
-  pub sigma_v: f64,
+  pub(crate) v0: f64,
+  pub(crate) kappa_v: f64,
+  pub(crate) theta_v: f64,
+  pub(crate) sigma_v: f64,
 
   // Correlation process  dρ = κ_ρ(μ_ρ − ρ)dt + σ_ρ dW^ρ
-  /// Initial correlation.
-  pub rho0: f64,
-  /// Mean-reversion speed of correlation.
-  pub kappa_r: f64,
-  /// Long-run correlation level.
-  pub mu_r: f64,
-  /// Volatility of correlation.
-  pub sigma_r: f64,
-  /// Correlation between dW^v and dW^ρ.
-  pub rho2: f64,
+  pub(crate) rho0: f64,
+  pub(crate) kappa_r: f64,
+  pub(crate) mu_r: f64,
+  pub(crate) sigma_r: f64,
+  pub(crate) rho2: f64,
 }
 
 impl HestonStochCorrPricer {
   /// Panics unless `v0`, `theta_v`, `sigma_v`, `sigma_r` are finite and `≥ 0`, the `kappa`s finite,
   /// `κ_v θ_v ≥ 0` and each correlation in `[−1, 1]`; `sigma_v = 0` is the deterministic variance.
+  // One argument per parameter of the model.
   #[allow(clippy::too_many_arguments)]
   pub fn new(
     v0: f64,
@@ -115,6 +109,27 @@ impl HestonStochCorrPricer {
     }
   }
 
+  checked_inputs! {
+    /// Initial variance.
+    v0: f64 => with_v0,
+    /// Mean-reversion speed of variance.
+    kappa_v: f64 => with_kappa_v,
+    /// Long-run variance.
+    theta_v: f64 => with_theta_v,
+    /// Vol-of-vol.
+    sigma_v: f64 => with_sigma_v,
+    /// Initial correlation.
+    rho0: f64 => with_rho0,
+    /// Mean-reversion speed of correlation.
+    kappa_r: f64 => with_kappa_r,
+    /// Long-run correlation level.
+    mu_r: f64 => with_mu_r,
+    /// Volatility of correlation.
+    sigma_r: f64 => with_sigma_r,
+    /// Correlation between dW^v and dW^ρ.
+    rho2: f64 => with_rho2,
+  }
+
   /// Call and put from one Carr-Madan inversion, each floored at zero; the payoffs at `tau = 0`;
   /// NaN past expiry and for a non-finite `s`, `k`, `r`, `q` or `tau`.
   pub fn price_call_put(&self, s: f64, k: f64, r: f64, q: f64, tau: f64) -> CallPut {
@@ -123,16 +138,17 @@ impl HestonStochCorrPricer {
       return CallPut { call, put };
     }
     let call = self.price_call_carr_madan(s, k, r, q, tau);
-    let put = call + k * (-r * tau).exp() - s * (-q * tau).exp();
 
     CallPut {
       call: floor_price(call),
-      put: floor_price(put),
+      put: put_from_call(call, s, k, r, q, tau),
     }
   }
 
   /// Black volatility implied by `c_price` under the carry `b = r - q`, whatever the model's
   /// parameters; NaN for a price outside the no-arbitrage bounds.
+  // One argument per term of the query.
+  #[allow(clippy::too_many_arguments)]
   pub fn implied_volatility(
     &self,
     c_price: f64,

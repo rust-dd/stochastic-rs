@@ -2,8 +2,8 @@
 //! quarticity; [`FmVol`] computes the Fourier coefficients once.
 //!
 //! $$
-//! \widehat\sigma^2_{n,N,M}(\tau)=\sum_{|k|\le M}\!\Bigl(1-\frac{|k|}{M+1}\Bigr)
-//! c_k(\sigma_{n,N})\,e^{i\frac{2\pi}{T}k\tau}
+//! \widehat\sigma^2_{n,N,M}(\tau)=\sum_{|k|\le M}\\!\Bigl(1-\frac{|k|}{M+1}\Bigr)
+//! c_k(\sigma_{n,N})\\,e^{i\frac{2\pi}{T}k\tau}
 //! $$
 //!
 //! ```
@@ -30,7 +30,7 @@
 //! Reference: Sanfelici & Toscano (2024), the FMVol MATLAB library, arXiv:2402.00172
 //! Reference: Malliavin & Mancino (2002), Finance and Stochastics 6(1), 49–61
 //! Reference: Malliavin & Mancino (2009), The Annals of Statistics 37(4), 1983–2010
-//! Reference: Mancino, Recchioni & Sanfelici (2017), "Fourier-Malliavin Volatility Estimation"
+//! Reference: Mancino, Recchioni & Sanfelici (2017), Springer, DOI 10.1007/978-3-319-50969-3
 
 use ndarray::Array1;
 
@@ -228,6 +228,8 @@ pub fn try_optimal_cutting_frequency(
 }
 
 /// Result of [`optimal_cutting_frequency`].
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct OptimalCuttingResult {
   /// Optimal primary cutting frequency *N*.
   pub n_opt: usize,

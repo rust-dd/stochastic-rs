@@ -21,9 +21,13 @@ use crate::traits::TimeExt;
 
 /// European-exercise vanilla equity option.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct EuropeanOption {
+  /// Exercise price in units of the underlying.
   pub strike: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
+  /// Expiry as a date pair or a year fraction.
   pub maturity: Maturity,
 }
 
@@ -55,23 +59,47 @@ impl TimeExt for EuropeanOption {
 
 /// Cash-or-nothing or asset-or-nothing digital option.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct DigitalOption {
+  /// Exercise price in units of the underlying.
   pub strike: f64,
+  /// Direction of the exercise payoff.
   pub option_type: OptionType,
+  /// Rule determining whether a digital pays cash or the asset.
   pub kind: DigitalKind,
+  /// Expiry as a date pair or a year fraction.
   pub maturity: Maturity,
 }
 
 /// Digital option payoff style.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum DigitalKind {
   /// Pays fixed cash amount if in-the-money at expiry.
-  CashOrNothing { cash: f64 },
+  CashOrNothing {
+    /// Fixed cash amount paid on exercise.
+    cash: f64,
+  },
   /// Pays underlying asset value if in-the-money at expiry.
   AssetOrNothing,
 }
 
 impl DigitalOption {
+  /// The payoff kind selects a cash amount or a unit of the underlying.
+  pub const fn new(
+    strike: f64,
+    option_type: OptionType,
+    kind: DigitalKind,
+    maturity: Maturity,
+  ) -> Self {
+    Self {
+      strike,
+      option_type,
+      kind,
+      maturity,
+    }
+  }
+
   /// Unchecked, as [`EuropeanOption::new`] is.
   pub const fn cash_or_nothing(
     strike: f64,
@@ -132,8 +160,8 @@ mod tests {
   /// 2024-01-01 to 2024-07-01 is 182 days of a leap year.
   fn half_year() -> Maturity {
     Maturity::Dates {
-      eval: chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
-      expiry: chrono::NaiveDate::from_ymd_opt(2024, 7, 1).unwrap(),
+      eval: jiff::civil::Date::constant(2024, 1, 1),
+      expiry: jiff::civil::Date::constant(2024, 7, 1),
     }
   }
 

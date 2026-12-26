@@ -16,6 +16,7 @@ use crate::traits::ProcessExt;
 /// Inverse-Gaussian subordinator with BNS parameterization:
 /// `phi(lambda) = delta (sqrt(gamma^2 + 2 lambda) - gamma)`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct IgSubordinator<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Scale `delta`.
   pub delta: T,
@@ -229,7 +230,7 @@ impl<T: FloatExt> PathSampler<T> for IgSubordinatorSampler<T> {
 #[cfg(doctest)]
 pub struct IgIsTheUnitSubordinator;
 
-py_process_1d!(PyIGSubordinator, IgSubordinator,
+py_process_1d!(PyIGSubordinator, IgSubordinator, "IgSubordinator",
   sig: (delta, gamma_, n, x0=None, t=None, seed=None, dtype=None),
   params: (delta: f64, gamma_: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device

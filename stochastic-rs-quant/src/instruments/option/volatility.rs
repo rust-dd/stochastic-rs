@@ -7,7 +7,7 @@
 //! \sigma_{\mathrm{Sabr}}(F,K,\tau)
 //! $$
 //!
-//! Reference: Hagan, Kumar, Lesniewski & Woodward (2002), "Managing Smile Risk", Wilmott Magazine
+//! Reference: Hagan et al. (2002), "Managing Smile Risk", Wilmott Mag., 84–108
 //! Reference: Rubinstein (1983), J. Finance 38(1), 213–217, DOI: 10.1111/j.1540-6261.1983.tb03636.x
 
 use super::types::VolatilityQuoteKind;
@@ -32,6 +32,7 @@ pub trait VolatilityModel<T: RealExt>: Send + Sync {
 
 /// Constant lognormal (Black-76) volatility.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BlackVolatility<T: RealExt> {
   /// Constant lognormal volatility.
   pub sigma: T,
@@ -56,6 +57,7 @@ impl<T: RealExt> VolatilityModel<T> for BlackVolatility<T> {
 
 /// Constant normal (Bachelier) volatility.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct BachelierVolatility<T: RealExt> {
   /// Constant normal volatility.
   pub sigma: T,
@@ -81,6 +83,7 @@ impl<T: RealExt> VolatilityModel<T> for BachelierVolatility<T> {
 /// Sabr implied-volatility surface using the Hagan (2002) general-$\beta$
 /// lognormal expansion.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct SabrVolatility<T: RealExt> {
   /// Sabr level parameter $\alpha$.
   pub alpha: T,
@@ -123,8 +126,9 @@ impl<T: RealExt> VolatilityModel<T> for SabrVolatility<T> {
 /// Shifted SABR for negative or near-zero rates: the displacement is added to the forward and
 /// the strike, so a call on $F$ at $K$ is a call on $F + s$ at $K + s$.
 ///
-/// Reference: Oblój (2008), "Fine-tune your smile: Correction to Hagan et al.", Wilmott Magazine
+/// Reference: Obłój (2008), "Fine-tune your smile", Wilmott Mag., arXiv:0708.0998
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct ShiftedSabrVolatility<T: RealExt> {
   /// Sabr level parameter $\alpha$ in the shifted coordinates.
   pub alpha: T,

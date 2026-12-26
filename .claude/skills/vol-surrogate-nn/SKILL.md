@@ -32,7 +32,7 @@ volatility/common/
   plot.rs      write_surface_fit_plot_html     <- #[cfg(feature = "viz")]
 volatility/grid.rs     MONEYNESS, MATURITIES, LEN (shared grid)
 volatility/heston.rs | one_factor.rs | rbergomi.rs   <- the wrappers
-stochastic-rs-ai/tests/  real_trainsets.rs, saved_model_compat.rs, reproducible_training.rs, data/ (fixtures; excluded from the package)
+stochastic-rs-ai/tests/  it/{real_trainsets,saved_model_compat,reproducible_training}.rs, data/ (fixtures; excluded from the package)
 ```
 
 `FeedForwardNet` is `pub(super)` and fixed: **3 hidden ELU layers of
@@ -49,6 +49,7 @@ There is no `StochVolMLP` type. The engine is `StochVolNn`.
 // stochastic-rs-ai/src/volatility/common/spec.rs
 
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct StochVolModelSpec {
   pub model_id: String,      // "heston", "rbergomi", … — checked on load
   pub hidden_dim: usize,     // uniform width of all 3 hidden layers
@@ -69,6 +70,10 @@ impl StochVolModelSpec {
 }
 ```
 
+Outside the crate, build the spec with `StochVolModelSpec::new(...)?`.
+To change the input dimension, use `spec.with_param_bounds(lower, upper)?`
+so the two vectors are validated together.
+
 The bounds are `f32`, the grid `f64`. The spec carries the grid, so
 `input_dim()` and `output_dim()` are derived and the spec cannot disagree
 with itself; there are no `param_names` fields.
@@ -85,6 +90,8 @@ Copy `heston.rs`. A wrapper is public constants + a newtype over
 `StochVolNn` + four delegating methods:
 
 ```rust
+use stochastic_rs_core::simd_rng::SeedExt;
+
 pub const MODEL_ID: &str = "heston";
 pub const INPUT_DIM: usize = 5;
 pub const OUTPUT_DIM: usize = grid::LEN;
@@ -99,11 +106,11 @@ pub struct HestonNn {
 }
 
 impl HestonNn {
-  pub fn new(device: &Device, seed: u64) -> Result<Self> {
+  pub fn new(device: &Device, seed: &impl SeedExt) -> Result<Self> {
     Self::with_hidden(device, DEFAULT_HIDDEN_DIM, seed)
   }
 
-  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: u64) -> Result<Self> {
+  pub fn with_hidden(device: &Device, hidden_dim: usize, seed: &impl SeedExt) -> Result<Self> {
     let spec = StochVolModelSpec::new(
       MODEL_ID, hidden_dim, PARAM_LB.to_vec(), PARAM_UB.to_vec(),
       STRIKES.to_vec(), grid::MATURITIES.to_vec(),
@@ -112,7 +119,7 @@ impl HestonNn {
   }
 
   pub fn train(&mut self, params: &Array2<f32>, surfaces: &Array2<f32>,
-               config: &TrainConfig) -> Result<TrainReport> {
+               config: &TrainConfig<impl SeedExt>) -> Result<TrainReport> {
     self.inner.train(params, surfaces, config)
   }
 
@@ -257,7 +264,7 @@ so a directory with a foreign grid is rejected.
 All three existing wrappers carry a test of exactly this name; yours
 must too. The shape (see `heston.rs`'s test module):
 
-1. Build the model on `Device::Cpu` (`HestonNn::new(&device, 7)?`); two trainings with one seed agree on the CPU.
+1. Build the model on `Device::Cpu` (`HestonNn::new(&device, &Deterministic::new(7))?`); two trainings with one seed agree on the CPU.
 2. Generate a small synthetic set with
    `synthetic_surface_dataset(&PARAM_LB, &PARAM_UB, samples, OUTPUT_DIM, seed)`
    — `pub(crate)`, re-exported only under `#[cfg(test)]`, which is
@@ -273,10 +280,9 @@ must too. The shape (see `heston.rs`'s test module):
    the generated set. Heston's tolerance is `max_diff < 1e-4`.
 
 It catches missing scaler statistics in the metadata, `f32`/`f64` drift,
-and mismatched hyperparameters. `TrainConfig::default()` is
-`test_ratio 0.15, batch_size 32, epochs 200, learning_rate 1e-3,
-random_seed 42, shuffle true` — override `epochs` down for the test
-rather than relying on the default.
+and mismatched hyperparameters. Use
+`TrainConfig::default().with_epochs(10).with_random_seed(Deterministic::new(42))` for a short,
+reproducible test. The default training run uses 200 epochs.
 
 ## 9. Fit plot (optional, `viz`-gated)
 

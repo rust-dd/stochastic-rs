@@ -69,7 +69,9 @@ Zero tails in both directions do not imply radial symmetry: `Amh` (below $\theta
 
 ### What fit expects
 
-Both columns are pseudo-observations strictly inside $(0, 1)$: normalised ranks (`gof::pseudo_observations`) or a fitted marginal cdf (`GaussianUnivariate`). A value outside $[0, 1]$ or a NaN is `MarginalOutOfRange`; a 0 or a 1 is `MarginalOnBoundary`, naming its row, column and value, since ranks $k/(n + 1)$ never reach either end. The uniformity of the columns is not tested: `check_marginal` is a separate diagnostic that no fit runs. `pdf`, `cdf`, `partial_derivative` and `percent_point` share the range rule, and the densities are NaN at exactly 0 or 1.
+Supply two columns of pseudo-observations strictly inside $(0, 1)$. Use normalised ranks (`gof::pseudo_observations`) or a fitted marginal cdf (`GaussianUnivariate`). A fit reports `MarginalOutOfRange` for a value outside $[0, 1]$ or a NaN and `MarginalOnBoundary` for 0 or 1. Both errors give the zero-based row and column in the supplied view and the offending value. With separate series, column 0 is the first argument and column 1 is the second. A single series uses column 0.
+
+`check_marginal` is a separate uniformity diagnostic. Fits skip it. The same range check applies to `pdf`, `cdf`, `partial_derivative` and `percent_point`. Densities are NaN at exactly 0 or 1.
 
 ### The conditioning convention
 
@@ -88,6 +90,10 @@ Both columns are pseudo-observations strictly inside $(0, 1)$: normalised ranks 
 | DVine                | Vine, PCC           | D-vine — genuine pair-copula construction                |
 | RVine                | Vine, PCC           | Regular vine — graph-theoretic generalisation of C-/D-vine |
 
+On both `BivariateExt` and `MultivariateExt`, `check_fit()` checks the model parameters. Use `MultivariateExt::check_input(x)` to check the model, then the column count and the range of the observations. These checks use the original data columns before any vine permutation.
+
+`order()` lists the data columns in vine order or, for `NestedArchimedean`, in leaf order. A vine edge's `PairCopula` takes two scalars for `partial_derivative(u, v)`, `percent_point(p, v)`, `pdf(u, v)` and `log_pdf(u, v)`.
+
 Every multivariate `cdf` is deterministic: Genz's separation of variables over a Sobol set for the Gaussian, t and vine copulas (exact closed forms for the bivariate Gaussian and t), and a closed form for the nested Archimedean copula.
 
 The multivariate copulas need no feature flag; the linear algebra is the pure-Rust `faer`.
@@ -100,7 +106,7 @@ $\theta > 0$ produces lower-tail dependence, useful for modelling joint crashes 
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_copulas_clayton.rs" />
+<RustExample path="tests/it/doctest_copulas_clayton.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -122,7 +128,7 @@ The one-parameter Archimedean families tie the two tails together: Clayton has o
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_copulas_bb1_vine.rs" />
+<RustExample path="tests/it/doctest_copulas_bb1_vine.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -130,16 +136,16 @@ import numpy as np
 import stochastic_rs as srs
 
 truth = srs.Bb1(theta=0.8, delta=1.6)
-uv = srs.pseudo_observations(truth.sample(2_000, seed=42))
+uv = srs.pseudo_observations(truth.sample(128, seed=42))
 lower, upper = truth.tail_dependence()      # asymmetric: ≈ 0.58 vs ≈ 0.46
 
 fitted = srs.Bb1()
 fitted.fit(uv)                              # MLE of (theta, delta)
-stat, p = srs.copula_gof("bb1", uv, replications=50, seed=7)
-print(fitted.theta(), fitted.delta(), p)    # p well above 0.05
+stat, p = srs.copula_gof("bb1", uv, replications=5, seed=7)
+print(fitted.theta(), fitted.delta(), p)    # Use more bootstrap replications for inference.
 
 # 3-column data: structure + family selection with BIC
-u3 = srs.pseudo_observations(np.column_stack([uv, np.random.default_rng(1).uniform(size=2_000)]))
+u3 = srs.pseudo_observations(np.column_stack([uv, np.random.default_rng(1).uniform(size=128)]))
 fit = srs.fit_vine(u3, structure="dvine", criterion="bic")
 print(fit["order"], fit["families"], fit["aic"])
 ```
@@ -148,10 +154,19 @@ print(fit["order"], fit["families"], fit["aic"])
 
 ### Gaussian copula — multivariate sampling
 
-<Tabs items={['Rust']}>
+<Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/doctest_copulas_gaussian_multivariate.rs" />
+<RustExample path="tests/it/doctest_copulas_gaussian_multivariate.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
 
-> The multivariate Gaussian copula has no Python class; use the Rust API.
+corr = np.array([[1.0, 0.7, 0.3], [0.7, 1.0, 0.5], [0.3, 0.5, 1.0]])
+model = srs.GaussianMultivariate(corr)
+samples = model.sample(10_000, seed=7)
+assert samples.shape == (10_000, 3)
+```
 </Tab>
 </Tabs>

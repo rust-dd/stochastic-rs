@@ -4,8 +4,9 @@ use crate::python_device::SharedSeed;
 use crate::python_params::drift_f32;
 use crate::python_params::drift_from_kwargs;
 
+/// Sample GbmLog paths at the requested precision, optionally with a deterministic seed.
 #[doc(hidden)]
-#[pyo3::prelude::pyclass]
+#[pyo3::prelude::pyclass(name = "GbmLog", module = "stochastic_rs", dict)]
 pub struct PyGbmLog {
   inner_f32: Option<GbmLog<f32>>,
   inner_f64: Option<GbmLog<f64>>,
@@ -27,10 +28,10 @@ py_process_methods!(PyGbmLog, array1, py_device_dispatch, {
     s0: f64,
     t: Option<f64>,
     seed: Option<u64>,
-    dtype: Option<&str>,
+    dtype: Option<stochastic_rs_core::python::Dtype>,
     device: Option<&str>,
   ) -> pyo3::PyResult<Self> {
-    let device = Device::parse(device, dtype.unwrap_or("f64"))?;
+    let device = Device::parse(device, dtype.unwrap_or_default().as_str())?;
     stochastic_rs_distributions::python::value_error_on_panic(|| -> pyo3::PyResult<Self> {
       let drift = drift_from_kwargs(mu, b, r, r_f)?;
       let (s0_f32, t_f32) = (s0 as f32, t.map(|v| v as f32));
@@ -41,7 +42,7 @@ py_process_methods!(PyGbmLog, array1, py_device_dispatch, {
         seeded_f64: None,
         device,
       };
-      match (seed, dtype.unwrap_or("f64")) {
+      match (seed, dtype.unwrap_or_default().as_str()) {
         (Some(sd), "f32") => {
           s.seeded_f32 = Some(GbmLog::new(
             drift_f32(drift),

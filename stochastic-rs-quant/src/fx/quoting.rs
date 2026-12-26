@@ -1,7 +1,7 @@
 //! FX quoting and cross rates. The base currency of a pair follows the market priority
 //! EUR > GBP > AUD > NZD > USD > CAD > CHF > NOK > SEK > JPY > rest.
 //!
-//! Reference: BIS Triennial Central Bank Survey (2022); Thomson Reuters spot FX quoting conventions
+//! Reference: BIS Triennial Central Bank Survey (2022), <https://www.bis.org/statistics/rpfx22.htm>
 
 use super::currency::Currency;
 use crate::traits::RealExt;
@@ -9,12 +9,16 @@ use crate::traits::RealExt;
 /// An FX pair base/quote: its rate is the units of quote currency that buy one unit of base
 /// (EUR/USD = 1.10 means 1 EUR costs 1.10 USD).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct CurrencyPair {
+  /// Currency represented by one unit of the quoted pair.
   pub base: Currency,
+  /// Currency in which one unit of the base currency is priced.
   pub quote: Currency,
 }
 
 impl CurrencyPair {
+  /// Quotes one unit of the first currency in units of the second.
   pub fn new(base: Currency, quote: Currency) -> Self {
     Self { base, quote }
   }

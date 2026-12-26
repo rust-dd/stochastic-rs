@@ -362,23 +362,24 @@ fn with_start_panics_on_a_wrong_count() {
     });
 }
 
+/// One iteration ends variance gamma on its minimum (cosine `1.4e-7`), Kou far from one (`0.999`).
 #[test]
 fn a_capped_fit_counts_the_optimiser_iterations() {
-  let fit = LevyCalibrator::new(
-    LevyModelType::VarianceGamma,
-    100.0,
-    0.05,
-    0.0,
-    calls(&STRIKES, &VG_REF, 1.0),
-  )
-  .with_options(CalibrationOptions::default().with_max_iterations(1))
-  .calibrate(None)
-  .unwrap();
-  assert_eq!(fit.iterations, Some(1));
-  assert_eq!(fit.message.as_deref(), Some("evaluation budget exhausted"));
+  let capped = |model| {
+    LevyCalibrator::new(model, 100.0, 0.05, 0.0, calls(&STRIKES, &VG_REF, 1.0))
+      .with_options(CalibrationOptions::default().with_max_iterations(1))
+      .calibrate(None)
+      .unwrap()
+  };
+  let fitted = capped(LevyModelType::VarianceGamma);
+  assert_eq!((fitted.iterations, fitted.converged), (Some(1), true));
+  assert_eq!(fitted.message.as_deref(), Some("converged"));
+  let short = capped(LevyModelType::Kou);
+  assert_eq!((short.iterations, short.converged), (Some(1), false));
+  assert_eq!(short.message.as_deref(), Some("iteration cap reached"));
 }
 
-/// Variance Gamma's `(σ, θ, ν)` box clamps, so no coordinate reflects.
+/// Check Variance Gamma's variance, drift and share, including reflected coordinates.
 #[test]
 fn the_jacobian_is_the_slope_of_the_residuals_across_the_box() {
   use super::calibrator::LevyProblem;
@@ -387,13 +388,13 @@ fn the_jacobian_is_the_slope_of_the_residuals_across_the_box() {
   let quotes = calls(&STRIKES, &VG_REF, 1.0);
   let calibrator = LevyCalibrator::new(LevyModelType::VarianceGamma, 100.0, 0.05, 0.0, quotes);
   let mut problem = LevyProblem::new(&calibrator, vec![0.2, -0.1, 0.5]);
-  let bounds = [(0.01, 2.0), (-1.0, 1.0), (0.01, 5.0)];
+  let bounds = super::coordinates::coordinate_bounds(LevyModelType::VarianceGamma);
   // Every box point keeps `1 − θν − σ²ν/2 > 0`, where Variance Gamma has its `E[e^X]`.
   for base in [
-    ndarray::array![0.2, -0.1, 0.5],
-    ndarray::array![1.2, -0.6, 0.5],
+    ndarray::array![0.04, -0.1, 0.5],
+    ndarray::array![1.44, -0.6, 0.5],
   ] {
-    for (label, point) in box_points(base.view(), &bounds, &[false; 3]) {
+    for (label, point) in box_points(base.view(), &bounds, &[true; 3]) {
       let error = jacobian_error(&mut problem, point.view(), |_, x| 2e-3 * x.abs().max(1e-2));
       assert!(error < 2e-2, "{label} of {base}: {error:e}");
     }
@@ -443,9 +444,11 @@ fn the_jacobian_at_twice_its_step_is_the_same() {
   }
 }
 
+type OffDomain = (LevyModelType, Vec<f64>, fn(&[f64]) -> f64);
+
 /// `(model, a point of its box without E[e^X], the model's own condition)`: Madan, Carr & Chang's
 /// `1 − θν − σ²ν/2`, Barndorff-Nielsen's `α − |β + 1|`, `M − 1` and `η₁ − 1`, each to be positive.
-fn points_without_a_martingale() -> Vec<(LevyModelType, Vec<f64>, fn(&[f64]) -> f64)> {
+fn points_without_a_martingale() -> Vec<OffDomain> {
   let vg = |p: &[f64]| 1.0 - p[1] * p[2] - 0.5 * p[0] * p[0] * p[2];
   let nig = |p: &[f64]| p[0] - (p[1] + 1.0).abs().max(p[1].abs());
   vec![

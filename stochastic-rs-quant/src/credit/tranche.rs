@@ -2,8 +2,8 @@
 //! Andersen–Sidenius–Basu recursion, Gauss–Hermite over `Y`, and Vasicek's large-pool limit.
 //!
 //! $$
-//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl[\min(\max(L_t - A, 0), D - A)\bigr],\qquad
-//! p_i(t \mid Y) = \Phi\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\,Y}{\sqrt{1-\rho}}\right)
+//! \mathrm{ETL}(t; A, D) = \mathbb E\bigl\[\min(\max(L_t - A, 0), D - A)\bigr\],\qquad
+//! p_i(t \mid Y) = \Phi\\!\left(\frac{\Phi^{-1}(p_i(t)) - \sqrt{\rho}\\,Y}{\sqrt{1-\rho}}\right)
 //! $$
 //!
 //! Reference: Andersen, Sidenius & Basu (2003), "All your hedges in one basket", Risk 16(11), 67–72
@@ -22,6 +22,7 @@ use crate::curves::DiscountCurve;
 
 /// One name of the reference pool.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PoolName {
   /// Notional weight in the pool (weights sum to one).
   pub weight: f64,
@@ -31,29 +32,37 @@ pub struct PoolName {
   pub survival: SurvivalCurve<f64>,
 }
 
+impl PoolName {
+  /// Weight is the fraction of pool notional assigned to this name.
+  pub const fn new(weight: f64, recovery: f64, survival: SurvivalCurve<f64>) -> Self {
+    Self {
+      weight,
+      recovery,
+      survival,
+    }
+  }
+}
+
 /// Tranche `[attachment, detachment]` of the pool, as fractions of the pool
 /// notional, with a running spread on the premium dates.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct CdoTranche {
-  pub attachment: f64,
-  pub detachment: f64,
+  pub(crate) attachment: f64,
+  pub(crate) detachment: f64,
   /// Running spread (decimal).
   pub spread: f64,
-  /// Premium payment times in years (increasing, last = maturity).
-  pub payment_times: Vec<f64>,
+  pub(crate) payment_times: Vec<f64>,
   /// Accrual fraction of each period.
   pub accrual: f64,
-  /// Asset correlation `ρ` of the one-factor Gaussian copula.
-  pub correlation: f64,
-  /// Gauss–Hermite nodes for the factor integral.
-  pub quadrature_nodes: usize,
-  /// Loss grid buckets per unit of pool notional (the ASB recursion rounds
-  /// each name's loss to the grid).
-  pub loss_buckets: usize,
+  pub(crate) correlation: f64,
+  pub(crate) quadrature_nodes: usize,
+  pub(crate) loss_buckets: usize,
 }
 
 /// Tranche valuation per unit of pool notional.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct TrancheValuation {
   /// Expected tranche loss at each payment time, per unit of pool notional.
   pub expected_loss: Vec<f64>,
@@ -71,6 +80,8 @@ pub struct TrancheValuation {
 }
 
 impl CdoTranche {
+  /// Panics unless `0 ≤ attachment < detachment ≤ 1`, correlation is in `[0, 1)` and payment times
+  /// are nonempty, positive and strictly increasing.
   pub fn new(
     attachment: f64,
     detachment: f64,
@@ -80,18 +91,33 @@ impl CdoTranche {
     correlation: f64,
   ) -> Self {
     assert!(
-      (0.0..1.0).contains(&attachment) && attachment < detachment && detachment <= 1.0,
-      "need 0 ≤ A < D ≤ 1"
+      (0.0..1.0).contains(&attachment),
+      "attachment must satisfy `(0.0..1.0).contains(&attachment)`, got attachment = {attachment:?}"
+    );
+    assert!(
+      attachment < detachment && detachment <= 1.0,
+      "detachment must satisfy `attachment < detachment && detachment <= 1.0`, got \
+       attachment = {attachment:?}, detachment = {detachment:?}"
     );
     assert!(
       (0.0..1.0).contains(&correlation),
-      "correlation must lie in [0, 1)"
+      "correlation must satisfy `(0.0..1.0).contains(&correlation)`, got correlation = \
+       {correlation:?}"
     );
     assert!(
-      !payment_times.is_empty()
-        && payment_times.windows(2).all(|w| w[0] < w[1])
-        && payment_times[0] > 0.0,
-      "payment times must be positive and increasing"
+      !payment_times.is_empty(),
+      "payment_times must satisfy `!payment_times.is_empty()`, got payment_times.len() = 0"
+    );
+    for w in payment_times.windows(2) {
+      assert!(
+        w[0] < w[1],
+        "payment_times must satisfy `w[0] < w[1]`, got adjacent times = {w:?}"
+      );
+    }
+    assert!(
+      payment_times[0] > 0.0,
+      "payment_times must satisfy `payment_times[0] > 0.0`, got payment_times[0] = {:?}",
+      payment_times[0]
     );
     Self {
       attachment,
@@ -105,7 +131,34 @@ impl CdoTranche {
     }
   }
 
-  /// Overrides the quadrature and loss-grid resolutions.
+  checked_inputs! {
+    |p| Self {
+      quadrature_nodes: p.quadrature_nodes,
+      loss_buckets: p.loss_buckets,
+      ..Self::new(p.attachment, p.detachment, p.spread, p.payment_times, p.accrual, p.correlation)
+    };
+    /// Pool loss fraction at which the tranche starts absorbing losses.
+    attachment: f64 => with_attachment,
+    /// Pool loss fraction at which the tranche is exhausted.
+    detachment: f64 => with_detachment,
+    /// Asset correlation `ρ` of the one-factor Gaussian copula.
+    correlation: f64 => with_correlation,
+    /// Premium payment times in years (increasing, last = maturity).
+    payment_times: Vec<f64> => with_payment_times as [f64],
+  }
+
+  /// Gauss–Hermite nodes for the factor integral.
+  pub fn quadrature_nodes(&self) -> usize {
+    self.quadrature_nodes
+  }
+
+  /// Loss grid buckets per unit of pool notional (the ASB recursion rounds
+  /// each name's loss to the grid).
+  pub fn loss_buckets(&self) -> usize {
+    self.loss_buckets
+  }
+
+  /// Panics unless there are at least two quadrature nodes and at least two loss buckets.
   pub fn with_resolution(mut self, quadrature_nodes: usize, loss_buckets: usize) -> Self {
     assert!(
       quadrature_nodes >= 2 && loss_buckets >= 2,

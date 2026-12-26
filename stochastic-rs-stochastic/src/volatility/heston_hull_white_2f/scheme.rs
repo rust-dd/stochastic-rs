@@ -1,5 +1,4 @@
-//! The variance steps of [`HestonHullWhite2F`]: [`Euler`] under full truncation, as `Heston`'s
-//! default is, and [`AndersenQe`], whose spot step is Andersen's eq. 33 on the rate's trapezoid.
+//! The Euler boundary applies only to the Euler scheme. Andersen QE uses eq. 33 for the spot.
 
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::SeedExt;
@@ -87,7 +86,8 @@ impl HybridScheme for Euler {
     model: &HestonHullWhite2F<T, Euler, S, B>,
   ) -> crate::euler::EulerSpec<T> {
     let l = &model.chol;
-    crate::euler::EulerSpec::HestonHullWhite2F {
+    crate::euler::HestonSpec::HestonHullWhite2F {
+      boundary: model.boundary,
       kappa: model.kappa,
       theta: model.theta,
       sigma: model.sigma,
@@ -109,6 +109,7 @@ impl HybridScheme for Euler {
       ],
       s0: model.s0,
     }
+    .into()
   }
 
   fn simulate_into<T: FloatExt, S: SeedExt, B>(
@@ -132,36 +133,52 @@ impl HybridScheme for Euler {
     let (s0, v0, r0) = model.start();
     let (mut state, mut int_r) = ([s0.ln(), v0, r0, T::zero()], T::zero());
     write_point(out, 0, [s0, v0, r0, T::zero(), int_r]);
-    for i in 1..n {
+    model.boundary.for_each_step(1..n, |i, boundary| {
       let j = i - 1;
       let shocks = [z[(0, j)], z[(1, j)], z[(2, j)], z[(3, j)]];
-      let (next, r_dt) = model.euler_step(curve[i], dt, state, shocks);
+      let (next, r_dt) = model.euler_step(curve[i], dt, state, shocks, boundary);
       int_r += r_dt;
-      let v = TRUNCATION.observed(next[1]);
+      let v = boundary.observed(next[1]);
       write_point(out, i, [next[0].exp(), v, next[2], next[3], int_r]);
       state = next;
-    }
+    });
   }
 }
 
-/// The Euler variance carries its sign; drift, diffusion, the spot and the reported row read `v⁺`.
-/// Reference: Lord, Koekkoek & van Dijk (2010), 10(2), 177–194, DOI 10.1080/14697680802392496
-const TRUNCATION: VarianceBoundary = VarianceBoundary::FullTruncation;
-
 impl<T: FloatExt, S: SeedExt, B> HestonHullWhite2F<T, Euler, S, B> {
+  /// The variance boundary on the Euler grid.
+  pub fn boundary(&self) -> VarianceBoundary {
+    self.boundary
+  }
+
+  /// Apply a variance boundary after each Euler step. Defaults to full truncation.
+  #[must_use]
+  pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
+    self.boundary = boundary;
+    self
+  }
+
   /// One Euler step of `(log S, v, r, u)` from four independent increments, with `½(r + r′)dt`,
   /// the trapezoid the spot and the integrated rate share.
-  pub(super) fn euler_step(&self, target: T, dt: T, state: [T; 4], z: [T; 4]) -> ([T; 4], T) {
+  #[inline]
+  pub(super) fn euler_step(
+    &self,
+    target: T,
+    dt: T,
+    state: [T; 4],
+    z: [T; 4],
+    boundary: VarianceBoundary,
+  ) -> ([T; 4], T) {
     let half = T::from_f64_fast(0.5);
     let l = &self.chol;
     let [log_s, carried, r, u] = state;
-    let v = TRUNCATION.observed(carried);
+    let v = boundary.observed(carried);
     let dw_x = l[(0, 0)] * z[0];
     let dw_v = l[(1, 0)] * z[0] + l[(1, 1)] * z[1];
     let dw_r = l[(2, 0)] * z[0] + l[(2, 1)] * z[1] + l[(2, 2)] * z[2];
     let dw_u = l[(3, 0)] * z[0] + l[(3, 1)] * z[1] + l[(3, 2)] * z[2] + l[(3, 3)] * z[3];
     let (kappa, theta, sigma) = (self.kappa, self.theta, self.sigma);
-    let v_next = TRUNCATION.square_root_step(carried, kappa, theta, sigma, dt, dw_v);
+    let v_next = boundary.square_root_step(carried, kappa, theta, sigma, dt, dw_v);
     let (r_next, u_next) = self.rate_step(target, dt, r, u, dw_r, dw_u);
     let r_dt = half * (r + r_next) * dt;
     let log_s_next = log_s + r_dt - half * v * dt + v.sqrt() * dw_x;
@@ -203,7 +220,7 @@ impl HybridScheme for AndersenQe {
     let e_kd = (-kappa * dt).exp();
     let krho_eps = kappa * rho_xv / eps;
     let lq = &model.chol;
-    crate::euler::EulerSpec::HestonHullWhite2FQe {
+    crate::euler::HestonSpec::HestonHullWhite2FQe {
       theta,
       e_kd,
       c1: eps * eps * e_kd / kappa,
@@ -225,6 +242,7 @@ impl HybridScheme for AndersenQe {
       ],
       s0: model.s0,
     }
+    .into()
   }
 
   /// Andersen (2008) QE variance step, then eq. 33 for the log spot with the rate's trapezoidal

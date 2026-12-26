@@ -2,7 +2,7 @@
 //! rank: asymptotically that of Deheuvels (1979).
 //!
 //! $$
-//! C_n(u,v)=\frac{1}{n}\sum_{i=1}^n \mathbf 1\{U_i\le u,\,V_i\le v\}
+//! C_n(u,v)=\frac{1}{n}\sum_{i=1}^n \mathbf 1\\{U_i\le u,\\,V_i\le v\\}
 //! $$
 //!
 //! Reference: Genest et al. (2009), §2.2, §3.1 eq. (1), DOI 10.1016/j.insmatheco.2007.10.005.
@@ -19,6 +19,7 @@ use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::uniform::SimdUniform;
 
+use crate::bivariate::conditional::check_raw_marginals;
 use crate::bivariate::conditional::check_unit;
 use crate::bivariate::conditional::inside;
 use crate::error::CopulaError;
@@ -43,9 +44,7 @@ impl EmpiricalCopula2D {
     if x.is_empty() {
       return Err(CopulaError::InsufficientData { needed: 1, got: 0 });
     }
-    if x.iter().chain(y).any(|v| v.is_nan()) {
-      return Err(CopulaError::MarginalOutOfRange);
-    }
+    check_raw_marginals(x, y)?;
     Ok(Self {
       pseudo: pseudo_observations(stack![Axis(1), x, y].view()),
     })
@@ -146,11 +145,11 @@ mod tests {
       .unwrap();
     assert_eq!(c.to_vec(), [0.25, 0.0, 1.0]);
     for row in [[-1.0, 0.5], [0.5, 9.0], [f64::NAN, 0.5], [0.5, f64::NAN]] {
-      assert_eq!(
+      assert!(matches!(
         ec.cdf(array![row].view()),
-        Err(CopulaError::MarginalOutOfRange),
-        "{row:?}"
-      );
+        Err(CopulaError::MarginalOutOfRange { row: 0, column, value })
+          if value.to_bits() == row[column].to_bits()
+      ));
     }
   }
 
@@ -190,7 +189,10 @@ mod tests {
       array![1.0, f64::NAN, 3.0].view(),
       array![1.0, 2.0, 3.0].view(),
     );
-    assert_eq!(nan.err(), Some(CopulaError::MarginalOutOfRange));
+    assert!(matches!(
+      nan,
+      Err(CopulaError::MarginalOutOfRange { row: 1, column: 0, value }) if value.is_nan()
+    ));
   }
 
   #[test]

@@ -303,11 +303,7 @@ fn the_jacobian_is_the_slope_of_the_residuals_beside_each_bound() {
       let mut point = start.clone();
       point[coordinate] = end;
       problem.set_params(point.view());
-      // The model has no price where `E[e^L]` is infinite, at the low end of `λ₊`.
-      if (coordinate, end) == (1, -6.9) {
-        assert!(problem.residuals().unwrap().iter().all(|r| r.is_nan()));
-        continue;
-      }
+      assert!(problem.residuals().unwrap().iter().all(|r| r.is_finite()));
       let error = jacobian_error(&mut problem, point.view(), |_, _| 1e-2);
       assert!(error < 2e-2, "coordinate {coordinate} at {end}: {error:e}");
     }
@@ -336,6 +332,7 @@ fn a_stop_on_a_bound_the_cost_pulls_away_from_is_reseated() {
   let mut natural = to_vec(&known_params());
   natural[6] = 5.0 - 1e-5;
   let mut problem = CgmysvProblem::new(&calibrator, natural.clone());
+  let before = problem.params.clone();
   let (start, first) = problem.reseated(None).expect("ρ is pulled inward");
   assert_eq!(first, 6);
   assert!((start[6] - (5.0 - 0.005 * 10.0)).abs() < 1e-12, "{start:?}");
@@ -343,8 +340,10 @@ fn a_stop_on_a_bound_the_cost_pulls_away_from_is_reseated() {
   assert!(
     others
       .into_iter()
-      .all(|j| (start[j] - natural[j]).abs() < 1e-12 * natural[j].abs())
+      .all(|j| (start[j] - before[j]).abs() < 1e-12 * before[j].abs())
   );
+  let restarted = coordinates::values(&start, tau);
+  assert!(restarted.zeta > natural[5] && restarted.omega(tau).is_finite());
   let mut inside = to_vec(&known_params());
   inside[6] = 0.0;
   assert!(
@@ -373,4 +372,133 @@ fn a_coordinate_rounded_onto_its_bound_is_still_reseated() {
     fit.message,
     fit.params
   );
+}
+
+#[test]
+fn rejects_a_nonfinite_internal_start() {
+  let mut start = CgmysvParams::new(0.5, 20.0, 5.0, 1.0, 0.04, 0.3, -1.0, 0.01);
+  start.eta = f64::NAN;
+  let quotes = synthetic(100.0, 0.02, 0.0, 0.5);
+  let result = CgmysvCalibrator::new(100.0, 0.02, 0.0, quotes).calibrate(Some(start));
+  assert!(matches!(
+    result,
+    Err(QuantError::InvalidInput { what: "start", .. })
+  ));
+}
+
+#[test]
+fn the_start_needs_a_first_moment_through_the_longest_expiry() {
+  let quote = |t| OptionQuote::new(100.0, t, 3.0, OptionType::Call);
+  let c = CgmysvCalibrator::new(100.0, 0.02, 0.0, vec![quote(0.1), quote(4.0), quote(0.25)]);
+  for start in [
+    known_params().with_lambda_plus(1.0),
+    known_params().with_lambda_plus(0.75),
+    known_params().with_zeta(2.0),
+    known_params().with_zeta(1.0).with_rho(3.0),
+  ] {
+    assert!(matches!(
+      c.calibrate(Some(start.clone())),
+      Err(QuantError::InvalidInput { what: "start", .. })
+    ));
+    assert!(std::panic::catch_unwind(|| c.clone().with_start(start)).is_err());
+  }
+  let mut changed = CgmysvCalibrator::new(100.0, 0.02, 0.0, vec![quote(1.0)])
+    .with_start(known_params().with_zeta(2.0));
+  changed.quotes.push(quote(4.0));
+  assert!(matches!(
+    changed.calibrate(None),
+    Err(QuantError::InvalidInput { what: "start", .. })
+  ));
+}
+
+/// The clock explodes at 3.64328. A step of 0.002 in ζ from 2 crosses that time at 3.64.
+#[test]
+fn a_valid_start_next_to_the_moment_boundary_has_a_finite_jacobian() {
+  let p = known_params().with_zeta(2.0);
+  let mut quotes = vec![];
+  for tau in [3.64, 0.25] {
+    let v = fourier_call_price(&p, 100.0, 100.0, 0.01, 0.0, tau, &mut Walk::Adaptive);
+    quotes.push(OptionQuote::new(100.0, tau, v, OptionType::Call));
+  }
+  let fit = CgmysvCalibrator::new(100.0, 0.01, 0.0, quotes)
+    .with_options(CalibrationOptions::default().with_max_iterations(1))
+    .calibrate(Some(p))
+    .unwrap();
+  assert!(
+    fit.converged && fit.loss.get(LossMetric::Rmse) < 1e-7,
+    "{fit:?}"
+  );
+}
+
+/// A moving cap couples ρ and ζ, and at very long expiries it also moves the floor of κ.
+#[test]
+fn the_clock_shares_and_their_pull_have_the_expected_slopes() {
+  use crate::calibration::least_squares::checks::jacobian_error;
+  for (tau, start) in [
+    (2.0, known_params().with_rho(2.0)),
+    (4.0, known_params().with_rho(0.0)),
+    (500.0, known_params().with_lambda_plus(1.05)),
+  ] {
+    let quotes = vec![OptionQuote::new(100.0, tau, 5.0, OptionType::Call)];
+    let calibrator = CgmysvCalibrator::new(100.0, 0.02, 0.0, quotes);
+    let mut problem = CgmysvProblem::new(&calibrator, to_vec(&start));
+    let x = problem.params();
+    problem.set_params(x.view());
+    for (p, expected) in problem.natural_params().into_iter().zip(to_vec(&start)) {
+      assert!(
+        (p - expected).abs() <= 1e-12 * expected.abs(),
+        "{p} vs {expected}"
+      );
+    }
+    let jacobian = problem.natural_jacobian();
+    assert!(jacobian[(5, 6)].abs() > 1e-9);
+    if tau > 100.0 {
+      assert!(jacobian[(3, 1)].abs() > 1e-9);
+    }
+    let numeric = natural_jacobian_by_differences(&mut problem, x.view(), 1e-5);
+    for (a, b) in jacobian.iter().zip(numeric.iter()) {
+      assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{tau}: {a} vs {b}");
+    }
+    if tau == 2.0 {
+      let error = jacobian_error(&mut problem, x.view(), |_, _| 1e-3);
+      assert!(error < 2e-2, "{error:e}");
+    }
+  }
+}
+
+#[test]
+fn every_clock_box_corner_keeps_its_first_moment() {
+  for tau in [0.01, 0.5, 4.0, 40.0, 250.0] {
+    for bits in 0..(1 << N_PARAMS) {
+      let mut point = default_params();
+      for (j, (lo, hi)) in param_bounds().into_iter().enumerate() {
+        point[j] = if bits & (1 << j) == 0 { lo } else { hi };
+      }
+      let p = coordinates::values(&point, tau);
+      for (v, (lo, hi)) in to_vec(&p).into_iter().zip(param_bounds()) {
+        assert!((lo..=hi).contains(&v), "{tau}, {p:?}");
+      }
+      assert!(p.omega(tau).is_finite(), "{tau}, {p:?}");
+    }
+  }
+}
+
+#[test]
+fn the_absorbing_zero_clock_has_no_explosion() {
+  use crate::pricing::fourier::FourierModelExt;
+  use num_complex::Complex64;
+  let p = known_params().with_zeta(2.0).with_eta(0.0).with_v0(0.0);
+  let t = 4.0;
+  let model = CgmysvModel::new(p.clone());
+  assert_eq!(p.omega(t), 0.0);
+  assert_eq!(model.chf(t, Complex64::new(1.0, -0.5)), Complex64::ONE);
+  let price = LewisPricer::price_call(&model, 100.0, 100.0, 0.0, 0.0, t);
+  assert!(price.abs() < 1e-12, "{price}");
+  let quotes = vec![OptionQuote::new(100.0, t, price, OptionType::Call)];
+  let fit = CgmysvCalibrator::new(100.0, 0.0, 0.0, quotes)
+    .with_options(CalibrationOptions::default().with_max_iterations(1))
+    .with_start(p)
+    .calibrate(None)
+    .unwrap();
+  assert!(fit.params.omega(t).is_finite());
 }

@@ -1,7 +1,7 @@
 //! Van Emmerich / Jacobi-type stochastic correlation (Eq. 15).
 //!
 //! $$
-//! d\rho_t = \kappa(\mu - \rho_t)\,dt + \sigma\sqrt{1 - \rho_t^2}\,dW_t
+//! d\rho_t = \kappa(\mu - \rho_t)\\,dt + \sigma\sqrt{1 - \rho_t^2}\\,dW_t
 //! $$
 
 use ndarray::Array1;
@@ -21,6 +21,7 @@ use crate::traits::ProcessExt;
 /// Van Emmerich's correlation process (Eq. 15 in Teng et al. 2016). Its diffusion vanishes
 /// linearly at ±1, which keeps the process inside (−1, 1) when κ ≥ σ²/(1 ± μ).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VanEmmerich<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ of ρ_t itself, the simulated state; there is no X-space here, unlike
   /// [`TransformedOu`](crate::correlation::TransformedOu).
@@ -239,6 +240,12 @@ impl<T: FloatExt> PathSampler<T> for VanEmmerichSampler<T> {
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }
+
+py_process_1d!(PyVanEmmerich, VanEmmerich, "VanEmmerich",
+  sig: (kappa, mu, sigma, rho0, n, t=None, seed=None, dtype=None),
+  params: (kappa: f64, mu: f64, sigma: f64, rho0: f64, n: usize, t: Option<f64>),
+  device
+);
 
 #[cfg(test)]
 mod tests {

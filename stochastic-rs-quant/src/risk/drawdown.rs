@@ -2,11 +2,11 @@
 //! drawdown).
 //!
 //! $$
-//! \mathrm{DD}_t=\frac{V_t-\max_{s\le t}V_s}{\max_{s\le t}V_s},\qquad
-//! \mathrm{MDD}=\min_t\mathrm{DD}_t.
+//! \mathrm{DD}\_t=\frac{V\_t-\max\_{s\le t}V\_s}{\max\_{s\le t}V\_s},\qquad
+//! \mathrm{MDD}=\min\_t\mathrm{DD}\_t.
 //! $$
 //!
-//! Reference: Magdon-Ismail & Atiya (2004), "Maximum Drawdown", Risk Magazine, October
+//! Reference: Magdon-Ismail & Atiya (2004), "Maximum Drawdown", Risk 17(10), 99–102, SSRN 874069
 
 use ndarray::Array1;
 use ndarray::ArrayView1;
@@ -99,6 +99,7 @@ pub fn max_peak_to_recovery_duration<T: RealExt>(
 
 /// Full drawdown statistics for an equity series.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct DrawdownStats<T: RealExt> {
   /// Running drawdown series.
   pub series: Array1<T>,

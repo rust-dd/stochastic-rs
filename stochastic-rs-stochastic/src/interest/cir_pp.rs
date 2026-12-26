@@ -1,7 +1,7 @@
 //! CIR++: a CIR factor plus a deterministic shift `phi`; `phi ≡ 0` is [`Cir`]'s path bit for bit.
 //!
 //! $$
-//! r_t=x_t+\varphi(t),\qquad dx_t=\kappa(\theta-x_t)\,dt+\sigma\sqrt{x_t}\,dW_t
+//! r_t=x_t+\varphi(t),\qquad dx_t=\kappa(\theta-x_t)\\,dt+\sigma\sqrt{x_t}\\,dW_t
 //! $$
 //!
 //! `kappa` is the speed and `theta` the level, where [`Cir`] names them `theta` and `mu`.
@@ -27,6 +27,7 @@ use crate::traits::ProcessExt;
 /// CIR with a deterministic shift: `r_t = x_t + phi(t)` on a [`Cir`] factor `x_t`, whose speed
 /// and level are named `kappa` and `theta` here.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CirPlusPlus<T: FloatExt, S: SeedExt = Unseeded, B = Cpu> {
   /// Mean-reversion speed κ of the underlying CIR factor `x_t` (see the
   /// module doc: unlike [`Cir::theta`], the speed here is named `kappa`).
@@ -159,7 +160,7 @@ impl<T: FloatExt, S: SeedExt, B> CirPlusPlus<T, S, B> {
     self
   }
 
-  /// Replace `boundary`.
+  /// Applies to the CIR factor before the deterministic short-rate shift.
   pub fn with_boundary(mut self, boundary: VarianceBoundary) -> Self {
     self.boundary = boundary;
     self
