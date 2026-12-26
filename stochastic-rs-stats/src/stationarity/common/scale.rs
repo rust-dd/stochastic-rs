@@ -7,8 +7,10 @@ use ndarray::ArrayView2;
 use super::ROUNDING_MARGIN;
 use crate::StatsError;
 use crate::input::as_slice_or_copy;
+use crate::input::checked_peak;
 use crate::input::reject_constant;
 use crate::input::validate;
+use crate::traits::FloatExt;
 use crate::traits::RealExt;
 
 /// An exact fit leaves a residual mean square near `ε² ≈ 5e-32` of the series' own variance; one
@@ -18,7 +20,10 @@ const EXACT_FIT: f64 = 1e-24;
 /// `y` less its mean, twice: the second pass takes off the rounding of the first's mean, as large
 /// as the variation itself where the level dwarfs it; scale `y` first, the sum overflows.
 pub(crate) fn centred<T: RealExt>(y: &[T]) -> Vec<T> {
-  let mut deviations = y.to_vec();
+  centre_owned(y.to_vec())
+}
+
+fn centre_owned<T: RealExt>(mut deviations: Vec<T>) -> Vec<T> {
   for _ in 0..2 {
     let mean = deviations.iter().copied().sum::<T>() / T::from_usize_(deviations.len());
     deviations.iter_mut().for_each(|v| *v -= mean);
@@ -50,7 +55,10 @@ fn nearest_power_of_two(size: f64) -> i32 {
 
 /// The power of two nearest the inverse of the largest magnitude in `y`, held inside `T`'s range.
 fn unit_scale<T: RealExt>(y: &[T]) -> T {
-  let size = T::max_or_nan_fold(y.iter().map(|v| v.abs()));
+  scale_for_peak(T::max_or_nan_fold(y.iter().map(|v| v.abs())))
+}
+
+fn scale_for_peak<T: RealExt>(size: T) -> T {
   let range = nearest_power_of_two(T::max_value().to_f64().unwrap()) - 2;
   let k = nearest_power_of_two(size.to_f64().unwrap()).clamp(-range, range);
   T::from_f64_fast(two_to(-k))
@@ -107,8 +115,19 @@ pub(crate) fn in_the_doubles(mapped: f64, v: f64) -> Result<f64, StatsError> {
 /// scale leaves its spread beside rounding, and a statistic free of both reads neither.
 pub(crate) fn about_mean<T: RealExt>(y: Vec<T>) -> (Vec<T>, [T; 2]) {
   let (at_unit, unit) = unit_scaled(y);
-  let (deviations, spread_unit) = unit_scaled(centred(&at_unit));
+  let (deviations, spread_unit) = unit_spread(at_unit);
   (deviations, [unit, spread_unit])
+}
+
+/// Validate at the input precision and apply the two mean and scale corrections in f64.
+pub(crate) fn checked_deviations<T: FloatExt>(y: &[T]) -> Result<Vec<f64>, StatsError> {
+  let unit = scale_for_peak(checked_peak(y)?.to_f64().unwrap());
+  let values = y.iter().map(|x| x.to_f64().unwrap() * unit).collect();
+  Ok(unit_spread(values).0)
+}
+
+fn unit_spread<T: RealExt>(at_unit: Vec<T>) -> (Vec<T>, T) {
+  unit_scaled(centre_owned(at_unit))
 }
 
 /// `params` fitted to the data times `unit`, each as [`in_data_units`] at its power; `Numerical`

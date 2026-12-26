@@ -99,12 +99,35 @@ const ROUNDING_RANGE: f64 = 4.0;
 pub(crate) fn reject_constant<T: FloatExt>(y: &[T], what: &'static str) -> Result<(), StatsError> {
   let low = T::min_or_nan_fold(y.iter().copied());
   let high = T::max_or_nan_fold(y.iter().copied());
-  let bound = T::from_f64_fast(ROUNDING_RANGE) * T::machine_epsilon() * low.abs().max(high.abs());
-  // A non-finite end is no constant's rounding: `validate` answers for it.
-  if y.len() < 2 || (low.is_finite() && high.is_finite() && high - low <= bound) {
+  check_range(y.len(), low, high, what).map(drop)
+}
+
+/// The largest magnitude of a finite, nonconstant series, reusing the range for normalization.
+pub(crate) fn checked_peak<T: FloatExt>(y: &[T]) -> Result<T, StatsError> {
+  let (low, high, finite) = y.iter().fold(
+    (T::infinity(), T::neg_infinity(), true),
+    |(low, high, finite), &v| (low.min(v), high.max(v), finite & v.is_finite()),
+  );
+  // Only invalid inputs need the original error precedence and first offending index.
+  if y.len() < 2 || !finite {
+    validate(y, 2)?;
+  }
+  check_range(y.len(), low, high, "constant series")
+}
+
+fn check_range<T: FloatExt>(
+  n: usize,
+  low: T,
+  high: T,
+  what: &'static str,
+) -> Result<T, StatsError> {
+  let peak = low.abs().max(high.abs());
+  let bound = T::from_f64_fast(ROUNDING_RANGE) * T::machine_epsilon() * peak;
+  // A non-finite end is no constant's rounding: validation answers for it.
+  if n < 2 || (low.is_finite() && high.is_finite() && high - low <= bound) {
     return Err(StatsError::DegenerateData(what));
   }
-  Ok(())
+  Ok(peak)
 }
 
 /// The significance-level precondition every test shares.

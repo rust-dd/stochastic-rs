@@ -10,11 +10,9 @@ use ndarray::ArrayView1;
 
 use crate::StatsError;
 use crate::input::as_slice_or_copy;
-use crate::input::reject_constant;
-use crate::input::validate;
 use crate::input::validate_view;
-use crate::stationarity::common::about_mean;
 use crate::stationarity::common::centred;
+use crate::stationarity::common::checked_deviations;
 use crate::traits::FloatExt;
 
 /// Result of a CUSUM control-chart pass.
@@ -45,25 +43,19 @@ pub fn cusum<T: FloatExt>(
     "h must satisfy `h.is_finite() && h >= 0.0`, got h = {h:?}"
   );
   let y = as_slice_or_copy(series);
-  validate(&y, 2)?;
-  reject_constant(&y, "constant series")?;
-  let n = series.len();
-  let (x, _) = about_mean(
-    series
-      .iter()
-      .map(|v| v.to_f64().unwrap())
-      .collect::<Vec<_>>(),
-  );
+  let x = checked_deviations(&y)?;
+  let n = x.len();
   let mean = x.iter().sum::<f64>() / n as f64;
   let var = x.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n as f64 - 1.0);
   let sd = var.sqrt();
-  let mut upper = Array1::<f64>::zeros(n);
+  // Each deviation is consumed once, just before its slot holds the upper statistic.
+  let mut upper = Array1::from_vec(x);
   let mut lower = Array1::<f64>::zeros(n);
   let mut alarms = Vec::new();
   let mut s_plus = 0.0;
   let mut s_minus = 0.0;
   for i in 0..n {
-    let z = (x[i] - mean) / sd;
+    let z = (upper[i] - mean) / sd;
     s_plus = (s_plus + z - k).max(0.0);
     s_minus = (s_minus + z + k).min(0.0);
     upper[i] = s_plus;
@@ -183,6 +175,8 @@ pub fn pelt<T: FloatExt>(
 #[cfg(test)]
 mod tests {
   use ndarray::Array1;
+  use ndarray::arr1;
+  use ndarray::s;
   use stochastic_rs_core::simd_rng::Deterministic;
   use stochastic_rs_distributions::DistributionSampler;
   use stochastic_rs_distributions::SimdDistribution;
@@ -198,6 +192,51 @@ mod tests {
     let s = Array1::from(buf);
     let res = cusum(s.view(), 0.5, 8.0).unwrap();
     assert!(res.alarms.is_empty());
+  }
+
+  #[test]
+  fn cusum_preserves_the_order_of_a_strided_view() {
+    let y = arr1(&[1e200, f64::NAN, -1e200, f64::NAN, 1e199, f64::NAN, 3e199]);
+    let view = y.slice(s![..;-2]);
+    let copy = Array1::from_iter(view.iter().copied());
+    let chart = cusum(view, 0.1, 0.5).unwrap();
+    let expected = cusum(copy.view(), 0.1, 0.5).unwrap();
+    assert_eq!(chart.alarms, expected.alarms);
+    assert_eq!(
+      chart.upper.mapv(f64::to_bits),
+      expected.upper.mapv(f64::to_bits)
+    );
+    assert_eq!(
+      chart.lower.mapv(f64::to_bits),
+      expected.lower.mapv(f64::to_bits)
+    );
+  }
+
+  #[test]
+  fn cusum_checks_the_input_range_before_widening() {
+    let pair = |steps| arr1(&[1.0, 1.0 + steps * f32::EPSILON]);
+    assert_eq!(
+      cusum(pair(4.0).view(), 0.5, 4.0).unwrap_err(),
+      StatsError::DegenerateData("constant series")
+    );
+    assert!(cusum(pair(5.0).view(), 0.5, 4.0).is_ok());
+  }
+
+  #[test]
+  fn cusum_reports_length_then_the_first_nonfinite_observation() {
+    let y = arr1(&[f64::INFINITY, 0.0, f64::NEG_INFINITY, 0.0, 1.0]);
+    assert_eq!(
+      cusum(y.slice(s![..1]), 0.5, 4.0).unwrap_err(),
+      StatsError::InsufficientData { needed: 2, got: 1 }
+    );
+    assert_eq!(
+      cusum(y.slice(s![..;-2]), 0.5, 4.0).unwrap_err(),
+      StatsError::InvalidObservation {
+        index: 1,
+        value: f64::NEG_INFINITY,
+        constraint: "finite"
+      }
+    );
   }
 
   #[test]

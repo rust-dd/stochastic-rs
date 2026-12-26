@@ -12,6 +12,7 @@ mod scale;
 
 pub(crate) use scale::about_mean;
 pub(crate) use scale::centred;
+pub(crate) use scale::checked_deviations;
 pub(crate) use scale::columns_unit_scaled;
 pub(crate) use scale::has_constant_column;
 pub(crate) use scale::in_data_units;
