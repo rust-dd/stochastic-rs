@@ -9,7 +9,6 @@
 //! Reference: ISDA (2009), "The ISDA CDS Standard Model", <https://www.cdsmodel.com>
 
 use jiff::civil::Date;
-use ndarray::Array1;
 use stochastic_rs_distributions::brent;
 
 use super::cds::CdsPosition;
@@ -102,8 +101,13 @@ pub fn bootstrap_hazard<T: RealExt>(
   }
   sorted.sort_by_key(|&(_, quote, _)| quote.maturity);
 
-  let mut times = Vec::<T>::with_capacity(sorted.len());
-  let mut hazards = Vec::<T>::with_capacity(sorted.len());
+  let mut curve = SurvivalCurve::new(
+    Vec::with_capacity(sorted.len() + 1),
+    HazardInterpolation::PiecewiseConstantHazard,
+  );
+  let mut previous_date = valuation_date;
+  let mut previous_time = T::zero();
+  let mut log_survival = T::zero();
 
   for (index, quote, recovery) in sorted {
     let spread = T::from_f64_fast(quote.spread);
@@ -121,23 +125,21 @@ pub fn bootstrap_hazard<T: RealExt>(
 
     let tau_k: T = DayCountConvention::Actual365Fixed.year_fraction(valuation_date, quote.maturity);
 
-    let anchor_times = times.clone();
-    let anchor_hazards = hazards.clone();
-
-    let f = |h: f64| -> f64 {
-      let h_t = T::from_f64_fast(h);
-      let mut trial_times = anchor_times.clone();
-      let mut trial_hazards = anchor_hazards.clone();
-      trial_times.push(tau_k);
-      trial_hazards.push(h_t);
-
-      let curve = SurvivalCurve::from_hazard_rates(
-        Array1::from(trial_times).view(),
-        Array1::from(trial_hazards).view(),
-        HazardInterpolation::PiecewiseConstantHazard,
-      );
-
-      let valuation = cds.valuation(valuation_date, discount_day_count, discount, &curve);
+    let dt = tau_k - previous_time;
+    curve.extend_flat(tau_k);
+    // Only whole coupons ending before or at the last fitted node are invariant under a bump.
+    let prefix = cds.accumulate(
+      valuation_date,
+      discount_day_count,
+      discount,
+      &curve,
+      previous_date,
+      Default::default(),
+    );
+    let mut f = |h: f64| -> f64 {
+      curve.set_last_survival((log_survival - T::from_f64_fast(h) * dt).exp());
+      let valuation =
+        cds.valuation_from(valuation_date, discount_day_count, discount, &curve, prefix);
       (valuation.fair_spread - spread)
         .to_f64()
         .unwrap_or(f64::NAN)
@@ -153,7 +155,7 @@ pub fn bootstrap_hazard<T: RealExt>(
       lo *= 0.5;
     }
 
-    let h_k = brent::zero(lo, hi, 1e-12, &f).ok_or_else(|| QuantError::InvalidQuote {
+    let h_k = brent::zero(lo, hi, 1e-12, f).ok_or_else(|| QuantError::InvalidQuote {
       index,
       reason: format!(
         "no hazard rate in [{lo:?}, {hi:?}] reprices spread {:?} at maturity {}",
@@ -161,15 +163,14 @@ pub fn bootstrap_hazard<T: RealExt>(
       ),
     })?;
 
-    times.push(tau_k);
-    hazards.push(T::from_f64_fast(h_k));
+    // Brent may return an earlier probe, so commit its root explicitly.
+    log_survival -= T::from_f64_fast(h_k) * dt;
+    curve.set_last_survival(log_survival.exp());
+    previous_time = tau_k;
+    previous_date = quote.maturity;
   }
 
-  Ok(SurvivalCurve::from_hazard_rates(
-    Array1::from(times).view(),
-    Array1::from(hazards).view(),
-    HazardInterpolation::PiecewiseConstantHazard,
-  ))
+  Ok(curve)
 }
 
 /// Why `quote` cannot be bootstrapped, checked before `CreditDefaultSwap::new` could panic on it.

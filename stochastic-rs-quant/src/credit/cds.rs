@@ -71,6 +71,25 @@ pub struct CdsValuation<T: RealExt> {
   pub direction: CdsPosition,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct LegUnits<T> {
+  periods: usize,
+  coupons: T,
+  accrual: T,
+  protection: T,
+}
+
+impl<T: RealExt> Default for LegUnits<T> {
+  fn default() -> Self {
+    Self {
+      periods: 0,
+      coupons: T::zero(),
+      accrual: T::zero(),
+      protection: T::zero(),
+    }
+  }
+}
+
 /// Running-spread Credit Default Swap contract.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -236,15 +255,33 @@ impl<T: RealExt> CreditDefaultSwap<T> {
     discount: &(impl CurveProvider<T> + ?Sized),
     survival: &SurvivalCurve<T>,
   ) -> CdsValuation<T> {
+    self.valuation_from(
+      valuation_date,
+      discount_day_count,
+      discount,
+      survival,
+      LegUnits::default(),
+    )
+  }
+
+  pub(super) fn accumulate(
+    &self,
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+    discount: &(impl CurveProvider<T> + ?Sized),
+    survival: &SurvivalCurve<T>,
+    through: Date,
+    mut units: LegUnits<T>,
+  ) -> LegUnits<T> {
     let discount = discount.discount_curve();
-
-    let mut premium_coupons_unit = T::zero();
-    let mut premium_accrual_unit = T::zero();
-    let mut protection_unit = T::zero();
-
-    for window in self.premium_schedule.adjusted_dates.windows(2) {
+    let remaining = &self.premium_schedule.adjusted_dates[units.periods..];
+    for window in remaining.windows(2) {
       let coupon_start = window[0];
       let coupon_end = window[1];
+      if coupon_end > through {
+        break;
+      }
+      units.periods += 1;
       if coupon_end <= valuation_date || coupon_end <= self.effective_date {
         continue;
       }
@@ -259,7 +296,7 @@ impl<T: RealExt> CreditDefaultSwap<T> {
         coupon_end,
       ));
 
-      premium_coupons_unit += alpha * df_end * q_end;
+      units.coupons += alpha * df_end * q_end;
 
       let (accrual_unit, protection_period) = self.integrate_period(
         valuation_date,
@@ -271,17 +308,36 @@ impl<T: RealExt> CreditDefaultSwap<T> {
       );
 
       if self.accrual_on_default {
-        premium_accrual_unit += accrual_unit;
+        units.accrual += accrual_unit;
       }
-      protection_unit += protection_period;
+      units.protection += protection_period;
     }
 
-    let premium_leg_coupons_npv = self.notional * self.spread * premium_coupons_unit;
-    let premium_leg_accrual_npv = self.notional * self.spread * premium_accrual_unit;
-    let premium_leg_npv = premium_leg_coupons_npv + premium_leg_accrual_npv;
-    let protection_leg_npv = self.notional * (T::one() - self.recovery_rate) * protection_unit;
+    units
+  }
 
-    let risky_annuity = self.notional * (premium_coupons_unit + premium_accrual_unit);
+  pub(super) fn valuation_from(
+    &self,
+    valuation_date: Date,
+    discount_day_count: DayCountConvention,
+    discount: &(impl CurveProvider<T> + ?Sized),
+    survival: &SurvivalCurve<T>,
+    prefix: LegUnits<T>,
+  ) -> CdsValuation<T> {
+    let units = self.accumulate(
+      valuation_date,
+      discount_day_count,
+      discount,
+      survival,
+      Date::MAX,
+      prefix,
+    );
+    let premium_leg_coupons_npv = self.notional * self.spread * units.coupons;
+    let premium_leg_accrual_npv = self.notional * self.spread * units.accrual;
+    let premium_leg_npv = premium_leg_coupons_npv + premium_leg_accrual_npv;
+    let protection_leg_npv = self.notional * (T::one() - self.recovery_rate) * units.protection;
+
+    let risky_annuity = self.notional * (units.coupons + units.accrual);
     let fair_spread = if risky_annuity.abs() <= T::min_positive_val() {
       T::zero()
     } else {

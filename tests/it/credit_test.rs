@@ -248,6 +248,46 @@ fn bootstrap_hazard_reprices_quotes_at_par() {
 }
 
 #[test]
+fn bootstrap_reprices_unsorted_quotes_with_overlapping_coupon_periods() {
+  let valuation = d(2025, 2, 15);
+  let effective = d(2024, 12, 20);
+  let discount = flat_discount_curve(0.03);
+  let axis = DayCountConvention::Actual360;
+  let quotes = [
+    CdsQuote::isda(d(2030, 3, 20), 0.014),
+    CdsQuote::new(
+      d(2026, 8, 12),
+      0.008,
+      Some(0.35),
+      Frequency::SemiAnnual,
+      DayCountConvention::Thirty360,
+    ),
+    CdsQuote::isda(d(2028, 1, 25), 0.011),
+  ];
+  let curve = bootstrap_hazard(valuation, effective, &quotes, 0.4, &discount, axis).unwrap();
+  assert_eq!(curve.len(), quotes.len() + 1);
+  for pair in curve.points().windows(2) {
+    assert!(pair[0].time < pair[1].time);
+    assert!(pair[0].survival_probability > pair[1].survival_probability);
+  }
+  for quote in quotes {
+    let cds = CreditDefaultSwap::vanilla(
+      CdsPosition::Buyer,
+      1.0,
+      quote.spread,
+      quote.recovery_rate.unwrap_or(0.4),
+      effective,
+      quote.maturity,
+      quote.frequency,
+      quote.premium_day_count,
+    );
+    let price = cds.valuation(valuation, axis, &discount, &curve);
+    assert!((price.fair_spread - quote.spread).abs() < 1e-10);
+    assert!(price.net_npv.abs() < 1e-9);
+  }
+}
+
+#[test]
 fn generator_matrix_two_state_analytic() {
   let lambda = 0.03_f64;
   let q = ndarray::arr2(&[[-lambda, lambda], [0.0, 0.0]]);

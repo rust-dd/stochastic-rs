@@ -148,6 +148,18 @@ impl<T: RealExt> SurvivalCurve<T> {
     Self::from_survival_probs(times, survivals.view(), method)
   }
 
+  pub(super) fn extend_flat(&mut self, time: T) {
+    let last = self.points.last().unwrap();
+    debug_assert!(time >= last.time && time.is_finite());
+    self
+      .points
+      .push(SurvivalPoint::new(time, last.survival_probability));
+  }
+
+  pub(super) fn set_last_survival(&mut self, probability: T) {
+    self.points.last_mut().unwrap().survival_probability = probability;
+  }
+
   /// Number of calibrated points (including the anchor at `t=0`).
   pub fn len(&self) -> usize {
     self.points.len()
