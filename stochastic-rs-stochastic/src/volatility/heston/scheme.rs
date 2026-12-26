@@ -67,15 +67,21 @@ impl HestonScheme for Euler {
       let v_prev = model.boundary.observed(carried);
       s[i] = s[i - 1] + model.mu * s[i - 1] * dt + s[i - 1] * v_prev.sqrt() * cgn1[i - 1];
 
-      let dv = model.kappa * (model.theta - v_prev) * dt
-        + model.sigma
-          * v_prev.powf(match model.pow {
-            HestonPow::Sqrt => T::from_f64_fast(0.5),
-            HestonPow::ThreeHalves => T::from_f64_fast(1.5),
-          })
-          * cgn2[i - 1];
-
-      carried = model.boundary.carried(carried + dv);
+      carried = match model.pow {
+        HestonPow::Sqrt => model.boundary.square_root_step(
+          carried,
+          model.kappa,
+          model.theta,
+          model.sigma,
+          dt,
+          cgn2[i - 1],
+        ),
+        HestonPow::ThreeHalves => {
+          let dv = model.kappa * (model.theta - v_prev) * dt
+            + model.sigma * v_prev.powf(T::from_f64_fast(1.5)) * cgn2[i - 1];
+          model.boundary.carried(carried + dv)
+        }
+      };
       v[i] = model.boundary.observed(carried);
     }
 
