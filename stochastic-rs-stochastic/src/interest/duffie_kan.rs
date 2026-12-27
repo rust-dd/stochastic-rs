@@ -465,12 +465,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] DuffieKan<T, S> { alpha, beta, gamma, rho, a1, b1, c1, sigma1, a2, b2, c2, sigma2, n, r0, x0, t, seed, cgns } via euler);

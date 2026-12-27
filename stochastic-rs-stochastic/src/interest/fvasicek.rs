@@ -183,12 +183,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     crate::euler::draw_seed(&self.seed)
   }
 
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
-
   /// The wrapped process owns the increment pipeline, so this defers to it
   /// rather than restating the spectrum, the offset and the horizon.
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {

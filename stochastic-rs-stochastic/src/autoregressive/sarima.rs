@@ -189,10 +189,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Sarima<T, S> { non_seasonal_ar_coefs, non_seasonal_ma_coefs, seasonal_ar_coefs, seasonal_ma_coefs, d, seasonal_d, s, sigma, n, seed } via euler);

@@ -211,16 +211,20 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfgnsSampler<'_, T, S, B> {
   type Output = [Array1<T>; 2];
 
-  fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
+  }
+
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
     let [a, b] = out;
     let fgn1 = a.as_slice_mut().expect("Cfgns output must be contiguous");
     let fgn2 = b.as_slice_mut().expect("Cfgns output must be contiguous");
     let fgn = &self.cfgns.fgn;
-    fgn
-      .backend
-      .try_fill_pair(fgn, &self.seed, fgn1, fgn2)
-      .unwrap_or_else(crate::device::device_panic);
+    fgn.backend.try_fill_pair(fgn, &self.seed, fgn1, fgn2)?;
     self.cfgns.correlate(fgn1, fgn2);
+    Ok(())
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -269,12 +273,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {
     Some(self.fgn.fgn_spec(2))
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 

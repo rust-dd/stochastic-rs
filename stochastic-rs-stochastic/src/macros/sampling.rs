@@ -19,6 +19,36 @@ macro_rules! sample_from_try {
   };
 }
 
+/// A scalar fractional sampler fills an existing path and can fail during the FFT setup.
+macro_rules! fractional_path_sampler {
+  ($model:ident) => {
+    fn sample_into(&mut self, out: &mut Self::Output) {
+      self
+        .try_sample_into(out)
+        .unwrap_or_else($crate::device::device_panic)
+    }
+
+    fn try_sample_into(
+      &mut self,
+      out: &mut Self::Output,
+    ) -> Result<(), $crate::device::DeviceError> {
+      self.try_fill_path(out.as_slice_mut().expect("contiguous path"))
+    }
+
+    fn sample(&mut self) -> Self::Output {
+      self
+        .try_sample()
+        .unwrap_or_else($crate::device::device_panic)
+    }
+
+    fn try_sample(&mut self) -> Result<Self::Output, $crate::device::DeviceError> {
+      let mut path = ndarray::Array1::zeros(self.$model.n);
+      self.try_sample_into(&mut path)?;
+      Ok(path)
+    }
+  };
+}
+
 macro_rules! routed_sampling {
   (scalar $mode:ident) => {
     routed_sampling!(@one $mode, $crate::euler::EulerBackend, try_sample);
@@ -40,7 +70,7 @@ macro_rules! routed_sampling {
       if routed_sampling!(@ready self, $mode) {
         $crate::euler::EulerBackend::try_euler_paths_map_view(self.backend(), self, m, f)
       } else {
-        Ok($crate::traits::process::sample_map_chunked(self, m, |path| f(path.view())))
+        $crate::traits::process::try_sample_map_chunked(self, m, |path| f(path.view()))
       }
     }
   };
@@ -82,7 +112,7 @@ macro_rules! routed_sampling {
         use $backend as Route;
         Route::$map(self.backend(), self, m, f)
       } else {
-        Ok($crate::traits::process::sample_map_chunked(self, m, f))
+        $crate::traits::process::try_sample_map_chunked(self, m, f)
       }
     }
   };
@@ -126,7 +156,7 @@ macro_rules! projected_sampling {
       f: impl Fn(&Self::Output) -> R + Sync,
     ) -> Result<Vec<R>, $crate::device::DeviceError> {
       if !self.device_ready() {
-        return Ok($crate::traits::process::sample_map_chunked(self, m, f));
+        return $crate::traits::process::try_sample_map_chunked(self, m, f);
       }
       let $model = self;
       self

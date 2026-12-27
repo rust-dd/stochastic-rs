@@ -153,10 +153,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Egarch<T, S> { omega, alpha, gamma, beta, n, seed } via euler);

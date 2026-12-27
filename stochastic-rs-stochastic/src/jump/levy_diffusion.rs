@@ -117,10 +117,6 @@ where
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T, D, S: SeedExt] LevyDiffusion<T, D, S> { gamma, sigma, lambda, n, x0, t, jumps, seed } via euler where  T: FloatExt,  D: Distribution<T> + Send + Sync);

@@ -295,10 +295,6 @@ where
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T, DT, DS, S: SeedExt] JumpFouCustom<T, DT, DS, S> { hurst, theta, mu, sigma, n, x0, t, jump_times, jump_sizes, seed } via fgn euler

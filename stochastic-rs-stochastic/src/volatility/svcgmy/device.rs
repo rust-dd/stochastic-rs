@@ -1,7 +1,6 @@
 //! What a device launch of [`Svcgmy`] takes: family 115's constants and its two-slot state. The
 //! kernels cannot read a path's `Γ_J`, so their series stops at one arrival level for every path.
 
-use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::special::gamma;
 
@@ -9,8 +8,6 @@ use super::Svcgmy;
 use super::clock_constant;
 use super::remainder::centring;
 use crate::traits::FloatExt;
-use crate::traits::PathSampler;
-use crate::traits::ProcessExt;
 
 /// How often a path's `Γ_{J+1}` may fall below the device's arrival level, leaving a kept term out.
 const MISSED_TERM: f64 = 1e-6;
@@ -122,11 +119,5 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }

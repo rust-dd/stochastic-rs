@@ -8,7 +8,6 @@ use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
-use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
 use crate::device::DeviceError;
 use crate::device::FgnBackend;
@@ -225,12 +224,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> FgbmSampler<'_, T, S, B> {
     }
     Ok(())
   }
-
-  fn fill_path(&mut self, out: &mut [T]) {
-    self
-      .try_fill_path(out)
-      .unwrap_or_else(crate::device::device_panic)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for FgbmSampler<'_, T, S, B> {}
@@ -238,21 +231,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for FgbmSa
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for FgbmSampler<'_, T, S, B> {
   type Output = Array1<T>;
 
-  fn sample_into(&mut self, out: &mut Array1<T>) {
-    let slice = out.as_slice_mut().expect("Fgbm output must be contiguous");
-    self.fill_path(slice);
-  }
-
-  fn sample(&mut self) -> Array1<T> {
-    let n = self.fgbm.n;
-    array1_from_fill(n, |out| self.fill_path(out))
-  }
-
-  fn try_sample(&mut self) -> Result<Array1<T>, DeviceError> {
-    let mut out = Array1::<T>::zeros(self.fgbm.n);
-    self.try_fill_path(out.as_slice_mut().expect("Fgbm output must be contiguous"))?;
-    Ok(out)
-  }
+  fractional_path_sampler!(fgbm);
 }
 
 /// The Euler engine's view of fractional GBM: the same geometric family a
@@ -281,12 +260,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 
   /// The pipeline that produces this process's increments: the device runs it

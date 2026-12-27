@@ -67,7 +67,16 @@ pub trait EulerCoefficients<T: FloatExt>: ProcessExt<T, Output = Array1<T>> {
   }
 
   /// One path from the process's own sampler, the host stream.
-  fn host_sample(&self) -> Array1<T>;
+  fn host_sample(&self) -> Array1<T> {
+    self
+      .try_host_sample()
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// The host sampler may delegate noise generation to a fallible FFT backend.
+  fn try_host_sample(&self) -> Result<Array1<T>, DeviceError> {
+    crate::traits::process::try_sample_host(self)
+  }
 
   /// The fGN pipeline's inputs when the increments come from one, `None` for the kernel's own
   /// normals: inputs, not increments, since the device keeps its increments in its own buffer.
@@ -195,7 +204,16 @@ pub trait EulerSystem<T: FloatExt, const D: usize>:
   }
 
   /// One draw from the process's own sampler, the host stream.
-  fn host_sample(&self) -> Self::Output;
+  fn host_sample(&self) -> Self::Output {
+    self
+      .try_host_sample()
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// The host sampler may delegate noise generation to a fallible FFT backend.
+  fn try_host_sample(&self) -> Result<Self::Output, DeviceError> {
+    crate::traits::process::try_sample_host(self)
+  }
 }
 
 /// Panics unless the family steps at least the `D` components the system returns: a declaration
@@ -255,12 +273,6 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerCoefficients<T> for Gbm<T
   fn device_seed(&self) -> u64 {
     draw_seed(self.seed())
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerCoefficients<T> for Ou<T, S, B> {
@@ -286,12 +298,6 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerCoefficients<T> for Ou<T,
 
   fn device_seed(&self) -> u64 {
     draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
   }
 }
 
@@ -323,12 +329,6 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerCoefficients<T> for Cir<T
 
   fn device_seed(&self) -> u64 {
     draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
   }
 }
 

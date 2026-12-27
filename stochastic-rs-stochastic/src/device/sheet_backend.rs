@@ -62,7 +62,7 @@ macro_rules! host_sheet_backend {
         m: usize,
         f: impl Fn(&Array2<T>) -> R + Sync,
       ) -> Result<Vec<R>, DeviceError> {
-        Ok(crate::traits::process::sample_map_chunked(fbs, m, f))
+        crate::traits::process::try_sample_map_chunked(fbs, m, f)
       }
     }
   };

@@ -275,10 +275,15 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfouPartsSampler<'_, T, S, B> {
   type Output = [Array1<T>; 2];
 
-  fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
-    let [x1, x2] = self.sample();
-    out[0] = x1;
-    out[1] = x2;
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
+  }
+
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
+    *out = self.try_sample()?;
+    Ok(())
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -330,12 +335,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
   /// embedding draws `2 · m` paths, and the step reads its second stream `paths` rows further on.
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {
     Some(self.0.fgn.fgn_spec(2))
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 
@@ -447,12 +446,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> CfouSampler<'_, T, S, B> {
     }
     Ok(())
   }
-
-  fn fill_path(&mut self, out: &mut Array1<Complex<T>>) {
-    self
-      .try_fill_path(out)
-      .unwrap_or_else(crate::device::device_panic)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for CfouSampler<'_, T, S, B> {}
@@ -460,14 +453,20 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for CfouSa
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfouSampler<'_, T, S, B> {
   type Output = Array1<Complex<T>>;
 
-  fn sample_into(&mut self, out: &mut Array1<Complex<T>>) {
-    self.fill_path(out);
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
   }
 
-  fn sample(&mut self) -> Array1<Complex<T>> {
-    let mut out = Array1::<Complex<T>>::from_elem(self.cfou.n, Complex::new(T::zero(), T::zero()));
-    self.fill_path(&mut out);
-    out
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
+    self.try_fill_path(out)
+  }
+
+  fn sample(&mut self) -> Self::Output {
+    self
+      .try_sample()
+      .unwrap_or_else(crate::device::device_panic)
   }
 
   fn try_sample(&mut self) -> Result<Array1<Complex<T>>, DeviceError> {

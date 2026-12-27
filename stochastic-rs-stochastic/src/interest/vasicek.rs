@@ -19,7 +19,6 @@ use crate::diffusion::ou::Ou;
 use crate::diffusion::ou::OuSampler;
 use crate::precondition::check_t;
 use crate::traits::FloatExt;
-use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Vasicek short rate on an [`Ou`]: [`theta`](Self::theta) is `a` and [`mu`](Self::mu) is `b`.
@@ -213,12 +212,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   /// give a `Vasicek` the stream of the `Ou` it holds.
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 

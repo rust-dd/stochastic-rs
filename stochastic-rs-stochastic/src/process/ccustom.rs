@@ -141,9 +141,9 @@ where
     crate::euler::draw_seed(&self.seed)
   }
 
-  fn host_sample(&self) -> CompoundPaths<T> {
+  fn try_host_sample(&self) -> Result<CompoundPaths<T>, crate::device::DeviceError> {
     let _ = <Self as crate::euler::EulerSystem<T, 3>>::grid_points(self);
-    crate::traits::process::sample_host(self)
+    crate::traits::process::try_sample_host(self)
   }
 }
 

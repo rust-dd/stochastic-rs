@@ -302,12 +302,6 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>>
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 3] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 /// The three slots as the spot and `K` variances the model reports; a padded slot is dropped.
@@ -370,7 +364,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
           f(&slots_to_output(slots.clone()))
         })
     } else {
-      Ok(crate::traits::process::sample_map_chunked(self, m, f))
+      crate::traits::process::try_sample_map_chunked(self, m, f)
     }
   }
 

@@ -367,12 +367,6 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerSystem<T, 2> for LiftedHe
       x0: T::zero(),
     })
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> Sealed for LiftedHeston<T, S, B> {}

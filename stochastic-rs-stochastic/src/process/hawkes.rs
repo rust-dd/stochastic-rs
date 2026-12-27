@@ -132,9 +132,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     crate::euler::draw_seed(&self.seed)
   }
 
-  fn host_sample(&self) -> Array1<T> {
+  fn try_host_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
     let _ = crate::euler::EulerCoefficients::grid_points(self);
-    crate::traits::process::sample_host(self)
+    crate::traits::process::try_sample_host(self)
   }
 }
 
