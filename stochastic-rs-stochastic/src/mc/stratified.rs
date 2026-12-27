@@ -14,7 +14,7 @@ use ndarray::Array1;
 use ndarray::Array2;
 use rand::RngExt;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_core::simd_rng::SimdRng;
+use stochastic_rs_core::simd_rng::derive_fork_seed;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::special::ndtri;
@@ -47,56 +47,51 @@ fn stratum<T: FloatExt>(k: usize, u: f64, n: f64) -> T {
   T::from_f64_fast(ndtri(p.clamp(1e-10, 1.0 - 1e-10)))
 }
 
-// A keyed bijection on a power of two, restricted to [0, n) by cycle walking. XOR shifts
-// and odd multiplications are invertible. A final uniform rotation makes each row marginally
-// uniform over strata even for small n. Only the key is needed to visit a block out of order.
+// A Feistel permutation of the next power of four. Each round is reversible because the
+// unchanged half determines the update to the other half. Cycle walking restricts the result
+// to [0, n). The final independent rotation makes each row uniform even for small n.
+#[derive(Default)]
 struct Order {
-  mask: usize,
-  shift: u32,
-  keys: [usize; 3],
+  half: u32,
+  keys: [u64; 6],
   rotation: usize,
   n: usize,
 }
 
 impl Order {
-  fn index(&self, mut i: usize) -> usize {
-    if self.mask == 0 {
+  fn index(&self, i: usize) -> usize {
+    if self.half == 0 {
       return i;
     }
+    let mask = (1 << self.half) - 1;
+    let (mut left, mut right) = (i >> self.half, i & mask);
     loop {
       for key in self.keys {
-        i = (i ^ key).wrapping_mul(key.rotate_left(17) | 1) & self.mask;
-        i ^= i >> self.shift;
+        let update = derive_fork_seed(key, right as u64) as usize & mask;
+        (left, right) = (right, left ^ update);
       }
-      if i < self.n {
-        return (i + self.rotation) % self.n;
+      let rank = (left << self.half) | right;
+      if rank < self.n {
+        return (rank + self.rotation) % self.n;
       }
     }
   }
 }
 
 fn orders(n: usize, dim: usize, seed: &impl SeedExt) -> impl Iterator<Item = Order> {
-  let mut rng = (dim > 1 && n > 1).then(|| SimdRng::from_seed(seed.next_seed()));
+  let mut rng = (dim > 1 && n > 1).then(|| seed.rng());
   (0..dim).map(move |j| {
     if j != 0
       && let Some(rng) = &mut rng
     {
-      let mask = n.next_power_of_two() - 1;
       return Order {
-        mask,
-        shift: mask.ilog2() / 2 + 1,
-        keys: rng.random::<[u64; 3]>().map(|v| v as usize),
+        half: (n - 1).ilog2() / 2 + 1,
+        keys: rng.random(),
         rotation: rng.random_range(0..n),
         n,
       };
     }
-    Order {
-      mask: 0,
-      shift: 0,
-      keys: [0; 3],
-      rotation: 0,
-      n,
-    }
+    Order::default()
   })
 }
 
@@ -272,6 +267,23 @@ mod tests {
         cells.sort_unstable();
         assert_eq!(cells, (0..n).collect::<Vec<_>>());
       }
+    }
+  }
+
+  #[test]
+  fn periodic_payoffs_do_not_lock_together_across_columns() {
+    use stochastic_rs_distributions::special::norm_cdf;
+
+    for (n, seed) in [(1024, 197), (8192, 50)] {
+      let frequency = n as f64 * std::f64::consts::PI;
+      let estimate = estimate(
+        n,
+        2,
+        |z: &Array1<f64>| (frequency * norm_cdf(z[0])).sin() * (frequency * norm_cdf(z[1])).sin(),
+        &Deterministic::new(seed),
+      );
+      // The product has mean zero and variance 1/4 under independent uniforms.
+      assert!(estimate.mean.abs() < 3. / (n as f64).sqrt(), "{estimate:?}");
     }
   }
 
