@@ -1,6 +1,7 @@
 //! The frame's draws on Philox: a normal from one call, two uniforms or exponentials from another.
 
-use metal_oxide_device::math;
+#[cfg(not(test))]
+use metal_oxide_device::Float;
 
 use super::philox::{
   GAMMA_BOOST, LN_2_23, SITE_COUNT, SITE_GAMMA, SITE_NOISE, philox4x32_10, u01_f32,
@@ -30,9 +31,9 @@ pub(crate) fn words(path: u32, step: u32, site: u32, index: u32, key: [u32; 2]) 
 /// can take `−ln u` below zero near `u = 1`, where the normal's root would be NaN.
 pub(crate) fn exponential(first: u32, second: u32) -> f32 {
   let e = if first >> 9 == 0 {
-    LN_2_23 - math::ln(u01_f32_zero_cell(first, second))
+    LN_2_23 - u01_f32_zero_cell(first, second).ln()
   } else {
-    -math::ln(u01_f32(first))
+    -u01_f32(first).ln()
   };
   if e < 0.0 { 0.0 } else { e }
 }
@@ -90,7 +91,7 @@ pub(crate) fn cos_accurate(value: f32) -> f32 {
   } else if magnitude < 2.0 {
     sin_series(distance(HALF_PI_2_56, magnitude))
   } else {
-    math::cos(value)
+    value.cos()
   }
 }
 
@@ -105,14 +106,14 @@ pub(crate) fn sin_accurate(value: f32) -> f32 {
   } else if magnitude < core::f32::consts::PI {
     sin_series(distance(PI_2_56, magnitude))
   } else {
-    return math::sin(value);
+    return value.sin();
   };
   if value < 0.0 { -sine } else { sine }
 }
 
 pub(crate) fn normal(words: [u32; 4]) -> f32 {
-  math::sqrt(2.0 * exponential(words[0], words[1]))
-    * math::cos(core::f32::consts::TAU * u01_f32(words[2]))
+  (2.0 * exponential(words[0], words[1])).sqrt()
+    * (core::f32::consts::TAU * u01_f32(words[2])).cos()
 }
 
 /// The step's standard normal for noise component `component`.
@@ -121,7 +122,7 @@ pub(crate) fn noise(path: u32, step: u32, component: u32, key: [u32; 2]) -> f32 
 }
 
 pub(crate) fn poisson(path: u32, step: u32, key: [u32; 2], lambda: f32, dt: f32) -> f32 {
-  let threshold = math::exp(-lambda * dt);
+  let threshold = (-lambda * dt).exp();
   let mut product = 1.0;
   let mut count = 0u32;
   let mut pair = [0u32; 4];
@@ -158,11 +159,11 @@ pub(crate) fn gamma(
   let mut boost = 1.0;
   if shape < 1.0 {
     let value = u01_f32(words(path, step, site, GAMMA_BOOST, key)[0]);
-    boost = math::powf(value, 1.0 / shape);
+    boost = value.powf(1.0 / shape);
     boosted_shape += 1.0;
   }
   let d = boosted_shape - 1.0 / 3.0;
-  let c = 1.0 / math::sqrt(9.0 * d);
+  let c = 1.0 / (9.0 * d).sqrt();
   let mut value = d;
   for attempt in 0u32..24 {
     let z = normal(words(path, step, site, 2 * attempt, key));
@@ -171,7 +172,7 @@ pub(crate) fn gamma(
     if v > 0.0 {
       let u = u01_f32(words(path, step, site, 2 * attempt + 1, key)[0]);
       value = d * v;
-      if math::ln(u) < 0.5 * z * z + d - d * v + d * math::ln(v) {
+      if u.ln() < 0.5 * z * z + d - d * v + d * v.ln() {
         break;
       }
     }

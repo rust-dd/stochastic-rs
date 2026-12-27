@@ -16,7 +16,7 @@ Every process carries its sampling backend as a type parameter and is re-typed w
 | Euler engine, systems | 40 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | the same kernel, up to four components | the same kernel |
 | Euler engine, fractional | `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms`, `Cfou`, `JumpFou`, `JumpFouCustom` (11, counted above) | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | fGN pipeline feeds the same Metal kernel | fGN pipeline feeds the same NVRTC kernel |
 
-`Metal` runs on Apple Silicon. The bundled library targets macOS 27, where the Metal tests run. Earlier releases remain unverified. Calling `probe()` opens the device and loads that library. To check a deployment, also run a sample on the oldest macOS release you plan to use.
+`Metal` runs on Apple Silicon. The bundled library targets macOS 15. Hardware tests run on macOS 27. Earlier releases remain unverified. Calling `probe()` opens the device and creates a pipeline from the library. To check a deployment, also run a sample on the oldest macOS release you plan to use.
 
 The `cuda` feature builds without a GPU or a CUDA toolkit. Running on NVIDIA hardware requires the driver and NVRTC, plus cuFFT for the FFT pipelines. See [feature flags](/docs/concepts/feature-flags).
 

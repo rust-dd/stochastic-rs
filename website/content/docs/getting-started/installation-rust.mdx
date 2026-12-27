@@ -138,7 +138,7 @@ assert fgn.sample().shape == (65_536,)
 
 ### `metal` — Apple Silicon
 
-The `Metal` backend uses `f32`. The bundled kernel library is verified on Apple Silicon running macOS 27. Earlier macOS releases are unverified. Call `probe()` to check that the library loads on your device.
+The `Metal` backend uses `f32`. The bundled kernel library targets macOS 15 and is verified on Apple Silicon running macOS 27. Earlier macOS releases are unverified. Call `probe()` to check that the library loads on your device.
 The fGN, sheet and Euler kernels use [metal-oxide](https://github.com/rust-dd/metal-oxide)
 and ship precompiled, so normal builds need neither nightly Rust nor the Metal compiler.
 

@@ -61,10 +61,8 @@ pub(super) fn with<R>(
 impl Context {
   fn new(ordinal: usize) -> Result<Self> {
     let common = metal::context(ordinal)?;
-    let pipeline =
-      |name: &str| Pipeline::new(&common.device, &common.module, name).map_err(device_error);
-    let rows = pipeline("sheet_rows")?;
-    let tile = pipeline("fft_tile")?;
+    let rows = common.pipeline("sheet_rows")?;
+    let tile = common.pipeline("fft_tile")?;
     if rows.thread_execution_width() != 32 || tile.thread_execution_width() != 32 {
       return Err(DeviceError::Unavailable(
         "sheet tiles need 32-lane SIMD groups".into(),
@@ -72,10 +70,10 @@ impl Context {
     }
     Ok(Self {
       columns: (1..=3)
-        .map(|stages| pipeline(&format!("fft_columns_{stages}")))
+        .map(|stages| common.pipeline(&format!("fft_columns_{stages}")))
         .collect::<Result<Vec<_>>>()?,
-      transpose: pipeline("sheet_transpose")?,
-      extract: pipeline("sheet_extract")?,
+      transpose: common.pipeline("sheet_transpose")?,
+      extract: common.pipeline("sheet_extract")?,
       max_threads: rows
         .max_threads_per_block()
         .min(tile.max_threads_per_block()),

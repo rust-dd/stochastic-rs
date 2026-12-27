@@ -3,13 +3,13 @@
 /// The kernel entry `name` applied to each value: one `f32` in, one out.
 #[cfg(metal_backend)]
 pub(super) fn unary_kat(name: &str, values: &[f32]) -> Vec<f32> {
-  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation, Pipeline};
+  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation};
 
   let n = values.len();
   let context = crate::device::metal::context(0).expect("a Metal device");
   let input = context.device.buffer_from_slice(values).unwrap();
   let mut output = context.device.buffer_zeroed::<f32>(n).unwrap();
-  let pipeline = Pipeline::new(&context.device, &context.module, name).unwrap();
+  let pipeline = context.pipeline(name).unwrap();
   let config = DynamicLaunchConfig::for_elements(n as u32, 64).unwrap();
   // SAFETY: both buffers hold `n` values; nothing else holds them.
   unsafe {
