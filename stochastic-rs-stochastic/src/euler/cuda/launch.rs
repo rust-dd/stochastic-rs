@@ -101,7 +101,10 @@ impl<T: FloatExt> Inputs<T> {
     let (family, params) = spec.encode();
     let arity = families::Family::from_code(family).expect("a declared family");
     let (curve, use_curve) = euler::flatten_curves(curves, n);
-    let (program, program_n) = euler::encode_programs(program.as_ref());
+    let (program, program_n) = program
+      .as_ref()
+      .map(|p| euler::encode_programs(Some(p)))
+      .unwrap_or_default();
     let (lift, has_lift, lift_n, lift_db, lift_fb, lift_x0) = euler::encode_lift(lift.as_ref());
     let (table_n, table_u0) = euler::table_terms(family, table);
     let (jump_law, jump_a, jump_b, jump_c) = sizes.map(|s| s.encode()).unwrap_or_default();
@@ -159,7 +162,35 @@ impl<T: FloatExt> Inputs<T> {
   }
 }
 
+/// Immutable allocations owned by one batch. No pointer survives a change of process or seed.
+pub(super) struct Tables<R> {
+  params: CudaSlice<R>,
+  curve: Option<CudaSlice<R>>,
+  lift: [Option<CudaSlice<R>>; 3],
+  program: Option<CudaSlice<R>>,
+}
+
 impl<R: CachedOut> Inputs<R> {
+  pub(super) fn upload(&self, stream: &Arc<CudaStream>) -> Result<Tables<R>> {
+    let optional = |table: &[R], name| {
+      (!table.is_empty())
+        .then(|| stream.clone_htod(table).map_err(|e| driver_error(name, e)))
+        .transpose()
+    };
+    Ok(Tables {
+      params: stream
+        .clone_htod(&self.params[..])
+        .map_err(|e| driver_error("htod params", e))?,
+      curve: optional(&self.curve, "curve")?,
+      lift: [
+        optional(&self.lift[0], "lift")?,
+        optional(&self.lift[1], "lift")?,
+        optional(&self.lift[2], "lift")?,
+      ],
+      program: optional(&self.program, "htod program")?,
+    })
+  }
+
   pub(super) fn launcher(&self, ordinal: usize) -> Result<Launcher> {
     let shape = Shape::new(
       families::Family::from_code(self.family).expect("a declared family"),
@@ -173,49 +204,24 @@ impl<R: CachedOut> Inputs<R> {
     &self,
     stream: &Arc<CudaStream>,
     func: &CudaFunction,
+    tables: &Tables<R>,
     dimensions: (u32, u32, u32),
     increments: Option<(&CudaSlice<R>, u32)>,
     d_out: &mut CudaSlice<R>,
   ) -> Result<()> {
     let use_incs = increments.map_or(0, |(_, streams)| streams);
     let (steps, paths, first_path) = dimensions;
-    let d_params = stream
-      .clone_htod(&self.params[..])
-      .map_err(|e| driver_error("htod params", e))?;
     let sqrt_dt = self.dt.sqrt();
-    // Every pointer must be bound, even for an unused table.
-    let upload = |table: &[R], name| {
-      if table.is_empty() {
-        stream.alloc_zeros::<R>(1)
-      } else {
-        stream.clone_htod(table)
-      }
-      .map_err(|e| driver_error(name, e))
-    };
-    let owned;
-    let d_incs = match increments {
-      Some((slice, _)) => slice,
-      None => {
-        owned = upload(&[], "alloc incs")?;
-        &owned
-      }
-    };
-    let d_lift = [
-      upload(&self.lift[0], "lift")?,
-      upload(&self.lift[1], "lift")?,
-      upload(&self.lift[2], "lift")?,
-    ];
-    let d_curve = upload(&self.curve, "curve")?;
-    let d_program = stream
-      .clone_htod(&self.program)
-      .map_err(|e| driver_error("htod program", e))?;
+    // Disabled inputs are never read. Bind their const pointers to an existing allocation.
+    let unused = &tables.params;
+    let d_incs = increments.map_or(unused, |(slice, _)| slice);
     // SAFETY: this is the ordered signature of CUDA_HEADER. Every table lives through
     // submission, and the launcher selects the kernel compiled for R and this family.
     unsafe {
       stream
         .launch_builder(func)
         .arg(&mut *d_out)
-        .arg(&d_params)
+        .arg(&tables.params)
         .arg(&self.family)
         .arg(&self.components)
         .arg(&self.noises)
@@ -232,7 +238,7 @@ impl<R: CachedOut> Inputs<R> {
         .arg(&first_path)
         .arg(d_incs)
         .arg(&use_incs)
-        .arg(&d_curve)
+        .arg(tables.curve.as_ref().unwrap_or(unused))
         .arg(&self.use_curve)
         .arg(&self.jump_lambda)
         .arg(&self.use_jumps)
@@ -248,9 +254,9 @@ impl<R: CachedOut> Inputs<R> {
         .arg(&self.g2_shape)
         .arg(&self.g2_scale)
         .arg(&self.g2_per)
-        .arg(&d_lift[0])
-        .arg(&d_lift[1])
-        .arg(&d_lift[2])
+        .arg(tables.lift[0].as_ref().unwrap_or(unused))
+        .arg(tables.lift[1].as_ref().unwrap_or(unused))
+        .arg(tables.lift[2].as_ref().unwrap_or(unused))
         .arg(&self.has_lift)
         .arg(&self.lift_n)
         .arg(&self.lift_db)
@@ -261,7 +267,7 @@ impl<R: CachedOut> Inputs<R> {
         .arg(&self.series_live)
         .arg(&self.table_n)
         .arg(&self.table_u0)
-        .arg(&d_program)
+        .arg(tables.program.as_ref().unwrap_or(unused))
         .arg(&self.program_n)
         .launch(paths_config(paths))
         .map_err(|e| DeviceError::Launch(format!("euler_paths: {e}")))?;
@@ -334,7 +340,8 @@ fn run<R: CachedOut + Precision, O>(
     func,
   } = input.launcher(ordinal)?;
   let mut d_out = take_output::<R>(&mut cache.lock(), &stream, 0, out_len)?;
-  input.launch(&stream, &func, dimensions, increments, &mut d_out)?;
+  let tables = input.upload(&stream)?;
+  input.launch(&stream, &func, &tables, dimensions, increments, &mut d_out)?;
   let mut staging = take_staging::<R>(&mut cache.lock(), 0, out_len)?;
   staging.enqueue(&d_out, out_len)?;
   let out = finish(staging.wait()?);
@@ -393,6 +400,8 @@ mod tests {
     let gbm = Gbm::<f32, _>::new(0.05, 0.2, 17, 100.0, Some(1.0), Deterministic::new(73));
     let input = Inputs::from_process(&gbm, 91);
     assert_eq!((input.family, input.params), gbm.euler_spec().encode());
+    assert!(input.program.is_empty() && input.curve.is_empty());
+    assert!(input.lift.iter().all(Vec::is_empty));
     assert_eq!(input.key, philox::key(91));
     assert_eq!(input.x0, gbm.initial_state());
     assert_eq!(input.dt, gbm.time_step());

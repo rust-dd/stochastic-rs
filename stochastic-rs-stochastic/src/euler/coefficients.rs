@@ -215,6 +215,13 @@ pub fn check_arity<T: FloatExt>(spec: &EulerSpec<T>, d: usize) {
 /// array a kernel returns. Public for the same reason [`check_arity`] is.
 #[doc(hidden)]
 pub fn system_row<T: FloatExt, const D: usize>(planes: &Array3<T>, row: usize) -> [Array1<T>; D] {
+  system_row_view(planes, row)
+}
+
+pub(super) fn system_row_view<T: FloatExt, const D: usize>(
+  planes: &ndarray::ArrayRef3<T>,
+  row: usize,
+) -> [Array1<T>; D] {
   std::array::from_fn(|c| planes.slice(ndarray::s![c, row, ..]).to_owned())
 }
 

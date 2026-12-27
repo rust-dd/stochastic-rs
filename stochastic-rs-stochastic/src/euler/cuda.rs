@@ -320,12 +320,27 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
     m: usize,
     seed: u64,
   ) -> Result<Array3<T>> {
+    self.euler_system_kernel_lend(process, first, m, seed, |view| view.to_owned())
+  }
+
+  fn euler_system_kernel_lend<const D: usize, P: super::EulerSystem<T, D>, O>(
+    &self,
+    process: &P,
+    first: usize,
+    m: usize,
+    seed: u64,
+    f: impl FnOnce(ndarray::ArrayView3<T>) -> O,
+  ) -> Result<O> {
     let n = process.grid_points();
     if m == 0 || n == 0 {
       let spec = process.euler_spec();
       super::check_arity(&spec, D);
       let family = families::Family::from_code(spec.encode().0).expect("a declared family");
-      return Ok(Array3::zeros((family.components(), m, n)));
+      return Ok(f(ndarray::ArrayView3::from_shape(
+        (family.components(), m, n),
+        &[],
+      )
+      .expect("empty Euler system")));
     }
     device_paths(
       self.ordinal,
@@ -337,8 +352,8 @@ impl<T: FloatExt> EulerKernel<T> for Cuda {
       // `check_arity` lets a family step more components than the process returns, so the array
       // is shaped by what the launch wrote, not by `D`.
       |data, planes| {
-        Array3::from_shape_vec((planes, m, n), data.to_vec())
-          .expect("the kernel returns components * m * n values")
+        f(ndarray::ArrayView3::from_shape((planes, m, n), data)
+          .expect("the kernel returns components * m * n values"))
       },
     )
   }

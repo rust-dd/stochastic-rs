@@ -70,6 +70,9 @@ fn pipelined<T: FloatExt, R: CachedOut>(
       take_output::<R>(kernels, &streams[1], 1, need)?,
     ]
   };
+  // cudarc orders the second stream's reads after the uploads on the first. Both
+  // staging buffers drain before these immutable inputs are released.
+  let tables = input.upload(&streams[0])?;
   let mut first = 0;
   let mut k = 0;
   while first < m {
@@ -77,7 +80,14 @@ fn pipelined<T: FloatExt, R: CachedOut>(
     let slot = k % 2;
     drain(&mut staging, slot, &mut in_flight, &mut host)?;
     let dimensions = launch_scalars(n, first, len, 0)?;
-    input.launch(&streams[slot], &func, dimensions, None, &mut buffers[slot])?;
+    input.launch(
+      &streams[slot],
+      &func,
+      &tables,
+      dimensions,
+      None,
+      &mut buffers[slot],
+    )?;
     staging[slot].enqueue(&buffers[slot], planes * len * n)?;
     in_flight[slot] = Some((first, len));
     first += len;
