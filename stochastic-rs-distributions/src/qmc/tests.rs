@@ -100,7 +100,23 @@ fn halton_first_coordinate_preserves_digit_order() {
         index >>= 1;
         f *= 0.5;
       }
-      assert_eq!(x.to_bits(), expected.to_bits());
+      assert_eq!(x.to_bits(), expected.min(1.0_f64.next_down()).to_bits());
     }
+  }
+}
+
+#[test]
+fn rounding_does_not_close_the_upper_endpoint() {
+  let mut h = [0.0_f32];
+  let mut s = [0.0_f32];
+  HaltonSeq::new(1).fill_from(33_554_430, &mut h);
+  SobolSeq::new(1).fill_from(22_369_620, &mut s);
+  assert_eq!(h, [1.0_f32.next_down()]);
+  assert_eq!(s, [1.0_f32.next_down()]);
+  #[cfg(target_pointer_width = "64")]
+  {
+    let mut x = [0.0_f64];
+    HaltonSeq::new(1).fill_from((1usize << 54) - 2, &mut x);
+    assert_eq!(x, [1.0_f64.next_down()]);
   }
 }

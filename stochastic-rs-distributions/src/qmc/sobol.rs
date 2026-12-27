@@ -268,7 +268,7 @@ impl SobolSeq {
         let dest = &mut row[start..end];
         for j in 0..x.len() {
           x[j] ^= dirs[j];
-          dest[j] = T::from_f64_fast(x[j] as f64) * scale;
+          dest[j] = super::half_open(T::from_f64_fast(x[j] as f64) * scale);
         }
       }
     }
