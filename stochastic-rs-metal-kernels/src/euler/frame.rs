@@ -6,7 +6,6 @@ use super::args::EulerArgs;
 use super::draws;
 use super::families::{Family, Inputs};
 use super::jumps;
-use super::philox::{SITE_UNIFORMS, u01_f32};
 use super::{memory, program};
 
 fn initial_inputs(dt: f32) -> Inputs {
@@ -74,15 +73,14 @@ unsafe fn curves(buffer: ReadBuffer<f32>, count: u32, steps: u32, step: u32) -> 
 /// four reported components, and path and step select a valid output cell.
 unsafe fn write(
   output: WriteBuffer<f32>,
-  paths: u32,
-  steps: u32,
+  args: EulerArgs,
   path: u32,
   step: u32,
   components: u32,
   values: [f32; 4],
 ) {
-  let plane = paths * steps;
-  let cell = path * steps + step;
+  let plane = args.paths * args.steps;
+  let cell = path * args.steps + step;
   // SAFETY: every thread owns all components and grid points of its path.
   unsafe {
     if components > 0 {
@@ -98,6 +96,63 @@ unsafe fn write(
       output.store_unchecked(3 * plane + cell, values[3]);
     }
   }
+}
+
+/// # Safety
+/// The fractional streams cover this path and step, with at most two supplied components.
+unsafe fn fractional_noise(
+  args: EulerArgs,
+  increments: ReadBuffer<f32>,
+  path: u32,
+  step: u32,
+  mut noise: [f32; 4],
+) -> [f32; 4] {
+  let first = if args.step_first == 0 { 1 } else { 0 };
+  let length = args.steps - first;
+  let offset = path * args.increments * length + (step - first);
+  // SAFETY: the first plane is present, and the second is read only for paired streams.
+  unsafe {
+    noise[0] = increments.load_unchecked(offset);
+    if args.increments > 1 {
+      noise[1] = increments.load_unchecked(offset + length);
+    }
+  }
+  noise
+}
+
+fn step_events<F: Family, const JUMPS: bool, const GAMMA: bool>(
+  args: EulerArgs,
+  global: u32,
+  step_word: u32,
+  mut input: Inputs,
+) -> Inputs {
+  let key = [args.seed_lo, args.seed_hi];
+  if JUMPS && args.has_jumps != 0 && (F::READS_COUNT || F::READS_JUMP || F::READS_GAMMA) {
+    input.count = draws::poisson(global, step_word, key, args.jump_lambda, args.dt);
+  }
+  if GAMMA && F::READS_GAMMA {
+    if args.gamma_law > 0 {
+      let shape = args.g1_shape + args.g1_per * input.count;
+      input.gamma[0] = draws::gamma(global, step_word, key, 0, shape, args.g1_scale);
+    }
+    if args.gamma_law > 1 {
+      let shape = args.g2_shape + args.g2_per * input.count;
+      input.gamma[1] = draws::gamma(global, step_word, key, 1, shape, args.g2_scale);
+    }
+  }
+  if JUMPS && F::READS_JUMP {
+    input.jump = jumps::draw(
+      global,
+      step_word,
+      key,
+      args.jump_law,
+      args.jump_a,
+      args.jump_b,
+      args.jump_c,
+      input.count,
+    );
+  }
+  input
 }
 
 /// # Safety
@@ -134,20 +189,10 @@ pub(crate) unsafe fn run<
   let key = [args.seed_lo, args.seed_hi];
   let mut state = args.x0;
   let mut input = initial_inputs(args.dt);
-  let lift_nodes = if args.lift_n < LIFT as u32 {
-    args.lift_n
-  } else {
-    LIFT as u32
-  };
   // SAFETY: only the active lift nodes are read, and they are zeroed first.
   let mut drift_history: [f32; LIFT] = unsafe { uninit_array() };
   let mut shock_history: [f32; LIFT] = unsafe { uninit_array() };
-  if F::HAS_LIFT && args.has_lift != 0 {
-    for node in 0u32..lift_nodes {
-      drift_history[node as usize] = 0.0;
-      shock_history[node as usize] = 0.0;
-    }
-  }
+  let lift_nodes = memory::init_lift::<F, LIFT>(args, &mut drift_history, &mut shock_history);
   // SAFETY: series, table and history clauses write each cell before reading it.
   let mut block: [f32; BLOCK] = unsafe { uninit_array() };
   // SAFETY: the live series writes one cell per term before the step loop reads it.
@@ -157,66 +202,14 @@ pub(crate) unsafe fn run<
   unsafe {
     input.curve = curves(curve, args.n_curves, args.steps, 0);
     if F::HAS_SERIES && args.series_n != 0 {
-      if args.series_live == 0 {
-        let cells = if args.steps < BLOCK as u32 {
-          args.steps
-        } else {
-          BLOCK as u32
-        };
-        for cell in 0u32..cells {
-          block[cell as usize] = 0.0;
-        }
-      }
-      let mut arrival = 0.0;
-      let mut j = 1u32;
-      while j <= args.series_n {
-        let words = memory::arrival(global, j, key);
-        arrival += memory::gap(words);
-        if args.series_live != 0 {
-          if j >= 1 && j <= BLOCK as u32 {
-            block[(j - 1) as usize] = arrival;
-            live_cell[(j - 1) as usize] = memory::cell(global, j, key, args.steps);
-          }
-        } else {
-          let term = memory::term(input, global, j, key, words, arrival);
-          let cell = memory::cell(global, j, key, args.steps);
-          if cell < BLOCK as u32 {
-            block[cell as usize] += F::series(params, args.x0, term)[0];
-          }
-        }
-        j += 1;
-      }
+      memory::prepare_series::<F, BLOCK>(args, params, global, input, &mut block, &mut live_cell);
     }
     if F::HAS_TABLE && args.table_n >= 2 && args.table_n <= BLOCK as u32 {
-      let horizon = args.dt * (args.steps - 1) as f32;
-      let mut maximum = memory::table_extent(args, horizon);
-      for attempt in 0u32..10 {
-        input.spacing = maximum / (args.table_n - 1) as f32;
-        block[0] = 0.0;
-        for node in 1u32..args.table_n {
-          let mut draw = input;
-          draw.series_uniform = memory::table_uniforms(global, attempt, node, key);
-          block[node as usize] = block[(node - 1) as usize] + F::table(params, args.x0, draw)[0];
-        }
-        if block[(args.table_n - 1) as usize] >= horizon {
-          break;
-        }
-        if attempt < 9 {
-          maximum *= 2.0;
-        }
-      }
+      input.spacing = memory::build_table::<F, BLOCK>(args, params, global, input, &mut block);
     }
     let reported = F::report(params, state, input);
     if args.step_first == 0 {
-      write(
-        output,
-        args.paths,
-        args.steps,
-        path,
-        0,
-        F::COMPONENTS,
-        reported,
-      );
+      write(output, args, path, 0, F::COMPONENTS, reported);
     }
     for step in (if args.step_first == 0 { 1 } else { 0 })..args.steps {
       let step_word = draws::opaque_step(step, global);
@@ -234,97 +227,22 @@ pub(crate) unsafe fn run<
         input.noise[3] = args.sqrt_dt * draws::noise(global, step_word, 3, key);
       }
       if FRACTIONAL {
-        let length = if args.step_first == 0 {
-          args.steps - 1
-        } else {
-          args.steps
-        };
-        let index = if args.step_first == 0 { step - 1 } else { step };
-        input.noise[0] = increments.load_unchecked(path * args.increments * length + index);
-        if args.increments > 1 {
-          input.noise[1] = increments.load_unchecked((path * args.increments + 1) * length + index);
-        }
+        input.noise = fractional_noise(args, increments, path, step, input.noise);
       }
       input.curve = curves(curve, args.n_curves, args.steps, step);
       if F::HAS_UNIFORMS {
-        let words = draws::words(global, step_word, SITE_UNIFORMS, 0, key);
-        input.uniform = [
-          u01_f32(words[0]),
-          u01_f32(words[1]),
-          u01_f32(words[2]),
-          u01_f32(words[3]),
-        ];
+        input.uniform = draws::uniforms(global, step_word, key);
       }
       if F::HAS_SERIES && args.series_n != 0 {
-        input.series = 0.0;
-        if args.series_live != 0 {
-          let terms = if args.series_n < BLOCK as u32 {
-            args.series_n
-          } else {
-            BLOCK as u32
-          };
-          let mut j = 1u32;
-          while j <= terms {
-            if live_cell[(j - 1) as usize] == step {
-              let words = memory::arrival(global, j, key);
-              input = memory::term(input, global, j, key, words, block[(j - 1) as usize]);
-              input.series += F::series(params, state, input)[0];
-            }
-            j += 1;
-          }
-          input.arrival = 0.0;
-          input.exponential = 0.0;
-          input.series_uniform = [0.0; 2];
-        } else if step < BLOCK as u32 {
-          input.series = block[step as usize];
-        }
+        input.series = memory::series_at::<F, BLOCK>(
+          args, params, global, step, state, input, &block, &live_cell,
+        );
       }
       if F::HAS_TABLE && args.table_n >= 2 && args.table_n <= BLOCK as u32 {
-        let time = args.dt * step as f32;
-        while table_position < args.table_n {
-          let before = block[table_position as usize] < time;
-          if !before {
-            break;
-          }
-          table_position += 1;
-        }
-        if table_position >= args.table_n {
-          input.inverse = input.spacing * (args.table_n - 1) as f32;
-        } else if table_position >= 1 {
-          let previous = block[(table_position - 1) as usize];
-          let current = block[table_position as usize];
-          input.inverse = if current <= previous {
-            input.spacing * table_position as f32
-          } else {
-            input.spacing * (table_position - 1) as f32
-              + (time - previous) / (current - previous) * input.spacing
-          };
-        }
+        input.inverse = memory::inverse_at(&block, args, &mut table_position, step, input.spacing);
       }
-      if JUMPS && args.has_jumps != 0 && (F::READS_COUNT || F::READS_JUMP || F::READS_GAMMA) {
-        input.count = draws::poisson(global, step_word, key, args.jump_lambda, args.dt);
-      }
-      if GAMMA && F::READS_GAMMA {
-        if args.gamma_law > 0 {
-          let shape = args.g1_shape + args.g1_per * input.count;
-          input.gamma[0] = draws::gamma(global, step_word, key, 0, shape, args.g1_scale);
-        }
-        if args.gamma_law > 1 {
-          let shape = args.g2_shape + args.g2_per * input.count;
-          input.gamma[1] = draws::gamma(global, step_word, key, 1, shape, args.g2_scale);
-        }
-      }
-      if JUMPS && F::READS_JUMP {
-        input.jump = jumps::draw(
-          global,
-          step_word,
-          key,
-          args.jump_law,
-          args.jump_a,
-          args.jump_b,
-          args.jump_c,
-          input.count,
-        );
+      if JUMPS || GAMMA {
+        input = step_events::<F, JUMPS, GAMMA>(args, global, step_word, input);
       }
       if F::HAS_PROGRAM {
         input.program = program::evaluate(program, args.program_n, input.curve[0], state[0]);
@@ -345,18 +263,8 @@ pub(crate) unsafe fn run<
         let pushed = F::history(params, state, input)[0];
         if previous < BLOCK as u32 {
           block[previous as usize] = pushed;
-          let weights = args.hist_slot * args.steps;
-          let mut convolution = 0.0;
-          let mut position = previous;
-          loop {
-            convolution +=
-              curve.load_unchecked(weights + (previous - position)) * block[position as usize];
-            if position == 0 {
-              break;
-            }
-            position -= 1;
-          }
-          input.convolution = convolution;
+          input.convolution =
+            memory::convolution(&block, curve, args.hist_slot * args.steps, previous);
         }
       }
       state = F::step(params, state, input);
@@ -370,15 +278,7 @@ pub(crate) unsafe fn run<
         }
       }
       let reported = F::report(params, state, input);
-      write(
-        output,
-        args.paths,
-        args.steps,
-        path,
-        step,
-        F::COMPONENTS,
-        reported,
-      );
+      write(output, args, path, step, F::COMPONENTS, reported);
     }
   }
 }
