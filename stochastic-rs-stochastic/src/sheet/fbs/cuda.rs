@@ -335,6 +335,15 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     sheets: usize,
     device: &crate::device::Cuda,
   ) -> Result<Vec<Array2<T>>> {
+    self.collect_cuda_sheets(sheets, device, Vec::extend)
+  }
+
+  pub(crate) fn collect_cuda_sheets<R>(
+    &self,
+    sheets: usize,
+    device: &crate::device::Cuda,
+    consume: impl FnMut(&mut Vec<R>, Vec<Array2<T>>),
+  ) -> Result<Vec<R>> {
     let (m, n) = (self.rows, self.cols);
     let cells = self.embedding.roots.len();
     let seed = self.seed.next_seed();
@@ -352,7 +361,6 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     if sheets == 0 {
       return Ok(Vec::new());
     }
-    let mut out = Vec::with_capacity(sheets);
     macro_rules! sample {
       ($convert:ident) => {{
         let lam = self
@@ -362,18 +370,21 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
           .map(|x| x.$convert().unwrap())
           .collect::<Vec<_>>();
         let launch = self.launch(&lam);
-        crate::device::over_chunks(sheets, rows, |first, len| {
-          let flat = sample_chunk(&launch, len, first, seed, device.ordinal)?;
-          out.extend(self.sheets_from_flat(&flat));
-          Ok(())
-        })?;
+        super::collect_sheet_chunks(
+          sheets,
+          rows,
+          |first, len| {
+            let flat = sample_chunk(&launch, len, first, seed, device.ordinal)?;
+            Ok(self.sheets_from_flat(&flat))
+          },
+          consume,
+        )
       }};
     }
     if TypeId::of::<T>() == TypeId::of::<f32>() {
-      sample!(to_f32);
+      sample!(to_f32)
     } else {
-      sample!(to_f64);
+      sample!(to_f64)
     }
-    Ok(out)
   }
 }

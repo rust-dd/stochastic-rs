@@ -113,6 +113,7 @@ jobs:
             (binary_id(=stochastic-rs-stochastic::it) & test(/^device_law::/))
             | (binary_id(=stochastic-rs-stochastic)
             & (test(/^noise::fgn::cuda::/)
+            | test(/^sheet::fbs::tests::mapped_cuda_sheets/)
             | test(/^euler::tests::devices::/)
             | test(=euler::family_parity::every_family_runs_on_the_device)))
         run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --success-output immediate --no-tests=fail -E "$CUDA_TESTS"

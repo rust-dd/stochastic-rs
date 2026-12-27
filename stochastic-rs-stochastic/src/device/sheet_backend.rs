@@ -1,5 +1,6 @@
 use ndarray::Array2;
-use ndarray::parallel::prelude::*;
+#[cfg(device_backend)]
+use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 
 use super::Backend;
@@ -28,17 +29,14 @@ pub trait SheetBackend<T: FloatExt>: Backend {
     m: usize,
   ) -> Result<Vec<Array2<T>>, DeviceError>;
 
-  /// `f` over `m` sheets, keeping the results rather than the sheets.
+  /// Maps one chunk at a time in input order. A later device failure can follow callbacks
+  /// for an earlier chunk.
   fn try_sheets_map<S: SeedExt, R: Send>(
     &self,
     fbs: &Fbs<T, S, Self>,
     m: usize,
     f: impl Fn(&Array2<T>) -> R + Sync,
-  ) -> Result<Vec<R>, DeviceError> {
-    let sheets = self.try_sheets(fbs, m)?;
-    let f = &f;
-    Ok(sheets.par_iter().map(f).collect())
-  }
+  ) -> Result<Vec<R>, DeviceError>;
 }
 
 /// The host devices sample a sheet through the process's own sampler, chunked as `ProcessExt`
@@ -77,7 +75,7 @@ host_sheet_backend!(Accelerate);
 /// A [`SheetBackend`] impl for a GPU marker whose `$sampler` returns the batch's sheets, gated on
 /// the backend's cfg, for the scalars its kernels compute in.
 macro_rules! gpu_sheet_backend {
-  ($cfg:meta, $marker:ident => $sampler:ident, $($scalar:ty),+) => {
+  ($cfg:meta, $marker:ident => $sampler:ident, $collect:ident, $($scalar:ty),+) => {
     $(
       #[cfg($cfg)]
       impl SheetBackend<$scalar> for $marker {
@@ -100,10 +98,21 @@ macro_rules! gpu_sheet_backend {
         ) -> Result<Vec<Array2<$scalar>>, DeviceError> {
           fbs.$sampler(m, self)
         }
+
+        fn try_sheets_map<S: SeedExt, R: Send>(
+          &self,
+          fbs: &Fbs<$scalar, S, Self>,
+          m: usize,
+          f: impl Fn(&Array2<$scalar>) -> R + Sync,
+        ) -> Result<Vec<R>, DeviceError> {
+          fbs.$collect(m, self, |out, chunk| {
+            out.par_extend(chunk.par_iter().map(&f));
+          })
+        }
       }
     )+
   };
 }
 
-gpu_sheet_backend!(feature = "cuda", Cuda => sample_cuda_sheets, f32, f64);
-gpu_sheet_backend!(metal_backend, Metal => sample_metal_sheets, f32);
+gpu_sheet_backend!(feature = "cuda", Cuda => sample_cuda_sheets, collect_cuda_sheets, f32, f64);
+gpu_sheet_backend!(metal_backend, Metal => sample_metal_sheets, collect_metal_sheets, f32);
