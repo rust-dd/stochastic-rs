@@ -10,6 +10,8 @@
 //! Reference: Li, Huang & Hu (2020), arXiv:2004.04916, rate $\min\\{1-\alpha,\\,\tfrac12-\beta\\}$
 //! Reference: Liu, Hu & Gao (2024), arXiv:2412.11126, $n^{-2H}$ is optimal for Milstein
 
+use std::sync::Arc;
+
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
@@ -34,7 +36,6 @@ pub struct VolterraSde<T: FloatExt, K, S: SeedExt = Unseeded, B = Cpu>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  kernel: K,
   drift: Fn2D<T>,
   diffusion: Fn2D<T>,
   n: usize,
@@ -44,7 +45,7 @@ where
   backend: B,
   /// The Markov lift of `kernel` at this grid's step, the tables a device launch binds; rebuilt
   /// whenever the kernel, the step count or the horizon changes.
-  lift: VolterraLift<T, K>,
+  lift: Arc<VolterraLift<T, K>>,
 }
 
 impl<T: FloatExt, K, S: SeedExt> VolterraSde<T, K, S>
@@ -66,13 +67,10 @@ where
     Self::check_x0(x0);
     check_t(t);
     check_n(n);
-    let lift = VolterraLift::new(
-      kernel.clone(),
-      t.unwrap_or(T::one()) / T::from_usize_(n - 1),
-    );
+    let dt = t.unwrap_or(T::one()) / T::from_usize_(n - 1);
+    let lift = Arc::new(VolterraLift::new(kernel, dt));
     Self {
       backend: Cpu,
-      kernel,
       drift: drift.into(),
       diffusion: diffusion.into(),
       n,
@@ -88,11 +86,13 @@ impl<T: FloatExt, K, S: SeedExt, B> VolterraSde<T, K, S, B>
 where
   K: VolterraKernel<T> + Send + Sync,
 {
-  parameter_getters! {
-    /// Kernel $K$: exact where one exists (an `ExponentialKernel`), otherwise its $N\'$-term
-    /// exponential-sum fit.
-    kernel: &K,
+  /// The kernel whose exponential sum supplies the current lift.
+  #[must_use]
+  pub fn kernel(&self) -> &K {
+    self.lift.kernel()
+  }
 
+  parameter_getters! {
     /// Drift coefficient $b(s, X_s)$.
     drift: &Fn2D<T>,
 
@@ -119,8 +119,7 @@ where
   /// Replace `kernel` and rebuild its Markov lift at this grid's step.
   #[must_use]
   pub fn with_kernel(mut self, kernel: K) -> Self {
-    self.kernel = kernel;
-    self.lift = VolterraLift::new(self.kernel.clone(), self.step_size());
+    self.lift = Arc::new(VolterraLift::new(kernel, self.step_size()));
     self
   }
 
@@ -157,7 +156,7 @@ where
   pub fn with_points(mut self, n: usize) -> Self {
     check_n(n);
     self.n = n;
-    self.lift = VolterraLift::new(self.kernel.clone(), self.step_size());
+    self.lift = Arc::new(VolterraLift::new(self.kernel().clone(), self.step_size()));
     self
   }
 
@@ -174,7 +173,7 @@ where
   pub fn with_horizon(mut self, t: Option<T>) -> Self {
     check_t(t);
     self.t = t;
-    self.lift = VolterraLift::new(self.kernel.clone(), self.step_size());
+    self.lift = Arc::new(VolterraLift::new(self.kernel().clone(), self.step_size()));
     self
   }
 
@@ -186,7 +185,7 @@ where
   }
 }
 
-backend_switch!([T: FloatExt, K, S: SeedExt] VolterraSde<T, K, S> { kernel, drift, diffusion, n, x0, t, seed, lift } via euler where  K: VolterraKernel<T> + Send + Sync);
+backend_switch!([T: FloatExt, K, S: SeedExt] VolterraSde<T, K, S> { drift, diffusion, n, x0, t, seed, lift } via euler where  K: VolterraKernel<T> + Send + Sync);
 
 impl<T: FloatExt, K, S: SeedExt, B: crate::euler::EulerBackend<T>>
   crate::euler::EulerCoefficients<T> for VolterraSde<T, K, S, B>
@@ -270,16 +269,14 @@ where
   where
     Self: 's;
 
-  /// Builds a [`VolterraLift`] from `self.kernel`, an $O(N\')$ precompute, and a [`Gn`] whose seed
-  /// is derived, not cloned, from `self.seed`, as [`ProcessExt`] requires of implementors.
+  /// Share the immutable lift across samplers and derive a separate Gaussian stream for each.
   fn sampler(&self) -> VolterraSdeSampler<T, K, S> {
-    let dt = self.t.unwrap_or(T::one()) / T::from_usize_(self.n - 1);
     VolterraSdeSampler {
       n: self.n,
       x0: self.x0.unwrap_or(T::zero()),
       drift: self.drift.clone(),
       diffusion: self.diffusion.clone(),
-      lift: VolterraLift::new(self.kernel.clone(), dt),
+      lift: Arc::clone(&self.lift),
       gn: Gn::<T, S> {
         backend: Cpu,
         n: self.n - 1,
@@ -297,7 +294,7 @@ where
     let ready = {
       self.drift.program().is_some()
         && self.diffusion.program().is_some()
-        && self.kernel.degree() <= crate::euler::LIFT_SLOTS
+        && self.kernel().degree() <= crate::euler::LIFT_SLOTS
     };
     (!ready).then_some(
       "a coefficient that is a closure rather than an Expr, or a kernel degree past the lift",
@@ -305,8 +302,7 @@ where
   }
 }
 
-/// Reusable [`VolterraSde`] sampling state: a [`VolterraLift`] built once per chunk and the
-/// Gaussian source. It clones `drift` and `diffusion` to stay lifetime-free for `Volterra`.
+/// A sampler owns its Gaussian stream and shares the process's immutable lift.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct VolterraSdeSampler<T: FloatExt, K, S: SeedExt>
@@ -317,7 +313,7 @@ where
   x0: T,
   drift: Fn2D<T>,
   diffusion: Fn2D<T>,
-  lift: VolterraLift<T, K>,
+  lift: Arc<VolterraLift<T, K>>,
   gn: Gn<T, S>,
 }
 
@@ -332,13 +328,13 @@ where
     let dw = self.gn.sample();
     let drift = &self.drift;
     let diffusion = &self.diffusion;
-    let path = self.lift.simulate(
+    self.lift.simulate_into(
       self.x0,
       |t, x| drift.call(t, x),
       |t, x| diffusion.call(t, x),
       dw.as_slice().expect("dw must be contiguous"),
+      out,
     );
-    out.copy_from_slice(path.as_slice().expect("lift path must be contiguous"));
   }
 }
 
@@ -445,5 +441,45 @@ mod tests {
       )
     };
     assert_eq!(build().sample(), build().sample());
+  }
+
+  #[test]
+  fn samplers_share_only_the_lift_for_their_grid_and_kernel() {
+    use std::sync::Arc;
+
+    use crate::traits::PathSampler;
+
+    let build = |beta, points, t| {
+      VolterraSde::new(
+        ExponentialKernel::new(beta, 1.0_f64),
+        mean_reverting_drift as fn(f64, f64) -> f64,
+        const_diffusion as fn(f64, f64) -> f64,
+        points,
+        Some(0.1),
+        Some(t),
+        Deterministic::new(73),
+      )
+    };
+    let base = build(0.7, 33, 1.0);
+    let mut sampler = base.sampler();
+    assert!(Arc::ptr_eq(&sampler.lift, &base.sampler().lift));
+    for (updated, fresh) in [
+      (base.clone().with_horizon(Some(2.0)), build(0.7, 33, 2.0)),
+      (base.clone().with_points(65), build(0.7, 65, 1.0)),
+      (
+        base.clone().with_kernel(ExponentialKernel::new(0.4, 1.0)),
+        build(0.4, 33, 1.0),
+      ),
+    ] {
+      assert!(!Arc::ptr_eq(&sampler.lift, &updated.lift));
+      let seeded = updated.with_seed(Deterministic::new(73));
+      assert_eq!(seeded.sample(), fresh.sample());
+    }
+    drop(base);
+    let mut out = sampler.sample();
+    let mut reference = build(0.7, 33, 1.0).sampler();
+    assert_eq!(out, reference.sample());
+    sampler.sample_into(&mut out);
+    assert_eq!(out, reference.sample());
   }
 }
