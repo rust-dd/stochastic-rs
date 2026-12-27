@@ -6,7 +6,7 @@ use crate::traits::process::try_sample_par_chunked;
 
 /// How a backend handle produces Euler paths: a CPU handle runs the process's own sampler, a device
 /// handle its [`EulerKernel`]; the `try_*` methods return a [`DeviceError`] where the rest panic.
-pub trait EulerBackend<T: FloatExt>: Backend {
+pub trait EulerBackend<T: FloatExt>: Backend + factors::FactorBackend<T> {
   /// One path.
   fn try_sample<P: EulerCoefficients<T>>(&self, process: &P) -> Result<Array1<T>, DeviceError>;
 
@@ -142,6 +142,8 @@ pub trait EulerBackend<T: FloatExt>: Backend {
 /// `ProcessExt` chunks, so its streams are those of the process.
 macro_rules! host_euler_backend {
   ($handle:ty) => {
+    impl<T: FloatExt> factors::FactorBackend<T> for $handle {}
+
     impl<T: FloatExt> EulerBackend<T> for $handle {
       fn try_sample<P: EulerCoefficients<T>>(&self, process: &P) -> Result<Array1<T>, DeviceError> {
         process.try_host_sample()
@@ -245,6 +247,21 @@ fn system_chunks<T: FloatExt, const D: usize, P: EulerSystem<T, D>>(
 #[cfg(device_backend)]
 macro_rules! kernel_euler_backend {
   ($handle:ty, [$($gen:tt)*] $scalar:ty) => {
+    impl<$($gen)*> factors::FactorBackend<$scalar> for $handle {
+      fn map_factors<const D: usize, P, R: Send>(
+        &self,
+        factors: &[P],
+        n: usize,
+        m: usize,
+        f: impl Fn(&Array2<$scalar>) -> R + Sync,
+      ) -> Result<Vec<R>, DeviceError>
+      where
+        P: EulerSystem<$scalar, D, Output = [Array1<$scalar>; D]>,
+      {
+        factors::device_map(self, factors, n, m, f)
+      }
+    }
+
     impl<$($gen)*> EulerBackend<$scalar> for $handle {
     fn try_sample<P: EulerCoefficients<$scalar>>(&self, process: &P) -> Result<Array1<$scalar>, DeviceError> {
       let seed = process.device_seed();
