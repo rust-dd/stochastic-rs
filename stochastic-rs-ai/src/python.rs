@@ -46,7 +46,11 @@ fn report_dict<'py>(py: Python<'py>, report: &TrainReport) -> PyResult<Bound<'py
 }
 
 fn to_f32(x: PyArrayLike2<'_, f64, AllowTypeChange>) -> ndarray::Array2<f32> {
-  x.as_array().mapv(|v| v as f32)
+  let values = x.as_array();
+  if values.is_empty() {
+    return Array2::zeros(values.dim());
+  }
+  values.mapv(|v| v as f32)
 }
 
 fn compute<T: Send>(py: Python<'_>, f: impl FnOnce() -> PyResult<T> + Send) -> PyResult<T> {
@@ -80,9 +84,9 @@ macro_rules! py_surrogate {
         })
       }
 
-      /// Trains on `(params, surfaces)` rows; returns the per-epoch RMSE
-      /// history as a dict.
-      #[pyo3(signature = (params, surfaces, epochs=200, batch_size=32, learning_rate=1e-3, test_ratio=0.15, seed=42))]
+      /// Returns per-epoch RMSE. The device data budget (default 64 MiB) excludes weights and
+      /// activations. One batch must fit. A failed fit leaves the model unchanged.
+      #[pyo3(signature = (params, surfaces, epochs=200, batch_size=32, learning_rate=1e-3, test_ratio=0.15, seed=42, *, device_data_budget_bytes=None))]
       #[allow(clippy::too_many_arguments)]
       fn train<'py>(
         &mut self,
@@ -94,17 +98,23 @@ macro_rules! py_surrogate {
         learning_rate: f64,
         test_ratio: f64,
         seed: u64,
+        device_data_budget_bytes: Option<usize>,
       ) -> PyResult<Bound<'py, PyDict>> {
+        if !(0.0..1.0).contains(&test_ratio) {
+          return Err(PyValueError::new_err("test_ratio must be in [0,1)"));
+        }
         let (p, s) = (to_f32(params), to_f32(surfaces));
         let report = compute(py, || {
-          let cfg = TrainConfig::default()
-          .with_test_ratio(test_ratio as f32)
-          .with_batch_size(batch_size)
-          .with_epochs(epochs)
-          .with_learning_rate(learning_rate)
-          .with_random_seed(Deterministic::new(seed))
-          .with_shuffle(true);
-        self.inner.train(&p, &s, &cfg).map_err(err)
+          let mut cfg = TrainConfig::default()
+            .with_test_ratio(test_ratio as f32)
+            .with_batch_size(batch_size)
+            .with_epochs(epochs)
+            .with_learning_rate(learning_rate)
+            .with_random_seed(Deterministic::new(seed));
+          if let Some(bytes) = device_data_budget_bytes {
+            cfg = cfg.with_device_data_budget_bytes(bytes);
+          }
+          self.inner.train(&p, &s, &cfg).map_err(err)
         })?;
         report_dict(py, &report)
       }

@@ -121,3 +121,62 @@ def test_batched_predictions_preserve_parameter_and_grid_order(cls):
         model.predict_surfaces(params[:0, 1:])
     with pytest.raises(ValueError, match="width"):
         model.predict_surfaces(params[:, :-1])
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"epochs": 0}, {"batch_size": 0}, {"learning_rate": 0.0},
+    {"learning_rate": np.nan}, {"learning_rate": np.inf}, {"learning_rate": -0.5},
+    {"test_ratio": np.nan}, {"device_data_budget_bytes": 1},
+])
+def test_bad_training_never_commits_partial_state(kwargs):
+    model = sr.HestonNn(hidden_dim=4)
+    lb, ub = np.array(model.param_lb), np.array(model.param_ub)
+    params = np.linspace(lb, ub, 17)
+    surfaces = _synthetic(params, lb, ub, model.output_dim)
+    invalid = {"epochs": 1, **kwargs}
+    with pytest.raises(ValueError):
+        model.train(params, surfaces, **invalid)
+    assert "trained=True" not in repr(model)
+    with pytest.raises(ValueError, match="not trained"):
+        model.predict_surface(params[0])
+
+    model.train(params, surfaces, epochs=1)
+    original = model.predict_surfaces(params)
+    with pytest.raises(ValueError):
+        model.train(params, surfaces + 1, **invalid)
+    np.testing.assert_array_equal(model.predict_surfaces(params), original)
+    np.testing.assert_array_equal(pickle.loads(pickle.dumps(model)).predict_surfaces(params), original)
+
+
+def test_training_streams_batches_and_rejects_nonfinite_data():
+    model = sr.HestonNn(hidden_dim=4)
+    lb, ub = np.array(model.param_lb), np.array(model.param_ub)
+    params = np.linspace(lb, ub, 19)
+    surfaces = _synthetic(params, lb, ub, model.output_dim)
+    budget = 4 * (model.input_dim + model.output_dim) * np.dtype("f4").itemsize
+    model.train(params, surfaces, epochs=2, batch_size=4, device_data_budget_bytes=budget)
+    expected = model.predict_surface(params[0])
+    for values, bad in [(params, np.nan), (surfaces, np.inf)]:
+        old = values[-1, -1]
+        values[-1, -1] = bad
+        with pytest.raises(ValueError, match="finite"):
+            model.train(params, surfaces, epochs=1)
+        values[-1, -1] = old
+        np.testing.assert_array_equal(model.predict_surface(params[0]), expected)
+
+
+def test_surrogate_weights_may_mask_some_but_not_all_quotes():
+    model = sr.HestonNn(hidden_dim=4)
+    lb, ub = np.array(model.param_lb), np.array(model.param_ub)
+    params = np.linspace(lb, ub, 19)
+    surfaces = _synthetic(params, lb, ub, model.output_dim)
+    weights = np.zeros(model.output_dim)
+    with pytest.raises(ValueError, match="positive"):
+        sr.calibrate_surrogate(model, surfaces[0], weights=weights)
+    model.train(params, surfaces, epochs=2)
+    weights[1:] = 1.0
+    market = model.predict_surface(params[9])
+    market[0] += 1
+    fit = sr.calibrate_surrogate(model, market, initial=params[9], weights=weights)
+    assert fit.converged
+    assert fit.rmse == pytest.approx(1 / np.sqrt(model.output_dim), rel=1e-5)

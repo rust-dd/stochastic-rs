@@ -85,9 +85,3 @@ pub(super) fn array2_to_tensor(arr: &Array2<f32>, device: &Device) -> Result<Ten
     device,
   )?)
 }
-
-pub(super) fn model_rmse(model: &FeedForwardNet, x: &Tensor, y: &Tensor) -> Result<f32> {
-  let pred = model.forward(x)?.detach();
-  let rmse = candle_nn::loss::mse(&pred, y)?.sqrt()?;
-  Ok(rmse.to_scalar::<f32>()?)
-}

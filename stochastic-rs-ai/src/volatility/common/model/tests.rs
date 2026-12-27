@@ -1,4 +1,7 @@
+use ndarray::Axis;
+use rand::seq::SliceRandom;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SimdRng;
 
 use super::*;
 use crate::volatility::common::synthetic_surface_dataset;
@@ -79,8 +82,11 @@ fn a_wrong_forward_count_or_spot_is_an_error() -> Result<()> {
 }
 
 #[test]
-fn the_grid_survives_save_and_load() -> Result<()> {
-  let nn = trained()?;
+fn the_grid_and_scaler_survive_save_and_load() -> Result<()> {
+  let mut nn = trained()?;
+  let scaler = nn.output_scaler.as_mut().unwrap();
+  scaler.mean[0] = 2.71e-11;
+  scaler.std[0] = 0.003_142_857;
   let dir = temp_dir("grid");
   nn.save(&dir)?;
   let back = StochVolNn::load("bridge", &dir, &Device::Cpu);
@@ -88,6 +94,10 @@ fn the_grid_survives_save_and_load() -> Result<()> {
   let back = back?;
   assert_eq!(back.spec().strikes, nn.spec().strikes);
   assert_eq!(back.spec().maturities, nn.spec().maturities);
+  let expected = nn.output_scaler.unwrap();
+  let actual = back.output_scaler.unwrap();
+  assert_eq!(actual.mean, expected.mean);
+  assert_eq!(actual.std, expected.std);
   Ok(())
 }
 
@@ -222,5 +232,87 @@ fn batched_surfaces_preserve_row_order_and_scaling() -> Result<()> {
     (0, N_T * N_K)
   );
   assert!(nn.predict_surfaces(&Array2::zeros((0, 3))).is_err());
+  Ok(())
+}
+
+#[test]
+fn failed_training_preserves_the_weights_and_scaler() -> Result<()> {
+  let mut nn = trained()?;
+  let (mut x, mut y) = synthetic_surface_dataset(&[0.0; 2], &[1.0; 2], 17, N_T * N_K, 33);
+  let before = nn.predict_surface(&[0.25, 0.5])?;
+  let config = TrainConfig::default().with_epochs(1);
+  for invalid in [
+    config.clone().with_epochs(0),
+    config.clone().with_batch_size(0),
+    config.clone().with_test_ratio(f32::NAN),
+    config.clone().with_learning_rate(0.0),
+    config.clone().with_learning_rate(-1e-3),
+    config.clone().with_learning_rate(f64::NAN),
+    config.clone().with_learning_rate(f64::INFINITY),
+    config.clone().with_learning_rate(f64::MAX),
+    config.clone().with_learning_rate(1e30),
+  ] {
+    assert!(nn.train(&x, &y, &invalid).is_err());
+    assert_eq!(nn.predict_surface(&[0.25, 0.5])?, before);
+  }
+  x[[16, 0]] = f32::NAN;
+  assert!(nn.train(&x, &y, &config).is_err());
+  x[[16, 0]] = 0.5;
+  y[[0, 0]] = f32::INFINITY;
+  assert!(nn.train(&x, &y, &config).is_err());
+  assert_eq!(nn.predict_surface(&[0.25, 0.5])?, before);
+  Ok(())
+}
+
+#[test]
+fn streamed_and_resident_training_agree_and_weight_incomplete_batches() -> Result<()> {
+  let (x, y) = synthetic_surface_dataset(&[0.0; 2], &[1.0; 2], 37, N_T * N_K, 33);
+  let budget = 6 * (2 + N_T * N_K) * size_of::<f32>();
+  for shuffle in [false, true] {
+    let mut resident = trained()?;
+    let mut streamed = trained()?;
+    let config = TrainConfig::default()
+      .with_batch_size(6)
+      .with_epochs(3)
+      .with_test_ratio(0.25)
+      .with_shuffle(shuffle);
+    let history = resident.train(&x, &y, &config)?;
+    let config = config.with_device_data_budget_bytes(budget);
+    let other = streamed.train(&x, &y, &config)?;
+    for (a, b) in history.epochs.iter().zip(&other.epochs) {
+      assert_eq!((a.train_rmse, a.val_rmse), (b.train_rmse, b.val_rmse));
+    }
+    assert_eq!(
+      resident.predict_surfaces(&x)?,
+      streamed.predict_surfaces(&x)?
+    );
+
+    let (train, test) = super::super::dataset::train_test_split_indices(
+      x.nrows(),
+      config.test_ratio,
+      SimdRng::from_seed(config.random_seed.current()),
+    );
+    let last = history.epochs.last().unwrap();
+    let scaler = resident.output_scaler.as_ref().unwrap();
+    for (split, actual) in [(&train, last.train_rmse), (&test, last.val_rmse)] {
+      let inputs = resident
+        .param_scaler
+        .scale_array2(&x.select(Axis(0), split))?;
+      let pred = resident
+        .model
+        .forward(&array2_to_tensor(&inputs, &Device::Cpu)?)?
+        .to_vec2::<f32>()?;
+      let mut sum = 0.0;
+      for (&i, row) in split.iter().zip(pred) {
+        for (j, value) in row.into_iter().enumerate() {
+          sum += f64::from(value - scaler.scale(y[[i, j]], j)).powi(2);
+        }
+      }
+      let expected = (sum / (split.len() * y.ncols()) as f64).sqrt() as f32;
+      assert!((actual - expected).abs() <= 8.0 * f32::EPSILON * expected);
+    }
+    let too_small = config.with_device_data_budget_bytes(budget - 1);
+    assert!(streamed.train(&x, &y, &too_small).is_err());
+  }
   Ok(())
 }
