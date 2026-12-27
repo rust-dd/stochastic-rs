@@ -116,3 +116,11 @@ jobs:
             | test(/^euler::tests::devices::/)
             | test(=euler::family_parity::every_family_runs_on_the_device)))
         run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --success-output immediate --no-tests=fail -E "$CUDA_TESTS"
+      - name: Trace staged copies and validate device terminal outputs
+        if: success() || failure()
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/cuda-libs
+        run: >-
+          cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci
+          --success-output immediate --no-tests=fail -E 'binary_id(=stochastic-rs-stochastic)
+          & test(=euler::cuda::launch::probe::device_profiles)'

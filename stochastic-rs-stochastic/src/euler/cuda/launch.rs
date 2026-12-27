@@ -410,3 +410,6 @@ mod tests {
     assert!(matches!(result, Err(DeviceError::Launch(msg)) if msg.contains("first_path")));
   }
 }
+
+#[cfg(test)]
+mod probe;
