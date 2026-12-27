@@ -8,7 +8,7 @@
 //! Works in scaled box coordinates; a solution on the box edge is a warning rather than an answer.
 //! Reference: Horvath et al. (2021), Quant. Finance 21(1), 11–27, DOI 10.1080/14697688.2020.1817974
 
-use std::cell::RefCell;
+use std::cell::OnceCell;
 use std::fmt;
 
 use anyhow::Result;
@@ -236,7 +236,7 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
       lb,
       ub,
       x: x0,
-      cache: RefCell::new(None),
+      cache: OnceCell::new(),
     };
     let mut options = LmOptions::default();
     options.tolerance = Some(self.tolerance);
@@ -289,7 +289,7 @@ struct Problem<'m, M: SurrogateModel> {
   lb: Vec<f64>,
   ub: Vec<f64>,
   x: Array1<f64>,
-  cache: RefCell<Option<(Vec<f32>, Array2<f32>)>>,
+  cache: OnceCell<(Vec<f32>, Array2<f32>)>,
 }
 
 impl<M: SurrogateModel> Problem<'_, M> {
@@ -301,9 +301,9 @@ impl<M: SurrogateModel> Problem<'_, M> {
       .collect()
   }
 
-  fn evaluate(&self) -> Option<(Vec<f32>, Array2<f32>)> {
-    if let Some(cached) = self.cache.borrow().as_ref() {
-      return Some(cached.clone());
+  fn evaluate(&self) -> Option<&(Vec<f32>, Array2<f32>)> {
+    if let Some(cached) = self.cache.get() {
+      return Some(cached);
     }
     let value = self
       .model
@@ -313,15 +313,14 @@ impl<M: SurrogateModel> Problem<'_, M> {
     if value.0.iter().any(|v| !v.is_finite()) || value.1.iter().any(|v| !v.is_finite()) {
       return None;
     }
-    *self.cache.borrow_mut() = Some(value.clone());
-    Some(value)
+    Some(self.cache.get_or_init(|| value))
   }
 }
 
 impl<M: SurrogateModel> LeastSquaresProblem for Problem<'_, M> {
   fn set_params(&mut self, x: ArrayView1<f64>) {
-    self.x = x.to_owned();
-    *self.cache.borrow_mut() = None;
+    self.x.assign(&x);
+    self.cache.take();
   }
 
   fn params(&self) -> Array1<f64> {
