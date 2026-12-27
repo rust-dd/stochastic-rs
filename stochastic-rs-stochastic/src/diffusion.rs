@@ -28,6 +28,7 @@ pub mod linear_sde;
 pub mod logistic;
 pub mod modified_cir;
 pub mod multi_gbm;
+mod nonlinear;
 pub mod nonlinear_sde;
 pub mod ou;
 pub mod pearson;

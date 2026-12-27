@@ -11,11 +11,9 @@
 use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::Seeded;
-use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::normal::SimdNormal;
 
+use super::nonlinear::NonlinearPath;
+use super::nonlinear::validate;
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
 use crate::traits::FloatExt;
@@ -74,47 +72,7 @@ impl<T: FloatExt, S: SeedExt> AitSahalia<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
-    assert!(
-      am1.is_finite(),
-      "am1 must satisfy `am1.is_finite()`, got am1 = {am1:?}"
-    );
-    assert!(
-      a0.is_finite(),
-      "a0 must satisfy `a0.is_finite()`, got a0 = {a0:?}"
-    );
-    assert!(
-      a1.is_finite(),
-      "a1 must satisfy `a1.is_finite()`, got a1 = {a1:?}"
-    );
-    assert!(
-      a2.is_finite(),
-      "a2 must satisfy `a2.is_finite()`, got a2 = {a2:?}"
-    );
-    assert!(
-      b0.is_finite(),
-      "b0 must satisfy `b0.is_finite()`, got b0 = {b0:?}"
-    );
-    assert!(
-      b1.is_finite(),
-      "b1 must satisfy `b1.is_finite()`, got b1 = {b1:?}"
-    );
-    assert!(
-      b2.is_finite(),
-      "b2 must satisfy `b2.is_finite()`, got b2 = {b2:?}"
-    );
-    assert!(
-      b3.is_finite(),
-      "b3 must satisfy `b3.is_finite()`, got b3 = {b3:?}"
-    );
-    assert!(n >= 2, "n must satisfy `n >= 2`, got n = {n:?}");
-    assert!(
-      x0.is_none_or(|v| v.is_finite()),
-      "x0 must satisfy `x0.is_none_or(|v| v.is_finite())`, got x0 = {x0:?}"
-    );
-    assert!(
-      t.is_none_or(|t| t > T::zero() && t.is_finite()),
-      "t must satisfy `t.is_none_or(|t| t > T::zero() && t.is_finite())`, got t = {t:?}"
-    );
+    validate([am1, a0, a1, a2], [b0, b1, b2, b3], n, x0, t);
     Self {
       backend: Cpu,
       am1,
@@ -190,22 +148,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     Self: 's;
 
   fn sampler(&self) -> AitSahaliaSampler<T> {
-    let n_increments = self.n.saturating_sub(1).max(1);
-    let dt = self.t.unwrap_or(T::one()) / T::from_usize_(n_increments);
-    AitSahaliaSampler {
-      n: self.n,
-      x0: self.x0.unwrap_or(T::zero()),
-      dt,
-      am1: self.am1,
-      a0: self.a0,
-      a1: self.a1,
-      a2: self.a2,
-      b0: self.b0,
-      b1: self.b1,
-      b2: self.b2,
-      b3: self.b3,
-      normal: SimdNormal::<T>::new(T::zero(), dt.sqrt()).seeded(&self.seed),
-    }
+    AitSahaliaSampler(NonlinearPath::new(
+      [self.am1, self.a0, self.a1, self.a2],
+      [self.b0, self.b1, self.b2, self.b3],
+      self.n,
+      self.x0,
+      self.t,
+      &self.seed,
+    ))
   }
 
   routed_sampling!(scalar direct);
@@ -214,47 +164,11 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
 /// Reusable [`AitSahalia`] sampling state.
 #[doc(hidden)]
 #[derive(Debug)]
-pub struct AitSahaliaSampler<T: FloatExt> {
-  n: usize,
-  x0: T,
-  dt: T,
-  am1: T,
-  a0: T,
-  a1: T,
-  a2: T,
-  b0: T,
-  b1: T,
-  b2: T,
-  b3: T,
-  normal: Seeded<SimdNormal<T>>,
-}
+pub struct AitSahaliaSampler<T: FloatExt>(NonlinearPath<T>);
 
 impl<T: FloatExt> AitSahaliaSampler<T> {
   fn fill_path(&mut self, out: &mut [T]) {
-    if out.is_empty() {
-      return;
-    }
-    out[0] = self.x0;
-    if out.len() == 1 {
-      return;
-    }
-    let tail = &mut out[1..];
-    self.normal.fill_slice(tail);
-    let mut prev = self.x0;
-    for z in tail.iter_mut() {
-      let safe_prev = if prev.abs() < T::from_f64_fast(1e-12) {
-        T::from_f64_fast(1e-12)
-      } else {
-        prev
-      };
-      let drift = self.am1 / safe_prev + self.a0 + self.a1 * prev + self.a2 * prev * prev;
-      let diff = (self.b0 + self.b1 * prev + self.b2 * prev.abs().powf(self.b3))
-        .abs()
-        .sqrt();
-      let next = prev + drift * self.dt + diff * *z;
-      *z = next;
-      prev = next;
-    }
+    self.0.fill_path(out, |v| v.abs().sqrt())
   }
 }
 
@@ -271,7 +185,7 @@ impl<T: FloatExt> PathSampler<T> for AitSahaliaSampler<T> {
   }
 
   fn sample(&mut self) -> Array1<T> {
-    let n = self.n;
+    let n = self.0.n;
     array1_from_fill(n, |out| self.fill_path(out))
   }
 }

@@ -16,4 +16,5 @@ pub mod mjd_log;
 pub mod nig;
 pub mod rdts;
 pub(crate) mod series_remainder;
+mod tempered_series;
 pub mod vg;
