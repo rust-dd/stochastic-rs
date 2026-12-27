@@ -11,6 +11,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 use super::PyMcEstimate;
 use super::query::detached;
 use super::query::model_methods;
+use super::results::restore_fit;
 use crate::calibration::Calibrated;
 use crate::calibration::heston_slv::HestonSlvCalibrator;
 use crate::calibration::heston_slv::HestonSlvFit;
@@ -247,6 +248,34 @@ pub struct PyHestonSlvCalibrationResult {
 
 #[pymethods]
 impl PyHestonSlvCalibrationResult {
+  #[staticmethod]
+  fn _from_snapshot(
+    params: (f64, f64, f64, f64, f64, f64),
+    leverage: PyLeverageSurface,
+    heston: Option<(f64, f64, f64, f64, f64, bool, f64)>,
+    rmse: f64,
+    max_error: Option<f64>,
+    converged: bool,
+    rates: (f64, f64),
+  ) -> PyResult<Self> {
+    stochastic_rs_distributions::python::value_error_on_panic(|| {
+      let (kappa, theta, sigma, rho, v0, eta) = params;
+      let params = HestonSlvParams::new(
+        HestonParams::from_array([v0, kappa, theta, sigma, rho]),
+        eta,
+      );
+      let surface = HestonSlvFit::new(params, leverage.inner, rates.0, rates.1);
+      let diagnostics = heston.map(|(v0, kappa, theta, sigma, rho, ok, error)| {
+        let parameters = HestonParams::from_array([v0, kappa, theta, sigma, rho]);
+        restore_fit(parameters, (error, ok, None, None, None))
+      });
+      let fit = restore_fit(surface, (rmse, converged, None, None, max_error));
+      Self {
+        inner: fit.with_diagnostics(diagnostics),
+      }
+    })
+  }
+
   /// `(kappa, theta, sigma, rho, v0, eta)`.
   fn params(&self) -> (f64, f64, f64, f64, f64, f64) {
     params_tuple(&self.inner.params.params)

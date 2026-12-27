@@ -7,6 +7,19 @@ use pyo3::types::PyTuple;
 use crate::calibration::Calibrated;
 use crate::traits::CalibrationResult;
 
+pub(super) type FitDiagnostics = (f64, bool, Option<usize>, Option<String>, Option<f64>);
+
+pub(super) fn restore_fit<P>(params: P, diagnostics: FitDiagnostics) -> Calibrated<P> {
+  let (rmse, converged, iterations, message, max_error) = diagnostics;
+  let mut loss = crate::CalibrationLossScore::default();
+  loss.scores.insert(crate::LossMetric::Rmse, rmse);
+  let mut fit = Calibrated::new(params, loss, converged);
+  fit.iterations = iterations;
+  fit.message = message;
+  fit.max_error = max_error;
+  fit
+}
+
 macro_rules! result_class {
   ($class:ident, $name:literal, [$($field:ident),+], $($extra:ident),*) => {
     /// Fitted parameters in model order and the solver's diagnostics.

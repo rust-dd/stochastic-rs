@@ -13,6 +13,39 @@ pub struct PyDiscountCurve {
 
 #[pymethods]
 impl PyDiscountCurve {
+  fn _snapshot(&self) -> (Vec<(f64, f64)>, &'static str) {
+    use crate::curves::types::InterpolationMethod;
+    let interp = match self.inner.method() {
+      InterpolationMethod::LinearOnZeroRates => "linear",
+      InterpolationMethod::LogLinearOnDiscountFactors => "log_df",
+      InterpolationMethod::CubicSplineOnZeroRates => "cubic",
+      InterpolationMethod::MonotoneConvex => "monotone_convex",
+    };
+    let points = self
+      .inner
+      .points()
+      .iter()
+      .map(|p| (p.time, p.discount_factor))
+      .collect();
+    (points, interp)
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(points: Vec<(f64, f64)>, interp: &str) -> PyResult<Self> {
+    use crate::curves::types::CurvePoint;
+    let method = parse_interpolation(interp)?;
+    let points = points
+      .into_iter()
+      .map(|(time, discount_factor)| CurvePoint {
+        time,
+        discount_factor,
+      })
+      .collect();
+    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+      inner: crate::curves::discount_curve::DiscountCurve::new(points, method),
+    })
+  }
+
   /// Build from `(maturities, zero_rates)` arrays under continuous compounding.
   /// `interp`: "linear" / "log_df" / "cubic" / "monotone_convex".
   #[staticmethod]

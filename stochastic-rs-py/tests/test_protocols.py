@@ -133,3 +133,129 @@ def test_factory_defaults_and_spelling_compare_equal():
     assert repr(a) == repr(b)
     assert roundtrip(b).zero_rate(1) == a.zero_rate(1)
     assert a.zero_rate(1) == pytest.approx(0.02, abs=1e-15)
+
+
+def _no_refit(*args, **kwargs):
+    raise AssertionError("unpickling must restore fitted values")
+
+
+@pytest.mark.parametrize("estimator,method", [
+    (sr.RescaledRange(), "estimate"), (sr.Dfa(), "estimate"),
+    (sr.Wavelet(), "estimate"), (sr.Gph(), "estimate"),
+    (sr.Higuchi(), "estimate"), (sr.Higuchi(), "estimate_hurst"),
+    (sr.Variogram(), "estimate"), (sr.Variogram(), "estimate_hurst"),
+    (sr.Variations(), "estimate"), (sr.Whittle(), "estimate"),
+])
+def test_estimator_result_restores_diagnostics_without_data_or_refit(monkeypatch, estimator, method):
+    series = np.random.default_rng(42).standard_normal(1024)
+    fit = getattr(estimator, method)(series)
+    blob = pickle.dumps(fit)
+    assert len(blob) < 1024
+    monkeypatch.setattr(type(estimator), method, _no_refit)
+    restored = pickle.loads(blob)
+    assert type(restored) is type(fit)
+    assert restored == fit
+    assert restored.n_obs == fit.n_obs
+    for name in ("hurst", "std_err", "slope", "intercept", "r_squared",
+                 "fractal_dim", "d", "v_short", "v_long", "message", "neg_log_lik"):
+        if hasattr(fit, name):
+            np.testing.assert_equal(getattr(restored, name), getattr(fit, name))
+
+
+def test_hurst_pickle_size_is_independent_of_sample_size():
+    series = np.random.default_rng(42).standard_normal(131072)
+    fit = sr.RescaledRange().estimate(series)
+    assert len(pickle.dumps(fit)) < 1024
+    assert "_factory" not in vars(fit)
+
+
+def test_result_factories_are_not_repeated(monkeypatch):
+    from quant_cases import CASES
+
+    data = np.random.default_rng(7).standard_normal(256)
+    values = [
+        sr.FouEstimate.v2(data, hurst_override=0.5),
+        sr.FukasawaHurst.from_log_rv(data, 1, 1 / 250),
+        CASES["HestonSlvCalibrationResult"](),
+        CASES["EssviSurface"](),
+        CASES["ImpliedVolSurface"](),
+    ]
+    for cls, method in [(sr.FouEstimate, "v2"), (sr.FukasawaHurst, "from_log_rv"),
+                        (sr.HestonSlvCalibrator, "calibrate"), (sr.EssviSurface, "calibrate"),
+                        (sr.ImpliedVolSurface, "from_heston")]:
+        monkeypatch.setattr(cls, method, _no_refit)
+    for value in values:
+        assert "_factory" not in vars(value)
+        roundtrip(value)
+    fit = values[2]
+    restored = roundtrip(fit)
+    assert restored.params() == fit.params() and restored.heston() == fit.heston()
+    assert restored.to_model(n_paths=32) == fit.to_model(n_paths=32)
+    np.testing.assert_array_equal(restored.leverage().values, fit.leverage().values)
+
+
+def test_native_likelihood_fits_restore_uncertainty_and_residuals():
+    data = np.random.default_rng(7).standard_normal(256)
+    for fit in (sr.GpdFit(abs(data)), sr.SkewTFit(data), sr.GarchFit(data, mean="zero")):
+        assert "_factory" not in vars(fit)
+        restored = roundtrip(fit)
+        np.testing.assert_array_equal(restored.covariance(), fit.covariance())
+        np.testing.assert_array_equal(restored.std_errors(), fit.std_errors())
+        if hasattr(fit, "residuals"):
+            np.testing.assert_array_equal(restored.residuals(), fit.residuals())
+
+
+@pytest.mark.parametrize("name", ["SviCalibrator", "SsviCalibrator"])
+def test_fitted_smile_restores_parameters_and_solver_diagnostics(name):
+    from quant_cases import CASES
+
+    fit = CASES[name]()
+    assert "_factory" not in vars(fit)
+    restored = roundtrip(fit)
+    assert restored.params() == fit.params()
+    assert restored.calibrate() == fit.calibrate()
+
+
+@pytest.mark.parametrize("name", ["NelsonSiegel", "Svensson"])
+def test_fitted_curves_restore_parameters_without_quotes_or_refit(monkeypatch, name):
+    from quant_cases import CASES
+
+    curve = CASES[name]()
+    times = [0.25, 0.5, 1, 2, 3, 5, 7, 10, 15, 20, 30]
+    fit = type(curve).fit_curve(times, [curve.zero_rate(t) for t in times])
+    monkeypatch.setattr(type(curve), "fit_curve", _no_refit)
+    assert "_factory" not in vars(fit)
+    assert roundtrip(fit).zero_rate(4.5) == fit.zero_rate(4.5)
+
+
+def test_bootstrapped_curve_restores_exact_pillars_and_interpolation(monkeypatch):
+    cls = sr.DiscountCurve
+    ois = cls.bootstrap_ois([[0.5], [0.5, 1.0], [1.0, 2.0]], [0.02, 0.021, 0.024], interp="cubic")
+    forecast = cls.bootstrap_forecast(ois, [(0.5, 0.03), (1.0, 0.032)], [], [])
+    monkeypatch.setattr(cls, "bootstrap_ois", _no_refit)
+    monkeypatch.setattr(cls, "bootstrap_forecast", _no_refit)
+    for fit in (ois, forecast):
+        restored = roundtrip(fit)
+        for t in (0.25, 0.5, 0.75, 1.0, 2.0):
+            assert restored.discount_factor(t) == fit.discount_factor(t)
+
+
+def test_snapshot_rejects_mismatched_uncertainty_and_residual_lengths():
+    data = np.random.default_rng(42).standard_normal(128)
+    for fit in (sr.GpdFit(abs(data)), sr.GevFit(data), sr.SkewTFit(data), sr.GarchFit(data)):
+        owner, method, _, values, _ = fit.__reduce__()[1]
+        restore = getattr(owner, method)
+        damaged = ["covariance", "std_errors"]
+        if isinstance(fit, sr.GarchFit):
+            damaged.extend(["alpha", "params", "robust_covariance", "residuals"])
+        for key in damaged:
+            with pytest.raises(ValueError, match="snapshot"):
+                restore(**{**values, key: values[key][:-1]})
+
+
+def test_pot_snapshot_rejects_inconsistent_observation_count():
+    data = np.random.default_rng(42).standard_normal(128)
+    fit = sr.PotFit(data, 0.1)
+    owner, method, _, values, _ = fit.__reduce__()[1]
+    with pytest.raises(ValueError, match="nobs"):
+        getattr(owner, method)(**{**values, "nobs": fit.n_exceedances - 1})
