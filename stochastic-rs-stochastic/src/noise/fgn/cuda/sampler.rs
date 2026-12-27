@@ -131,7 +131,30 @@ macro_rules! precision {
 precision!(f32, sized_f32, gen_scale_f32, extract_f32);
 precision!(f64, sized_f64, gen_scale_f64, extract_f64);
 
-/// Keep the cache locked until the consumer has copied the output off the reusable buffer.
+// A worker may re-enter this sampler while Rayon prefaults or copies host pages.
+// Remove the entire plan and its buffers for exclusive use, then return one idle copy per key.
+fn with_idle_plan<C, R>(
+  cache: &Mutex<Vec<C>>,
+  matches: impl Fn(&C) -> bool,
+  build: impl FnMut() -> Result<C>,
+  run: impl FnOnce(&mut C) -> Result<R>,
+) -> Result<R> {
+  let mut plan = {
+    let mut idle = cache.lock();
+    crate::device::lru_slot(&mut idle, &matches, build)?;
+    idle.pop().unwrap()
+  };
+  let output = run(&mut plan)?;
+  let mut idle = cache.lock();
+  if !idle.iter().any(matches) {
+    if idle.len() >= crate::device::CACHE_SLOTS {
+      idle.remove(0);
+    }
+    idle.push(plan);
+  }
+  Ok(output)
+}
+
 fn with_output<T: Precision, R>(
   spec: &FgnSpec<'_, impl FloatExt>,
   m: usize,
@@ -159,9 +182,8 @@ fn with_output<T: Precision, R>(
   let gpu = get_or_init_gpu(ordinal)?;
   let stream = &gpu.stream;
   let (gen_scale, extract) = T::kernels(&gpu);
-  let mut sized = T::cache(&gpu).lock();
-  let s = crate::device::lru_slot(
-    &mut sized,
+  with_idle_plan(
+    T::cache(&gpu),
     |s| {
       s.n == n && s.m == m && s.offset == offset && s.hurst_bits == hurst_bits && s.t_bits == t_bits
     },
@@ -190,40 +212,42 @@ fn with_output<T: Precision, R>(
         t_bits,
       })
     },
-  )?;
-  let started = log::log_enabled!(log::Level::Trace).then(Instant::now);
-  // One Philox key per batch. A retry or split changes only the starting cell.
-  let [seed_lo, seed_hi] = crate::device::noise::philox::key(seed);
-  let first_cell = (first * traj_size) as u64;
-  // SAFETY: LaunchArgs checks the grid and buffer extents. Both kernels use T's precision.
-  unsafe {
-    stream
-      .launch_builder(gen_scale)
-      .arg(&mut s.d_data)
-      .arg(&s.d_eigs)
-      .arg(&args.traj)
-      .arg(&args.total)
-      .arg(&seed_lo)
-      .arg(&seed_hi)
-      .arg(&first_cell)
-      .launch(LaunchConfig::for_num_elems(args.grid))
-      .map_err(|e| DeviceError::Launch(format!("gen_scale: {e}")))?;
-  }
-  s.fft_plan.forward(&mut s.d_data)?;
-  // SAFETY: the extraction grid writes exactly m rows of out_size elements.
-  unsafe {
-    stream
-      .launch_builder(extract)
-      .arg(&s.d_data)
-      .arg(&mut s.d_out)
-      .arg(&args.out_size)
-      .arg(&args.traj)
-      .arg(&scale)
-      .arg(&args.total_out)
-      .launch(LaunchConfig::for_num_elems(args.grid_out))
-      .map_err(|e| DeviceError::Launch(format!("extract: {e}")))?;
-  }
-  finish(stream, s, started)
+    |s| {
+      let started = log::log_enabled!(log::Level::Trace).then(Instant::now);
+      // One Philox key per batch. A retry or split changes only the starting cell.
+      let [seed_lo, seed_hi] = crate::device::noise::philox::key(seed);
+      let first_cell = (first * traj_size) as u64;
+      // SAFETY: LaunchArgs checks the grid and buffer extents. Both kernels use T's precision.
+      unsafe {
+        stream
+          .launch_builder(gen_scale)
+          .arg(&mut s.d_data)
+          .arg(&s.d_eigs)
+          .arg(&args.traj)
+          .arg(&args.total)
+          .arg(&seed_lo)
+          .arg(&seed_hi)
+          .arg(&first_cell)
+          .launch(LaunchConfig::for_num_elems(args.grid))
+          .map_err(|e| DeviceError::Launch(format!("gen_scale: {e}")))?;
+      }
+      s.fft_plan.forward(&mut s.d_data)?;
+      // SAFETY: the extraction grid writes exactly m rows of out_size elements.
+      unsafe {
+        stream
+          .launch_builder(extract)
+          .arg(&s.d_data)
+          .arg(&mut s.d_out)
+          .arg(&args.out_size)
+          .arg(&args.traj)
+          .arg(&scale)
+          .arg(&args.total_out)
+          .launch(LaunchConfig::for_num_elems(args.grid_out))
+          .map_err(|e| DeviceError::Launch(format!("extract: {e}")))?;
+      }
+      finish(stream, s, started)
+    },
+  )
 }
 
 pub(crate) fn sample_device<T: Precision>(
@@ -296,6 +320,29 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
   where
     T: Precision,
   {
+    let mut flat = Vec::new();
+    self.visit_cuda_chunks(m, seed_src, device, |chunk| {
+      let (values, _) = chunk.into_raw_vec_and_offset();
+      if flat.is_empty() {
+        flat = values;
+      } else {
+        flat.extend_from_slice(&values);
+      }
+    })?;
+    Ok(Array2::from_shape_vec((m, self.padded_n - self.offset), flat).unwrap())
+  }
+
+  /// Keep the absolute path index and one seed across chunks, including allocation retries.
+  pub(crate) fn visit_cuda_chunks<S2: SeedExt>(
+    &self,
+    m: usize,
+    seed_src: &S2,
+    device: &crate::device::Cuda,
+    mut visit: impl FnMut(Array2<T>),
+  ) -> Result<()>
+  where
+    T: Precision,
+  {
     let spec = self.fgn_spec(1);
     let out_size = spec.n - spec.offset;
     let seed = seed_src.next_seed();
@@ -304,13 +351,40 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
       1,
       spec.n,
     );
-    let mut out = Array2::zeros((m, out_size));
     crate::device::over_chunks(m, rows, |first, len| {
       let host = with_output(&spec, len, first, seed, device.ordinal, copy_to_host::<T>)?;
-      out.as_slice_mut().unwrap()[first * out_size..(first + len) * out_size]
-        .copy_from_slice(&host);
+      visit(Array2::from_shape_vec((len, out_size), host).unwrap());
       Ok(())
-    })?;
-    Ok(out)
+    })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn nested_plan_use_never_waits_on_the_idle_cache() {
+    let cache = Mutex::new(vec![7]);
+    with_idle_plan(
+      &cache,
+      |&k| k == 7,
+      || unreachable!(),
+      |_| {
+        assert!(cache.try_lock().unwrap().is_empty());
+        with_idle_plan(&cache, |&k| k == 7, || Ok(7), |_| Ok(()))?;
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert_eq!(*cache.lock(), [7]);
+    let failure = with_idle_plan(
+      &cache,
+      |&k| k == 7,
+      || unreachable!(),
+      |_| Err::<(), _>(DeviceError::Launch("test".into())),
+    );
+    assert!(failure.is_err());
+    assert!(cache.lock().is_empty());
   }
 }

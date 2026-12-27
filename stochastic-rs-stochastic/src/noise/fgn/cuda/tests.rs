@@ -217,6 +217,28 @@ fn cuda_chunks_are_bit_identical_to_one_launch() {
   assert_ne!(whole64.row(0), whole64.row(1));
 }
 
+#[test]
+fn cuda_map_retains_path_order_and_consumes_one_seed() {
+  use crate::device::FgnBackend;
+  use stochastic_rs_core::simd_rng::{Deterministic, SeedExt};
+  let device = Cuda::default().with_batch_budget(5 * 512 * 8 * 2);
+  let process =
+    Fgn::<f64, _>::new(0.7, 509, Some(1.0), Deterministic::new(19)).with_backend(device.clone());
+  let seed = Deterministic::new(71);
+  let reference = seed.clone();
+  let expected = process
+    .sample_cuda_impl(9, &reference, &Cuda::default())
+    .unwrap();
+  let mapped = device
+    .try_generate_map(&process, 9, &seed, |row| row.to_owned())
+    .unwrap();
+  for (i, row) in mapped.iter().enumerate() {
+    assert_eq!(row.view(), expected.row(i));
+  }
+  assert_eq!(mapped.len(), 9);
+  assert_eq!(seed.next_seed(), reference.next_seed());
+}
+
 /// A wrapper's own seed drives its device paths: two `Fbm`s with one `Deterministic` seed agree,
 /// another seed differs, and the inner `Unseeded` fGN never enters.
 #[test]
