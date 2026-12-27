@@ -136,9 +136,19 @@ jobs:
       - name: Device handle environment contract (metal)
         run: cargo test -p stochastic-rs-stochastic --features metal --test device_handle_env --locked
       - name: Accelerate distribution transforms
-        run: >-
-          cargo test -p stochastic-rs-distributions --features accelerate,unstable-dual-stream-rng
-          --test it --locked -- bulk_transforms:: stream_snapshots::
+        shell: bash
+        run: |
+          suite=(cargo test -p stochastic-rs-distributions --features unstable-dual-stream-rng --test it --locked)
+          "${suite[@]}" --features accelerate -- bulk_transforms:: stream_snapshots:: --skip ::exact
+
+          # Keep the committed value checks above. Exact hashes need the same system libm
+          # for the portable reference and the Accelerate build.
+          pins=stochastic-rs-distributions/tests/it/stream_snapshots/constants.rs
+          cp "$pins" "$RUNNER_TEMP/stream-pins.rs"
+          trap 'cp "$RUNNER_TEMP/stream-pins.rs" "$pins"' EXIT
+          STREAM_SNAPSHOT_REGEN=1 "${suite[@]}" -- --ignored --exact stream_snapshots::print_constants
+          diff -U0 <(grep -Eo '[0-9]+' "$RUNNER_TEMP/stream-pins.rs") <(grep -Eo '[0-9]+' "$pins") || test $? -eq 1
+          "${suite[@]}" --features accelerate -- stream_snapshots:: --skip ::close
 
   # Off macOS the Apple back-ends are inert: their features compile the crates without them.
   check_apple_features_inert:
