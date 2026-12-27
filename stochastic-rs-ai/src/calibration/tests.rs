@@ -450,3 +450,14 @@ fn residuals_and_jacobian_borrow_one_prediction_until_the_next_point() {
     assert!(problem.cache.get().is_none());
   }
 }
+
+#[test]
+fn masking_requires_at_least_one_observed_quote_before_solving() -> Result<()> {
+  let model = HestonNn::with_hidden(&Device::Cpu, 4, &Deterministic::new(7))?;
+  let calibrator = SurrogateCalibrator::new(&model, vec![0.2; heston::OUTPUT_DIM])?;
+  let mut weights = vec![0.0; heston::OUTPUT_DIM];
+  assert!(calibrator.clone().with_weights(weights.clone()).is_err());
+  weights[3] = 0.1;
+  calibrator.with_weights(weights)?;
+  Ok(())
+}

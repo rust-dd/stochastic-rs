@@ -165,7 +165,7 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
     Self::new(model, market)
   }
 
-  /// Per-grid-point residual weights `w_k`, one per market entry in the network's order.
+  /// Finite non-negative weights in network order. At least one quote must have positive weight.
   pub fn with_weights(mut self, weights: Vec<f64>) -> Result<Self> {
     if weights.len() != self.market.len() {
       bail!(
@@ -176,6 +176,9 @@ impl<'m, M: SurrogateModel> SurrogateCalibrator<'m, M> {
     }
     if weights.iter().any(|w| !w.is_finite() || *w < 0.0) {
       bail!("weights must be finite and non-negative");
+    }
+    if !weights.iter().any(|w| *w > 0.0) {
+      bail!("at least one weight must be positive");
     }
     self.weights = weights;
     Ok(self)
