@@ -15,6 +15,7 @@ use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
 use crate::calibration::periodic_slopes;
 use crate::calibration::scale_columns;
+use crate::calibration::stencil::LewisRules;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 use crate::pricing::bsm::BsmCoc;
@@ -100,26 +101,21 @@ impl<'a> HkdeProblem<'a> {
     let point = Array1::from(self.params);
     let quotes = &self.calibrator.quotes;
     let at = self.effective_params();
-    let rules = quotes.iter().map(|quote| {
-      let mut rules = Vec::new();
-      self.price(&at, quote, &mut Walk::Record(&mut rules));
-      rules
+    let c = self.calibrator;
+    let rules = LewisRules::new(quotes, c.s, c.r, c.q, |quote, walk| {
+      self.price(&at, quote, walk)
     });
-    let rules = rules.collect::<Vec<_>>();
-    let mut jacobian = Array2::zeros((quotes.len(), point.len()));
-    for (j, mut column) in jacobian.columns_mut().into_iter().enumerate() {
+    rules.jacobian(point.len(), |j| {
       let x = point[j];
-      column.assign(&derivative(x, scale * step(x), BOX[j], |value| {
+      derivative(x, scale * step(x), BOX[j], |value| {
         let mut moved = point.clone();
         moved[j] = value;
-        let moved = HkdeParams::from(moved).at_share();
-        let replay = quotes.iter().zip(&rules);
-        let model =
-          replay.map(|(quote, rules)| self.price(&moved, quote, &mut Walk::Replay(rules.iter())));
-        self.weighted_residuals_of(&model.collect::<Vec<_>>())
-      }));
-    }
-    jacobian
+        let model = self.build_model(&HkdeParams::from(moved).at_share());
+        rules.replay(&model, |i, price| {
+          self.sqrt_weights[i] * (price - self.market[i])
+        })
+      })
+    })
   }
 }
 
