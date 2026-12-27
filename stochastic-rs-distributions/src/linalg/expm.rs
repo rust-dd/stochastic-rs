@@ -13,29 +13,36 @@ pub fn try_expm<T: RealExt>(a: &Array2<T>) -> Option<Array2<T>> {
   if n == 0 {
     return Some(a.clone());
   }
-  // θ₁₃ from Higham (2005), Table 2.3.
-  let theta13 = T::from_f64_fast(5.371920351148152);
-  let norm_a = one_norm(a);
-  if !norm_a.is_finite() {
-    return None;
-  }
-  if norm_a <= theta13 {
+  let (s, scale) = scaling(one_norm(a))?;
+  if s == 0 {
     return pade13(a);
   }
-  let s = (norm_a / theta13)
-    .ln()
-    .to_f64()
-    .unwrap_or(0.0)
-    .max(0.0)
-    .ceil() as i32;
-  let s = s.max(1);
-  let scale = T::from_f64_fast(2f64.powi(s));
   let a_scaled = a / scale;
   let mut result = pade13(&a_scaled)?;
   for _ in 0..s {
     result = result.dot(&result);
   }
   Some(result)
+}
+
+// Higham (2005), Algorithm 2.3, line 15 and Table 2.3.
+fn scaling<T: RealExt>(norm: T) -> Option<(i32, T)> {
+  let theta13 = T::from_f64_fast(5.371920351148152);
+  if !norm.is_finite() {
+    return None;
+  }
+  if norm <= theta13 {
+    return Some((0, T::one()));
+  }
+  let s = (norm / theta13).log2().ceil().to_i32()?;
+  let two = T::from_f64_fast(2.0);
+  let scale = two.powi(s);
+  // A ratio just above a power of two can round down to it under log2.
+  if norm / scale > theta13 {
+    Some((s + 1, scale * two))
+  } else {
+    Some((s, scale))
+  }
 }
 
 fn one_norm<T: RealExt>(a: &Array2<T>) -> T {
@@ -152,6 +159,25 @@ mod tests {
   use ndarray::array;
 
   use super::*;
+
+  #[test]
+  fn scaling_brings_the_one_norm_below_the_pade_threshold() {
+    let theta = 5.371920351148152_f64;
+    assert_eq!(scaling(0.0), Some((0, 1.0)));
+    assert_eq!(scaling(theta), Some((0, 1.0)));
+    assert_eq!(scaling(16.0 * theta), Some((4, 16.0)));
+    assert_eq!(scaling((16.0 * theta).next_up()), Some((5, 32.0)));
+    assert_eq!(scaling(100.0), Some((5, 32.0)));
+  }
+
+  #[test]
+  fn a_fast_absorbing_chain_retains_its_tiny_survival_probability() {
+    let p = try_expm(&array![[-100.0_f64, 100.0], [0.0, 0.0]]).unwrap();
+    assert!((p[[0, 0]] / (-100.0_f64).exp() - 1.0).abs() < 1e-12);
+    assert!((p[[0, 1]] - 1.0).abs() < 1e-12);
+    assert!(p[[1, 0]].abs() < 1e-12);
+    assert!((p[[1, 1]] - 1.0).abs() < 1e-12);
+  }
 
   #[test]
   fn nonfinite_norms_and_singular_pivots_report_failure() {
