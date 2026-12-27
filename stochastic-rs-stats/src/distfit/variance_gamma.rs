@@ -1,6 +1,8 @@
 //! Variance-gamma maximum likelihood through the Bessel-form density, searched in the law's
 //! deviation, its order `1/ν − ½`, its drift's share of the variance and its mean.
 
+use std::cell::RefCell;
+
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
@@ -107,17 +109,40 @@ pub struct VarianceGammaFit {
   pub message: String,
 }
 
-fn log_density(x: &[f64], [sigma, nu, theta, mu]: [f64; 4]) -> f64 {
-  let finite = sigma.is_finite() && (1.0 / nu).is_finite() && theta.is_finite() && mu.is_finite();
-  if !(sigma > 0.0 && nu > 0.0 && finite) {
-    return NO_VALUE;
+/// Evaluate the Bessel density only once per distinct observation, but accumulate in input
+/// order: grouping the sum by multiplicity changes the steps of the simplex.
+fn likelihood<'a>(x: &'a [f64], cusps: &'a [f64]) -> impl Fn([f64; 4]) -> f64 + 'a {
+  let repeated = (cusps.len() < x.len()).then(|| {
+    let order = Array1::from_iter(x.iter().map(|v| {
+      cusps
+        .binary_search_by(|c| c.nan_last(v))
+        .expect("an observed cusp")
+    }));
+    (order, RefCell::new(Array1::<f64>::zeros(cusps.len())))
+  });
+  move |[sigma, nu, theta, mu]| {
+    let finite = sigma.is_finite() && (1.0 / nu).is_finite() && theta.is_finite() && mu.is_finite();
+    if !(sigma > 0.0 && nu > 0.0 && finite) {
+      return NO_VALUE;
+    }
+    let d = SimdVarianceGamma::<f64>::new(sigma, nu, theta, mu);
+    let log_pdf = |v| {
+      d.pdf(v)
+        .expect("SimdVarianceGamma has a closed-form pdf")
+        .ln()
+    };
+    let Some((order, logs)) = &repeated else {
+      return negative_log_likelihood(x, log_pdf);
+    };
+    let mut logs = logs.borrow_mut();
+    for (&v, log) in cusps.iter().zip(logs.iter_mut()) {
+      *log = log_pdf(v);
+      if !log.is_finite() {
+        return NO_VALUE;
+      }
+    }
+    order.iter().fold(0.0, |sum, &i| sum - logs[i])
   }
-  let d = SimdVarianceGamma::<f64>::new(sigma, nu, theta, mu);
-  negative_log_likelihood(x, |v| {
-    d.pdf(v)
-      .expect("SimdVarianceGamma has a closed-form pdf")
-      .ln()
-  })
 }
 
 fn logistic(v: f64) -> f64 {
@@ -210,7 +235,10 @@ pub fn fit_variance_gamma<T: FloatExt>(
 ) -> Result<VarianceGammaFit, StatsError> {
   let Sample { x, mean, sd, unit } = sample(data, 10)?;
   let n = x.len();
-  let cost = |natural: [f64; 4]| log_density(&x, natural);
+  let mut cusps = x.clone();
+  cusps.sort_by(|a, b| a.nan_last(b));
+  cusps.dedup();
+  let cost = likelihood(&x, &cusps);
   // The chart's fourth coordinate is the law's mean `μ + θ`, in spreads from the sample's.
   let placed = |p: &[f64]| {
     let [sigma, nu, theta] = law(p);
@@ -241,9 +269,6 @@ pub fn fit_variance_gamma<T: FloatExt>(
   let held = coordinates(sd);
   let [s, a, r] = coordinates(sd);
   let past = [s, a, r, Coordinate::log_within(-DISTANCE, DISTANCE)];
-  let mut cusps = x.clone();
-  cusps.sort_by(|a, b| a.nan_last(b));
-  cusps.dedup();
   let ends = (cusps[0], cusps[cusps.len() - 1]);
   // Where a first step of the mean is no other double, `μ` is held on one in every search.
   let floats = mean + first_step(sd) != mean;
@@ -473,7 +498,7 @@ pub fn fit_variance_gamma<T: FloatExt>(
   }
   let stop = stop.after(capped);
   let log_likelihood = -cost(natural);
-  let nll = |p: &[f64]| log_density(&x, [p[0], p[1], p[2], p[3]]);
+  let nll = |p: &[f64]| cost([p[0], p[1], p[2], p[3]]);
   let covariance = information_inverse(&nll, &natural, &[natural[0], natural[1], sd, sd]);
   let fit = fit_in_data_units(natural, &covariance, log_likelihood, n, unit, [1, 0, 1, 1])?;
   let [sigma, nu, theta, mu] = fit.params;
@@ -492,4 +517,26 @@ pub fn fit_variance_gamma<T: FloatExt>(
     converged: stop.converged(),
     message: stop.message(&["sigma", "nu", "theta", "mu"]),
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn repeated_observations_keep_the_input_order_across_invalid_trials() {
+    let x = [0.9, -0.0, 1.5, -0.5, 0.9, 0.0, 0.9, -0.5, 1.5, 0.9];
+    let cost = likelihood(&x, &[-0.5, 0.0, 0.9, 1.5]);
+    for params in [
+      [0.25, 0.3, -0.15, 0.9],
+      [0.25, 2.0, -0.15, 0.0],
+      [0.125, 0.45, 0.1, 0.0],
+      [0.25, 0.3, -0.15, 0.9],
+    ] {
+      let [sigma, nu, theta, mu] = params;
+      let d = SimdVarianceGamma::<f64>::new(sigma, nu, theta, mu);
+      let expected = negative_log_likelihood(&x, |v| d.pdf(v).unwrap().ln());
+      assert_eq!(cost(params).to_bits(), expected.to_bits());
+    }
+  }
 }

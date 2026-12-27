@@ -127,47 +127,21 @@ where
     }
   }
 
-  let mut wm = Array1::<f64>::zeros(n_sigma);
-  let mut wc = Array1::<f64>::zeros(n_sigma);
-  wm[0] = lambda / (n as f64 + lambda);
-  wc[0] = wm[0] + 1.0 - alpha * alpha + beta;
+  let wm0 = lambda / (n as f64 + lambda);
+  let wc0 = wm0 + 1.0 - alpha * alpha + beta;
   let w_other = 1.0 / (2.0 * (n as f64 + lambda));
-  for i in 1..n_sigma {
-    wm[i] = w_other;
-    wc[i] = w_other;
-  }
-
-  let mut x_pred = Array2::<f64>::zeros((n_sigma, n));
+  let mut mean_pred = Array1::<f64>::zeros(n);
   for i in 0..n_sigma {
-    let row = sigma.row(i);
-    let propagated = transition(row);
+    let propagated = transition(sigma.row(i));
     assert!(
       propagated.len() == n,
       "transition's output must satisfy `output.len() == n`, got output.len() = {}, n = {n}",
       propagated.len()
     );
+    let weight = if i == 0 { wm0 } else { w_other };
     for j in 0..n {
-      x_pred[[i, j]] = propagated[j];
-    }
-  }
-
-  let mut mean_pred = Array1::<f64>::zeros(n);
-  for i in 0..n_sigma {
-    for j in 0..n {
-      mean_pred[j] += wm[i] * x_pred[[i, j]];
-    }
-  }
-
-  let mut cov_pred = process_cov.to_owned();
-  let mut dx = Array1::<f64>::zeros(n);
-  for i in 0..n_sigma {
-    for j in 0..n {
-      dx[j] = x_pred[[i, j]] - mean_pred[j];
-    }
-    for r in 0..n {
-      for c in 0..n {
-        cov_pred[[r, c]] += wc[i] * dx[r] * dx[c];
-      }
+      sigma[[i, j]] = propagated[j];
+      mean_pred[j] += weight * propagated[j];
     }
   }
 
@@ -178,66 +152,68 @@ where
     measurement_cov.dim()
   );
   let mut z_pred_set = Array2::<f64>::zeros((n_sigma, m));
+  let mut z_mean = Array1::<f64>::zeros(m);
   for i in 0..n_sigma {
-    let z = measurement(x_pred.row(i));
+    let z = measurement(sigma.row(i));
     assert!(
       z.len() == m,
       "measurement's output must satisfy `output.len() == m`, got output.len() = {}, m = {m}",
       z.len()
     );
+    let weight = if i == 0 { wm0 } else { w_other };
     for j in 0..m {
       z_pred_set[[i, j]] = z[j];
+      z_mean[j] += weight * z[j];
     }
   }
-  let mut z_mean = Array1::<f64>::zeros(m);
-  for i in 0..n_sigma {
-    for j in 0..m {
-      z_mean[j] += wm[i] * z_pred_set[[i, j]];
-    }
-  }
+
+  let mut cov_pred = process_cov.to_owned();
   let mut s = measurement_cov.to_owned();
   let mut cross = Array2::<f64>::zeros((n, m));
-  let mut dz = Array1::<f64>::zeros(m);
+  // Once measured, the sigma points can hold the differences for all three covariances.
   for i in 0..n_sigma {
+    let wc = if i == 0 { wc0 } else { w_other };
+    let mut dx = sigma.row_mut(i);
+    let mut dz = z_pred_set.row_mut(i);
+    for j in 0..n {
+      dx[j] -= mean_pred[j];
+    }
     for j in 0..m {
-      dz[j] = z_pred_set[[i, j]] - z_mean[j];
+      dz[j] -= z_mean[j];
+    }
+    for r in 0..n {
+      for c in 0..n {
+        cov_pred[[r, c]] += wc * dx[r] * dx[c];
+      }
+      for c in 0..m {
+        cross[[r, c]] += wc * dx[r] * dz[c];
+      }
     }
     for r in 0..m {
       for c in 0..m {
-        s[[r, c]] += wc[i] * dz[r] * dz[c];
-      }
-    }
-    for j in 0..n {
-      dx[j] = x_pred[[i, j]] - mean_pred[j];
-    }
-    for r in 0..n {
-      for c in 0..m {
-        cross[[r, c]] += wc[i] * dx[r] * dz[c];
+        s[[r, c]] += wc * dz[r] * dz[c];
       }
     }
   }
   let s_inv = inverse(s.view()).ok_or(StatsError::Singular("innovation covariance"))?;
   let kalman_gain = cross.dot(&s_inv);
-  let innovation: Array1<f64> = (0..m)
-    .map(|j| observation[j] - z_mean[j])
-    .collect::<Vec<_>>()
-    .into();
-  let correction = kalman_gain.dot(&innovation);
-  let mut mean_post = mean_pred.clone();
-  for j in 0..n {
-    mean_post[j] += correction[j];
+  for j in 0..m {
+    z_mean[j] = observation[j] - z_mean[j];
   }
-  let mut cov_post = cov_pred.clone();
+  let correction = kalman_gain.dot(&z_mean);
+  for j in 0..n {
+    mean_pred[j] += correction[j];
+  }
   let kg_s = kalman_gain.dot(&s);
   let update = kg_s.dot(&kalman_gain.t());
   for r in 0..n {
     for c in 0..n {
-      cov_post[[r, c]] -= update[[r, c]];
+      cov_pred[[r, c]] -= update[[r, c]];
     }
   }
   Ok(UkfState {
-    mean: mean_post,
-    covariance: cov_post,
+    mean: mean_pred,
+    covariance: cov_pred,
   })
 }
 
@@ -390,6 +366,39 @@ mod tests {
         .iter()
         .all(|v| v.abs() < tolerance)
     );
+  }
+
+  #[test]
+  fn a_nonlinear_innovation_uses_uncentred_sigma_points_in_order() {
+    let prior = UkfState::new(ndarray::array![2.0], ndarray::array![[4.0]]);
+    let calls = std::cell::Cell::new(0);
+    let check = |x: f64| {
+      let i = calls.get();
+      assert_eq!(x, [2.0, 4.0, 0.0, 3.0, 5.0, 1.0][i]);
+      calls.set(i + 1);
+    };
+    let state = unscented_kalman_step(
+      &prior,
+      |x| {
+        check(x[0]);
+        ndarray::array![x[0] + 1.0]
+      },
+      |x| {
+        check(x[0]);
+        ndarray::array![x[0].powi(2)]
+      },
+      ndarray::array![[0.5]].view(),
+      ndarray::array![[1.0]].view(),
+      ndarray::array![18.0].view(),
+      UkfTuning::default().with_alpha(1.0),
+    )
+    .unwrap();
+    // The squared measurements have mean 13, innovation variance 177 and cross-covariance 24.
+    let gain = 24.0 / 177.0;
+    assert_eq!(calls.get(), 6);
+    assert!((state.mean[0] - (3.0 + gain * 5.0)).abs() < 8.0 * f64::EPSILON);
+    assert!((state.covariance[[0, 0]] - (4.5 - gain * 24.0)).abs() < 8.0 * f64::EPSILON);
+    assert!(spd_cholesky_lower(state.covariance.view()).is_some());
   }
 
   #[test]
