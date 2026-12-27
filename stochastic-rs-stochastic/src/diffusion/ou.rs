@@ -18,7 +18,6 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::euler::EulerBackend;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
@@ -199,33 +198,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for Ou<T, S, B> 
     }
   }
 
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Ou`] sampling state: the mean-reversion scales and the owned Gaussian source. Also

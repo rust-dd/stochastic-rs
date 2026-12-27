@@ -171,35 +171,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine: a device runs the lift in its kernel, its state per path in the
-  /// frame's arrays; the host runs this process's own sampler, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`RlFbm`] sampling state: the cloned [`MarkovLift`] stepper with its quadrature and

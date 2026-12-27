@@ -400,25 +400,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for LiftedHeston
     }
   }
 
-  fn sample(&self) -> Self::Output {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Self::Output> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Self::Output, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Self::Output>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 
   fn device_fallback(&self) -> Option<&'static str> {
     if self.grid.decay.len() > crate::euler::LIFT_SLOTS {

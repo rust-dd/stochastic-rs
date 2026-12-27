@@ -18,7 +18,6 @@ use stochastic_rs_distributions::special::norm_pdf;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::euler::EulerBackend;
 use crate::malliavin::Malliavin;
 use crate::precondition::check_n;
@@ -216,33 +215,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for Gbm<T, S, B>
     }
   }
 
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Gbm`] sampling state: precomputed Euler scales and the owned

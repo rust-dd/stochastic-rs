@@ -15,7 +15,7 @@ Every stochastic process in `stochastic-rs-stochastic` — diffusion, jump, vola
 | Last value on CPU for `Gbm`, `Ou`, `Cir` | `sample_terminal(m)` | `sample_terminal(m)` |
 | Last spot on CPU for `Heston` | `sample_terminal_spot(m)` | `sample_terminal_spot(m)` |
 | Reduce each path | `sample_map(m, f)` or `sample_map_view(m, f)` for a single row | Apply a NumPy reduction to the batch |
-| Handle a device failure | `try_sample()` or `try_sample_par(m)` returns a `Result` | Catch `RuntimeError` |
+| Handle a device failure | `try_sample()`, `try_sample_par(m)`, `try_sample_map(m, f)` and `try_sample_map_view(m, f)` return a `Result` | Catch `RuntimeError` |
 | Inspect a configuration | `device_ready()`, `device_fallback()` | `device_ready()`, `device_fallback()` |
 
 A dense Python batch has shape `(m, n)` for a single series, `(m, d, n)` for `d` coupled series and `(m, n, d, d)` for Wishart. An empty batch keeps the same trailing dimensions. Event times sampled up to a time limit can have different lengths and return as a list.

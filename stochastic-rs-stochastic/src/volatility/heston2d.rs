@@ -383,27 +383,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device steps all four components in its kernel, the host runs
-  /// this process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> Heston2DPaths<T> {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Heston2DPaths<T>) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Heston2DPaths<T>> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Heston2DPaths<T>, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Heston2DPaths<T>>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Heston2D`] sampling state: the four independent Gaussian streams, the Cholesky

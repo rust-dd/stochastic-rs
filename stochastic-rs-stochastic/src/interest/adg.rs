@@ -277,31 +277,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine, one launch per independent factor under the tabulated
-  /// coefficients, assembled into the matrix here; the host runs the same row recursion.
-  fn sample(&self) -> Array2<T> {
-    let mut out = Array2::<T>::zeros((self.xn, self.n));
-    for i in 0..self.xn {
-      out
-        .row_mut(i)
-        .assign(&self.backend.euler_sample(&AdgRow(self, i)));
-    }
-    out
-  }
+  sample_from_try!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    self.sample_par(m).iter().map(f).collect()
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    let mut out: Vec<Array2<T>> = (0..m).map(|_| Array2::zeros((self.xn, self.n))).collect();
-    for i in 0..self.xn {
-      let rows = self.backend.euler_paths(&AdgRow(self, i), m);
-      for (matrix, row) in out.iter_mut().zip(rows) {
-        matrix.row_mut(i).assign(&row);
-      }
-    }
-    out
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array2<T>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    Ok(self.try_sample_par(m)?.iter().map(f).collect())
   }
 
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {

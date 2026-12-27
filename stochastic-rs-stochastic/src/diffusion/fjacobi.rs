@@ -243,29 +243,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// The same launch as [`sample_par`](Self::sample_par), mapped; the trait's defaults would map
-  /// a batch on the host sampler, a different stream from the device's `sample_par`.
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map(&self.fgn.backend, self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map_view(&self.fgn.backend, self, m, f)
-  }
-
-  /// `m` paths through the Euler engine: a device runs the recursion in its kernel from fGN
-  /// increments, the host runs this process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    crate::euler::EulerBackend::euler_paths(&self.fgn.backend, self, m)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    crate::euler::EulerBackend::try_euler_paths(&self.fgn.backend, self, m)
-  }
+  routed_sampling!(fractional_batch);
 }
 
 /// Reusable [`Fjacobi`] sampling state on the process's [`Fgn`] and a seed derived once: an Euler

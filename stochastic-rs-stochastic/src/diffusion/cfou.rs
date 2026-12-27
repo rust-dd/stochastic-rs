@@ -386,26 +386,19 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// Through the Euler engine: a device runs the complex recursion in its kernel on the fGN
-  /// increments written there, and the planes are rejoined here; the host runs its own sampler.
-  fn sample(&self) -> Array1<Complex<T>> {
-    join_complex(crate::euler::EulerBackend::system_sample(
+  sample_from_try!();
+
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array1<Complex<T>>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    crate::euler::EulerBackend::try_system_paths_map(
       &self.fgn.backend,
       &CfouParts(self),
-    ))
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<Complex<T>>) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::system_paths_map(&self.fgn.backend, &CfouParts(self), m, |parts| {
-      f(&join_complex([parts[0].clone(), parts[1].clone()]))
-    })
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<Complex<T>>> {
-    crate::euler::EulerBackend::system_paths(&self.fgn.backend, &CfouParts(self), m)
-      .into_iter()
-      .map(join_complex)
-      .collect()
+      m,
+      |parts| f(&join_complex([parts[0].clone(), parts[1].clone()])),
+    )
   }
 
   fn try_sample(&self) -> Result<Array1<Complex<T>>, DeviceError> {

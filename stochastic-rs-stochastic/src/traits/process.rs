@@ -114,7 +114,20 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
   /// Maps `f` over `m` independent paths, reusing one sampler and one output buffer per chunk.
   /// One seed and one `m` give bit-identical output under any rayon thread-pool size.
   fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R> {
-    sample_map_chunked(self, m, f)
+    self
+      .try_sample_map(m, f)
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// Maps the same paths as [`sample_map`](Self::sample_map), returning device errors. A later
+  /// chunk may fail after earlier calls to `f`, so side effects need not be all-or-nothing.
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Self::Output) -> R + Sync,
+  ) -> Result<Vec<R>, DeviceError> {
+    // All device routes override this host-only default.
+    Ok(sample_map_chunked(self, m, f))
   }
 
   /// Generates m paths in parallel using the process's sampling backend.
@@ -128,7 +141,21 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
   where
     Self: ProcessExt<T, Output = Array1<T>> + Sized,
   {
-    self.sample_map(m, |path| f(path.view()))
+    self
+      .try_sample_map_view(m, f)
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// [`try_sample_map`](Self::try_sample_map) with a row view valid for this callback only.
+  fn try_sample_map_view<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(ArrayView1<T>) -> R + Sync,
+  ) -> Result<Vec<R>, DeviceError>
+  where
+    Self: ProcessExt<T, Output = Array1<T>> + Sized,
+  {
+    self.try_sample_map(m, |path| f(path.view()))
   }
 
   /// [`sample`](Self::sample) that returns a device failure as a [`DeviceError`] instead of

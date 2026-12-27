@@ -162,27 +162,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// Through the Euler engine: a device builds both rows in its kernel from the fGN increments
-  /// written there, the host runs this process's own sampler, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    crate::euler::EulerBackend::system_sample(&self.fgn.backend, self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::system_paths_map(&self.fgn.backend, self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    crate::euler::EulerBackend::system_paths(&self.fgn.backend, self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], DeviceError> {
-    crate::euler::EulerBackend::try_system_sample(&self.fgn.backend, self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, DeviceError> {
-    crate::euler::EulerBackend::try_system_paths(&self.fgn.backend, self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Cfbms`] sampling state: it borrows the process for its fractional pipeline and
