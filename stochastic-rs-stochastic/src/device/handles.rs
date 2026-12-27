@@ -24,7 +24,7 @@ device_handle!(
 
 #[cfg(metal_backend)]
 device_handle!(
-  /// Metal compute in `f32` on Apple Silicon with macOS 15 or newer; each thread that samples
+  /// Metal compute in `f32` on Apple Silicon, verified on macOS 27. Each sampling thread
   /// keeps its own command queue, kernel library and buffers until it exits or releases them.
   Metal,
   "Which device to open: the index into `Device::all()`, `0` being the system default."

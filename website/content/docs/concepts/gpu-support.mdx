@@ -16,7 +16,9 @@ Every process carries its sampling backend as a type parameter and is re-typed w
 | Euler engine, systems | 40 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | the same kernel, up to four components | the same kernel |
 | Euler engine, fractional | `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms`, `Cfou`, `JumpFou`, `JumpFouCustom` (11, counted above) | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | fGN pipeline feeds the same Metal kernel | fGN pipeline feeds the same NVRTC kernel |
 
-`Metal` needs Apple Silicon with macOS 15 or newer, since its kernels ship as a metallib built for macOS 15; on an earlier macOS the device answers `DeviceError::Unavailable`, and `Cpu` runs every process there.
+`Metal` runs on Apple Silicon. The bundled library targets macOS 27, where the Metal tests run. Earlier releases remain unverified. Calling `probe()` opens the device and loads that library. To check a deployment, also run a sample on the oldest macOS release you plan to use.
+
+The `cuda` feature builds without a GPU or a CUDA toolkit. Running on NVIDIA hardware requires the driver and NVRTC, plus cuFFT for the FFT pipelines. See [feature flags](/docs/concepts/feature-flags).
 
 Every process reaches a device: `Fgn` and `Fbs` through pipelines of their own, the other 129 through the Euler engine. The engine covers the diffusions; the stochastic-volatility models under both their Euler and quadratic-exponential schemes; the short-rate models, including the curve-driven ones; the fractional processes; the jump models (a process generic over its jump-size law when that law is `SimdNormal` or `SimdExp`, and `Bates` under its `LogNormalJump` too); the Lévy processes and subordinators; the order-(1,1) conditional-variance and first-order lag models; the noise generators; the Riemann–Liouville and Volterra models under the Markov lift of their kernel; the rough-volatility models with a memory integral, `Lfsm`, `Arima` and `Sarima` on the host's exact scheme for grids up to 512 points; the point processes in count mode; and the matrix and basket models within the limits below.
 
@@ -63,17 +65,19 @@ print(model.device_fallback())
 
 ## What the device path does
 
-- **fGN noise.** The circulant-embedding FFT runs on the device, one launch per `sample_par` batch.
+- **fGN noise.** The device runs the circulant-embedding FFT on each chunk of the batch.
 - **Sheets.** `Fbs` builds the eigenvalue roots for its two-dimensional circulant embedding on the host. When the covariance needs a wider embedding, CUDA and Metal size their FFTs and batches for that embedding, then return only the requested grid. In Rust, `with_hurst`, `with_r`, `with_rows` and `with_cols` rebuild the embedding while keeping the selected backend and the current position in the random stream.
-- **Fractional diffusions.** `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms` and `Cfou` take their increments from the fGN pipeline in device memory and run the whole recursion in the Euler kernel, so a batch crosses the bus once. On an M-series Metal device against the host: fOU with 2000 paths of 512 steps took 5.8 ms against 101 ms, fBM with 4000 paths of 1024 steps 19.2 ms against 252 ms.
-- **Euler engine.** The whole Euler–Maruyama recursion of a path runs in one kernel thread; `sample_par(m)` is one launch for all `m` paths. A system writes one plane per component, so a Heston draw comes back as two arrays. A square-root state steps under the process's `VarianceBoundary` (Lord, Koekkoek & van Dijk 2010), as on the host. The CUDA and Metal kernels run one generator and counter layout from two sources (C for CUDA, Rust for Metal), so `Metal` and `Cuda` agree seed for seed up to `f32` libm rounding.
+- **Fractional diffusions.** `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms` and `Cfou` take their increments from the fGN pipeline in device memory and run the whole recursion in the Euler kernel, so each chunk transfers its results to the host once. On an M-series Metal device against the host: fOU with 2000 paths of 512 steps took 5.8 ms against 101 ms, fBM with 4000 paths of 1024 steps 19.2 ms against 252 ms.
+- **Euler engine.** One kernel thread runs the complete Euler–Maruyama recursion for a path. Each launch handles a chunk of `sample_par(m)`. A system writes one plane per component, so a Heston draw comes back as two arrays. A square-root state steps under the process's `VarianceBoundary` (Lord, Koekkoek & van Dijk 2010), as on the host. The CUDA and Metal kernels run one generator and counter layout from two sources (C for CUDA, Rust for Metal), so `Metal` and `Cuda` agree seed for seed up to `f32` libm rounding.
 - **Host backends.** `Cpu` is the process's own sampler; `Accelerate` differs from it only for the fGN family (vDSP FFT).
 
 ## Large batches
 
-A device handle holds at most `batch_budget` bytes of path data per launch (1 GiB by default; `Cuda::from_env()?` reads `STOCHASTIC_RS_DEVICE_BATCH_BYTES`, or set `Cuda::default().with_batch_budget(n)`). A larger `sample_par(m)` runs as several launches whose union is bit-identical to one launch, because every draw's Philox counter carries the global path index; `sample_map(m, f)` maps each chunk on the host before the next is launched, so the batch never has to fit in memory at once. The fGN and sheet pipelines chunk the same way, each normal's counter carrying its batch-global cell.
+CUDA and Metal use `batch_budget` (1 GiB by default) to size each launch. Set it with `with_batch_budget(bytes)` or use `from_env()` to read `STOCHASTIC_RS_DEVICE_BATCH_BYTES`. A launch always attempts at least one path or sheet. FFT plans, cached buffers and the returned results can use additional memory.
 
-A handle keeps what it compiled and allocated between calls — kernels, FFT plans, device buffers, the CUDA pinned staging — and frees nothing on its own. `Cuda::default().release()` frees what the crate caches for that ordinal, `Metal::default().release()` what the calling thread caches for it (Metal's caches are per thread), and `device::release_host_scratch()` the host FFT workspace of the calling thread and of the rayon pool. The next launch rebuilds what it needs and draws the same paths from the same seed.
+Each batch draws one seed. Philox uses the absolute path or cell index, so splitting the batch preserves the sequence of random draws. `sample_par(m)` returns all `m` paths or sheets. `sample_map(m, f)` maps each chunk on the host before launching the next and keeps the `m` mapped results. If a later launch fails, callbacks for earlier chunks have already run.
+
+The backends cache kernels, FFT plans, device buffers and CUDA staging memory between calls. `Cuda::default().release()` clears the cache for that ordinal. `Metal::default().release()` clears it on the calling thread. `device::release_host_scratch()` frees host FFT workspaces on the calling thread and the Rayon pool. The next launch rebuilds what it needs.
 
 ## Precision and reproducibility
 

@@ -25,4 +25,8 @@ Run the stochastic crate's Metal tests on hardware after regeneration.
 The fGN, sheet and Euler pipelines use these Rust kernels. Euler family formulas
 are shared with the host and CUDA generator. The build script derives the entry
 names; a family gets one entry per jump/gamma shape that changes the draws it reads.
-The Metal backend targets Apple Silicon with macOS 15 or newer.
+
+The bundled AIR targets macOS 27 on Apple Silicon, although the build manifest
+requests macOS 15. CI runs on macOS 27. Earlier releases remain unverified.
+The host's `probe()` opens the device and loads the library. Run a kernel on
+the oldest target system before claiming support for it.

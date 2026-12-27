@@ -2,9 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::thread::LocalKey;
 
-use metal_oxide::{Device, Module};
+use metal_oxide::Device;
+use metal_oxide::Module;
 
-use super::{DeviceError, DeviceInfo};
+use super::DeviceError;
+use super::DeviceInfo;
 
 /// The kernel crate's launch functions and records, with its library built with fast math.
 #[metal_oxide::kernels(path = "../stochastic-rs-metal-kernels", math = "fast")]
@@ -79,10 +81,10 @@ pub(crate) fn working_set(ordinal: usize) -> usize {
 }
 
 pub(crate) fn probe(ordinal: usize) -> Result<DeviceInfo> {
-  let device = create_device(ordinal)?;
+  let context = context(ordinal)?;
   Ok(DeviceInfo::new(
     "Metal",
-    device.name(),
+    context.device.name(),
     &["f32"],
     Some(ordinal),
   ))
@@ -104,8 +106,24 @@ pub(crate) fn device_error(error: metal_oxide::Error) -> DeviceError {
 
 #[cfg(test)]
 mod tests {
-  use super::{DeviceError, device_error};
   use metal_oxide::Error;
+
+  use super::CONTEXTS;
+  use super::DeviceError;
+  use super::device_error;
+  use super::probe;
+  use super::release;
+
+  #[test]
+  fn probing_loads_the_library_used_for_sampling() {
+    release(0);
+    let info = probe(0).expect("a usable Metal library");
+    CONTEXTS.with_borrow(|contexts| {
+      let loaded = contexts.iter().find(|c| c.ordinal == 0).unwrap();
+      assert_eq!(loaded.device.name(), info.name);
+    });
+    release(0);
+  }
 
   #[test]
   fn pipeline_and_kernel_lookup_failures_use_the_launch_channel() {
