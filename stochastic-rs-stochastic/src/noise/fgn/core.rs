@@ -113,15 +113,10 @@ impl<T: FloatExt, S: SeedExt> Fgn<T, S, Cpu> {
 
     let fft_handler = Arc::new(FftHandler::new(circ_len));
     let norm = circ_len as f64;
-    let mut sqrt_eigenvalues = Array1::<T>::uninit(circ_len);
-    let eig_slice =
-      unsafe { std::slice::from_raw_parts_mut(sqrt_eigenvalues.as_mut_ptr() as *mut T, circ_len) };
-    let buf_slice = buf.as_slice().unwrap();
-    for (dst, src) in eig_slice.iter_mut().zip(buf_slice.iter()) {
+    let sqrt_eigenvalues = buf.mapv(|src| {
       let lambda = src.re / norm;
-      *dst = T::from_f64_fast(if lambda > 0.0 { lambda.sqrt() } else { 0.0 });
-    }
-    let sqrt_eigenvalues = unsafe { sqrt_eigenvalues.assume_init() };
+      T::from_f64_fast(if lambda > 0.0 { lambda.sqrt() } else { 0.0 })
+    });
 
     let scale_n = out_len.max(1);
 
