@@ -98,3 +98,26 @@ def test_the_ascending_grid_goes_in_with_its_axes():
         sr.calibrate_surrogate(model, grid)
     with pytest.raises(ValueError):
         sr.calibrate_surrogate(model, grid, strikes=strikes)
+
+
+@pytest.mark.parametrize("cls", [sr.HestonNn, sr.OneFactorNn, sr.RBergomiNn])
+def test_batched_predictions_preserve_parameter_and_grid_order(cls):
+    model = cls(seed=7)
+    lower, upper = np.array(model.param_lb), np.array(model.param_ub)
+    params = lower + np.random.default_rng(42).uniform(size=(64, model.input_dim)) * (upper - lower)
+    with pytest.raises(ValueError, match="not trained"):
+        model.predict_surfaces(params)
+    model.train(params, _synthetic(params, lower, upper, model.output_dim), epochs=3, seed=5)
+    points = np.vstack([lower, upper, params[[3, 8, 3]], lower - 0.1 * (upper - lower)])
+    for rows in (points, points[::-2], np.asfortranarray(points), points[:1].astype(np.float32)):
+        expected = np.stack([model.predict_surface(row) for row in rows])
+        actual = model.predict_surfaces(rows)
+        assert actual.shape == (len(rows), model.output_dim)
+        assert actual.dtype == np.float64 and actual.flags.c_contiguous
+        np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+    np.testing.assert_array_equal(model.predict_surfaces(points.tolist()), model.predict_surfaces(points))
+    assert model.predict_surfaces(params[:0]).shape == (0, model.output_dim)
+    with pytest.raises(ValueError, match="width"):
+        model.predict_surfaces(params[:0, 1:])
+    with pytest.raises(ValueError, match="width"):
+        model.predict_surfaces(params[:, :-1])

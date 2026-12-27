@@ -474,5 +474,5 @@ mod tests {
 py_process_1d!(PyGbm, Gbm, "Gbm",
   sig: (mu, sigma, n, x0, t=None, seed=None, dtype=None),
   params: (mu: f64, sigma: f64, n: usize, x0: f64, t: Option<f64>),
-  device
+  device, sample_terminal
 );

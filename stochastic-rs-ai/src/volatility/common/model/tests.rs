@@ -203,3 +203,24 @@ fn shared_elu_slopes_match_each_quotes_backward_gradient() -> Result<()> {
   }
   Ok(())
 }
+
+#[test]
+fn batched_surfaces_preserve_row_order_and_scaling() -> Result<()> {
+  let nn = trained()?;
+  let params =
+    ndarray::array![[0.8, 0.3, 0.0, 0.8, 1.1], [1.0, 0.6, 0.0, 1.0, -0.1]].reversed_axes();
+  let batch = nn.predict_surfaces(&params)?;
+  assert_eq!(batch.dim(), (params.nrows(), N_T * N_K));
+  for (input, actual) in params.rows().into_iter().zip(batch.rows()) {
+    let single = nn.predict_surface(&[input[0], input[1]])?;
+    for (&x, y) in actual.iter().zip(single) {
+      assert!((x - y).abs() <= 8.0 * f32::EPSILON * y.abs().max(1.0));
+    }
+  }
+  assert_eq!(
+    nn.predict_surfaces(&Array2::zeros((0, 2)))?.dim(),
+    (0, N_T * N_K)
+  );
+  assert!(nn.predict_surfaces(&Array2::zeros((0, 3))).is_err());
+  Ok(())
+}

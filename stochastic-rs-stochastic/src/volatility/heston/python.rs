@@ -34,6 +34,18 @@ macro_rules! py_heston_dispatch {
 }
 
 py_process_methods!(PyHeston, pair, py_heston_dispatch, {
+  /// Last spot of each CPU path in sample_par order, as an array of shape (m,).
+  fn sample_terminal_spot(
+    &self,
+    py: pyo3::Python<'_>,
+    m: usize,
+  ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+    match &self.qe {
+      Some(qe) => py_terminal!(qe, py, m, sample_terminal_spot),
+      None => py_terminal!(self, py, m, sample_terminal_spot),
+    }
+  }
+
   #[new]
   #[pyo3(signature = (kappa, theta, sigma, rho, mu, n, s0, v0, t=None, pow=None, boundary=None, seed=None, dtype=None, device=None, scheme="euler"))]
   fn new(

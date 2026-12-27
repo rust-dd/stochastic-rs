@@ -111,3 +111,33 @@ for dtype in (np.float32, np.float64):
         check=True,
         timeout=60,
     )
+
+
+def test_terminal_streams_are_thread_count_independent():
+    worker = """
+import sys
+import stochastic_rs as sr
+
+for dtype in ("f32", "f64"):
+    opts = dict(seed=109, dtype=dtype)
+    processes = (
+        sr.Gbm(0.05, 0.2, 34, 100.0, **opts),
+        sr.Ou(1.5, 0.08, 0.1, 34, 0.2, **opts),
+        sr.Cir(1.5, 0.04, 0.55, 34, 0.01, **opts),
+        sr.Heston(2.0, 0.04, 0.4, -0.7, 0.03, 34, 100.0, 0.04, **opts),
+    )
+    for model in processes:
+        terminal = model.sample_terminal_spot if isinstance(model, sr.Heston) else model.sample_terminal
+        sys.stdout.buffer.write(terminal(513).tobytes())
+        sys.stdout.buffer.write(model.sample_par(1).tobytes())
+"""
+
+    def sample(threads):
+        return subprocess.check_output(
+            [sys.executable, "-c", worker],
+            env=dict(os.environ, RAYON_NUM_THREADS=str(threads)),
+            timeout=60,
+        )
+
+    baseline = sample(1)
+    assert baseline and sample(8) == baseline

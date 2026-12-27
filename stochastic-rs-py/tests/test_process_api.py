@@ -186,3 +186,43 @@ def test_kernel_sum_and_callback_error_on_a_worker():
     )
     with pytest.raises(LookupError, match="missing coefficient"):
         process.sample_par(4)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize(
+    "model, args, options",
+    [
+        (sr.Gbm, (0.05, 0.2, 34, 100.0), {}),
+        (sr.Ou, (1.5, 0.08, 0.1, 34, 0.2), {}),
+        (sr.Cir, (1.5, 0.04, 0.55, 34, 0.01), {"boundary": "reflect"}),
+        (sr.Heston, (2.0, 0.04, 0.4, -0.7, 0.03, 34, 100.0, 0.04), {}),
+        (sr.Heston, (2.0, 0.04, 1.0, -0.7, 0.03, 34, 100.0, 0.04), {"scheme": "qe"}),
+    ],
+)
+def test_terminal_sampling_matches_full_paths_and_the_next_draw(model, args, options, dtype):
+    direct = model(*args, **options, seed=109, dtype=dtype)
+    replay = model(*args, **options, seed=109, dtype=dtype)
+    terminal = direct.sample_terminal_spot if model is sr.Heston else direct.sample_terminal
+    with pytest.raises(OverflowError):
+        terminal(-1)
+    for m in (0, 1, 65, 479, 480, 513):
+        actual = terminal(m=m)
+        paths = replay.sample_par(m)
+        expected = paths[:, 0, -1] if model is sr.Heston else paths[:, -1]
+        assert actual.shape == (m,) and actual.dtype == dtype and actual.flags.c_contiguous
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(direct.sample(), replay.sample())
+
+
+@pytest.mark.parametrize("device", ["accelerate", "metal", "cuda"])
+def test_terminal_sampling_does_not_redirect_a_device_stream(device):
+    try:
+        sr.probe_device(device)
+    except (ValueError, RuntimeError) as error:
+        pytest.skip(str(error))
+    kwargs = dict(device=device, dtype=np.float32, seed=42)
+    model = sr.Gbm(0.05, 0.2, 9, 100.0, **kwargs)
+    with pytest.raises(ValueError, match="sample_par"):
+        model.sample_terminal(3)
+    reference = sr.Gbm(0.05, 0.2, 9, 100.0, **kwargs)
+    np.testing.assert_array_equal(model.sample_par(3), reference.sample_par(3))

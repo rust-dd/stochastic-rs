@@ -23,15 +23,11 @@ impl BoundedScaler {
     if x.ncols() != self.lb.len() {
       bail!("input width mismatch for bounded scaling");
     }
-    let mut out = x.clone();
-    for i in 0..out.nrows() {
-      for j in 0..out.ncols() {
-        let center = 0.5 * (self.lb[j] + self.ub[j]);
-        let half_range = 0.5 * (self.ub[j] - self.lb[j]);
-        out[[i, j]] = (x[[i, j]] - center) / half_range;
-      }
-    }
-    Ok(out)
+    // Candle reads a row-major slice even when the input is a transposed or strided array.
+    Ok(Array2::from_shape_fn(x.dim(), |(i, j)| {
+      let center = 0.5 * (self.lb[j] + self.ub[j]);
+      (x[[i, j]] - center) / self.half_range(j)
+    }))
   }
 
   pub(super) fn scale_vector(&self, x: &[f32]) -> Result<Vec<f32>> {
@@ -97,16 +93,15 @@ impl StandardScaler {
     Ok(out)
   }
 
-  pub(super) fn inverse_transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
+  pub(super) fn inverse_transform(&self, mut data: Array2<f32>) -> Result<Array2<f32>> {
     if data.ncols() != self.mean.len() {
       bail!("input width mismatch for StandardScaler::inverse_transform");
     }
-    let mut out = data.clone();
-    for i in 0..out.nrows() {
-      for j in 0..out.ncols() {
-        out[[i, j]] = data[[i, j]] * self.std[j] + self.mean[j];
+    for mut row in data.rows_mut() {
+      for (j, value) in row.iter_mut().enumerate() {
+        *value = *value * self.std[j] + self.mean[j];
       }
     }
-    Ok(out)
+    Ok(data)
   }
 }

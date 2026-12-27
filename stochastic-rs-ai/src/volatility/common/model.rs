@@ -200,7 +200,7 @@ impl StochVolNn {
       (1, self.spec.output_dim()),
       y_scaled.into_iter().flatten().collect(),
     )?;
-    let arr = scaler.inverse_transform(&arr)?;
+    let arr = scaler.inverse_transform(arr)?;
     Ok(arr.row(0).to_vec())
   }
 
@@ -218,7 +218,7 @@ impl StochVolNn {
       (1, self.spec.output_dim()),
       y.flatten_all()?.to_vec1::<f32>()?,
     )?;
-    let surface = scaler.inverse_transform(&y_scaled)?.row(0).to_vec();
+    let surface = scaler.inverse_transform(y_scaled)?.row(0).to_vec();
     let mut jacobian = Array2::from_shape_vec(
       (self.spec.output_dim(), self.spec.input_dim()),
       raw.flatten_all()?.to_vec1::<f32>()?,
@@ -276,16 +276,17 @@ impl StochVolNn {
       bail!("params width must equal input_dim");
     }
 
+    if params.nrows() == 0 {
+      return Ok(Array2::zeros((0, self.spec.output_dim())));
+    }
     let x_scaled = self.param_scaler.scale_array2(params)?;
     let xt = array2_to_tensor(&x_scaled, &self.device)?;
     let yt = self.model.forward(&xt)?;
-    let y_scaled = yt.to_vec2::<f32>()?;
-    let mut flat = Vec::with_capacity(params.nrows() * self.spec.output_dim());
-    for row in y_scaled {
-      flat.extend_from_slice(&row);
-    }
-    let arr = Array2::from_shape_vec((params.nrows(), self.spec.output_dim()), flat)?;
-    scaler.inverse_transform(&arr)
+    let arr = Array2::from_shape_vec(
+      (params.nrows(), self.spec.output_dim()),
+      yt.flatten_all()?.to_vec1::<f32>()?,
+    )?;
+    scaler.inverse_transform(arr)
   }
 
   /// Writes the model weights and their grid specification to the supplied directory.

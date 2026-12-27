@@ -117,6 +117,19 @@ macro_rules! py_surrogate {
         Ok(ndarray::Array1::from_vec(out.into_iter().map(|v| v as f64).collect()).into_pyarray(py))
       }
 
+      /// Each parameter row yields one flat surface in the same grid order as predict_surface.
+      fn predict_surfaces<'py>(
+        &self,
+        py: Python<'py>,
+        params: PyArrayLike2<'py, f64, AllowTypeChange>,
+      ) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
+        let params = to_f32(params);
+        let surfaces = compute(py, || {
+          self.inner.predict_surfaces(&params).map(|rows| rows.mapv(f64::from)).map_err(err)
+        })?;
+        Ok(surfaces.into_pyarray(py))
+      }
+
       /// Surface and its Jacobian (grid × params) at `params`.
       fn predict_surface_with_jacobian<'py>(
         &self,

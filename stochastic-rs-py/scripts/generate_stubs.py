@@ -44,7 +44,9 @@ def parameter_type(param, group, method):
     name = param.name
     if name == "dtype":
         return "str | type[np.float32] | type[np.float64] | np.dtype[Any] | None"
-    if name == "seed" or name in COUNTS or (name == "m" and method == "sample_par"):
+    if name == "params" and method == "predict_surfaces":
+        return "ArrayLike"
+    if name == "seed" or name in COUNTS or (name == "m" and method.startswith("sample_")):
         return "int | None" if param.default is None else "int"
     if name == "device":
         return "str | None" if param.default is None else "str"
@@ -68,6 +70,10 @@ def returns(group, cls, method, params):
         return OUTPUTS.get(method, "Any")
     if method == "__init__" or method.startswith("set_"):
         return "None"
+    if method == "predict_surfaces":
+        return "NDArray[np.float64]"
+    if method in ("sample_terminal", "sample_terminal_spot"):
+        return ARRAY
     if method in ("sample", "sample_par", "paths"):
         if cls == "MultivariateHawkes":
             components = "tuple[NDArray[Any], ...]"
