@@ -496,3 +496,53 @@ fn mc_basket_try_price_reports_a_query_dimension_mismatch() {
     }
   );
 }
+
+#[test]
+fn mc_basket_and_rainbow_reject_malformed_correlations() {
+  use crate::pricing::rainbow::McRainbowPricer;
+  use crate::pricing::rainbow::RainbowPayoff;
+
+  let (s, w, sigma, q, _) = iid_basket(2, 0.2, 0.0);
+  for rho in [
+    array![[1.0, 9.0], [0.0, 1.0]],
+    array![[1.0, 0.2], [0.1, 1.0]],
+    array![[4.0, 0.0], [0.0, 1.0]],
+    array![[1.0, f64::NAN], [0.0, 1.0]],
+    array![[1.0, f64::INFINITY], [f64::INFINITY, 1.0]],
+    array![[1.0, 1.0], [1.0, 1.0]],
+  ] {
+    let basket = McBasketPricer::new(
+      w.clone(),
+      BasketAverageType::Arithmetic,
+      sigma.clone(),
+      rho.clone(),
+      32,
+    );
+    let rainbow = McRainbowPricer::new(RainbowPayoff::CallOnMax, sigma.clone(), rho, 32);
+    assert!(
+      basket
+        .try_price(s.view(), 100.0, 0.0, q.view(), 1.0, OptionType::Call)
+        .is_err()
+    );
+    assert!(
+      rainbow
+        .try_price(s.view(), 100.0, 0.0, q.view(), 1.0)
+        .is_err()
+    );
+  }
+}
+
+#[test]
+fn mc_basket_rejects_empty_baskets_and_nonfinite_contract_weights() {
+  for n in [0, 2] {
+    let (s, mut weights, sigma, q, rho) = iid_basket(n, 0.2, 0.0);
+    if n > 0 {
+      weights[0] = f64::NAN;
+    }
+    let basket = McBasketPricer::new(weights, BasketAverageType::Arithmetic, sigma, rho, 32);
+    assert!(matches!(
+      basket.try_price(s.view(), 100.0, 0.0, q.view(), 1.0, OptionType::Call),
+      Err(QuantError::InvalidInput { .. })
+    ));
+  }
+}
