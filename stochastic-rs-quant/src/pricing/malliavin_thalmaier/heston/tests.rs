@@ -42,3 +42,42 @@ fn malliavin_cov_positive_definite() {
   assert!(determinant > 0.0, "det(gamma) = {determinant}");
   assert!(gamma[[0, 0]] > 0.0);
 }
+
+#[test]
+fn changing_shocks_reproduce_the_log_returns_and_conditional_covariance() {
+  let mut params = two_asset_params();
+  params.n_steps = 5;
+  let shocks = [
+    [1.0, 0.0, -0.5, 0.5],
+    [-0.5, 0.25, 0.0, -0.25],
+    [0.0, -1.0, 0.5, 0.0],
+    [0.25, 0.5, 0.0, 0.25],
+  ];
+  let mut draws = shocks.iter();
+  let paths = params.sample_with_fill(|out| out.copy_from_slice(draws.next().unwrap()));
+  assert!(draws.next().is_none());
+
+  let mut s = [100.0_f64; 2];
+  let mut v = [0.04_f64; 2];
+  let mut integrated = Array2::<f64>::zeros((2, 2));
+  for (step, z) in shocks.iter().enumerate() {
+    let correlated = [z[0], 0.5 * z[0] + 0.75_f64.sqrt() * z[1]];
+    for i in 0..2 {
+      for j in 0..2 {
+        integrated[[i, j]] += 0.25 * (v[i] * v[j]).sqrt();
+      }
+    }
+    for i in 0..2 {
+      let root = v[i].sqrt();
+      s[i] *= ((0.05 - 0.5 * v[i]) * 0.25 + 0.5 * root * correlated[i]).exp();
+      v[i] += 0.5 * (0.04 - v[i]) + 0.15 * root * z[2 + i];
+      assert!((paths.prices[[i, step + 1]] - s[i]).abs() < 1e-12);
+      assert!((paths.vols[[i, step + 1]] - v[i]).abs() < 1e-14);
+    }
+  }
+  let gamma = paths.malliavin_cov(params.cross_corr.view(), params.tau);
+  for ((i, j), &actual) in gamma.indexed_iter() {
+    let expected = s[i] * s[j] * params.cross_corr[[i, j]] * integrated[[i, j]];
+    assert!((actual - expected).abs() < 1e-12 * expected);
+  }
+}
