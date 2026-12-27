@@ -209,6 +209,11 @@ pub struct PyNelsonSiegel {
 
 #[pymethods]
 impl PyNelsonSiegel {
+  fn _parameters(&self) -> (f64, f64, f64, f64) {
+    let c = &self.inner;
+    (c.beta0, c.beta1, c.beta2, c.lambda)
+  }
+
   #[new]
   fn new(beta0: f64, beta1: f64, beta2: f64, lambda_: f64) -> pyo3::PyResult<Self> {
     stochastic_rs_distributions::python::value_error_on_panic(|| Self {

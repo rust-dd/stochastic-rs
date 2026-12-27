@@ -18,6 +18,32 @@ use stochastic_rs_distributions::linalg::try_expm;
 use crate::QuantError;
 use crate::traits::RealExt;
 
+fn check_matrix_inputs<T: RealExt>(
+  what: &'static str,
+  matrix: &Array2<T>,
+  tol: T,
+) -> Result<(), QuantError> {
+  if !tol.is_finite() || tol < T::zero() {
+    return Err(QuantError::invalid(
+      what,
+      format!("tolerance must be finite and non-negative, got {tol:?}"),
+    ));
+  }
+  if matrix.is_empty() {
+    return Err(QuantError::invalid(
+      what,
+      "at least one rating state is required",
+    ));
+  }
+  if let Some(((i, j), value)) = matrix.indexed_iter().find(|(_, x)| !x.is_finite()) {
+    return Err(QuantError::invalid(
+      what,
+      format!("entry ({i},{j}) must be finite, got {value:?}"),
+    ));
+  }
+  Ok(())
+}
+
 /// Discrete-time rating transition matrix: row is the starting rating, column the rating at the
 /// period's end, and the last index is the absorbing default state.
 #[derive(Debug, Clone)]
@@ -74,8 +100,9 @@ impl<T: RealExt> TransitionMatrix<T> {
     powered.matrix.column(self.default_state()).to_owned()
   }
 
-  /// Validate that the matrix is row-stochastic to within `tol`.
+  /// Checks row stochasticity for a finite nonempty matrix and finite, non-negative `tol`.
   pub fn check_row_stochastic(&self, tol: T) -> Result<(), QuantError> {
+    check_matrix_inputs("transition matrix", &self.matrix, tol)?;
     let invalid = |reason| QuantError::invalid("transition matrix", reason);
     for (i, row) in self.matrix.rows().into_iter().enumerate() {
       let mut s = T::zero();
@@ -125,8 +152,8 @@ impl<T: RealExt> GeneratorMatrix<T> {
     &self.matrix
   }
 
-  /// Transition matrix $P(t)=\exp(tQ)$ for a holding period of `t` years, by scaling and squaring
-  /// with a Padé approximant (Higham 2005).
+  /// Transition matrix $P(t)=\exp(tQ)$ for `t` years. Panics on a non-finite matrix norm or
+  /// a singular Padé denominator.
   pub fn transition_at(&self, t: T) -> TransitionMatrix<T> {
     let scaled = &self.matrix * t;
     let p = expm(&scaled);
@@ -211,6 +238,7 @@ impl<T: RealExt> GeneratorMatrix<T> {
   /// `Err` unless, within `tol`, the off-diagonal entries are non-negative, the diagonal is
   /// non-positive and every row sums to zero.
   pub fn check_generator(&self, tol: T) -> Result<(), QuantError> {
+    check_matrix_inputs("generator matrix", &self.matrix, tol)?;
     let invalid = |reason| QuantError::invalid("generator matrix", reason);
     let n = self.states();
     for i in 0..n {
@@ -250,6 +278,32 @@ mod tests {
   use ndarray::array;
 
   use super::*;
+
+  #[test]
+  fn matrix_checks_reject_nonfinite_entries_and_invalid_tolerances() {
+    let p = TransitionMatrix::new(array![[0.8, 0.2], [0.0, 1.0]]);
+    let q = GeneratorMatrix::new(array![[-0.2, 0.2], [0.0, 0.0]]);
+    assert!(p.check_row_stochastic(0.0).is_ok());
+    assert!(q.check_generator(0.0).is_ok());
+    for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
+      assert!(p.check_row_stochastic(x).is_err());
+      assert!(q.check_generator(x).is_err());
+      for ij in [[0, 0], [1, 0]] {
+        let mut bad_p = p.clone();
+        let mut bad_q = q.clone();
+        bad_p.matrix[ij] = x;
+        bad_q.matrix[ij] = x;
+        assert!(bad_p.check_row_stochastic(1e-12).is_err());
+        assert!(bad_q.check_generator(1e-12).is_err());
+      }
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "non-finite matrix norm")]
+  fn a_nonfinite_generator_cannot_produce_a_transition_matrix() {
+    GeneratorMatrix::new(array![[f64::NAN]]).transition_at(1.0);
+  }
 
   #[test]
   #[should_panic(expected = "matrix must satisfy `rows == cols`, got rows = 1, cols = 2")]
