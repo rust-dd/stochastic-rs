@@ -48,8 +48,7 @@ if [[ $SKIP_GATE -eq 0 ]]; then
   cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
 
   echo "==> pre-publish gate: cargo test --workspace --exclude stochastic-rs-py"
-  # No default features, to keep the gate tractable; CI covers the `ai` and `viz` combinations
-  # before tagging.
+  # CI checks the optional AI feature separately.
   cargo test --workspace --exclude stochastic-rs-py --no-default-features --locked
 else
   echo "==> WARNING: --skip-gate is set; skipping clippy + workspace test"

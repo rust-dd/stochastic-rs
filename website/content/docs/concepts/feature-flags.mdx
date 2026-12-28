@@ -18,7 +18,6 @@ Cargo features in this workspace are **opt-in**. The default build links no GPU,
 | `accelerate`      | `-stochastic`, `-distributions` | Apple Accelerate (vDSP, vForce, BLAS) | macOS FFTs for fGN / fBM, bulk LogNormal, Pareto and Weibull draws, and SME or BLAS for large Wishart matrices |
 | `ai-metal`        | umbrella                    | `candle-core/metal`                  | Experimental: candle's Metal back-end for surrogate training (`ai::device::best_available`); for CUDA, enable `candle-core/cuda` in your own manifest |
 | `ai`, `metal`, `cuda`, `accelerate` | `-py` | the sub-crate features above | Source builds of the Python module (`maturin develop --features …`): the surrogates and `calibrate_surrogate`, and the device back-ends behind the process classes' `device=`; none of them is in the published wheels |
-| `viz`             | umbrella → `-quant`, `-ai`  | `plotly`                             | HTML plots: the SABR smile calibrator's plots, and the surrogate fit plots when `ai` is on too (`viz` alone does not pull in `ai`) |
 | `unstable-dual-stream-rng` | `-core`, `-distributions`   | none (additive)                      | ~2–6 % faster bulk Normal fills on Apple Silicon (Exp at parity); outside the stability promise — see [seeding](/docs/concepts/seeding#unstable-dual-stream-rng-feature) |
 
 The device features select a sampling backend with `.on::<B>()` — see [Backends](/docs/concepts/backends).
@@ -41,7 +40,6 @@ ai-metal = ["ai", "stochastic-rs-ai/metal"]
 accelerate = ["stochastic-rs-stochastic/accelerate"]
 cuda = ["stochastic-rs-stochastic/cuda"]
 metal = ["stochastic-rs-stochastic/metal"]
-viz = ["stochastic-rs-quant/viz", "stochastic-rs-ai?/viz"]
 unstable-dual-stream-rng = [
   "stochastic-rs-core/unstable-dual-stream-rng",
   "stochastic-rs-distributions/unstable-dual-stream-rng",
@@ -53,6 +51,12 @@ The `stochastic-rs-stochastic` crate enables `cudarc` and its cuFFT bindings. If
 ```toml
 stochastic-rs-stochastic = { version = "3.0.0-rc.6", features = ["cuda"] }
 ```
+
+## Plotting examples
+
+Plotly is a development dependency of the umbrella crate. From a repository checkout,
+run `cargo run --example plot_sabr_smile` or `cargo run --example plot_surface_fit`
+to write HTML charts under `target/`. Both examples run with the default features.
 
 ## Common gotchas
 

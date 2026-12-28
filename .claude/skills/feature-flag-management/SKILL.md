@@ -7,7 +7,7 @@ description: Conventions for adding / propagating Cargo features across the stoc
 
 The workspace has 8 sub-crates, several of which carry optional
 dependencies (`cuda`, `metal`, `accelerate`, `python`,
-`viz`, `ai`). Dense linear algebra is deliberately NOT one
+`ai`). Dense linear algebra is deliberately NOT one
 of them: it runs on the pure-Rust `faer`, always compiled in — there is
 no linalg feature and no system-BLAS dependency. Without discipline, `cargo check --all-features`
 explodes with "feature X needed but not propagated" or, worse, an
@@ -24,20 +24,16 @@ compiled in single-crate isolation but blew up under
 ### 1.1 `dep:` proxy syntax (preferred for optional dependencies)
 
 ```toml
-# In stochastic-rs-quant/Cargo.toml:
+# In stochastic-rs-ai/Cargo.toml
 [dependencies]
-plotly = { workspace = true, optional = true }
+stochastic-rs-quant = { workspace = true, optional = true }
 
 [features]
-viz = ["dep:plotly"]
+quant = ["dep:stochastic-rs-quant"]
 ```
 
-Why: the `dep:` prefix tells Cargo that "viz" is a feature **only**,
-and never a transitive enable. Without `dep:`, `cargo` auto-creates a
-feature named `plotly` whenever the crate has an optional
-dep of that name, and any sub-crate that lists `plotly` as a
-plain dep silently activates it. That's the exact failure mode we hit
-in rc.0.
+The `dep:` prefix keeps Cargo from exposing an additional implicit feature
+named `stochastic-rs-quant`. Consumers enable the dependency through `quant`.
 
 ### 1.2 Workspace propagation for cross-crate features
 
@@ -52,23 +48,14 @@ subdirectory; `[workspace]`, `[workspace.dependencies]`, `[package]`,
 # The real entries in the root Cargo.toml, verbatim:
 [features]
 ai = ["dep:stochastic-rs-ai", "stochastic-rs-ai/quant"]
-cuda = ["dep:cudarc", "cudarc/cufft", "stochastic-rs-stochastic/cuda"]
+cuda = ["stochastic-rs-stochastic/cuda"]
 metal = ["stochastic-rs-stochastic/metal"]
-viz = ["stochastic-rs-quant/viz", "stochastic-rs-ai?/viz"]
 ```
 
-Three things that example teaches which a made-up one would not:
-
-- **Only forward to crates that actually have the feature.** `metal`
-  reaches `-stochastic` only — forwarding to a crate that lacks the
-  feature is a hard cargo error.
-- **`dep:` for optional dependencies the umbrella owns itself**
-  (`dep:cudarc`, `dep:stochastic-rs-ai`), alongside the
-  `<crate>/<feature>` forwards.
-- **`crate?/feature`** — the weak-dependency form, as in
-  `stochastic-rs-ai?/viz`: enable `-ai`'s `viz` *only if* `-ai` is
-  already being pulled in, so `--features viz` alone does not drag in
-  the heavy optional AI crate.
+- Forward a feature only to crates that expose it. The umbrella forwards
+  `metal` and `cuda` to `stochastic-rs-stochastic`.
+- Use `dep:` for an optional dependency owned by the umbrella. The `ai`
+  feature enables both the AI crate and its `quant` integration.
 
 Why: `cargo` does not auto-enable sub-crate features when the umbrella
 exposes a same-named one. You must list every sub-crate that needs it
@@ -206,7 +193,7 @@ it is a summary, and the sub-crate columns are the part that drifts.
 | `unstable-dual-stream-rng` | `-core`, `-distributions`, umbrella | Experimental `SimdRngDual`; changes deterministic output. |
 | `python` | `-core`, `-distributions`, `-stochastic`, `-copulas`, `-stats`, `-quant`, `-ai` | Internal PyO3 wrapper code that `stochastic-rs-py` switches on; modules and classes are `#[doc(hidden)]`, outside the stability promise. The umbrella has no `python` feature. |
 | `ai` | umbrella | Pulls `-ai` and turns on its `quant` bridge feature. |
-| `quant` / `viz` | `-ai` | `quant` enables predict_implied_vol_surface and the calibration module (SurrogateModel, the surrogate calibrators); `viz` gates the plot helper. |
+| `quant` | `-ai` | `quant` enables predict_implied_vol_surface and the calibration module (SurrogateModel, the surrogate calibrators). |
 
 ## Related SKILLs
 
