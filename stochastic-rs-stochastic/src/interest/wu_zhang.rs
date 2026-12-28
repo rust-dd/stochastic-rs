@@ -349,7 +349,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     m: usize,
     f: impl Fn(&Array2<T>) -> R + Sync,
   ) -> Result<Vec<R>, crate::device::DeviceError> {
-    Ok(self.try_sample_par(m)?.iter().map(f).collect())
+    let factors = (0..self.xn)
+      .map(|i| WuZhangPair(self, i))
+      .collect::<Vec<_>>();
+    self.backend.map_factors(&factors, self.n, m, f)
   }
 
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {

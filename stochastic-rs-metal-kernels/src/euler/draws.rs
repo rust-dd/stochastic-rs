@@ -4,7 +4,7 @@
 use metal_oxide_device::Float;
 
 use super::philox::{
-  GAMMA_BOOST, LN_2_23, SITE_COUNT, SITE_GAMMA, SITE_NOISE, philox4x32_10, u01_f32,
+  GAMMA_BOOST, LN_2_23, SITE_COUNT, SITE_GAMMA, SITE_NOISE, SITE_UNIFORMS, philox4x32_10, u01_f32,
   u01_f32_zero_cell,
 };
 use super::vocabulary;
@@ -25,6 +25,16 @@ pub(crate) fn opaque_step(step: u32, path: u32) -> u32 {
 /// The four words at `(path, step, site, index)`.
 pub(crate) fn words(path: u32, step: u32, site: u32, index: u32, key: [u32; 2]) -> [u32; 4] {
   philox4x32_10([path, step, site, index], key)
+}
+
+pub(crate) fn uniforms(path: u32, step: u32, key: [u32; 2]) -> [f32; 4] {
+  let draw = words(path, step, SITE_UNIFORMS, 0, key);
+  [
+    u01_f32(draw[0]),
+    u01_f32(draw[1]),
+    u01_f32(draw[2]),
+    u01_f32(draw[3]),
+  ]
 }
 
 /// `Exp(1)` from two words, its zero cell refined in `u01_f64`'s bit order; the fast log's error
