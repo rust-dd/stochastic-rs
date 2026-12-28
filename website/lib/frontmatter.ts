@@ -48,14 +48,12 @@ export const extraFrontmatter = {
   replaced_by: z.string().optional(),
 };
 
-/**
- * In this site's zod: `frontmatterSchema.extend(…)` with fumadocs' own zod 4 erases these types.
- * The build (`source.config.ts`) and `lint-mdx.ts` share it, so they agree on what a page declares.
- */
+/** Shared by the documentation collection and the Markdown linter. */
 export const pageFrontmatter = z.object({
   title: z.string(),
   description: z.string().optional(),
   icon: z.string().optional(),
   full: z.boolean().optional(),
+  lastModified: z.iso.datetime().transform((iso) => new Date(iso)).optional(),
   ...extraFrontmatter,
 });

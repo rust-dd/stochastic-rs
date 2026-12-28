@@ -5,7 +5,7 @@ Fumadocs + Next.js + MDX. Deployed to Vercel.
 ## Prerequisites
 
 - [Bun](https://bun.sh) ≥ 1.3 (this project uses Bun, not pnpm/npm)
-- Node 20+ (Bun bundles its own runtime, but `next` still talks to Node)
+- Node 22.15+ on the 22.x line, or Node 24+ for Next.js, Fumadocs MDX and ESLint
 
 ## Develop
 

@@ -8,7 +8,6 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "fumadocs-mdx",
     "lint": "eslint .",
     "lint:mdx": "bun run scripts/lint-mdx.ts",
     "audit": "bun run scripts/docs-audit.ts",
@@ -16,10 +15,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "fumadocs-core": "^16.8.9",
-    "fumadocs-mdx": "^15.0.2",
-    "fumadocs-ui": "^16.8.9",
+    "fumadocs-core": "^17.0.5",
+    "fumadocs-mdx": "^16.1.7",
+    "fumadocs-ui": "^17.0.5",
     "katex": "^0.19.1",
+    "mdast-util-to-markdown": "^2.1.2",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -37,6 +37,7 @@
     "eslint-config-next": "^16.5.3",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.7.0"
+    "typescript": "^5.7.0",
+    "vfile": "^6.0.3"
   }
 }
