@@ -202,6 +202,14 @@ Vasicek, CIR and Hull–White calculate log discounts directly and handle determ
 
 With an initial rate of 3%, a CIR bond with `(theta, mu, sigma, tau) = (20, 0.04, 0.1, 40)` now costs about `0.20200152255` where the previous calculation returned NaN. A Vasicek bond with `(1e-10, 0.04, 0.1, 1)` now costs about `0.97206429136` where it returned zero.
 
+## HTML plots
+
+Remove `viz` from Cargo feature lists for `stochastic-rs`, `stochastic-rs-quant` and `stochastic-rs-ai`.
+For `SabrSmileCalibrator::plot` and `plot_many`, see `examples/plot_sabr_smile.rs`.
+For `write_surface_fit_plot_html`, see `examples/plot_surface_fit.rs`.
+Copy the relevant plotting code into your application and add `plotly` there, or
+[run the examples](/docs/concepts/feature-flags#plotting-examples) directly from a checkout.
+
 ## Calibrators
 
 Replace parallel vectors of market prices and strikes with a `Vec<OptionQuote>`. A quote contains the strike, maturity in years, present value and option type. A single list can mix maturities, calls and puts. Pass spot and rates once to `HestonCalibrator::new(s, r, q, quotes)`.

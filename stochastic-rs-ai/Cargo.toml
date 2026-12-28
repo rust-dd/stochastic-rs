@@ -19,8 +19,6 @@ default = []
 # Enables predict_implied_vol_surface and the calibration module (SurrogateModel, the surrogate
 # calibrators).
 quant = ["dep:stochastic-rs-quant"]
-# Gates write_surface_fit_plot_html so a train/predict-only build compiles no plotting stack.
-viz = ["dep:plotly"]
 python = ["quant", "dep:pyo3", "dep:numpy", "stochastic-rs-distributions/python"]
 # candle's Metal back-end; CUDA stays in the consumer's manifest, since candle-kernels needs the
 # toolkit at build time.
@@ -34,7 +32,6 @@ flate2 = { workspace = true }
 ndarray = { workspace = true }
 ndarray-npy = { workspace = true }
 numpy = { workspace = true, optional = true }
-plotly = { workspace = true, optional = true }
 pyo3 = { workspace = true, optional = true }
 rand = { workspace = true }
 stochastic-rs-core = { workspace = true }
@@ -46,5 +43,5 @@ name = "it"
 path = "tests/it/main.rs"
 
 [package.metadata.docs.rs]
-features = ["quant", "viz"]
+features = ["quant"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

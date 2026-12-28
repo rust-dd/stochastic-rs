@@ -23,9 +23,6 @@ python = [
     "stochastic-rs-stochastic/python",
     "stochastic-rs-stats/python",
 ]
-# Gates the SABR-smile HTML plotters (`SabrSmileCalibrator::plot`, `plot_many`); plotly is
-# optional so a caller that only calibrates compiles no plotting stack.
-viz = ["dep:plotly"]
 
 [dependencies]
 basin = { workspace = true, features = ["ndarray_v0_17"] }
@@ -42,7 +39,6 @@ num-traits = { workspace = true }
 numpy = { workspace = true, optional = true }
 ordered-float = { workspace = true }
 owens-t = { workspace = true }
-plotly = { workspace = true, optional = true }
 pyo3 = { workspace = true, optional = true }
 rayon = { workspace = true }
 stochastic-rs-core = { workspace = true }
@@ -63,5 +59,4 @@ name = "mc_memory"
 path = "tests/mc_memory.rs"
 
 [package.metadata.docs.rs]
-features = ["viz"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

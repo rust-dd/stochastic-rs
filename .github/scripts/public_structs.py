@@ -13,9 +13,9 @@ even with the metal feature enabled. These commands also include CUDA and surrog
   report_crate -p stochastic-rs-stochastic --features cuda,metal,accelerate &&
   report_crate -p stochastic-rs-copulas &&
   report_crate -p stochastic-rs-stats &&
-  report_crate -p stochastic-rs-quant --features viz &&
-  report_crate -p stochastic-rs-ai --features quant,viz &&
-  report_crate -p stochastic-rs --features ai,viz &&
+  report_crate -p stochastic-rs-quant &&
+  report_crate -p stochastic-rs-ai --features quant &&
+  report_crate -p stochastic-rs --features ai &&
   python3 .github/scripts/public_structs.py "$CARGO_TARGET_DIR/doc" > public-structs.csv
 
 Definition paths identify source modules, which may be private behind re-exports.

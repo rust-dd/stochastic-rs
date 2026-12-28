@@ -205,34 +205,6 @@ fn the_sabr_family_shares_the_shape_and_the_smile_implements_calibrator() {
   assert!(out.diagnostics.objective < smile.success_tol());
 }
 
-#[cfg(feature = "viz")]
-#[test]
-fn the_smile_plots_go_where_they_are_told() {
-  use stochastic_rs_quant::vol_surface::sabr_smile::SabrSmileCalibrator;
-  use stochastic_rs_quant::vol_surface::sabr_smile::SabrSmileQuotes;
-  let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-  let cases = [("1Y", SabrSmileQuotes::new(1.0, 0.1, -0.01, 0.003))];
-  let fits = SabrSmileCalibrator::calibrate_many(1.1, 0.02, 0.01, 1.0, &cases).unwrap();
-  let many = dir.join("sabr_smiles.html");
-  SabrSmileCalibrator::plot_many(&many, 1.1, 0.02, 0.01, 1.0, &cases, &fits).unwrap();
-  assert!(
-    std::fs::read_to_string(&many)
-      .unwrap()
-      .contains("Plotly.newPlot")
-  );
-  let one = dir.join("sabr_smile.html");
-  SabrSmileCalibrator::new(1.1, 0.02, 0.01, 1.0, cases[0].1)
-    .plot(&one, &fits[0])
-    .unwrap();
-  assert!(
-    std::fs::read_to_string(&one)
-      .unwrap()
-      .contains("Plotly.newPlot")
-  );
-  let nowhere = dir.join("no such directory").join("smile.html");
-  assert!(SabrSmileCalibrator::plot_many(nowhere, 1.1, 0.02, 0.01, 1.0, &cases, &fits).is_err());
-}
-
 fn heston_quotes(truth: HestonParams, s: f64, r: f64, q: f64) -> Vec<OptionQuote> {
   let model = HestonFourier::new(truth);
   [0.25, 0.5, 1.0]
