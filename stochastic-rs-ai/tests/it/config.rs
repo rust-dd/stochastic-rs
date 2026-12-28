@@ -6,6 +6,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 #[test]
 fn training_options_preserve_the_seeded_defaults() {
   let cfg = TrainConfig::default();
+  assert_eq!(cfg.device_data_budget_bytes, 64 * 1024 * 1024);
   assert_eq!(
     (cfg.test_ratio, cfg.batch_size, cfg.epochs),
     (0.15, 32, 200)
@@ -17,11 +18,13 @@ fn training_options_preserve_the_seeded_defaults() {
 
   let tuned = cfg
     .with_batch_size(8)
+    .with_device_data_budget_bytes(4096)
     .with_epochs(4)
     .with_learning_rate(2e-3)
     .with_test_ratio(0.25)
     .with_random_seed(Deterministic::new(17))
     .with_shuffle(false);
+  assert_eq!(tuned.device_data_budget_bytes, 4096);
   assert_eq!(
     (tuned.test_ratio, tuned.batch_size, tuned.epochs),
     (0.25, 8, 4)

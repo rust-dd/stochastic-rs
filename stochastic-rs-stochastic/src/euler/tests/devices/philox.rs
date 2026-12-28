@@ -46,7 +46,7 @@ fn flat(cases: &[([u32; 4], [u32; 2])]) -> Vec<u32> {
 #[cfg(metal_backend)]
 #[test]
 fn metal_philox_reproduces_random123_and_the_port() {
-  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation, Pipeline};
+  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation};
 
   use crate::euler::philox::u01_f32;
   use crate::euler::tests::philox::{exp1_f32, normal_f32};
@@ -57,7 +57,7 @@ fn metal_philox_reproduces_random123_and_the_port() {
   let input = context.device.buffer_from_slice(&flat(&cases)).unwrap();
   let mut words = context.device.buffer_zeroed::<u32>(4 * n).unwrap();
   let mut draws = context.device.buffer_zeroed::<f32>(3 * n).unwrap();
-  let pipeline = Pipeline::new(&context.device, &context.module, "philox_kat").unwrap();
+  let pipeline = context.pipeline("philox_kat").unwrap();
   let config = DynamicLaunchConfig::for_elements(n as u32, 64).unwrap();
   // SAFETY: the buffers hold `n` cases of six, four and three values; nothing else holds them.
   unsafe {

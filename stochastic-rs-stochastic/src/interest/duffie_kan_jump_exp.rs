@@ -9,8 +9,11 @@ use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
+pub use super::duffie_kan::DuffieKanFactor;
+pub use super::duffie_kan::DuffieKanLoading;
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
+use crate::params::TimeGrid;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
 use crate::traits::FloatExt;
@@ -70,6 +73,88 @@ impl<T: FloatExt, S: SeedExt> DuffieKanJumpExp<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
+    Self::from_factors(
+      DuffieKanLoading {
+        alpha,
+        beta,
+        gamma,
+        rho,
+      },
+      DuffieKanFactor {
+        a: a1,
+        b: b1,
+        c: c1,
+        sigma: sigma1,
+        initial: r0,
+      },
+      DuffieKanFactor {
+        a: a2,
+        b: b2,
+        c: c2,
+        sigma: sigma2,
+        initial: x0,
+      },
+      lambda,
+      jump_scale,
+      TimeGrid {
+        points: n,
+        horizon: t,
+      },
+      seed,
+    )
+  }
+
+  /// Groups the short-rate and auxiliary equations with their initial values.
+  /// Panics under the same conditions as [`Self::new`].
+  ///
+  /// ```
+  /// use stochastic_rs_core::simd_rng::Unseeded;
+  /// use stochastic_rs_stochastic::interest::duffie_kan_jump_exp::{
+  ///     DuffieKanFactor, DuffieKanJumpExp, DuffieKanLoading,
+  /// };
+  /// use stochastic_rs_stochastic::params::TimeGrid;
+  ///
+  /// let loading = DuffieKanLoading { alpha: 0.5, beta: 0.04, gamma: 0.5, rho: -0.3 };
+  /// let rate = DuffieKanFactor { a: -0.3, b: 0.1, c: 0.01, sigma: 0.02, initial: Some(0.05) };
+  /// let aux = DuffieKanFactor { a: 0.0, b: -0.5, c: 0.02, sigma: 0.01, initial: Some(0.04) };
+  /// let model = DuffieKanJumpExp::from_factors(
+  ///     loading, rate, aux, 2.0, 0.04, TimeGrid::new(64, Some(0.5)), Unseeded,
+  /// );
+  /// assert_eq!(model.r0(), Some(0.05));
+  /// ```
+  pub fn from_factors(
+    loading: DuffieKanLoading<T>,
+    rate: DuffieKanFactor<T>,
+    auxiliary: DuffieKanFactor<T>,
+    lambda: T,
+    jump_scale: T,
+    grid: TimeGrid<T>,
+    seed: S,
+  ) -> Self {
+    let DuffieKanLoading {
+      alpha,
+      beta,
+      gamma,
+      rho,
+    } = loading;
+    let DuffieKanFactor {
+      a: a1,
+      b: b1,
+      c: c1,
+      sigma: sigma1,
+      initial: r0,
+    } = rate;
+    let DuffieKanFactor {
+      a: a2,
+      b: b2,
+      c: c2,
+      sigma: sigma2,
+      initial: x0,
+    } = auxiliary;
+    let TimeGrid {
+      points: n,
+      horizon: t,
+    } = grid;
     Self::check_alpha(alpha);
     Self::check_beta(beta);
     Self::check_gamma(gamma);
@@ -448,12 +533,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 

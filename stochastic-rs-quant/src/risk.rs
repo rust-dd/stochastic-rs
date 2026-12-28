@@ -28,6 +28,7 @@ pub use expected_shortfall::expected_shortfall;
 pub use expected_shortfall::gaussian_es;
 pub use expected_shortfall::historical_es;
 pub use expected_shortfall::monte_carlo_es;
+pub use expected_shortfall::var_es_levels;
 pub use greeks::Sensitivities;
 pub use greeks::bucket_dv01;
 pub use greeks::central_difference;

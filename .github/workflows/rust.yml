@@ -22,11 +22,10 @@ jobs:
         check:
           - "--workspace --exclude stochastic-rs-ai --no-default-features --all-targets"
           - "-p stochastic-rs --all-targets"
-          - "-p stochastic-rs --features viz"
           - "-p stochastic-rs --features unstable-dual-stream-rng"
           - "-p stochastic-rs-stochastic --features cuda"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89.0
       - name: Cargo check (MSRV, ${{ matrix.check }})
         run: cargo check ${{ matrix.check }} --locked
@@ -43,7 +42,7 @@ jobs:
           - os: macos-15
             rust: "1.89.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.rust }}
@@ -68,7 +67,7 @@ jobs:
           - stochastic-rs-quant
           - stochastic-rs-ai
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo check (${{ matrix.crate }})
         run: cargo check -p ${{ matrix.crate }} --no-default-features --locked
@@ -83,11 +82,9 @@ jobs:
         features:
           - "" # default
           - "ai"
-          - "viz"
-          - "ai,viz"
           - "unstable-dual-stream-rng"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo check (features=${{ matrix.features }})
         run: |
@@ -101,7 +98,7 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -127,7 +124,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo check (metal + accelerate)
         run: cargo check -p stochastic-rs-stochastic --features metal,accelerate --all-targets --locked
@@ -135,13 +132,27 @@ jobs:
         run: cargo check -p stochastic-rs-py --features metal,accelerate --all-targets --locked
       - name: Device handle environment contract (metal)
         run: cargo test -p stochastic-rs-stochastic --features metal --test device_handle_env --locked
+      - name: Accelerate distribution transforms
+        shell: bash
+        run: |
+          suite=(cargo test -p stochastic-rs-distributions --features unstable-dual-stream-rng --test it --locked)
+          "${suite[@]}" --features accelerate -- bulk_transforms:: stream_snapshots:: --skip ::exact
+
+          # Keep the committed value checks above. Exact hashes need the same system libm
+          # for the portable reference and the Accelerate build.
+          pins=stochastic-rs-distributions/tests/it/stream_snapshots/constants.rs
+          cp "$pins" "$RUNNER_TEMP/stream-pins.rs"
+          trap 'cp "$RUNNER_TEMP/stream-pins.rs" "$pins"' EXIT
+          STREAM_SNAPSHOT_REGEN=1 "${suite[@]}" -- --ignored --exact stream_snapshots::print_constants
+          diff -U0 <(grep -Eo '[0-9]+' "$RUNNER_TEMP/stream-pins.rs") <(grep -Eo '[0-9]+' "$pins") || test $? -eq 1
+          "${suite[@]}" --features accelerate -- stream_snapshots:: --skip ::close
 
   # Off macOS the Apple back-ends are inert: their features compile the crates without them.
   check_apple_features_inert:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Cargo check (metal + accelerate on Linux)
         run: cargo check -p stochastic-rs --features metal,accelerate --all-targets --locked
@@ -156,7 +167,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -185,7 +196,7 @@ jobs:
           - stochastic-rs-ai
           - stochastic-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
         with:
           toolchain: nightly-2026-11-11
@@ -211,7 +222,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -225,14 +236,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: cargo clippy (workspace, every non-Apple feature)
         run: >-
-          cargo clippy --workspace --all-targets --locked --features stochastic-rs/ai,stochastic-rs/viz,stochastic-rs/cuda,stochastic-rs/unstable-dual-stream-rng,stochastic-rs-ai/quant,stochastic-rs-ai/viz,stochastic-rs-ai/python,stochastic-rs-quant/python,stochastic-rs-quant/viz,stochastic-rs-copulas/python,stochastic-rs-core/python,stochastic-rs-distributions/python,stochastic-rs-stats/python,stochastic-rs-stochastic/python,stochastic-rs-py/ai,stochastic-rs-py/cuda -- -D warnings
+          cargo clippy --workspace --all-targets --locked --features stochastic-rs/ai,stochastic-rs/cuda,stochastic-rs/unstable-dual-stream-rng,stochastic-rs-ai/quant,stochastic-rs-ai/python,stochastic-rs-quant/python,stochastic-rs-copulas/python,stochastic-rs-core/python,stochastic-rs-distributions/python,stochastic-rs-stats/python,stochastic-rs-stochastic/python,stochastic-rs-py/ai,stochastic-rs-py/cuda -- -D warnings
 
   # Optimize the numerical tests on all three platforms while keeping test assertions
   # and overflow checks. rust-cache includes CARGO_ variables in its cache key.
@@ -250,7 +261,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-15]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -272,10 +283,13 @@ jobs:
       run:
         working-directory: website
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
       - uses: oven-sh/setup-bun@v2
-      - name: bun install
-        run: bun install
+      - name: Install website dependencies
+        run: bun install --frozen-lockfile
       - name: ESLint (next/core-web-vitals)
         run: bun run lint
       - name: Frontmatter + RustExample path audit
@@ -304,9 +318,9 @@ jobs:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       CARGO_PROFILE_RELEASE_DEBUG: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         id: interpreter
         with:
           python-version: ${{ matrix.python }}
@@ -316,7 +330,7 @@ jobs:
       - name: Install build and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install 'maturin>=1.9.4,<2' '${{ matrix.numpy }}' pytest scipy
+          python -m pip install 'maturin>=1.12.1,<2' '${{ matrix.numpy }}' pytest scipy
       - name: Build and verify the installed wheel
         run: |
           maturin build --locked --release --out dist -i '${{ steps.interpreter.outputs.python-path }}' ${{ matrix.features }}
@@ -332,7 +346,7 @@ jobs:
     timeout-minutes: 90
     env: *test_profile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install nextest
@@ -342,10 +356,9 @@ jobs:
       # The python_smoke job runs the Python bindings through pytest.
       - name: cargo nextest run (workspace)
         run: cargo nextest run --workspace --exclude stochastic-rs-py --profile ci --locked
-      # The workspace run leaves quant and viz off; they gate the ai crate's
-      # calibration, Heston-pin and plot tests.
-      - name: cargo nextest run (ai surrogates, quant and viz)
-        run: cargo nextest run -p stochastic-rs-ai --features quant,viz --profile ci --locked
+      # The AI crate's quant feature enables calibration and Heston reference tests.
+      - name: cargo nextest run (AI surrogates with quant)
+        run: cargo nextest run -p stochastic-rs-ai --features quant --profile ci --locked
       # `unstable-dual-stream-rng` is off in the workspace run; with it the pinning test covers the
       # ziggurats' 16-lane step and the dual engine's uninit stores.
       - name: cargo nextest run (fill pinning test, dual-stream engine)
@@ -366,7 +379,7 @@ jobs:
     timeout-minutes: 240
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # nightly-2026-07-25 (rustc da86f4d07) ICEs in rustc_codegen_ssa on `tokio` under coverage, so
       # this pins the last good one, nightly-2026-07-22, until upstream fixes it.
@@ -417,7 +430,7 @@ jobs:
           find . -name '*.profraw' -delete
 
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         with:
           files: lcov.info
           # Upload only lcov.info; do not let the CLI discover/attach anything

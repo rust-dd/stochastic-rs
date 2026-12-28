@@ -67,3 +67,77 @@ def test_gbm_sample_par_paths_are_distinct(m):
     """Guards against the matrix above passing because every row is the same degenerate value."""
     paths = _sample_par_under(m, 1)
     assert not np.allclose(paths[0], paths[1])
+
+
+def test_concurrent_batches_preserve_seeded_streams():
+    worker = """
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import numpy as np
+import stochastic_rs as sr
+
+def check(make, shared):
+    first = make()
+    reference = make()
+    start = Barrier(4)
+
+    def sample(_):
+        process = first if shared else make()
+        start.wait(timeout=10)
+        return process.sample_par(13)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        batches = list(pool.map(sample, range(4)))
+    if shared:
+        # A seed per row below the chunk limit. Worker scheduling can permute their ownership.
+        rows = sorted(row.tobytes() for batch in batches for row in batch)
+        assert rows == sorted(row.tobytes() for row in reference.sample_par(52))
+        np.testing.assert_array_equal(first.sample_par(1), reference.sample_par(1))
+    else:
+        expected = reference.sample_par(13)
+        for batch in batches:
+            np.testing.assert_array_equal(batch, expected)
+
+for dtype in (np.float32, np.float64):
+    for shared in (False, True):
+        check(lambda: sr.Gbm(0.03, 0.2, 33, 100.0, seed=42, dtype=dtype), shared)
+        check(lambda: sr.Fgn(0.7, 33, seed=42, dtype=dtype), shared)
+        check(lambda: sr.Heston(1.0, 0.04, 0.4, -0.5, 0.03, 33, 100.0, 0.04, seed=42, dtype=dtype), shared)
+"""
+    subprocess.run(
+        [sys.executable, "-c", worker],
+        env=dict(os.environ, RAYON_NUM_THREADS="4"),
+        check=True,
+        timeout=60,
+    )
+
+
+def test_terminal_streams_are_thread_count_independent():
+    worker = """
+import sys
+import stochastic_rs as sr
+
+for dtype in ("f32", "f64"):
+    opts = dict(seed=109, dtype=dtype)
+    processes = (
+        sr.Gbm(0.05, 0.2, 34, 100.0, **opts),
+        sr.Ou(1.5, 0.08, 0.1, 34, 0.2, **opts),
+        sr.Cir(1.5, 0.04, 0.55, 34, 0.01, **opts),
+        sr.Heston(2.0, 0.04, 0.4, -0.7, 0.03, 34, 100.0, 0.04, **opts),
+    )
+    for model in processes:
+        terminal = model.sample_terminal_spot if isinstance(model, sr.Heston) else model.sample_terminal
+        sys.stdout.buffer.write(terminal(513).tobytes())
+        sys.stdout.buffer.write(model.sample_par(1).tobytes())
+"""
+
+    def sample(threads):
+        return subprocess.check_output(
+            [sys.executable, "-c", worker],
+            env=dict(os.environ, RAYON_NUM_THREADS=str(threads)),
+            timeout=60,
+        )
+
+    baseline = sample(1)
+    assert baseline and sample(8) == baseline

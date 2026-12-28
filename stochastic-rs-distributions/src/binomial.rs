@@ -174,17 +174,18 @@ impl<T: PrimInt> SimdBinomial<T> {
       return;
     }
 
-    let log_q = (1.0 - p_eff).ln();
+    let log_q = (-p_eff).ln_1p();
     for x in out.iter_mut() {
       let mut count: u32 = 0;
-      let mut total: i64 = 0;
+      let mut remaining = self.n;
       loop {
         let u = uniform53(rng.next_u64());
-        let g = (u.ln() / log_q).floor() as i64 + 1;
-        total += g;
-        if total > self.n as i64 {
+        // The cast saturates at u32::MAX even for u = 0. Check before adding the success.
+        let failures = (u.ln() / log_q) as u32;
+        if failures >= remaining {
           break;
         }
+        remaining -= failures + 1;
         count += 1;
       }
       x.write(Self::cast(if flipped { self.n - count } else { count }));
@@ -401,6 +402,16 @@ mod tests {
       (var - expected_var).abs() < 0.2,
       "variance drift: got {var}, expected {expected_var}"
     );
+  }
+
+  #[test]
+  fn tiny_probability_never_counts_more_successes_than_trials() {
+    for p in [1e-20, f64::from_bits(1)] {
+      let law = SimdBinomial::<u32>::new(80, p);
+      let mut stream = law.seeded(&Deterministic::new(73));
+      assert_eq!(stream.sample(), 0);
+      assert!(stream.sample_n(257).iter().all(|&x| x == 0));
+    }
   }
 
   #[test]

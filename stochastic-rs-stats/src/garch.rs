@@ -257,17 +257,19 @@ pub fn fit_garch<T: FloatExt>(
   let mean = r.iter().sum::<f64>() / n as f64;
   let backcast = r.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n as f64;
 
-  let problem = Problem {
-    spec,
-    returns: &r,
-    backcast,
-    recent: RefCell::default(),
-  };
+  let likelihood = RefCell::new(recursion::Likelihood::new(spec, &r, backcast));
+  let recent = RefCell::new(RecentCosts::default());
   let starts = starts::starts(&spec, mean, backcast);
   let groups = starts.iter().map(Vec::as_slice).collect::<Vec<_>>();
   let coordinates = transform::coordinates(&spec, mean, backcast);
   let (words, named) = transform::words(&spec);
-  let objective = |theta: &[f64]| problem.objective(theta);
+  let objective = |theta: &[f64]| {
+    let natural = transform::to_natural(&spec, theta);
+    recent.borrow_mut().evaluate(natural, |at| {
+      let ll = likelihood.borrow_mut().total(at);
+      if ll.is_finite() { -ll } else { NO_VALUE }
+    })
+  };
   let weights = transform::weights(spec, &named);
   let cover = starts::cover(&spec, mean, backcast);
   let found = minimise(
@@ -282,29 +284,23 @@ pub fn fit_garch<T: FloatExt>(
   let theta = &found.at;
 
   let fitted = transform::to_natural(&spec, theta);
-  let (log_likelihood, _) = recursion::log_likelihood_terms(&spec, &fitted, &r, backcast);
+  // A cache hit can leave the scratch at a different point than the optimum.
+  let mut likelihood = likelihood.into_inner();
+  let log_likelihood = likelihood.total(&fitted);
   if !(fitted.iter().all(|v| v.is_finite()) && log_likelihood.is_finite()) {
     return Err(StatsError::Numerical { stage: "estimate" });
   }
-  let mut residuals = vec![0.0; n];
-  let mut sigma2 = vec![0.0; n];
-  recursion::variance_path(&spec, &fitted, &r, backcast, &mut residuals, &mut sigma2);
-  let standardized: Vec<f64> = residuals
-    .iter()
-    .zip(&sigma2)
-    .map(|(e, v)| e / v.sqrt())
-    .collect();
+  let mut residuals = likelihood.residuals;
+  let mut sigma2 = likelihood.sigma2;
+  let standardized = Array1::from_iter(residuals.iter().zip(&sigma2).map(|(e, v)| e / v.sqrt()));
   let scales = transform::natural_scales(&spec, backcast);
-  let inference = inference::sandwich(&spec, &fitted, &r, backcast, &scales);
+  let inference = inference::sandwich(&spec, &fitted, &r, backcast, &scales, log_likelihood);
 
   let natural = units::params(&spec, &fitted, unit)?;
   let variance = |v: f64| v / unit / unit;
   let backcast = variance(backcast);
-  let sigma2 = sigma2.into_iter().map(variance).collect::<Vec<f64>>();
-  let residuals = residuals
-    .into_iter()
-    .map(|e| e / unit)
-    .collect::<Vec<f64>>();
+  sigma2.mapv_inplace(variance);
+  residuals.mapv_inplace(|e| e / unit);
   let lost = !(backcast > 0.0 && backcast.is_finite())
     || !sigma2.iter().all(|&v| v > 0.0 && v.is_finite())
     || !residuals.iter().all(|v| v.is_finite());
@@ -341,9 +337,9 @@ pub fn fit_garch<T: FloatExt>(
     robust_std_errors,
     covariance,
     robust_covariance,
-    conditional_variance: Array1::from(sigma2),
-    residuals: Array1::from(residuals),
-    standardized_residuals: Array1::from(standardized),
+    conditional_variance: sigma2,
+    residuals,
+    standardized_residuals: standardized,
     log_likelihood,
     aic: 2.0 * kf - 2.0 * log_likelihood,
     bic: kf * (n as f64).ln() - 2.0 * log_likelihood,
@@ -382,23 +378,5 @@ impl RecentCosts {
     }
     self.0.push_back((at, value));
     value
-  }
-}
-
-/// The negative quasi-log-likelihood in unconstrained coordinates.
-struct Problem<'a> {
-  spec: GarchSpec,
-  returns: &'a [f64],
-  backcast: f64,
-  recent: RefCell<RecentCosts>,
-}
-
-impl Problem<'_> {
-  fn objective(&self, theta: &[f64]) -> f64 {
-    let natural = transform::to_natural(&self.spec, theta);
-    self.recent.borrow_mut().evaluate(natural, |at| {
-      let ll = recursion::total_log_likelihood(&self.spec, at, self.returns, self.backcast);
-      if ll.is_finite() { -ll } else { NO_VALUE }
-    })
   }
 }

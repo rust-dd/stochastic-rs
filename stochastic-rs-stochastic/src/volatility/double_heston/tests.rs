@@ -97,3 +97,59 @@ fn stock_path_is_finite() {
   let s = p.sample().s;
   assert!(s.iter().all(|x| x.is_finite()));
 }
+
+#[test]
+fn grouped_variances_match_the_positional_paths_and_next_seed() {
+  let seed = || Deterministic::new(876);
+  let first = DoubleHestonFactor::new(0.03, 3.0, 0.02, 0.4, -0.6);
+  let second = DoubleHestonFactor::new(0.01, 0.5, 0.04, 0.2, -0.3);
+  let grouped = DoubleHeston::<f64, _>::from_factors(
+    99.,
+    first,
+    second,
+    0.05,
+    TimeGrid::new(17, Some(0.5)),
+    VarianceBoundary::Reflect,
+    seed(),
+  );
+  let positional = DoubleHeston::new(
+    99.,
+    0.03,
+    0.01,
+    3.,
+    0.02,
+    0.4,
+    -0.6,
+    0.5,
+    0.04,
+    0.2,
+    -0.3,
+    0.05,
+    17,
+    Some(0.5),
+    VarianceBoundary::Reflect,
+    seed(),
+  );
+  assert_eq!(grouped.sample(), positional.sample());
+  assert_eq!(grouped.sample_par(5), positional.sample_par(5));
+  assert_eq!(grouped.sample(), positional.sample());
+}
+
+#[test]
+#[should_panic(expected = "sigma2 must satisfy")]
+fn grouped_variances_validate_a_changed_factor() {
+  let first = DoubleHestonFactor::new(0.03, 3., 0.02, 0.4, -0.6);
+  let second = DoubleHestonFactor {
+    sigma: -1.,
+    ..first
+  };
+  let _ = DoubleHeston::<f64>::from_factors(
+    100.,
+    first,
+    second,
+    0.,
+    TimeGrid::new(17, None),
+    VarianceBoundary::Reflect,
+    Unseeded,
+  );
+}

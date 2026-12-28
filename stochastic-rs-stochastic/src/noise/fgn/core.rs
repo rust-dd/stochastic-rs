@@ -19,7 +19,7 @@ use stochastic_rs_distributions::SimdDistribution;
 use crate::device::Cpu;
 use crate::device::DeviceError;
 use crate::device::FgnBackend;
-use crate::euler::FgnSpec;
+use crate::device::noise::FgnSpec;
 use crate::traits::FloatExt;
 
 /// Fractional Gaussian noise: `n` increments over `[0, t]`. Fields are private because the FFT
@@ -113,15 +113,10 @@ impl<T: FloatExt, S: SeedExt> Fgn<T, S, Cpu> {
 
     let fft_handler = Arc::new(FftHandler::new(circ_len));
     let norm = circ_len as f64;
-    let mut sqrt_eigenvalues = Array1::<T>::uninit(circ_len);
-    let eig_slice =
-      unsafe { std::slice::from_raw_parts_mut(sqrt_eigenvalues.as_mut_ptr() as *mut T, circ_len) };
-    let buf_slice = buf.as_slice().unwrap();
-    for (dst, src) in eig_slice.iter_mut().zip(buf_slice.iter()) {
+    let sqrt_eigenvalues = buf.mapv(|src| {
       let lambda = src.re / norm;
-      *dst = T::from_f64_fast(if lambda > 0.0 { lambda.sqrt() } else { 0.0 });
-    }
-    let sqrt_eigenvalues = unsafe { sqrt_eigenvalues.assume_init() };
+      T::from_f64_fast(if lambda > 0.0 { lambda.sqrt() } else { 0.0 })
+    });
 
     let scale_n = out_len.max(1);
 
@@ -294,10 +289,20 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
   /// Dietrich & Newsam (1997), Kroese & Botev (2013 §2.2 Step 4, "two independent fields").
   #[inline]
   pub(crate) fn sample_pair_cpu_impl<S2: SeedExt>(&self, seed: &S2) -> (Array1<T>, Array1<T>) {
-    let len = 2 * self.padded_n;
-    let mut fgn_re = Array1::<T>::zeros(self.out_len);
-    let mut fgn_im = Array1::<T>::zeros(self.out_len);
+    let mut real = Array1::zeros(self.out_len);
+    let mut imag = Array1::zeros(self.out_len);
+    self.fill_pair_cpu(
+      seed,
+      real.as_slice_mut().unwrap(),
+      imag.as_slice_mut().unwrap(),
+    );
+    (real, imag)
+  }
 
+  pub(crate) fn fill_pair_cpu<S2: SeedExt>(&self, seed: &S2, real: &mut [T], imag: &mut [T]) {
+    assert_eq!(real.len(), self.out_len);
+    assert_eq!(imag.len(), self.out_len);
+    let len = 2 * self.padded_n;
     T::with_fgn_complex_scratch(len, |rnd| {
       debug_assert_eq!(rnd.len(), len);
       // SAFETY: Complex<T> is repr(C) with the layout of [T; 2], so the scratch is twice its
@@ -315,13 +320,11 @@ impl<T: FloatExt, S: SeedExt, B> Fgn<T, S, B> {
       let mut rnd_view = ArrayViewMut1::from(rnd);
       ndfft_inplace_par(&mut rnd_view, &*self.fft_handler, 0);
       let src = rnd_view.slice(s![1..self.out_len + 1]);
-      for ((r, i), c) in fgn_re.iter_mut().zip(fgn_im.iter_mut()).zip(src.iter()) {
+      for ((r, i), c) in real.iter_mut().zip(imag.iter_mut()).zip(src.iter()) {
         *r = c.re * self.scale;
         *i = c.im * self.scale;
       }
     });
-
-    (fgn_re, fgn_im)
   }
 }
 

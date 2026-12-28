@@ -40,6 +40,19 @@ pub trait EulerKernel<T: FloatExt>: Backend {
     seed: u64,
   ) -> Result<Array3<T>, DeviceError>;
 
+  /// Lends every reported plane for the duration of `f`, including auxiliary state.
+  fn euler_system_kernel_lend<const D: usize, P: EulerSystem<T, D>, O>(
+    &self,
+    process: &P,
+    first: usize,
+    m: usize,
+    seed: u64,
+    f: impl FnOnce(ndarray::ArrayView3<T>) -> O,
+  ) -> Result<O, DeviceError> {
+    let planes = self.euler_system_kernel(process, first, m, seed)?;
+    Ok(f(planes.view()))
+  }
+
   /// Bytes of path data one launch may hold.
   fn batch_budget(&self) -> usize;
 
@@ -68,11 +81,11 @@ pub trait EulerKernel<T: FloatExt>: Backend {
     }
     let mut out = Array3::<T>::zeros((planes, m, n));
     crate::device::over_chunks(m, rows, |first, len| {
-      let chunk = self.euler_system_kernel(process, first, len, seed)?;
-      out
-        .slice_mut(ndarray::s![.., first..first + len, ..])
-        .assign(&chunk);
-      Ok(())
+      self.euler_system_kernel_lend(process, first, len, seed, |chunk| {
+        out
+          .slice_mut(ndarray::s![.., first..first + len, ..])
+          .assign(&chunk);
+      })
     })?;
     Ok(out)
   }

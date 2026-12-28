@@ -32,8 +32,8 @@ kendalls = "1.0.0"
 libm = "0.2.16"
 linreg = "0.2.0"
 log = "0.4.34"
-metal-oxide = "=0.1.0-alpha.1"
-metal-oxide-device = "=0.1.0-alpha.1"
+metal-oxide = "=0.1.0-alpha.2"
+metal-oxide-device = "=0.1.0-alpha.2"
 ndarray = { version = "0.17.2", features = ["rayon", "matrixmultiply-threading"] }
 ndarray-npy = { version = "0.10.0", default-features = false }
 ndrustfft = "0.6.2"
@@ -258,6 +258,14 @@ harness = false
 name = "cuda_engine_profile"
 required-features = ["cuda"]
 
+[[example]]
+name = "plot_sabr_smile"
+test = true
+
+[[example]]
+name = "plot_surface_fit"
+test = true
+
 [features]
 # Experimental: `stochastic-rs-ai` is outside the stability promise.
 ai = ["dep:stochastic-rs-ai", "stochastic-rs-ai/quant"]
@@ -272,9 +280,6 @@ unstable-dual-stream-rng = [
 ]
 accelerate = ["stochastic-rs-stochastic/accelerate"]
 metal = ["stochastic-rs-stochastic/metal"]
-# Plotly HTML plots: quant's SABR smile, and ai's fit plot when `ai` is on; the weak `ai?/viz`
-# keeps `viz` alone from pulling in the ai crate.
-viz = ["stochastic-rs-quant/viz", "stochastic-rs-ai?/viz"]
 
 [lib]
 name = "stochastic_rs"
@@ -288,5 +293,5 @@ lto = true
 
 [package.metadata.docs.rs]
 # No `all-features = true`: the GPU SDKs it pulls in (cudarc, metal) do not build on docs.rs.
-features = ["ai", "viz"]
+features = ["ai"]
 rustdoc-args = ["--html-in-header", "docs/katex-header.html"]

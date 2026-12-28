@@ -10,6 +10,27 @@ pub struct PyHillEstimator {
 
 #[pymethods]
 impl PyHillEstimator {
+  #[staticmethod]
+  fn _from_snapshot(
+    xi: f64,
+    alpha: f64,
+    std_error: f64,
+    k: usize,
+    threshold: f64,
+    nobs: usize,
+  ) -> Self {
+    Self {
+      inner: crate::evt::HillFit {
+        xi,
+        alpha,
+        std_error,
+        k,
+        threshold,
+        nobs,
+      },
+    }
+  }
+
   #[new]
   fn new<'py>(py: Python<'py>, data: super::Series<'py>, k: usize) -> pyo3::PyResult<Self> {
     let data = data.as_array().to_owned();
@@ -59,6 +80,38 @@ pub struct PyGpdFit {
 
 #[pymethods]
 impl PyGpdFit {
+  #[staticmethod]
+  fn _from_snapshot(
+    sigma: f64,
+    xi: f64,
+    std_errors: super::Series<'_>,
+    covariance: super::Matrix<'_>,
+    log_likelihood: f64,
+    aic: f64,
+    bic: f64,
+    nobs: usize,
+    iterations: usize,
+    converged: bool,
+    message: String,
+  ) -> PyResult<Self> {
+    super::distfit::check_uncertainty(2, &std_errors, &covariance)?;
+    Ok(Self {
+      inner: crate::evt::GpdFit {
+        sigma,
+        xi,
+        std_errors: std_errors.as_array().to_owned(),
+        covariance: covariance.as_array().to_owned(),
+        log_likelihood,
+        aic,
+        bic,
+        nobs,
+        iterations,
+        converged,
+        message,
+      },
+    })
+  }
+
   #[new]
   fn new<'py>(py: Python<'py>, exceedances: super::Series<'py>) -> pyo3::PyResult<Self> {
     let exceedances = exceedances.as_array().to_owned();
@@ -134,6 +187,19 @@ pub struct PyPotFit {
 
 #[pymethods]
 impl PyPotFit {
+  fn _gpd(&self) -> PyGpdFit {
+    PyGpdFit {
+      inner: self.inner.gpd.clone(),
+    }
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(threshold: f64, _gpd: &PyGpdFit, nobs: usize) -> PyResult<Self> {
+    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+      inner: crate::evt::PotFit::from_gpd(threshold, _gpd.inner.clone(), nobs),
+    })
+  }
+
   #[new]
   fn new<'py>(py: Python<'py>, data: super::Series<'py>, threshold: f64) -> pyo3::PyResult<Self> {
     let data = data.as_array().to_owned();
@@ -214,6 +280,40 @@ pub struct PyGevFit {
 
 #[pymethods]
 impl PyGevFit {
+  #[staticmethod]
+  fn _from_snapshot(
+    mu: f64,
+    sigma: f64,
+    xi: f64,
+    std_errors: super::Series<'_>,
+    covariance: super::Matrix<'_>,
+    log_likelihood: f64,
+    aic: f64,
+    bic: f64,
+    nobs: usize,
+    iterations: usize,
+    converged: bool,
+    message: String,
+  ) -> PyResult<Self> {
+    super::distfit::check_uncertainty(3, &std_errors, &covariance)?;
+    Ok(Self {
+      inner: crate::evt::GevFit {
+        mu,
+        sigma,
+        xi,
+        std_errors: std_errors.as_array().to_owned(),
+        covariance: covariance.as_array().to_owned(),
+        log_likelihood,
+        aic,
+        bic,
+        nobs,
+        iterations,
+        converged,
+        message,
+      },
+    })
+  }
+
   #[new]
   fn new<'py>(py: Python<'py>, maxima: super::Series<'py>) -> pyo3::PyResult<Self> {
     let maxima = maxima.as_array().to_owned();

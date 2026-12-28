@@ -159,7 +159,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::S
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
   for AdgRow<'_, T, S, B>
 {
-  type Output = Array1<T>;
+  type Output = [Array1<T>; 1];
   type Sampler<'s>
     = AdgRowSampler<'s, T, S, B>
   where
@@ -191,23 +191,23 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::S
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> PathSampler<T>
   for AdgRowSampler<'_, T, S, B>
 {
-  type Output = Array1<T>;
+  type Output = [Array1<T>; 1];
 
-  fn sample_into(&mut self, out: &mut Array1<T>) {
+  fn sample_into(&mut self, [out]: &mut Self::Output) {
     let row = out
       .as_slice_mut()
       .expect("Adg row must be contiguous in memory");
     self.adg.fill_row(row, self.factor, &self.seed);
   }
 
-  fn sample(&mut self) -> Array1<T> {
-    let mut out = Array1::<T>::zeros(self.adg.n);
+  fn sample(&mut self) -> Self::Output {
+    let mut out = [Array1::<T>::zeros(self.adg.n)];
     self.sample_into(&mut out);
     out
   }
 }
 
-impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerCoefficients<T>
+impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::EulerSystem<T, 1>
   for AdgRow<'_, T, S, B>
 {
   fn euler_spec(&self) -> crate::euler::EulerSpec<T> {
@@ -216,8 +216,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     }
   }
 
-  fn initial_value(&self) -> T {
-    self.0.x0[self.1]
+  fn initial_state(&self) -> [T; 4] {
+    [self.0.x0[self.1], T::zero(), T::zero(), T::zero()]
   }
 
   fn grid_points(&self) -> usize {
@@ -246,12 +246,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       grid(&|t| adg.c.call(t)),
     ])
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Adg<T, S> { k, theta, sigma, phi, b, c, n, xn, x0, t, seed } via euler);
@@ -277,39 +271,22 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine, one launch per independent factor under the tabulated
-  /// coefficients, assembled into the matrix here; the host runs the same row recursion.
-  fn sample(&self) -> Array2<T> {
-    let mut out = Array2::<T>::zeros((self.xn, self.n));
-    for i in 0..self.xn {
-      out
-        .row_mut(i)
-        .assign(&self.backend.euler_sample(&AdgRow(self, i)));
-    }
-    out
-  }
+  sample_from_try!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    self.sample_par(m).iter().map(f).collect()
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    let mut out: Vec<Array2<T>> = (0..m).map(|_| Array2::zeros((self.xn, self.n))).collect();
-    for i in 0..self.xn {
-      let rows = self.backend.euler_paths(&AdgRow(self, i), m);
-      for (matrix, row) in out.iter_mut().zip(rows) {
-        matrix.row_mut(i).assign(&row);
-      }
-    }
-    out
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array2<T>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    let factors = (0..self.xn).map(|i| AdgRow(self, i)).collect::<Vec<_>>();
+    self.backend.map_factors(&factors, self.n, m, f)
   }
 
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
     let mut out = Array2::<T>::zeros((self.xn, self.n));
     for i in 0..self.xn {
-      out
-        .row_mut(i)
-        .assign(&self.backend.try_sample(&AdgRow(self, i))?);
+      let [row] = self.backend.try_system_sample(&AdgRow(self, i))?;
+      out.row_mut(i).assign(&row);
     }
     Ok(out)
   }
@@ -317,8 +294,8 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, crate::device::DeviceError> {
     let mut out: Vec<Array2<T>> = (0..m).map(|_| Array2::zeros((self.xn, self.n))).collect();
     for i in 0..self.xn {
-      let rows = self.backend.try_euler_paths(&AdgRow(self, i), m)?;
-      for (matrix, row) in out.iter_mut().zip(rows) {
+      let rows = self.backend.try_system_paths(&AdgRow(self, i), m)?;
+      for (matrix, [row]) in out.iter_mut().zip(rows) {
         matrix.row_mut(i).assign(&row);
       }
     }
@@ -489,7 +466,7 @@ mod tabulation {
       Unseeded,
     );
     let row = AdgRow(&adg, 1);
-    let curves = crate::euler::EulerCoefficients::curves(&row).expect("five curves");
+    let curves = crate::euler::EulerSystem::curves(&row).expect("five curves");
     assert_eq!(curves.len(), 5);
     let dt = 1.0 / 32.0;
     for j in 0..33 {

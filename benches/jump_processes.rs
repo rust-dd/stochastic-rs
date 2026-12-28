@@ -3,22 +3,27 @@ use std::time::Duration;
 
 use criterion::BenchmarkId;
 use criterion::Criterion;
+use criterion::Throughput;
 use criterion::criterion_group;
 use criterion::criterion_main;
 use stochastic_rs::distributions::exp::SimdExp;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::jump::bates::Bates;
 use stochastic_rs::stochastic::jump::bates::LogNormalJump;
+use stochastic_rs::stochastic::jump::cgmy::Cgmy;
 use stochastic_rs::stochastic::jump::kou::Kou;
 use stochastic_rs::stochastic::jump::levy_diffusion::LevyDiffusion;
 use stochastic_rs::stochastic::jump::merton::Merton;
 use stochastic_rs::stochastic::jump::mjd_log::MjdLog;
+use stochastic_rs::stochastic::jump::vg::Vg;
 use stochastic_rs::stochastic::params::Drift;
 use stochastic_rs::stochastic::params::VarianceBoundary;
 use stochastic_rs::stochastic::process::subordinator::ctrw::Ctrw;
 use stochastic_rs::stochastic::process::subordinator::ctrw::CtrwJumpLaw;
 use stochastic_rs::stochastic::process::subordinator::ctrw::CtrwWaitingLaw;
+use stochastic_rs::stochastic::traits::PathSampler;
 use stochastic_rs::stochastic::volatility::bns::Bns;
 use stochastic_rs::traits::ProcessExt;
 
@@ -146,5 +151,44 @@ fn bench_jump_processes(c: &mut Criterion) {
   group.finish();
 }
 
-criterion_group!(benches, bench_jump_processes);
+fn bench_jump_fills(c: &mut Criterion) {
+  let mut group = c.benchmark_group("JumpFill");
+  let seed = || Deterministic::new(73);
+  for n in [257, 4096] {
+    group.throughput(Throughput::Elements(n as u64));
+    let vg = Vg::new(-0.1_f64, 0.15, 0.1, n, None, None, seed());
+    let mut sampler = vg.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("vg", n), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+    let merton = Merton::new(
+      0.05,
+      0.2,
+      20.0,
+      0.1,
+      SimdNormal::new(0.1, 0.1),
+      n,
+      None,
+      None,
+      seed(),
+    );
+    let mut sampler = merton.sampler();
+    group.bench_function(BenchmarkId::new("merton", n), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  for terms in [64, 1024] {
+    group.throughput(Throughput::Elements(terms as u64));
+    let cgmy = Cgmy::new(0.5_f64, 5.0, 7.0, 1.2, 257, terms, None, None, seed());
+    let mut sampler = cgmy.sampler();
+    let mut out = sampler.sample();
+    group.bench_function(BenchmarkId::new("cgmy", terms), |b| {
+      b.iter(|| sampler.sample_into(black_box(&mut out)))
+    });
+  }
+  group.finish();
+}
+
+criterion_group!(benches, bench_jump_fills, bench_jump_processes);
 criterion_main!(benches);

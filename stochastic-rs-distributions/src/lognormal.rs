@@ -17,6 +17,7 @@ use super::SimdFloatExt;
 use super::normal::SimdNormal;
 use crate::seeded::Buffered;
 use crate::seeded::StreamState;
+use crate::simd_float_impls::map_into;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
@@ -71,6 +72,12 @@ impl<T: SimdFloatExt> SimdLogNormal<T> {
     normal: &mut StreamState<T, R, 64>,
     out: &mut [MaybeUninit<T>],
   ) {
+    #[cfg(all(feature = "accelerate", target_os = "macos"))]
+    let out = crate::traits::float::accelerate::fill_blocks(out, |xs| {
+      // SAFETY: the normal kernel fills the whole block, including its affine transform.
+      SimdNormal::new(self.mu, self.sigma).fill(normal, unsafe { as_uninit_mut(xs) });
+      T::exp_in_place(xs);
+    });
     let mm = T::splat(self.mu);
     let ss = T::splat(self.sigma);
     let mut tmp = [T::zero(); 16];
@@ -87,24 +94,9 @@ impl<T: SimdFloatExt> SimdLogNormal<T> {
       }
     }
     if !rem.is_empty() {
-      SimdNormal::<T>::fill_standard(&mut normal.rng, &mut tmp[..rem.len()]);
-      let mut done = 0;
-      while done + 8 <= rem.len() {
-        let mut a = [T::zero(); 8];
-        a.copy_from_slice(&tmp[done..done + 8]);
-        let z = T::simd_from_array(a);
-        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
-        rem[done..done + 8].copy_from_slice(&x.map(MaybeUninit::new));
-        done += 8;
-      }
-      if done < rem.len() {
-        let left = rem.len() - done;
-        let mut a = [T::zero(); 8];
-        a[..left].copy_from_slice(&tmp[done..done + left]);
-        let z = T::simd_from_array(a);
-        let x = T::simd_to_array(T::simd_exp(mm + ss * z));
-        rem[done..done + left].copy_from_slice(&x.map(MaybeUninit::new)[..left]);
-      }
+      let src = &mut tmp[..rem.len()];
+      SimdNormal::<T>::fill_standard(&mut normal.rng, src);
+      map_into(src, rem, |z| T::simd_exp(mm + ss * z));
     }
   }
 

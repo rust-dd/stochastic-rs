@@ -49,7 +49,9 @@ print("Estimated H", estimate.hurst)
 `sample()` draws one path. For a fixed grid, `sample_par(m)` puts the
 path index first. A Heston batch has shape `(m, 2, n)` for spot and
 variance. A Poisson process with a time limit returns a list of arrival
-arrays because the event counts may differ.
+arrays because the event counts may differ. For `CompoundCustom` and
+`CompoundPoisson`, each path has three arrays. A batch with a fixed
+number of jumps has shape `(m, 3, n + 1)`.
 
 Process samplers default to double precision. To replay a sequence of
 draws, create a new sampler with the same parameters, seed, precision and
@@ -81,7 +83,7 @@ virtual environment at the repository root. For example, on a machine
 with a CUDA toolkit and compatible GPU, run
 
 ```bash
-python -m pip install "maturin>=1.9.4,<2" "numpy>=1.26.4"
+python -m pip install "maturin>=1.12.1,<2" "numpy>=1.26.4"
 maturin develop --release --features cuda
 ```
 
@@ -90,6 +92,13 @@ then pass `device="cuda"` to a supported process. Other feature names are
 `metal`, `accelerate` and `ai`. See the
 [source build instructions](https://stochastic.rust-dd.com/docs/getting-started/installation-python)
 or the [Colab GPU tutorial](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab).
+
+Wheels include type declarations for the features they provide. In an
+`ai` build, the surrogate models' `train` method accepts
+`device_data_budget_bytes` (64 MiB by default). Training streams batches
+when the full dataset exceeds this budget. Allow space for at least one
+batch of inputs and targets, plus separate space for the network, optimizer
+and activations.
 
 ## Links
 

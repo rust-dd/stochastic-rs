@@ -4,7 +4,6 @@
 //! Reference: Roll (1984), Journal of Finance 39(4), DOI 10.1111/j.1540-6261.1984.tb03897.x
 //! Reference: Corwin & Schultz (2012), J. Finance 67(2), DOI 10.1111/j.1540-6261.2012.01729.x
 
-use ndarray::Array1;
 use ndarray::ArrayView1;
 
 use crate::traits::RealExt;
@@ -16,21 +15,20 @@ pub fn roll_spread<T: RealExt>(prices: ArrayView1<T>) -> T {
   if n < 3 {
     return T::zero();
   }
-  let mut diffs = Array1::<T>::zeros(n - 1);
-  for i in 0..(n - 1) {
-    diffs[i] = prices[i + 1] - prices[i];
+  // Keep the sum of rounded differences in tick order, including for strided prices.
+  let mut sum = T::zero();
+  for i in 1..n {
+    sum += prices[i] - prices[i - 1];
   }
-  let mean = diffs.iter().fold(T::zero(), |a, &v| a + v) / T::from_usize_(diffs.len());
+  let mean = sum / T::from_usize_(n - 1);
+  let mut prev = prices[1] - prices[0] - mean;
   let mut cov = T::zero();
-  let mut count = 0usize;
-  for i in 1..diffs.len() {
-    cov += (diffs[i] - mean) * (diffs[i - 1] - mean);
-    count += 1;
+  for i in 2..n {
+    let current = prices[i] - prices[i - 1] - mean;
+    cov += current * prev;
+    prev = current;
   }
-  if count == 0 {
-    return T::zero();
-  }
-  cov = cov / T::from_usize_(count);
+  let cov = cov / T::from_usize_(n - 2);
   if cov >= T::zero() {
     return T::zero();
   }
@@ -110,6 +108,7 @@ pub fn corwin_schultz_spread<T: RealExt>(high: ArrayView1<T>, low: ArrayView1<T>
 
 #[cfg(test)]
 mod tests {
+  use ndarray::Array1;
   use ndarray::array;
   use stochastic_rs_core::simd_rng::Deterministic;
   use stochastic_rs_distributions::DistributionSampler;
@@ -120,6 +119,40 @@ mod tests {
 
   fn approx(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol
+  }
+
+  #[test]
+  fn roll_matches_materialized_changes_for_short_and_strided_prices() {
+    use ndarray::s;
+
+    fn check<T: RealExt>(p: ArrayView1<T>) {
+      let diffs = Array1::from_iter((1..p.len()).map(|i| p[i] - p[i - 1]));
+      let expected = if diffs.len() < 2 {
+        T::zero()
+      } else {
+        let mean =
+          diffs.iter().copied().fold(T::zero(), |a, v| a + v) / T::from_usize_(diffs.len());
+        let cov = (1..diffs.len()).fold(T::zero(), |a, i| {
+          a + (diffs[i] - mean) * (diffs[i - 1] - mean)
+        }) / T::from_usize_(diffs.len() - 1);
+        if cov >= T::zero() {
+          T::zero()
+        } else {
+          T::from_f64_fast(2.0) * (-cov).sqrt()
+        }
+      };
+      assert_eq!(roll_spread(p), expected);
+    }
+    let p = Array1::from_shape_fn(67, |i| 100.0 + ((i * 43) % 79) as f64 * 1e-14);
+    let q = Array1::from_shape_fn(67, |i| 100.0 + ((i * 43) % 79) as f32 * 1e-5);
+    for n in [0, 1, 2, 3, 5, 17, 67] {
+      check(p.slice(s![..n]));
+      check(q.slice(s![..n]));
+      check(p.slice(s![..n;-2]));
+      check(q.slice(s![..n;-2]));
+    }
+    check(array![1e16, -1.0, -1e16, 3.0, 9.0, 0.01].view());
+    assert!(roll_spread(array![1.0_f64, f64::NAN, 1.0].view()).is_nan());
   }
 
   #[test]

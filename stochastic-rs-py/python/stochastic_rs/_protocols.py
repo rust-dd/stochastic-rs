@@ -21,18 +21,6 @@ _UPDATES = {
                         "forward", "backward", "imm"),
     "MultiCurve": ("add_forecast",),
 }
-_RESULTS = {
-    "ScheduleBuilder": ("build",),
-    "HestonSlvCalibrator": ("calibrate",),
-    "RescaledRange": ("estimate",),
-    "Dfa": ("estimate",),
-    "Gph": ("estimate",),
-    "Wavelet": ("estimate",),
-    "Higuchi": ("estimate", "estimate_hurst"),
-    "Variogram": ("estimate", "estimate_hurst"),
-    "Whittle": ("estimate",),
-    "Variations": ("estimate",),
-}
 
 
 def _copy(value):
@@ -115,12 +103,20 @@ def _restore(owner, method, args, kwargs, updates):
 def _state(obj):
     cls = type(obj)
     name = cls.__name__
-    if name == "OrderBook":
+    if hasattr(cls, "_snapshot"):
         return cls, "_from_snapshot", obj._snapshot(), {}, ()
+    if hasattr(cls, "_snapshot_fields"):
+        fields = {}
+        for key in cls._snapshot_fields:
+            value = getattr(obj, key)
+            fields[key] = value() if callable(value) else value
+        return cls, "_from_snapshot", (), fields, ()
     if name == "GaussianHmm":
         return cls, "", obj._parameters(), {}, ()
-    if name == "HestonStochCorrPricer":
+    if name in {"HestonStochCorrPricer", "NelsonSiegel"}:
         return cls, "", tuple(obj._parameters()), {}, ()
+    if name == "Svensson":
+        return cls, "", obj.params(), {}, ()
     if name == "HestonSlvPricer":
         rates = obj.calibration_rates or (None, None)
         args = (*obj.params, obj.leverage, *rates, *obj._sampling_options())
@@ -131,7 +127,7 @@ def _state(obj):
             getter = "theta" if key in ("lambda_", "rho") else key
             fields[key] = getattr(obj, getter)()
         return cls, "", (), fields, ()
-    if name in {"GaussianMultivariate", "TMultivariate", "CVine", "DVine", "RVine",
+    if name in {"GaussianMultivariate", "CVine", "DVine", "RVine",
                 "NestedArchimedean", "NacNode", "LeverageSurface"}:
         fields = {k: getattr(obj, k) for k in cls.__signature__.parameters}
         return cls, "", (), fields, ()
@@ -246,11 +242,8 @@ def _operation(cls, method, update):
 
     @wraps(function)
     def call(self, *args, **kwargs):
-        if cls.__name__ in _UPDATES:
-            # build() consumes a ScheduleBuilder and must see a complete update.
-            with self._update_lock:
-                result = function(self, *args, **kwargs)
-        else:
+        # build() consumes a ScheduleBuilder and must see a complete update.
+        with self._update_lock:
             result = function(self, *args, **kwargs)
         if type(result).__module__ == "stochastic_rs":
             _set_factory(result, (self, method, _copy(args), _copy(kwargs)))
@@ -273,7 +266,10 @@ def _install(native):
             continue
         sig = signature(cls)
         cls.__signature__ = sig
-        if cls.__text_signature__ is not None and not hasattr(cls, "_snapshot") and name != "GaussianHmm":
+        snapshot = hasattr(cls, "_from_snapshot")
+        if snapshot and not hasattr(cls, "_snapshot"):
+            cls._snapshot_fields = tuple(signature(cls._from_snapshot).parameters)
+        if cls.__text_signature__ is not None and not snapshot and name != "GaussianHmm":
             cls.__init__ = _initializer(cls, sig)
         if "__repr__" not in vars(cls):
             cls.__repr__ = _repr
@@ -282,11 +278,12 @@ def _install(native):
             _track_training(cls)
         cls.__hash__ = None
         cls.__reduce__ = _reduce
+        if snapshot or name in {"NelsonSiegel", "Svensson"}:
+            continue
         for key, descriptor in list(vars(cls).items()):
             if not key.startswith("_") and isinstance(descriptor, staticmethod):
                 setattr(cls, key, _static(cls, key, descriptor.__func__))
         for key in _UPDATES.get(name, ()):
             setattr(cls, key, _operation(cls, key, True))
-        for key in _RESULTS.get(name, ()):
-            if hasattr(cls, key):
-                setattr(cls, key, _operation(cls, key, False))
+        if name == "ScheduleBuilder":
+            cls.build = _operation(cls, "build", False)

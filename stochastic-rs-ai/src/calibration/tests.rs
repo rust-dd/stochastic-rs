@@ -404,3 +404,60 @@ fn input_validation_rejects_mismatched_shapes() {
   assert!(SurrogateCalibrator::new(&model, nan).is_err());
   let _ = Array2::<f32>::zeros((1, 1));
 }
+
+#[test]
+fn residuals_and_jacobian_borrow_one_prediction_until_the_next_point() {
+  let model = trained_heston(5);
+  let fit = SurrogateCalibrator::new(&model, vec![0.2; heston::OUTPUT_DIM]).unwrap();
+  let (lb, ub) = fit.bounds();
+  let weights = std::array::from_fn::<_, { heston::OUTPUT_DIM }, _>(|k| k as f64 / 31.0);
+  let mut problem = Problem {
+    model: &model,
+    market: &fit.market,
+    weights: &weights,
+    lb,
+    ub,
+    x: Array1::zeros(heston::INPUT_DIM),
+    cache: OnceCell::new(),
+  };
+
+  for point in [0.0, 0.75, -0.5, 0.0] {
+    problem.set_params(Array1::from_elem(heston::INPUT_DIM, point).view());
+    assert!(problem.cache.get().is_none());
+    let (surface, jacobian) = model
+      .nn()
+      .predict_surface_with_jacobian(&problem.theta())
+      .unwrap();
+    let residuals = problem.residuals().unwrap();
+    let cached = problem.evaluate().unwrap();
+    assert!(std::ptr::eq(cached, problem.evaluate().unwrap()));
+    assert_eq!(cached.0, surface);
+    assert_eq!(cached.1, jacobian);
+    let scaled = problem.jacobian().unwrap();
+    for (k, &weight) in weights.iter().enumerate() {
+      assert_eq!(residuals[k], weight * (f64::from(surface[k]) - 0.2));
+      for j in 0..heston::INPUT_DIM {
+        let span = problem.ub[j] - problem.lb[j];
+        assert_eq!(
+          scaled[[k, j]],
+          weight * f64::from(jacobian[[k, j]]) * 0.5 * span
+        );
+      }
+    }
+
+    problem.set_params(Array1::from_elem(heston::INPUT_DIM, f64::NAN).view());
+    assert!(problem.evaluate().is_none());
+    assert!(problem.cache.get().is_none());
+  }
+}
+
+#[test]
+fn masking_requires_at_least_one_observed_quote_before_solving() -> Result<()> {
+  let model = HestonNn::with_hidden(&Device::Cpu, 4, &Deterministic::new(7))?;
+  let calibrator = SurrogateCalibrator::new(&model, vec![0.2; heston::OUTPUT_DIM])?;
+  let mut weights = vec![0.0; heston::OUTPUT_DIM];
+  assert!(calibrator.clone().with_weights(weights.clone()).is_err());
+  weights[3] = 0.1;
+  calibrator.with_weights(weights)?;
+  Ok(())
+}

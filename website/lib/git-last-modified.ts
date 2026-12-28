@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import type { VFile } from 'vfile';
 
 let shallow: boolean | undefined;
 
@@ -10,7 +11,7 @@ function git(args: string[]): string {
  * `null` in a shallow clone (Vercel's default), where the boundary commit seems to touch every
  * older file; `VERCEL_DEEP_CLONE=true` on the Vercel project gives real dates.
  */
-export async function gitLastModified(file: string): Promise<Date | null> {
+function gitLastModified(file: string): Date | null {
   try {
     shallow ??= git(['rev-parse', '--is-shallow-repository']) === 'true';
     if (shallow) return null;
@@ -20,4 +21,14 @@ export async function gitLastModified(file: string): Promise<Date | null> {
   } catch {
     return null;
   }
+}
+
+export function remarkGitLastModified() {
+  return (_tree: unknown, file: VFile) => {
+    const date = gitLastModified(file.path);
+    const fields = file.data.frontmatter;
+    if (date && fields && typeof fields === 'object') {
+      Object.assign(fields, { lastModified: date.toISOString() });
+    }
+  };
 }

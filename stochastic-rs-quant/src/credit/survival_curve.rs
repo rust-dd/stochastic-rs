@@ -14,6 +14,7 @@ use std::fmt::Display;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 
+use crate::curves::check_pillar_lengths;
 use crate::traits::RealExt;
 
 /// Interpolation rule for survival probabilities between calibrated nodes.
@@ -57,6 +58,18 @@ impl<T: RealExt> SurvivalPoint<T> {
   }
 }
 
+#[track_caller]
+fn check_time<T: RealExt>(time: T, previous: Option<T>) {
+  assert!(
+    time.is_finite(),
+    "points must satisfy `p.time.is_finite()` for every p, got p.time = {time:?}"
+  );
+  assert!(
+    time >= T::zero() && previous.is_none_or(|t| time > t),
+    "times must be non-negative and strictly increasing, got previous = {previous:?}, time = {time:?}"
+  );
+}
+
 /// Calibrated survival curve $Q(t)=\mathbb{P}(\tau>t)$.
 #[derive(Debug, Clone)]
 pub struct SurvivalCurve<T: RealExt> {
@@ -67,85 +80,116 @@ pub struct SurvivalCurve<T: RealExt> {
 }
 
 impl<T: RealExt> SurvivalCurve<T> {
-  /// A curve through `points` sorted by time, with a `(0, 1)` node first when none is at or before
-  /// `0`; panics unless every time is finite.
-  pub fn new(points: Vec<SurvivalPoint<T>>, method: HazardInterpolation) -> Self {
-    if let Some(p) = points.iter().find(|p| !p.time.is_finite()) {
-      panic!(
-        "points must satisfy `p.time.is_finite()` for every p, got p.time = {:?}",
-        p.time
-      );
+  /// Sorts nodes and inserts (0, 1). Panics on non-finite, negative or duplicate times,
+  /// a wrong origin, or probabilities outside (0, 1] or increasing with time.
+  pub fn new(mut points: Vec<SurvivalPoint<T>>, method: HazardInterpolation) -> Self {
+    points.sort_by(|a, b| a.time.nan_last(&b.time));
+    if points.is_empty() || points[0].time > T::zero() {
+      points.insert(0, SurvivalPoint::new(T::zero(), T::one()));
     }
-    let mut pts = points;
-    pts.sort_by(|a, b| a.time.nan_last(&b.time));
-    if pts.is_empty() || pts[0].time > T::zero() {
-      pts.insert(
-        0,
-        SurvivalPoint {
-          time: T::zero(),
-          survival_probability: T::one(),
-        },
-      );
+    let mut previous = None;
+    for p in &points {
+      check_time(p.time, previous);
+      previous = Some(p.time);
     }
-    Self {
-      points: pts,
-      method,
-    }
+    Self::from_ordered(points, method)
   }
 
-  /// Build from parallel arrays of times and survival probabilities; panics as
-  /// [`new`](Self::new) does.
+  fn from_ordered(points: Vec<SurvivalPoint<T>>, method: HazardInterpolation) -> Self {
+    let origin = points[0].survival_probability;
+    assert!(
+      origin == T::one(),
+      "survival at time zero must satisfy `Q(0) == 1`, got Q(0) = {origin:?}"
+    );
+    for pair in points.windows(2) {
+      let (prev, q) = (pair[0].survival_probability, pair[1].survival_probability);
+      assert!(
+        q > T::zero() && q <= prev,
+        "survival probabilities must satisfy `0 < Q(t) <= Q(previous)`, got Q(previous) = {prev:?}, Q(t) = {q:?}"
+      );
+    }
+    Self { points, method }
+  }
+
+  fn from_pillars(
+    times: ArrayView1<T>,
+    values: ArrayView1<T>,
+    name: &str,
+    method: HazardInterpolation,
+    mut survival: impl FnMut(T, T, T) -> T,
+  ) -> Self {
+    check_pillar_lengths(times.len(), values.len(), name);
+    let mut points = Vec::with_capacity(times.len() + 1);
+    if times[0] > T::zero() {
+      points.push(SurvivalPoint::new(T::zero(), T::one()));
+    }
+    let mut previous = None;
+    for (&t, &value) in times.iter().zip(values.iter()) {
+      check_time(t, previous);
+      let dt = t - previous.unwrap_or_else(T::zero);
+      points.push(SurvivalPoint::new(t, survival(t, dt, value)));
+      previous = Some(t);
+    }
+    Self::from_ordered(points, method)
+  }
+
+  /// Panics unless the arrays are nonempty and equally long, times strictly increase
+  /// and the nodes satisfy [`Self::new`].
   pub fn from_survival_probs(
     times: ArrayView1<T>,
     survivals: ArrayView1<T>,
     method: HazardInterpolation,
   ) -> Self {
-    let points = times
-      .iter()
-      .zip(survivals.iter())
-      .map(|(&t, &q)| SurvivalPoint {
-        time: t,
-        survival_probability: q,
-      })
-      .collect();
-    Self::new(points, method)
+    Self::from_pillars(times, survivals, "survivals", method, |_, _, q| q)
   }
 
-  /// Build from parallel arrays of times and cumulative default probabilities; panics as
-  /// [`new`](Self::new) does.
+  /// Panics unless cumulative defaults are non-decreasing from zero in [0, 1) and the arrays
+  /// satisfy [`Self::from_survival_probs`].
   pub fn from_default_probs(
     times: ArrayView1<T>,
     defaults: ArrayView1<T>,
     method: HazardInterpolation,
   ) -> Self {
-    let survivals: Array1<T> = defaults.mapv(|p| T::one() - p);
-    Self::from_survival_probs(times, survivals.view(), method)
+    let mut previous = T::zero();
+    Self::from_pillars(times, defaults, "defaults", method, |t, _, p| {
+      // Subtraction from one can erase a small decrease or a wrong origin.
+      assert!(
+        p >= previous && p < T::one() && (t > T::zero() || p == T::zero()),
+        "defaults must satisfy `P(0) == 0` and `P(previous) <= P(t) < 1`, got P(previous) = {previous:?}, P(t) = {p:?}"
+      );
+      previous = p;
+      T::one() - p
+    })
   }
 
-  /// Build from times and piecewise-constant forward hazards, `hazards[i]` on $\[t_{i-1}, t_i)$ and
-  /// the first on $\[0, t_0)$; panics on unequal lengths and as [`new`](Self::new) does.
+  /// Each hazard applies up to its time. Panics on negative or non-finite rates or
+  /// if the resulting pillars violate [`Self::from_survival_probs`].
   pub fn from_hazard_rates(
     times: ArrayView1<T>,
     hazards: ArrayView1<T>,
     method: HazardInterpolation,
   ) -> Self {
-    assert!(
-      times.len() == hazards.len(),
-      "hazards must satisfy `times.len() == hazards.len()`, got times.len() = {}, \
-       hazards.len() = {}",
-      times.len(),
-      hazards.len()
-    );
-    let mut survivals = Array1::zeros(times.len());
     let mut cum_log = T::zero();
-    let mut prev_t = T::zero();
-    for i in 0..times.len() {
-      let dt = times[i] - prev_t;
-      cum_log -= hazards[i] * dt;
-      survivals[i] = cum_log.exp();
-      prev_t = times[i];
-    }
-    Self::from_survival_probs(times, survivals.view(), method)
+    Self::from_pillars(times, hazards, "hazards", method, |_, dt, h| {
+      assert!(
+        h.is_finite() && h >= T::zero(),
+        "hazards must satisfy `h.is_finite() && h >= T::zero()`, got h = {h:?}"
+      );
+      cum_log -= h * dt;
+      cum_log.exp()
+    })
+  }
+
+  pub(super) fn extend_flat(&mut self, time: T) {
+    let last = self.points.last().unwrap();
+    debug_assert!(time >= last.time && time.is_finite());
+    self
+      .points
+      .push(SurvivalPoint::new(time, last.survival_probability));
+  }
+
+  pub(super) fn set_last_survival(&mut self, probability: T) {
+    self.points.last_mut().unwrap().survival_probability = probability;
   }
 
   /// Number of calibrated points (including the anchor at `t=0`).
@@ -309,4 +353,84 @@ fn extrapolate_flat_hazard<T: RealExt>(last_time: T, last_survival: T, t: T) -> 
   }
   let h = -last_survival.ln() / last_time;
   (-h * t).exp()
+}
+
+#[cfg(test)]
+mod tests {
+  use std::panic::catch_unwind;
+
+  use ndarray::array;
+
+  use super::*;
+
+  const METHOD: HazardInterpolation = HazardInterpolation::PiecewiseConstantHazard;
+
+  #[test]
+  fn survival_arrays_reject_invalid_grids_before_pairing_or_integrating() {
+    for times in [
+      array![],
+      array![1.0],
+      array![1.0, 2.0, 3.0],
+      array![2.0, 1.0],
+      array![1.0, 1.0],
+      array![-1.0, 1.0],
+      array![1.0, f64::NAN],
+      array![1.0, f64::INFINITY],
+    ] {
+      let hazards = array![0.01, 0.10];
+      let probs = array![0.99, 0.90];
+      assert!(
+        catch_unwind(|| SurvivalCurve::from_hazard_rates(times.view(), hazards.view(), METHOD))
+          .is_err()
+      );
+      assert!(
+        catch_unwind(|| SurvivalCurve::from_default_probs(times.view(), hazards.view(), METHOD))
+          .is_err()
+      );
+      assert!(
+        catch_unwind(|| SurvivalCurve::from_survival_probs(times.view(), probs.view(), METHOD))
+          .is_err()
+      );
+    }
+  }
+
+  #[test]
+  fn survival_nodes_start_at_one_and_never_rise() {
+    for (time, q) in [
+      (0.0, 0.8),
+      (-1.0, 1.0),
+      (1.0, 0.0),
+      (1.0, 1.01),
+      (1.0, f64::NAN),
+    ] {
+      assert!(
+        catch_unwind(|| SurvivalCurve::new(vec![SurvivalPoint::new(time, q)], METHOD)).is_err()
+      );
+    }
+    let times = array![1.0, 2.0];
+    let probs = array![0.8, 0.9];
+    assert!(
+      catch_unwind(|| SurvivalCurve::from_survival_probs(times.view(), probs.view(), METHOD))
+        .is_err()
+    );
+    for bad in [array![0.2, 0.1], array![-1e-20, 0.2], array![0.1, 1.0]] {
+      assert!(
+        catch_unwind(|| SurvivalCurve::from_default_probs(times.view(), bad.view(), METHOD))
+          .is_err()
+      );
+    }
+    for bad in [-1e-20, f64::NAN, f64::INFINITY] {
+      assert!(
+        catch_unwind(|| SurvivalCurve::from_hazard_rates(
+          times.view(),
+          array![bad, 0.1].view(),
+          METHOD
+        ))
+        .is_err()
+      );
+    }
+    let flat = SurvivalCurve::from_default_probs(times.view(), array![0.2, 0.2].view(), METHOD);
+    assert_eq!(flat.points()[0].survival_probability, 1.0);
+    assert_eq!(flat.conditional_default_probability(1.0, 2.0), 0.0);
+  }
 }

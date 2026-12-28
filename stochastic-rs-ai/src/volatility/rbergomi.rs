@@ -130,11 +130,9 @@ mod tests {
     let mut model = RBergomiNn::new(&device, &Deterministic::new(7))?;
     let cfg = TrainConfig {
       test_ratio: 0.2,
-      batch_size: 32,
       epochs: 20,
-      learning_rate: 1e-3,
       random_seed: Deterministic::new(1234),
-      shuffle: true,
+      ..TrainConfig::default()
     };
     let report = model.train(&params, &surfaces, &cfg)?;
     assert_eq!(report.epochs.len(), cfg.epochs);

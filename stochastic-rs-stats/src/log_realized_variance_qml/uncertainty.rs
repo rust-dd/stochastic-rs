@@ -2,7 +2,8 @@ use super::LogRealizedVarianceParameterBoundaryFlags;
 use super::LogRealizedVarianceParameterUncertainty;
 use super::LogRealizedVarianceParameters;
 use super::LogRealizedVarianceQmlBounds;
-use super::filter::filter_centered_log_observations;
+use super::filter::filter;
+use super::filter::log_likelihood;
 use crate::traits::RealExt;
 
 const BOUNDARY_FRACTION: f64 = 1e-4;
@@ -107,10 +108,9 @@ fn numerical_derivatives(
       phi: values[1],
       q: values[2],
     };
-    filter_centered_log_observations(observations, measurement_variance, candidate)
+    log_likelihood(observations, measurement_variance, candidate)
       .ok()
-      .map(|filtered| -filtered.log_likelihood)
-      .filter(|value| value.is_finite())
+      .map(|value| -value)
   };
   let center = objective(point)?;
   let mut information = [[0.0; 3]; 3];
@@ -188,13 +188,17 @@ fn likelihood_contributions(
     phi: values[1],
     q: values[2],
   };
-  filter_centered_log_observations(observations, measurement_variance, parameters)
-    .ok()
-    .map(|filtered| filtered.log_likelihood_contribution_path)
-    .filter(|contributions| {
-      contributions.len() == observations.len()
-        && contributions.iter().all(|value| value.is_finite())
-    })
+  let mut contributions = Vec::with_capacity(observations.len());
+  filter(
+    observations,
+    measurement_variance,
+    parameters,
+    |_, _, _, value| {
+      contributions.push(value);
+    },
+  )
+  .ok()?;
+  Some(contributions)
 }
 
 fn difference_step(value: f64, lower: f64, upper: f64) -> Option<f64> {

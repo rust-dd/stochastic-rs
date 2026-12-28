@@ -35,7 +35,7 @@ if ! command -v cargo >/dev/null; then
 fi
 git clone --quiet --depth 1 https://github.com/rust-dd/stochastic-rs.git
 cd stochastic-rs
-python -m pip install -q "maturin>=1.9.4,<2" "numpy>=1.26.4"
+python -m pip install -q "maturin>=1.12.1,<2" "numpy>=1.26.4"
 wheel_dir=$(mktemp -d)
 maturin build --release --features cuda --interpreter "$(command -v python)" --out "$wheel_dir"
 python -m pip install --force-reinstall --no-deps "$wheel_dir"/*.whl

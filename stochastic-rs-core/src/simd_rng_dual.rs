@@ -2,14 +2,8 @@
 //! consumer can overlap their state updates; its seeded stream differs.
 
 use core::convert::Infallible;
-use std::mem::MaybeUninit;
-use std::sync::OnceLock;
-use std::sync::atomic::AtomicU64;
-use std::sync::atomic::Ordering;
-use std::time::SystemTime;
-use std::time::UNIX_EPOCH;
-
 use rand::TryRng;
+use std::mem::MaybeUninit;
 use wide::f32x8;
 use wide::f64x4;
 use wide::i32x8;
@@ -17,143 +11,14 @@ use wide::u32x8;
 use wide::u64x4;
 
 use crate::simd_rng::as_uninit_mut;
+use crate::simd_rng::next_global_seed;
 use crate::simd_rng::xoshiro::F32_MAGIC_X8;
 use crate::simd_rng::xoshiro::F32_ONE_X8;
 use crate::simd_rng::xoshiro::F64_MAGIC_X4;
 use crate::simd_rng::xoshiro::F64_ONE_X4;
-
-#[inline(always)]
-fn rotl_u64x4(x: u64x4, k: u32) -> u64x4 {
-  (x << k) | (x >> (64 - k))
-}
-
-#[inline(always)]
-fn rotl_u32x8(x: u32x8, k: u32) -> u32x8 {
-  (x << k) | (x >> (32 - k))
-}
-
-/// 4-lane parallel xoshiro256++ engine (identical to the single-stream variant).
-#[derive(Clone, Debug)]
-struct Xoshiro256PP4 {
-  s0: u64x4,
-  s1: u64x4,
-  s2: u64x4,
-  s3: u64x4,
-}
-
-/// SplitMix64 step used to seed both engines from a single user-provided `u64`.
-#[inline(always)]
-fn splitmix64_mix(state: u64) -> u64 {
-  let mut z = state;
-  z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-  z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-  z ^ (z >> 31)
-}
-
-#[inline(always)]
-fn splitmix64_next(state: &mut u64) -> u64 {
-  *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-  splitmix64_mix(*state)
-}
-
-impl Xoshiro256PP4 {
-  fn new_from_u64(seed: u64) -> Self {
-    let mut state = seed;
-    let mut u = [0u64; 16];
-    for x in &mut u {
-      *x = splitmix64_next(&mut state);
-    }
-    Self {
-      s0: u64x4::new([u[0], u[1], u[2], u[3]]),
-      s1: u64x4::new([u[4], u[5], u[6], u[7]]),
-      s2: u64x4::new([u[8], u[9], u[10], u[11]]),
-      s3: u64x4::new([u[12], u[13], u[14], u[15]]),
-    }
-  }
-
-  #[inline(always)]
-  fn next(&mut self) -> u64x4 {
-    let result = rotl_u64x4(self.s0 + self.s3, 23) + self.s0;
-    let t = self.s1 << 17u32;
-    self.s2 ^= self.s0;
-    self.s3 ^= self.s1;
-    self.s1 ^= self.s2;
-    self.s0 ^= self.s3;
-    self.s2 ^= t;
-    self.s3 = rotl_u64x4(self.s3, 45);
-    result
-  }
-}
-
-#[derive(Clone, Debug)]
-struct Xoshiro128PP8 {
-  s0: u32x8,
-  s1: u32x8,
-  s2: u32x8,
-  s3: u32x8,
-}
-
-impl Xoshiro128PP8 {
-  fn new_from_u64(seed: u64) -> Self {
-    let mut state = seed;
-    let mut u = [0u32; 32];
-    for i in (0..32).step_by(2) {
-      let x = splitmix64_next(&mut state);
-      u[i] = x as u32;
-      u[i + 1] = (x >> 32) as u32;
-    }
-    Self {
-      s0: u32x8::new([u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7]]),
-      s1: u32x8::new([u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]]),
-      s2: u32x8::new([u[16], u[17], u[18], u[19], u[20], u[21], u[22], u[23]]),
-      s3: u32x8::new([u[24], u[25], u[26], u[27], u[28], u[29], u[30], u[31]]),
-    }
-  }
-
-  #[inline(always)]
-  fn next(&mut self) -> u32x8 {
-    let result = rotl_u32x8(self.s0 + self.s3, 7) + self.s0;
-    let t = self.s1 << 9u32;
-    self.s2 ^= self.s0;
-    self.s3 ^= self.s1;
-    self.s1 ^= self.s2;
-    self.s0 ^= self.s3;
-    self.s2 ^= t;
-    self.s3 = rotl_u32x8(self.s3, 11);
-    result
-  }
-}
-
-const SEED_GAMMA: u64 = 0x9e37_79b9_7f4a_7c15;
-
-#[inline]
-fn global_seed_counter() -> &'static AtomicU64 {
-  static SEED_COUNTER: OnceLock<AtomicU64> = OnceLock::new();
-  SEED_COUNTER.get_or_init(|| AtomicU64::new(initial_seed()))
-}
-
-#[inline(always)]
-fn next_global_seed() -> u64 {
-  let base = global_seed_counter().fetch_add(SEED_GAMMA, Ordering::Relaxed);
-  let mut seed = base;
-  splitmix64_next(&mut seed)
-}
-
-#[inline]
-fn initial_seed() -> u64 {
-  let t = SystemTime::now()
-    .duration_since(UNIX_EPOCH)
-    .map(|d| d.as_nanos())
-    .unwrap_or(0);
-  let t_lo = t as u64;
-  let pid = std::process::id() as u64;
-  let x = 0u64;
-  let stack_addr = (&x as *const u64 as usize) as u64;
-  let text_addr = (initial_seed as fn() -> u64 as usize) as u64;
-  let mut seed =
-    t_lo ^ pid.rotate_left(11) ^ stack_addr.rotate_left(37) ^ text_addr.rotate_left(53);
-  splitmix64_next(&mut seed)
-}
+use crate::simd_rng::xoshiro::Xoshiro128PP8;
+use crate::simd_rng::xoshiro::Xoshiro256PP4;
+use crate::simd_rng::xoshiro::splitmix64_next;
 
 /// Experimental dual-stream SIMD RNG: two of each engine, so a bulk consumer's compute overlaps the
 /// other engine's state update on an out-of-order core.

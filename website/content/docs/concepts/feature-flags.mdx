@@ -13,25 +13,32 @@ Cargo features in this workspace are **opt-in**. The default build links no GPU,
 | Feature           | Owner crate                 | Pulls in                             | Use when                                  |
 |-------------------|-----------------------------|--------------------------------------|-------------------------------------------|
 | `ai`              | umbrella                    | `stochastic-rs-ai`, `candle-core`    | Experimental: NN volatility surrogates, outside the stability promise |
-| `cuda`            | `-stochastic`               | `cudarc` + cuFFT + NVRTC             | NVIDIA GPU: the fGN / fBM pipeline (cuFFT) and the Euler engine kernels every other process runs on (`Cuda` backend, `f32` or `f64`) |
-| `metal`           | `-stochastic`               | `metal-oxide`                        | Apple GPU: the fGN / fBM pipeline and the Euler engine (`Metal` backend, `f32`); Apple Silicon with macOS 15 or newer, inert on other targets |
-| `accelerate`      | `-stochastic`               | Apple vDSP (system framework)        | macOS CPU FFT for fGN / fBM (`Accelerate` backend, a host device for every process); macOS only, inert on other targets |
+| `cuda`            | `-stochastic`               | `cudarc` + cuFFT + NVRTC             | NVIDIA GPU sampling with the fGN and sheet pipelines or the Euler engine (`Cuda`, `f32` or `f64`) |
+| `metal`           | `-stochastic`               | `metal-oxide`                        | Apple Silicon sampling with the fGN and sheet pipelines or the Euler engine (`Metal`, `f32`). The [bundled library](/docs/concepts/gpu-support) targets macOS 27. |
+| `accelerate`      | `-stochastic`, `-distributions` | Apple Accelerate (vDSP, vForce, BLAS) | macOS FFTs for fGN / fBM, bulk LogNormal, Pareto and Weibull draws, and SME or BLAS for large Wishart matrices |
 | `ai-metal`        | umbrella                    | `candle-core/metal`                  | Experimental: candle's Metal back-end for surrogate training (`ai::device::best_available`); for CUDA, enable `candle-core/cuda` in your own manifest |
 | `ai`, `metal`, `cuda`, `accelerate` | `-py` | the sub-crate features above | Source builds of the Python module (`maturin develop --features …`): the surrogates and `calibrate_surrogate`, and the device back-ends behind the process classes' `device=`; none of them is in the published wheels |
-| `viz`             | umbrella → `-quant`, `-ai`  | `plotly`                             | HTML plots: the SABR smile calibrator's plots, and the surrogate fit plots when `ai` is on too (`viz` alone does not pull in `ai`) |
 | `unstable-dual-stream-rng` | `-core`, `-distributions`   | none (additive)                      | ~2–6 % faster bulk Normal fills on Apple Silicon (Exp at parity); outside the stability promise — see [seeding](/docs/concepts/seeding#unstable-dual-stream-rng-feature) |
 
 The device features select a sampling backend with `.on::<B>()` — see [Backends](/docs/concepts/backends).
 
+On macOS, enabling `accelerate` also selects the distribution kernels automatically.
+For Wishart matrices of dimension 64 or larger, supported Apple silicon uses
+SME for full tiles and BLAS for other shapes. On x86-64, Wishart selects
+AVX-512F or AVX2 with FMA automatically, independently of this feature.
+These kernels consume the same random draws. Floating-point rounding can differ.
+
 ## Propagation
 
-A feature on the umbrella `stochastic-rs` crate maps to a feature on the sub-crate that owns the dependency. From the umbrella `Cargo.toml`:
+The umbrella `stochastic-rs` crate forwards features to the crate that owns each dependency. Its `Cargo.toml` defines the following mappings.
 
 ```toml
 [features]
 default = []
 ai = ["dep:stochastic-rs-ai", "stochastic-rs-ai/quant"]
-cuda = ["dep:cudarc", "cudarc/cufft", "stochastic-rs-stochastic/cuda"]
+ai-metal = ["ai", "stochastic-rs-ai/metal"]
+accelerate = ["stochastic-rs-stochastic/accelerate"]
+cuda = ["stochastic-rs-stochastic/cuda"]
 metal = ["stochastic-rs-stochastic/metal"]
 unstable-dual-stream-rng = [
   "stochastic-rs-core/unstable-dual-stream-rng",
@@ -39,16 +46,22 @@ unstable-dual-stream-rng = [
 ]
 ```
 
-If you depend on a sub-crate directly, enable the feature on that sub-crate:
+The `stochastic-rs-stochastic` crate enables `cudarc` and its cuFFT bindings. If you depend on that crate directly, enable `cuda` there.
 
 ```toml
 stochastic-rs-stochastic = { version = "3.0.0-rc.6", features = ["cuda"] }
 ```
+
+## Plotting examples
+
+Plotly is a development dependency of the umbrella crate. From a repository checkout,
+run `cargo run --example plot_sabr_smile` or `cargo run --example plot_surface_fit`
+to write HTML charts under `target/`. Both examples run with the default features.
 
 ## Common gotchas
 
 - **Linear algebra needs no feature.** Cholesky, SVD, eigen and least squares run on the pure-Rust `faer` and are always compiled in.
 - **`metal` requires Apple Silicon; `accelerate` requires macOS.** Metal is gated on both `target_os = "macos"` and `target_arch = "aarch64"`. Accelerate is gated on `target_os = "macos"`. Enabling either feature on other targets compiles without that backend.
 - **Diagnostics go through `log`.** A constructor given a parameter regime it accepts but handles with a boundary rule (a sub-Feller CIR, say) emits a `log::warn!`; install any `log` subscriber to see it.
-- **`cuda` requires the CUDA toolkit on the build machine.** A CI image without it cannot build with `cuda`.
+- **A CUDA build needs neither a GPU nor the CUDA toolkit.** At runtime, CUDA sampling loads the NVIDIA driver and NVRTC to compile kernels. FFT-based sampling also needs cuFFT.
 - **`ai` is heavy and experimental.** It pulls in `candle-core`, a substantial ML stack, and `stochastic-rs-ai` is outside the stability promise. On x86-64, Candle's CPU feature detection requires [Rust 1.94 or newer](/docs/stability#7-rust-toolchain).

@@ -36,6 +36,14 @@ fn predict_a_heston_surface_on_the_training_grid() {
   let nn = HestonNn::load(&dir, &device).unwrap();
   std::fs::remove_dir_all(&dir).unwrap();
 
+  let batch = nn.predict_surfaces(&params).unwrap();
+  assert_eq!(batch.dim(), (rows, heston::OUTPUT_DIM));
+  let first = std::array::from_fn(|j| params[[0, j]]);
+  let single = nn.predict_surface(&first).unwrap();
+  for (&actual, expected) in batch.row(0).iter().zip(single) {
+    assert!((actual - expected).abs() < 1e-6);
+  }
+
   // The surface is flat, maturity-major, on the grid the model carries: give the spot
   // and the forward at every maturity (equal to the spot at zero rates).
   let spot = 100.0;

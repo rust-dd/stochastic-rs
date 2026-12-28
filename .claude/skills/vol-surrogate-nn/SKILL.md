@@ -29,7 +29,6 @@ volatility/common/
   scaler.rs    BoundedScaler, StandardScaler   <- pub(super)
   dataset.rs   load_trainset_gzip_npy, rmse_1d
   metadata.rs  save/load metadata serialisation
-  plot.rs      write_surface_fit_plot_html     <- #[cfg(feature = "viz")]
 volatility/grid.rs     MONEYNESS, MATURITIES, LEN (shared grid)
 volatility/heston.rs | one_factor.rs | rbergomi.rs   <- the wrappers
 stochastic-rs-ai/tests/  it/{real_trainsets,saved_model_compat,reproducible_training}.rs, data/ (fixtures; excluded from the package)
@@ -284,14 +283,12 @@ and mismatched hyperparameters. Use
 `TrainConfig::default().with_epochs(10).with_random_seed(Deterministic::new(42))` for a short,
 reproducible test. The default training run uses 200 epochs.
 
-## 9. Fit plot (optional, `viz`-gated)
+## 9. Fit plot
 
-`common::write_surface_fit_plot_html` is available behind
-`#[cfg(feature = "viz")]` and writes HTML — never `.show()`. Use it to
-eyeball training-target IV against surrogate prediction. If the wings
-diverge, the training set is too small or the network too narrow
-(`hidden_dim` is your only architectural dial). The helper is covered by unit
-tests in `plot.rs`.
+Run `cargo run --example plot_surface_fit` from the workspace root.
+The example compares target and predicted implied volatilities in maturity-major
+order. Replace the sample predictions with the output of `predict_surface`.
+Keep plotting dependencies in the examples.
 
 ## 10. Anti-patterns
 
@@ -322,7 +319,7 @@ tests in `plot.rs`.
 
 - `add-fractional-process` — the data-generating process behind an
   rBergomi-class training set.
-- `feature-flag-management` — `ai` / `quant` / `viz` propagation.
+- `feature-flag-management` — `ai` / `quant` propagation.
 - `python-bindings` — the ai classes (`HestonNn`, `RBergomiNn`, `OneFactorNn`,
   `calibrate_surrogate`) live in `stochastic-rs-ai/src/python.rs` behind the
   py crate's `ai` feature; the published wheels leave them out.

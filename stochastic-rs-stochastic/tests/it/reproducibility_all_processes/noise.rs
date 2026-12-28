@@ -9,6 +9,7 @@ use stochastic_rs_stochastic::noise::mcgns::Mcgns;
 use stochastic_rs_stochastic::noise::wn::Wn;
 
 use super::common::N;
+use super::common::check_stream;
 use super::common::guard;
 
 guard!(cfgns, "Cfgns", |s| Cfgns::new(0.7, 0.3, N, Some(1.0), s));
@@ -22,3 +23,12 @@ guard!(mcgns, "Mcgns", |s| Mcgns::new(
   Some(1.0),
   s
 ));
+
+#[test]
+fn fgn_odd_grid_f32_stream() {
+  check_stream::<f32, _>(
+    |s| Fgn::new(0.7, 33, Some(1.0), s),
+    |process| process.seed(),
+    std::convert::identity,
+  );
+}

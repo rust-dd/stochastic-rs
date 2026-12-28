@@ -1,8 +1,9 @@
 //! Streaming mean and variance, and the parallel fold whose bits never depend on the pool size.
 
+use ndarray::Array1;
 use ndarray::parallel::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_distributions::Seeded;
+use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
@@ -107,31 +108,32 @@ fn par_chunk_lens(n: usize) -> impl Iterator<Item = usize> {
   chunk_lens(n, chunk_count(n))
 }
 
-/// Folds `sample(i, stream)` over `0..n` in parallel runs, each on a normal stream forked from
-/// `seed` on this thread in run order and merged in run order: the bits never see the pool size.
+/// Fork and merge chunks in index order. Each worker refills a single draw for its whole chunk.
 pub(crate) fn par_welford_seeded<T: FloatExt, S: SeedExt>(
   n: usize,
+  dim: usize,
   seed: &S,
-  sample: impl Fn(usize, &mut Seeded<SimdNormal<T>>) -> T + Sync,
+  sample: impl Fn(usize, &mut Array1<T>) -> T + Sync,
 ) -> Welford {
+  let mut base = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
   let mut start = 0;
   let runs = par_chunk_lens(n)
-    .map(|len| {
+    .enumerate()
+    .map(|(index, len)| {
       let run = start..start + len;
       start += len;
-      run
+      (run, base.fork(index as u64))
     })
-    .collect::<Vec<_>>();
-  let mut base = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
-  let streams = (0..runs.len())
-    .map(|run| base.fork(run as u64))
     .collect::<Vec<_>>();
   let parts = runs
     .into_par_iter()
-    .zip(streams)
     .map(|(run, mut stream)| {
+      let mut z = Array1::zeros(dim);
       let mut acc = Welford::default();
-      acc.extend(run.map(|i| sample(i, &mut stream)));
+      acc.extend(run.map(|i| {
+        stream.fill_slice(z.as_slice_mut().expect("contiguous draw"));
+        sample(i, &mut z)
+      }));
       acc
     })
     .collect::<Vec<_>>();
@@ -237,7 +239,7 @@ mod tests {
           .build()
           .unwrap();
         let acc = pool.install(|| {
-          par_welford_seeded::<f64, _>(n, &Deterministic::new(1), |i, _| indexed_sample(i))
+          par_welford_seeded::<f64, _>(n, 0, &Deterministic::new(1), |i, _| indexed_sample(i))
         });
         assert_eq!(acc, reference, "n = {n}, {threads} threads");
       }

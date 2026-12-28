@@ -525,3 +525,23 @@ fn simulated_realized_variance(
   }
   observations
 }
+
+#[test]
+fn likelihood_only_matches_filter_paths_and_numerical_rejections() {
+  let params = LogRealizedVarianceParameters {
+    mu: -3.2,
+    phi: 0.97,
+    q: 0.07,
+  };
+  let obs = (0..257)
+    .map(|i| -3.0 + (i as f64).sin())
+    .collect::<Vec<_>>();
+  for series in [&obs[..], &[1e200], &[f64::NAN], &[-1e155, 1e155]] {
+    let full = filter::filter_centered_log_observations(series, 0.41, params);
+    let scalar = filter::log_likelihood(series, 0.41, params);
+    assert_eq!(
+      scalar.map(f64::to_bits),
+      full.map(|r| r.log_likelihood.to_bits())
+    );
+  }
+}

@@ -68,6 +68,19 @@ def test_schedule_builder_semi_annual_2y():
     assert dates[-1] == datetime.date(2026, 1, 15)
 
 
+def test_schedule_builder_can_retry_after_an_invalid_frequency_or_stub():
+    builder = sr.ScheduleBuilder(datetime.date(2024, 1, 15), datetime.date(2025, 1, 15))
+    with pytest.raises(ValueError, match="unknown Frequency"):
+        builder.frequency("Invalid")
+    builder.frequency("SemiAnnual")
+    with pytest.raises(ValueError, match="unknown StubConvention"):
+        builder.stub("Invalid")
+    builder.stub("ShortFirst")
+    assert builder.build().dates == [datetime.date(2024, 1, 15), datetime.date(2024, 7, 15), datetime.date(2025, 1, 15)]
+    with pytest.raises(ValueError, match="already consumed"):
+        builder.frequency("Monthly")
+
+
 def test_schedule_builder_quarterly_1y():
     sb = sr.ScheduleBuilder(datetime.date(2024, 1, 15), datetime.date(2025, 1, 15))
     sb.frequency("Quarterly")

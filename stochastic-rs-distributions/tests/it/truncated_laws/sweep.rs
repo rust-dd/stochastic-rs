@@ -475,3 +475,83 @@ fn ks_best_p<D: DistributionExt + Distribution<f64>>(law: &D) -> f64 {
     })
     .fold(0.0, f64::max)
 }
+
+#[test]
+fn adjacent_probabilities_preserve_quantile_order() {
+  use stochastic_rs_distributions::truncated::SimdTruncatedBeta;
+  use stochastic_rs_distributions::truncated::SimdTruncatedGamma;
+  use stochastic_rs_distributions::truncated::SimdTruncatedNormal;
+
+  fn check(law: impl DistributionExt + std::fmt::Debug) {
+    for p in [
+      1e-8_f64,
+      1e-4,
+      0.001,
+      0.025,
+      0.1,
+      0.25,
+      0.33,
+      0.45,
+      0.5,
+      0.6,
+      0.75,
+      0.9,
+      0.975,
+      0.999,
+      0.999999,
+      0.9999999999,
+    ] {
+      let mut prev = f64::NEG_INFINITY;
+      for bits in p.to_bits() - 32..=p.to_bits() + 32 {
+        let q = f64::from_bits(bits);
+        let x = law.quantile(q).unwrap();
+        assert!(x >= prev, "{law:?}, p={q}: {x} below {prev}");
+        prev = x;
+      }
+    }
+  }
+
+  for (a, b, l, r) in [
+    (2.0, 3.0, 0.1, 0.9),
+    (2.0, 3.0, 0.99, 0.999),
+    (2.0, 2.0, 0.0, 1.0),
+    (0.5, 0.5, 0.0, 1.0),
+    (0.1, 10.0, 0.0, 0.7),
+    (1.3, 1.7, 0.0, 1.0),
+  ] {
+    check(SimdTruncatedBeta::new(a, b, l, r));
+  }
+  for (a, s, l, r) in [
+    (2.5, 1.2, 0.8, 4.0),
+    (2.5, 1.2, 45.0, 60.0),
+    (1.0, 1.0, 0.1, 0.2),
+    (0.3, 0.8, 0.0, 30.0),
+    (2.5, 1.0, 0.0, f64::INFINITY),
+  ] {
+    check(SimdTruncatedGamma::new(a, s, l, r));
+  }
+  for (mu, s, l, r) in [
+    (0.5, 2.0, -1.0, 2.0),
+    (0.0, 1.0, -3.0, 3.0),
+    (0.0, 1.0, 30.0, 35.0),
+    (0.0, 1.0, -0.01, 0.01),
+  ] {
+    check(SimdTruncatedNormal::new(mu, s, l, r));
+  }
+}
+
+#[test]
+fn beta_quantile_at_the_walk_switch_matches_its_polynomial_cdf() {
+  use stochastic_rs_distributions::truncated::SimdTruncatedBeta;
+
+  // mpmath at 90 digits, solving F(x) = F(l) + p(F(r) − F(l)) for F(x) = x²(6 − 8x + 3x²).
+  let law = SimdTruncatedBeta::new(2.0, 3.0, 0.1, 0.9);
+  for (p, want) in [
+    (0.5_f64.next_down(), 0.399710682980097),
+    (0.5, 0.39971068298009704),
+    (0.5_f64.next_up(), 0.3997106829800971),
+  ] {
+    let x = law.quantile(p).unwrap();
+    assert!((x - want).abs() <= 8.0 * ulp(want), "p={p}: {x} vs {want}");
+  }
+}

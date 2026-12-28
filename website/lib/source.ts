@@ -1,7 +1,27 @@
-import { docs } from '@/.source/server';
 import { loader, type InferPageType } from 'fumadocs-core/source';
-import type { Reference } from '@/lib/frontmatter';
+import { defineDocs } from 'fumadocs-mdx/macro';
+import { pageFrontmatter, type Reference } from '@/lib/frontmatter';
 import { SITE } from '@/lib/site';
+
+/** Preserve tab and callout content in Markdown exports. */
+const TRANSPARENT = new Set(['Tabs', 'Tab', 'Callout']);
+
+const docs = defineDocs({
+  dir: 'content/docs',
+  docs: {
+    async: false,
+    schema: pageFrontmatter,
+    postprocess: {
+      includeProcessedMarkdown: {
+        headingIds: false,
+        filterElement: (node) =>
+          node.type === 'mdxJsxFlowElement' && TRANSPARENT.has(node.name ?? '')
+            ? 'children-only'
+            : true,
+      },
+    },
+  },
+});
 
 export const source = loader({
   baseUrl: '/docs',

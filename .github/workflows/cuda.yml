@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -44,6 +44,13 @@ jobs:
           # Debuginfo only bloats the archive the GPU job has to download and unpack.
           CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo nextest archive -p stochastic-rs-stochastic --features cuda --lib --test it --archive-file cuda-tests.tar.zst --locked
+      - name: Check cache isolation, launch inputs and host paths before allocating the GPU
+        run: >-
+          cargo nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci
+          --no-tests=fail -E 'binary_id(=stochastic-rs-stochastic) &
+          (test(/^device::cuda::tests::/) | test(/^device::tests::/)
+          | test(/^euler::cuda::launch::tests::/) | test(/^interest::lmm::/)
+          | test(=euler::tests::devices::cuda_empty_launch_answers_first))'
       # The GPU image ships the driver but not NVRTC or cuFFT; NVIDIA's wheels carry the CUDA 12.8
       # runtime libraries.
       - name: Fetch the NVRTC and cuFFT runtime libraries
@@ -54,7 +61,7 @@ jobs:
           find wheels/x -name 'lib*.so*' -exec cp {} cuda-libs/ \;
           ls -l cuda-libs
       - name: Upload the archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cuda-tests
           path: cuda-tests.tar.zst
@@ -63,7 +70,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
       - name: Upload the runtime libraries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cuda-libs
           path: cuda-libs
@@ -77,17 +84,17 @@ jobs:
     runs-on: gpu-t4
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install nextest
         uses: taiki-e/install-action@v2
         with:
           tool: nextest
       - name: Download the archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: cuda-tests
       - name: Download the runtime libraries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: cuda-libs
           path: cuda-libs
@@ -106,6 +113,7 @@ jobs:
             (binary_id(=stochastic-rs-stochastic::it) & test(/^device_law::/))
             | (binary_id(=stochastic-rs-stochastic)
             & (test(/^noise::fgn::cuda::/)
+            | test(/^sheet::fbs::tests::mapped_cuda_sheets/)
             | test(/^euler::tests::devices::/)
             | test(=euler::family_parity::every_family_runs_on_the_device)))
-        run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --no-tests=fail -E "$CUDA_TESTS"
+        run: cargo-nextest nextest run --archive-file cuda-tests.tar.zst --workspace-remap . --profile ci --success-output immediate --no-tests=fail -E "$CUDA_TESTS"

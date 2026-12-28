@@ -20,6 +20,9 @@ use crate::params::Drift;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::TerminalSampler;
+use crate::traits::process::terminal_chunks;
+use crate::traits::process::terminal_estimate;
 
 /// Geometric Brownian motion stepped in log space to preserve positivity.
 #[derive(Debug, Clone)]
@@ -78,6 +81,37 @@ impl<T: FloatExt, S: SeedExt> GbmLog<T, S> {
       seed,
     }
   }
+
+  /// Stepwise terminals in `sample_map` order, including its rounding and normal stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    terminal_chunks(self, m)
+  }
+
+  /// Mean and standard error of a payoff on the stepwise terminals.
+  pub fn estimate_terminal(
+    &self,
+    m: usize,
+    payoff: impl Fn(T) -> T + Sync,
+  ) -> crate::mc::McEstimate<T> {
+    terminal_estimate(self, m, payoff)
+  }
+
+  /// Exact lognormal terminals from one bulk stream, one normal per path. This ignores the grid
+  /// and consumes a different stream from [`sample_terminal`](Self::sample_terminal).
+  pub fn sample_terminal_exact(&self, m: usize) -> Array1<T> {
+    if m == 0 {
+      return Array1::zeros(0);
+    }
+    let t = self.t.unwrap_or(T::one());
+    let drift = (self.drift.rate() - T::from_f64_fast(0.5) * self.sigma * self.sigma) * t;
+    let mut normal = SimdNormal::new(T::zero(), t.sqrt()).seeded(&self.seed);
+    array1_from_fill(m, |out| {
+      normal.fill_slice(out);
+      for z in out {
+        *z = self.s0 * (drift + self.sigma * *z).exp();
+      }
+    })
+  }
 }
 
 impl<T: FloatExt, S: SeedExt, B> GbmLog<T, S, B> {
@@ -124,12 +158,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] GbmLog<T, S> { drift, sigma, n, s0, t, seed } via euler);
@@ -160,35 +188,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine: a device runs the recursion in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`GbmLog`] sampling state: precomputed log-drift and the owned
@@ -204,7 +204,10 @@ pub struct GbmLogSampler<T: FloatExt> {
 }
 
 impl<T: FloatExt> GbmLogSampler<T> {
-  fn fill_path(&mut self, out: &mut [T]) {
+  /// Fill a contiguous path, including a row borrowed from a pricing matrix.
+  #[doc(hidden)]
+  pub fn fill_path(&mut self, out: &mut [T]) {
+    assert_eq!(out.len(), self.n, "output must have n points");
     if out.is_empty() {
       return;
     }
@@ -225,6 +228,21 @@ impl<T: FloatExt> GbmLogSampler<T> {
       let next = prev * log_inc.exp();
       *z = next;
       prev = next;
+    }
+  }
+}
+
+impl<T: FloatExt> TerminalSampler<T> for GbmLogSampler<T> {
+  fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
+    let mut draws = Array1::zeros(self.n - 1);
+    let z = draws.as_slice_mut().unwrap();
+    for _ in 0..len {
+      self.normal.fill_slice(z);
+      let mut s = self.s0;
+      for &dw in z.iter() {
+        s = s * (self.drift_ln + self.sigma * dw).exp();
+      }
+      emit(s);
     }
   }
 }
@@ -252,6 +270,40 @@ mod tests {
   use stochastic_rs_core::simd_rng::Deterministic;
 
   use super::*;
+
+  #[test]
+  fn exact_and_stepwise_streams_price_the_same_european_call() {
+    use crate::mc::Welford;
+
+    let model = |n| {
+      GbmLog::new(
+        Drift::Mu(0.05_f64),
+        0.2,
+        n,
+        100.0,
+        None,
+        Deterministic::new(73),
+      )
+    };
+    let m = 65_536;
+    let exact = model(65).sample_terminal_exact(m);
+    let stepwise = model(65).sample_terminal(m);
+    assert_eq!(exact, model(2).sample_terminal_exact(m));
+    assert_ne!(exact, stepwise);
+    // Black–Scholes at S = K = 100, r = 5%, σ = 20%, T = 1.
+    for draws in [exact, stepwise] {
+      let mut call = Welford::default();
+      call.extend(
+        draws
+          .into_iter()
+          .map(|s| (-0.05_f64).exp() * (s - 100.0).max(0.0)),
+      );
+      assert!((call.mean() - 10.450583572185565).abs() < 5.0 * call.std_err());
+    }
+    let empty = model(65);
+    assert!(empty.sample_terminal_exact(0).is_empty());
+    assert_eq!(empty.sample(), model(65).sample());
+  }
 
   #[test]
   fn the_three_drift_forms_agree_on_the_rate() {

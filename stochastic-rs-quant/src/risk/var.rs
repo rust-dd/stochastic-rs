@@ -10,7 +10,6 @@
 
 use std::fmt::Display;
 
-use ndarray::Array1;
 use ndarray::ArrayView1;
 use stochastic_rs_distributions::special::ndtri;
 
@@ -170,28 +169,18 @@ pub(crate) fn loss_moments<T: RealExt>(
   orientation: PnlOrLoss,
   what: &'static str,
 ) -> Result<(T, T), QuantError> {
-  let losses = losses_from_samples(samples, orientation);
-  let n = losses.len();
-  let sum = losses.iter().fold(T::zero(), |acc, &v| acc + v);
+  let losses = samples.iter().map(|&v| match orientation {
+    PnlOrLoss::Pnl => -v,
+    PnlOrLoss::Loss => v,
+  });
+  let n = samples.len();
+  let sum = losses.clone().fold(T::zero(), |acc, v| acc + v);
   if n < 2 || !sum.is_finite() {
     validate_samples(samples, what, 2)?;
   }
   let mean = finite(sum, what, "the sum")? / T::from_usize_(n);
-  let var = losses
-    .iter()
-    .fold(T::zero(), |acc, &v| acc + (v - mean).powi(2))
-    / T::from_usize_(n - 1);
+  let var = losses.fold(T::zero(), |acc, v| acc + (v - mean).powi(2)) / T::from_usize_(n - 1);
   Ok((mean, finite(var, what, "the variance")?.sqrt()))
-}
-
-pub(crate) fn losses_from_samples<T: RealExt>(
-  samples: ArrayView1<T>,
-  orientation: PnlOrLoss,
-) -> Array1<T> {
-  match orientation {
-    PnlOrLoss::Pnl => samples.mapv(|v| -v),
-    PnlOrLoss::Loss => samples.to_owned(),
-  }
 }
 
 pub(crate) fn sample_quantile<T: RealExt>(sorted: &[T], confidence: T) -> T {
