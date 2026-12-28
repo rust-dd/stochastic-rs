@@ -15,9 +15,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "fumadocs-core": "^17.0.5",
+    "fumadocs-core": "^17.0.6",
     "fumadocs-mdx": "^16.1.7",
-    "fumadocs-ui": "^17.0.5",
+    "fumadocs-ui": "^17.0.6",
     "katex": "^0.19.1",
     "mdast-util-to-markdown": "^2.1.2",
     "next": "^16.5.3",
