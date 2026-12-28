@@ -102,6 +102,21 @@ impl<T: FloatExt, S: SeedExt> DuffieKan<T, S> {
 
   /// Groups the short-rate and auxiliary equations with their initial values.
   /// Panics under the same conditions as [`Self::new`].
+  ///
+  /// ```
+  /// use stochastic_rs_core::simd_rng::Unseeded;
+  /// use stochastic_rs_stochastic::interest::duffie_kan::{DuffieKan, DuffieKanFactor, DuffieKanLoading};
+  /// use stochastic_rs_stochastic::params::TimeGrid;
+  /// use stochastic_rs_stochastic::ProcessExt;
+  ///
+  /// let loading = DuffieKanLoading { alpha: 0.1, beta: 0.5, gamma: 0.0, rho: -0.3 };
+  /// let rate = DuffieKanFactor { a: -0.5, b: 0.1, c: 0.02, sigma: 0.1, initial: Some(0.03) };
+  /// let aux = DuffieKanFactor { a: 0.0, b: -0.8, c: 0.0, sigma: 0.2, initial: None };
+  /// let grid = TimeGrid::new(32, Some(1.0));
+  /// let [r, x] = DuffieKan::from_factors(loading, rate, aux, grid, Unseeded).sample();
+  /// assert_eq!((r.len(), x.len()), (32, 32));
+  /// assert_eq!((r[0], x[0]), (0.03, 0.0));
+  /// ```
   pub fn from_factors(
     loading: DuffieKanLoading<T>,
     rate: DuffieKanFactor<T>,

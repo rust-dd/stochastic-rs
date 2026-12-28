@@ -92,7 +92,7 @@ stochastic a NonlinearSde Ou Pearson Poisson PoissonSubordinator Quadratic Radia
 stochastic a RegimeSwitchingDiffusion RlKernel Sarima Sde SquaredBessel SumOfExponentials Svcgmy
 stochastic a TemperedStableSubordinator TengScp ThreeHalf TransformedOu VanEmmerich Verhulst Vg
 stochastic a Wn WuZhang
-stochastic b ItoCalculator Mlmc
+stochastic b DoubleHestonFactor DuffieKanFactor DuffieKanLoading ItoCalculator Mlmc TimeGrid
 stochastic c CompoundPaths DeviceInfo DoubleHestonPaths Heston2DPaths HestonHullWhite2FPaths
 stochastic c HestonStochCorrPaths HjmPaths ItoResult Malliavin McEstimate MlmcResult
 stochastic c MultifactorHestonPaths

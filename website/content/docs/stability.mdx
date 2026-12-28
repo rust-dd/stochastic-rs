@@ -33,6 +33,8 @@ Kernel names, launch geometry, internal buffers, cache layout and private backen
 
 Prefer a documented constructor, factory or builder when one is available. If all fields are public and the struct is exhaustive, downstream code can use a struct literal. Adding a field would break that code and requires a major release.
 
+`DoubleHestonFactor`, `DuffieKanFactor` and `DuffieKanLoading` support struct literals. Their field names and types are part of the stable API. Construct the shared grid with `TimeGrid::new(points, horizon)`.
+
 For a `#[non_exhaustive]` struct, construct it through its public API and use `..` when destructuring. For a `#[non_exhaustive]` enum, include a wildcard arm. A minor release can add fields to these structs and variants to these enums. Adding a variant to an exhaustive enum such as `OptionType` requires a major release.
 
 ## 6. Public dependencies
