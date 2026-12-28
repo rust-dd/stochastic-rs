@@ -45,7 +45,7 @@ The Rust crates require Rust 1.89 or newer. On x86-64, building `stochastic-rs-a
 
 ```toml
 [dependencies]
-stochastic-rs = "3.0.0-rc.6"
+stochastic-rs = "=3.0.0-rc.7"
 ```
 
 Cargo features select optional backends. The bundled `metal` library is verified on Apple Silicon with macOS 27. Earlier macOS releases are unverified. The `accelerate` feature requires macOS. See the [installation guide](https://stochastic.rust-dd.com/docs/getting-started/installation-rust) and the [feature flags](https://stochastic.rust-dd.com/docs/concepts/feature-flags) for dependencies and platform support. Sub-crates can be used directly for lean builds.
@@ -53,7 +53,7 @@ Cargo features select optional backends. The bundled `metal` library is verified
 The `ai` feature and the `stochastic-rs-ai` crate are experimental and outside the stability promise.
 
 ```bash
-pip install stochastic-rs
+pip install stochastic-rs==3.0.0rc7
 ```
 
 The wheels (Linux, macOS, Windows) are CPU-only and carry everything except the `ai` surrogates. A source build with a device back-end: `maturin develop --release --features metal` (or `cuda`) in a checkout.

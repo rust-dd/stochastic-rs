@@ -21,16 +21,13 @@ authors:
 repository-code: "https://github.com/rust-dd/stochastic-rs"
 url: "https://stochastic.rust-dd.com"
 license: MIT
-version: 3.0.0-rc.6
-date-released: "2026-12-26"
+version: 3.0.0-rc.7
+date-released: "2026-12-28"
 doi: 10.5281/zenodo.21553307
 identifiers:
   - type: doi
     value: 10.5281/zenodo.21553307
     description: Concept DOI — always resolves to the latest release.
-  - type: doi
-    value: 10.5281/zenodo.24439554
-    description: Version DOI for v3.0.0-rc.5.
 keywords:
   - quantitative finance
   - stochastic processes

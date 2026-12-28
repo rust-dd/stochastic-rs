@@ -13,7 +13,7 @@ Use Rust 1.89 or newer. If you build `stochastic-rs-ai` or enable the [`ai` feat
 
 ```toml
 [dependencies]
-stochastic-rs = "3.0.0-rc.6"
+stochastic-rs = "=3.0.0-rc.7"
 ```
 
 Then:
@@ -34,12 +34,12 @@ For less compile time and fewer dependencies, depend only on the sub-crates you 
 
 ```toml
 [dependencies]
-stochastic-rs-distributions = "3.0.0-rc.6"   # SIMD distribution sampling
-stochastic-rs-stochastic = "3.0.0-rc.6"   # stochastic processes and samplers
-stochastic-rs-copulas = "3.0.0-rc.6"   # bivariate / multivariate copulas
-stochastic-rs-stats = "3.0.0-rc.6"   # estimators
-stochastic-rs-quant = "3.0.0-rc.6"   # pricing / calibration / vol surface
-stochastic-rs-ai = "3.0.0-rc.6"   # experimental neural surrogates (candle)
+stochastic-rs-distributions = "=3.0.0-rc.7"   # SIMD distribution sampling
+stochastic-rs-stochastic = "=3.0.0-rc.7"   # stochastic processes and samplers
+stochastic-rs-copulas = "=3.0.0-rc.7"   # bivariate / multivariate copulas
+stochastic-rs-stats = "=3.0.0-rc.7"   # estimators
+stochastic-rs-quant = "=3.0.0-rc.7"   # pricing / calibration / vol surface
+stochastic-rs-ai = "=3.0.0-rc.7"   # experimental neural surrogates (candle)
 ```
 
 What each sub-crate pulls in from the workspace:

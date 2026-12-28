@@ -34,5 +34,10 @@ export const FACTS = {
   testsFloor: 5000,
 } as const;
 
+export const INSTALL = {
+  rust: `cargo add stochastic-rs@=${FACTS.version}`,
+  python: `python -m pip install stochastic-rs==${FACTS.version.replace('-rc.', 'rc')}`,
+} as const;
+
 /** The process count rounded down to ten, for prose that should stay true between releases. */
 export const PROCESSES_ROUNDED = `${Math.floor(FACTS.processes / 10) * 10}+`;
