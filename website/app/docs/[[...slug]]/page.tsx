@@ -1,5 +1,12 @@
 import { markdownUrl, pageImage, source } from '@/lib/source';
-import { DocsPage, DocsBody, DocsDescription, DocsTitle } from 'fumadocs-ui/page';
+import {
+  DocsPage,
+  DocsBody,
+  DocsDescription,
+  DocsTitle,
+  EditOnGitHub,
+  PageLastUpdate,
+} from 'fumadocs-ui/layouts/docs/page';
 import { notFound } from 'next/navigation';
 import { getMDXComponents } from '@/mdx-components';
 import { PageActions } from '@/components/PageActions';
@@ -32,17 +39,7 @@ export default async function Page(props: {
       : page.data.toc;
 
   return (
-    <DocsPage
-      toc={toc}
-      full={page.data.full}
-      lastUpdate={page.data.lastModified}
-      editOnGithub={{
-        owner: 'rust-dd',
-        repo: 'stochastic-rs',
-        sha: 'main',
-        path: `website/content/docs/${page.path}`,
-      }}
-    >
+    <DocsPage toc={toc} full={page.data.full}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(docsPageJsonLd(page)) }}
@@ -57,6 +54,10 @@ export default async function Page(props: {
         <MDX components={getMDXComponents()} />
         <References references={references} />
       </DocsBody>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <EditOnGitHub href={`${SITE.repository}/blob/main/website/content/docs/${page.path}`} />
+        {page.data.lastModified && <PageLastUpdate date={page.data.lastModified} />}
+      </div>
     </DocsPage>
   );
 }
