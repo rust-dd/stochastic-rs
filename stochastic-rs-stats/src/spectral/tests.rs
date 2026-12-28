@@ -261,3 +261,39 @@ fn the_same_fft_length_accepts_shorter_signals_and_new_tapers() {
     assert_eq!(actual.frequencies, expected.frequencies);
   }
 }
+
+#[test]
+fn power_and_integrated_density_agree_with_parseval() {
+  let signal = ndarray::array![1.0, -1.0, 1.0, -1.0];
+  for nfft in [4, 5, 8, 11] {
+    for onesided in [false, true] {
+      let cfg = PeriodogramConfig::default()
+        .with_window(WindowFunction::Rectangular)
+        .with_sampling_rate(4.0)
+        .with_nfft(Some(nfft))
+        .with_onesided(onesided);
+      let density = periodogram_fft(signal.view(), cfg).unwrap();
+      let power = periodogram_fft(signal.view(), cfg.with_scaling(SpectrumScaling::Power)).unwrap();
+      assert!((density.spectrum.iter().sum::<f64>() * density.resolution_hz - 1.0).abs() < 1e-14);
+      assert!((power.spectrum.iter().sum::<f64>() - 1.0).abs() < 1e-14);
+      for (p, d) in power.spectrum.iter().zip(&density.spectrum) {
+        assert!((p - d * density.resolution_hz).abs() < 1e-14);
+      }
+    }
+  }
+}
+
+#[test]
+fn a_tapered_periodogram_uses_the_window_energy() {
+  let signal = ndarray::array![7.0, 2.0, -3.0, 4.0, 10.0];
+  // The symmetric Hann taper is [0, 1/2, 1, 1/2, 0], giving energy 3/2 and windowed sum zero.
+  let cfg = PeriodogramConfig::default()
+    .with_detrend(DetrendMethod::None)
+    .with_sampling_rate(10.0)
+    .with_nfft(Some(8));
+  let density = periodogram_fft(signal.view(), cfg).unwrap();
+  assert!(density.spectrum[0] < 1e-28);
+  assert!((density.spectrum[4] - 36.0 / 15.0).abs() < 1e-14);
+  let total = density.spectrum.iter().sum::<f64>() * density.resolution_hz;
+  assert!((total - 14.0 / 1.5).abs() < 1e-14);
+}

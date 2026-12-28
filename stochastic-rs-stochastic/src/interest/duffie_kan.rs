@@ -9,8 +9,14 @@ use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
+mod parameters;
+
+pub use parameters::DuffieKanFactor;
+pub use parameters::DuffieKanLoading;
+
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
+use crate::params::TimeGrid;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
 use crate::traits::FloatExt;
@@ -65,6 +71,68 @@ impl<T: FloatExt, S: SeedExt> DuffieKan<T, S> {
     t: Option<T>,
     seed: S,
   ) -> Self {
+    Self::from_factors(
+      DuffieKanLoading {
+        alpha,
+        beta,
+        gamma,
+        rho,
+      },
+      DuffieKanFactor {
+        a: a1,
+        b: b1,
+        c: c1,
+        sigma: sigma1,
+        initial: r0,
+      },
+      DuffieKanFactor {
+        a: a2,
+        b: b2,
+        c: c2,
+        sigma: sigma2,
+        initial: x0,
+      },
+      TimeGrid {
+        points: n,
+        horizon: t,
+      },
+      seed,
+    )
+  }
+
+  /// Groups the short-rate and auxiliary equations with their initial values.
+  /// Panics under the same conditions as [`Self::new`].
+  pub fn from_factors(
+    loading: DuffieKanLoading<T>,
+    rate: DuffieKanFactor<T>,
+    auxiliary: DuffieKanFactor<T>,
+    grid: TimeGrid<T>,
+    seed: S,
+  ) -> Self {
+    let DuffieKanLoading {
+      alpha,
+      beta,
+      gamma,
+      rho,
+    } = loading;
+    let DuffieKanFactor {
+      a: a1,
+      b: b1,
+      c: c1,
+      sigma: sigma1,
+      initial: r0,
+    } = rate;
+    let DuffieKanFactor {
+      a: a2,
+      b: b2,
+      c: c2,
+      sigma: sigma2,
+      initial: x0,
+    } = auxiliary;
+    let TimeGrid {
+      points: n,
+      horizon: t,
+    } = grid;
     Self::check_alpha(alpha);
     Self::check_beta(beta);
     Self::check_gamma(gamma);
@@ -397,12 +465,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] DuffieKan<T, S> { alpha, beta, gamma, rho, a1, b1, c1, sigma1, a2, b2, c2, sigma2, n, r0, x0, t, seed, cgns } via euler);
@@ -445,27 +507,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`DuffieKan`] sampling state: it owns the correlated-Gaussian generator and the
@@ -548,32 +590,4 @@ py_process_2x1d!(PyDuffieKan, DuffieKan, "DuffieKan",
 );
 
 #[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn sample_returns_two_paths() {
-    let dk = DuffieKan::<f64>::new(
-      0.5,
-      0.04,
-      0.5,
-      -0.3,
-      0.01,
-      0.0,
-      0.0,
-      0.01,
-      0.0,
-      0.5,
-      0.0,
-      0.005,
-      64,
-      Some(0.05),
-      Some(0.05),
-      Some(1.0),
-      Unseeded,
-    );
-    let [r, x] = dk.sample();
-    assert_eq!(r.len(), 64);
-    assert_eq!(x.len(), 64);
-  }
-}
+mod tests;

@@ -4,7 +4,6 @@ use ndarray::array;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_core::simd_rng::Unseeded;
 
-use super::Increments;
 use super::NoiseModel;
 use super::Sde;
 use super::SdeMethod;
@@ -259,15 +258,10 @@ fn srk_strong_error_decreases_on_coupled_ou_paths() {
       }
       mse += (gaussian[[p, steps, 0]] - exact).powi(2);
     }
-    let supplied = sde.integrate(
-      &x0,
-      0.0,
-      dt,
-      steps,
-      paths,
-      &method(),
-      Increments::Fractional(incs.as_slice().unwrap()),
-    );
+    let mut chunks = incs.outer_iter();
+    let supplied = sde.integrate(&x0, 0.0, dt, steps, paths, &method(), |mut path| {
+      path.assign(&chunks.next().unwrap())
+    });
     assert_eq!(gaussian, supplied);
     (mse / paths as f64).sqrt()
   };
@@ -308,16 +302,144 @@ fn supplied_increments_follow_gaussian_path_step_and_component_order() {
     SdeMethod::SRK2,
     SdeMethod::SRK4,
   ] {
-    let supplied = sde.integrate(
-      &x0,
-      0.0,
-      dt,
-      steps,
-      paths,
-      &method,
-      Increments::Fractional(&incs),
-    );
+    let mut chunks = incs.chunks_exact(steps * x0.len());
+    let supplied = sde.integrate(&x0, 0.0, dt, steps, paths, &method, |mut path| {
+      path
+        .as_slice_mut()
+        .unwrap()
+        .copy_from_slice(chunks.next().unwrap())
+    });
     let generated = sde.solve(&x0, 0.0, 1.0, steps, paths, method, &seed());
     assert_eq!(generated, supplied);
   }
+}
+
+#[test]
+#[should_panic(expected = "hursts")]
+fn fractional_noise_requires_parameters() {
+  let sde = Sde::new(
+    |_, _| array![0.],
+    |_, _| array![[1.]],
+    NoiseModel::Fractional,
+    None,
+  );
+  sde.solve(
+    &array![0.],
+    0.,
+    1.,
+    8,
+    4,
+    SdeMethod::Euler,
+    &Deterministic::new(17),
+  );
+}
+
+#[test]
+fn multiplicative_noise_has_no_extra_ito_drift() {
+  let sde = Sde::new(
+    |_, _| array![0.],
+    |x: &Array1<f64>, _| array![[x[0]]],
+    NoiseModel::Gaussian,
+    None,
+  );
+  for method in [SdeMethod::SRK2, SdeMethod::SRK4] {
+    let paths = sde.solve(
+      &array![1.],
+      0.,
+      1.,
+      16,
+      4096,
+      method,
+      &Deterministic::new(42),
+    );
+    // The exact terminal variance is e - 1. Six standard errors leave room for discretisation.
+    assert!((final_mean(&paths) - 1.).abs() < 6. * ((std::f64::consts::E - 1.) / 4096.).sqrt());
+  }
+}
+
+#[test]
+fn invalid_hursts_do_not_consume_a_seed() {
+  use stochastic_rs_core::simd_rng::SeedExt;
+  for h in [
+    array![0.4],
+    array![0.4, 0.5, 0.6],
+    array![0.4, f64::NAN],
+    array![0.5, 1.1],
+  ] {
+    let seed = Deterministic::new(73);
+    let sde = Sde::new(
+      |x, _| x.clone(),
+      |_, _| Array2::eye(2),
+      NoiseModel::Fractional,
+      Some(h),
+    );
+    assert!(
+      std::panic::catch_unwind(|| sde.solve(
+        &array![0., 0.],
+        0.,
+        1.,
+        8,
+        4,
+        SdeMethod::Euler,
+        &seed
+      ))
+      .is_err()
+    );
+    assert_eq!(seed.next_seed(), Deterministic::new(73).next_seed());
+  }
+}
+
+#[test]
+fn fractional_paths_preserve_independent_column_streams() {
+  use super::{Fgn, ProcessExt};
+  use stochastic_rs_core::simd_rng::SeedExt;
+  let seed = Deterministic::new(7);
+  let h = array![0.3, 0.8];
+  let fgns = h.mapv(|v| Fgn::new(v, 8, Some(1.), seed.derive()));
+  let sde = Sde::new(
+    |_, _| array![0., 0.],
+    |_, _| Array2::eye(2),
+    NoiseModel::Fractional,
+    Some(h),
+  );
+  let paths = sde.solve(
+    &array![0., 0.],
+    0.,
+    1.,
+    8,
+    3,
+    SdeMethod::Euler,
+    &Deterministic::new(7),
+  );
+  for path in paths.outer_iter() {
+    for (column, fgn) in fgns.iter().enumerate() {
+      let mut sum = 0.0;
+      for (t, draw) in fgn.sample().iter().enumerate() {
+        sum += draw;
+        assert_eq!(path[[t + 1, column]], sum);
+      }
+    }
+  }
+}
+
+#[cfg(metal_backend)]
+#[test]
+#[should_panic(expected = "probe the device handle")]
+fn fractional_solver_preserves_a_non_default_device_handle() {
+  let sde = Sde::new(
+    |_, _| array![0.0f32],
+    |_, _| array![[1.0]],
+    NoiseModel::Fractional,
+    Some(array![0.6]),
+  )
+  .with_backend(crate::device::Metal::new(usize::MAX));
+  sde.solve(
+    &array![0.0],
+    0.,
+    1.,
+    8,
+    1,
+    SdeMethod::Euler,
+    &Deterministic::new(42),
+  );
 }

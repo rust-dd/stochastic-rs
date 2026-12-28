@@ -308,10 +308,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] RoughBergomi<T, S> { hurst, nu, v0, s0, r, rho, n, t, seed, cgns, fft_history } via euler);

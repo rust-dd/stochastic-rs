@@ -48,9 +48,9 @@ pub enum WindowFunction {
 /// Spectrum scaling mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpectrumScaling {
-  /// Power spectrum.
+  /// Power per FFT bin, equal to the density times the frequency resolution.
   Power,
-  /// Power spectral density.
+  /// Power per hertz, integrating to the window-weighted mean square.
   Density,
 }
 
@@ -348,7 +348,6 @@ impl SpectrumWorkspace {
     input[n..].fill(Complex64::default());
     ndfft(&self.input, &mut self.output, &self.fft, 0);
     let fft_out = &self.output;
-    let sum_w2 = self.energy;
 
     let resolution_hz = cfg.sampling_rate / nfft as f64;
     let bins = if cfg.onesided { nfft / 2 + 1 } else { nfft };
@@ -356,20 +355,20 @@ impl SpectrumWorkspace {
     let mut frequencies = Vec::with_capacity(bins);
     let mut spectrum = Vec::with_capacity(bins);
 
-    let base_scale = n as f64 * sum_w2;
+    // Padding changes the frequency resolution but leaves the window energy unchanged.
+    let scale = match cfg.scaling {
+      SpectrumScaling::Density => cfg.sampling_rate,
+      SpectrumScaling::Power => nfft as f64,
+    };
     for k in 0..bins {
-      let mut p = fft_out[k].norm_sqr() / base_scale;
+      let mut p = fft_out[k].norm_sqr() / self.energy;
 
       if cfg.onesided && k > 0 && !(nfft.is_multiple_of(2) && k == nfft / 2) {
         p *= 2.0;
       }
 
-      if matches!(cfg.scaling, SpectrumScaling::Density) {
-        p /= cfg.sampling_rate;
-      }
-
       frequencies.push(k as f64 * resolution_hz);
-      spectrum.push(p);
+      spectrum.push(p / scale);
     }
     // The largest power decides: a bin far below it may round to zero in the data's units.
     let largest = f64::max_or_nan_fold(spectrum.iter().copied());

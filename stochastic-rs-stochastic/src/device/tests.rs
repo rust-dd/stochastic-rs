@@ -213,6 +213,14 @@ fn fallback_keeps_host_path_order_and_the_following_draw_without_opening_cuda() 
     assert_eq!(p.try_sample_par(m).unwrap(), sample_par_chunked(&cpu, m));
     assert_eq!(p.sample_map(m, Clone::clone), sample_par_chunked(&cpu, m));
     assert_eq!(
+      p.try_sample_map(m, Clone::clone).unwrap(),
+      sample_par_chunked(&cpu, m)
+    );
+    assert_eq!(
+      p.try_sample_map_view(m, |row| row.to_owned()).unwrap(),
+      sample_par_chunked(&cpu, m)
+    );
+    assert_eq!(
       p.sample_map_view(m, |row| row.to_owned()),
       sample_par_chunked(&cpu, m)
     );
@@ -235,4 +243,57 @@ fn fallback_keeps_host_path_order_and_the_following_draw_without_opening_cuda() 
   assert_eq!(p.sample_map(7, Clone::clone), sample_par_chunked(&cpu, 7));
   assert_eq!(p.try_sample_par(9).unwrap(), sample_par_chunked(&cpu, 9));
   assert_eq!(p.sample(), cpu.sampler().sample());
+}
+
+#[test]
+fn public_map_routes_match_the_batch_and_next_draw() {
+  use crate::diffusion::gbm::Gbm;
+  use crate::noise::fgn::Fgn;
+  use crate::traits::ProcessExt;
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  fn check(process: impl ProcessExt<f64, Output = ndarray::Array1<f64>> + Clone) {
+    let owned = process.clone();
+    let borrowed = process.clone();
+    let mapped = process.clone();
+    let views = process.clone();
+    let single = process.clone();
+    for m in [0, 1, 65, 129] {
+      let paths = process.sample_par(m);
+      assert_eq!(single.try_sample_par(m).unwrap(), paths);
+      assert_eq!(owned.sample_map(m, Clone::clone), paths);
+      assert_eq!(borrowed.sample_map_view(m, |row| row.to_owned()), paths);
+      assert_eq!(mapped.try_sample_map(m, Clone::clone).unwrap(), paths);
+      assert_eq!(
+        views.try_sample_map_view(m, |row| row.to_owned()).unwrap(),
+        paths
+      );
+      let next = process.sample();
+      for route in [&owned, &borrowed, &mapped, &views, &single] {
+        assert_eq!(route.try_sample().unwrap(), next);
+      }
+    }
+  }
+
+  check(Gbm::new(0.05, 0.2, 17, 100., None, Deterministic::new(17)));
+  check(Fgn::new(0.7, 17, Some(1.), Deterministic::new(29)));
+}
+
+#[cfg(metal_backend)]
+#[test]
+fn invalid_metal_handle_returns_errors_before_mapping() {
+  use crate::diffusion::gbm::Gbm;
+  use crate::noise::fgn::Fgn;
+  use crate::traits::ProcessExt;
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  fn check(process: impl ProcessExt<f32, Output = ndarray::Array1<f32>>) {
+    assert!(process.try_sample_map(3, |_| unreachable!()).is_err());
+    assert!(process.try_sample_map_view(3, |_| unreachable!()).is_err());
+  }
+  check(
+    Gbm::new(0.05, 0.2, 17, 100., None, Deterministic::new(17))
+      .with_backend(Metal::new(usize::MAX)),
+  );
+  check(Fgn::new(0.7, 17, Some(1.), Deterministic::new(29)).with_backend(Metal::new(usize::MAX)));
 }

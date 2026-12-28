@@ -261,12 +261,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 4] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Mcgns<T, S> { rho, n, t, seed, chol } via euler);
@@ -297,73 +291,14 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine for up to four streams, which a device draws in one kernel under
-  /// the Cholesky factor; more streams stay on this process's own sampler whatever the backend.
-  fn sample(&self) -> Array2<T> {
-    if self.device_ready() {
-      crate::euler::slots_to_matrix(&self.backend.system_sample(&McgnsLaunch(self)), self.dims())
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      let k = self.dims();
-      self
-        .backend
-        .system_paths_map(&McgnsLaunch(self), m, |slots| {
-          f(&crate::euler::slots_to_matrix(slots, k))
-        })
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
+  projected_sampling!(McgnsLaunch, |model, slots| crate::euler::slots_to_matrix(
+    slots,
+    model.dims()
+  ));
 
   fn device_fallback(&self) -> Option<&'static str> {
     (self.dims() > crate::euler::CORRELATED_STREAMS)
       .then_some("a device launch supports at most four correlated streams")
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    if self.device_ready() {
-      let k = self.dims();
-      self
-        .backend
-        .system_paths(&McgnsLaunch(self), m)
-        .into_iter()
-        .map(|slots| crate::euler::slots_to_matrix(&slots, k))
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let slots = self.backend.try_system_sample(&McgnsLaunch(self))?;
-      Ok(crate::euler::slots_to_matrix(&slots, self.dims()))
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array2<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      let k = self.dims();
-      Ok(
-        self
-          .backend
-          .try_system_paths(&McgnsLaunch(self), m)?
-          .into_iter()
-          .map(|slots| crate::euler::slots_to_matrix(&slots, k))
-          .collect(),
-      )
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
   }
 }
 

@@ -1,6 +1,6 @@
 {
-  "format": 3,
-  "artifact": "38ae71f9bd3f13f03895bf80117893705e0a378dab9c533667ff2c40534a8ebb",
+  "format": 4,
+  "artifact": "a84caa25b0938e06cc7db2a2516553792fc6210458d5a286eff5bfe7505d8f78",
   "request": {
     "source": "754667489b9a5ecf65525d4308f1a9f99018bdc43fe0b63d8557d56aa93740a2",
     "math_mode": "fast",
@@ -9,7 +9,6 @@
   "profile": {},
   "configuration": {
     "root": "..",
-    "copied": false,
     "files": {},
     "home": null,
     "environment": {}
@@ -17,14 +16,14 @@
   "environment": {},
   "lock": "../Cargo.lock",
   "packages": [
-    "metal-oxide-device 0.1.0-alpha.1 registry+https://github.com/rust-lang/crates.io-index",
-    "metal-oxide-macros 0.1.0-alpha.1 registry+https://github.com/rust-lang/crates.io-index"
+    "metal-oxide-device 0.1.0-alpha.2 registry+https://github.com/rust-lang/crates.io-index",
+    "metal-oxide-macros 0.1.0-alpha.2 registry+https://github.com/rust-lang/crates.io-index"
   ],
   "files": {
-    "../Cargo.toml": "9620d9f97624cf6a78f7a178f65e62e1967bfe5f916d2f8ad5b6f62d9dd87e8e",
+    "../Cargo.toml": "de732306911e74d13734e6d15efcfc861596c7085d1e401a6cd0c49a28daec07",
     "../stochastic-rs-metal-kernels/Cargo.toml": "0567c5d8ccc2c985fd3131a07eecc4f83829674b95551bce135d61d1917ef06e",
     "../stochastic-rs-metal-kernels/src/euler/args.rs": "cb9f5c1cf531151fe3fd102c97f846af8face76aee8cabacde116267c8b6db40",
-    "../stochastic-rs-metal-kernels/src/euler/draws.rs": "4d5165dcac16ddfdd1628d33bbd0e2dd7c5b42f14f703064ce20125dd779d6ba",
+    "../stochastic-rs-metal-kernels/src/euler/draws.rs": "640f0ddc804fb8718e96ffca8e6cf0f12e387390ff32caef7211003c2ab55f77",
     "../stochastic-rs-metal-kernels/src/euler/entries/families_0_31.rs": "0ec5f4d4164fa8bea1775159e24d3279e5c4b615bbfb10ed71870d9f3e84f557",
     "../stochastic-rs-metal-kernels/src/euler/entries/families_128_134.rs": "acde64200e5d57eebb38ac728289b071e2a7bc768630d1eb74709b3b644b0e25",
     "../stochastic-rs-metal-kernels/src/euler/entries/families_32_63.rs": "db8ab8378c12e11bac2597c21501114dbc09f7b2b4c33f6b9963df60272b9df0",
@@ -34,13 +33,13 @@
     "../stochastic-rs-metal-kernels/src/euler/entrypoint.rs": "b0440f232e2a3a459666a82e47d3a22a176a58ff98d082f282c210807bf00993",
     "../stochastic-rs-metal-kernels/src/euler/families.rs": "a3426dcc70045becbb7985f13c1855c3f34a36edcaa3c30e937fe597ad449c0f",
     "../stochastic-rs-metal-kernels/src/euler/families/codegen.rs": "258e859f26d23038157fb0e26d863877a2ad42ce43133cf7ad775a54d2f3ea9a",
-    "../stochastic-rs-metal-kernels/src/euler/frame.rs": "496e8f83c0312f01fe31774625ef845d578fb2d14f3997e9e942a9716871934b",
-    "../stochastic-rs-metal-kernels/src/euler/jumps.rs": "002b8545bfc9488e533499d1bf8db16cce48ccf36063a6d567e38479f9498402",
+    "../stochastic-rs-metal-kernels/src/euler/frame.rs": "bcad22f5b4d1cfd0fc69117010c77cd2842d2fa0ff0b692d8a99288cd63dc47e",
+    "../stochastic-rs-metal-kernels/src/euler/jumps.rs": "b526628a0a0a8cd7a8d2a16aa981e3074132262f0e6ba1153f05c6d33a9b82f4",
     "../stochastic-rs-metal-kernels/src/euler/kat.rs": "98b204081f12dc3f4bbbeda6066259e7025ecf16c136332653e97d1b7fd23476",
-    "../stochastic-rs-metal-kernels/src/euler/memory.rs": "e3ff9a225b6ec88da99575d147ddf7fa5d8963e7ff268ed68bb40ec113eb8289",
+    "../stochastic-rs-metal-kernels/src/euler/memory.rs": "f93e5aeae6b146255171befea7a2cbb3e5be3e93d166f008a70e667cf38d065a",
     "../stochastic-rs-metal-kernels/src/euler/mod.rs": "a7d4d801db3cb5998dc86e76ffa196289d7b49be95d3edbc70c329f85b7a6769",
     "../stochastic-rs-metal-kernels/src/euler/program.rs": "6104691dc32ea5c174a5bb044788b2eb37ae8431b19b5d3374f5718f55fa14e8",
-    "../stochastic-rs-metal-kernels/src/euler/vocabulary.rs": "89b94a318ada8aff829b896e9ab2e847922d28bc7cc89b1b616d0c8985f80997",
+    "../stochastic-rs-metal-kernels/src/euler/vocabulary.rs": "2307fc91b76039b60a1940b872cd0ab77a350e7109df0c15165bdecdbc55b53b",
     "../stochastic-rs-metal-kernels/src/fft.rs": "b6a8d29bcc78db33353d8e4d6fb9bf3369834c0dafd1bafee18485e1170fce43",
     "../stochastic-rs-metal-kernels/src/lib.rs": "fef644f0644feeeb2ddd31a3328455c4b22bffc19af8133e0cb41e73d93c090d",
     "../stochastic-rs-metal-kernels/src/random.rs": "0479df598ed024be5d574c71746c691987d2c94ffae5f88577bf08edc2f18304",

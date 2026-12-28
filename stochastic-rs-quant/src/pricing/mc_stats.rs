@@ -1,11 +1,65 @@
-//! Shared standard-error arithmetic for the bespoke Monte Carlo pricers.
+//! Input checks, draws and standard errors shared by the Monte Carlo pricers.
 
+use ndarray::Array2;
+use ndarray::ArrayView2;
 use rayon::prelude::*;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
+use stochastic_rs_distributions::linalg::spd_cholesky_lower;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
+
+use crate::QuantError;
+use crate::error::check_grid_shape;
+
+/// The Cholesky solver reads only the lower triangle. Check both halves before factoring.
+pub(super) fn correlation_factor(
+  rho: ArrayView2<'_, f64>,
+  assets: usize,
+  lengths: &[(&'static str, usize)],
+) -> Result<Array2<f64>, QuantError> {
+  const WHAT: &str = "the correlation matrix rho";
+
+  check_grid_shape(
+    ["rho rows, one per asset", "rho columns, one per asset"],
+    (assets, assets),
+    rho.dim(),
+  )?;
+  if assets == 0 {
+    return Err(QuantError::invalid(WHAT, "at least one asset is required"));
+  }
+  for &(what, got) in lengths {
+    if got != assets {
+      return Err(QuantError::DimensionMismatch {
+        what,
+        expected: assets,
+        got,
+      });
+    }
+  }
+  for i in 0..assets {
+    let diagonal = rho[[i, i]];
+    if !diagonal.is_finite() || (diagonal - 1.0).abs() > 1e-12 {
+      return Err(QuantError::invalid(
+        WHAT,
+        format!("expected a unit diagonal, got rho[{i}, {i}] = {diagonal}"),
+      ));
+    }
+    for j in 0..i {
+      let (lower, upper) = (rho[[i, j]], rho[[j, i]]);
+      if !lower.is_finite() || !upper.is_finite() || (lower - upper).abs() > 1e-12 {
+        return Err(QuantError::invalid(
+          WHAT,
+          format!(
+            "expected finite symmetric entries, got rho[{i}, {j}] = {lower}, rho[{j}, {i}] = {upper}"
+          ),
+        ));
+      }
+    }
+  }
+  spd_cholesky_lower(rho).ok_or(QuantError::NotPositiveDefinite { what: WHAT })
+}
 
 /// Paths per chunk, a constant rather than the thread count, so the bits ignore the pool.
 const CHUNK: usize = 256;

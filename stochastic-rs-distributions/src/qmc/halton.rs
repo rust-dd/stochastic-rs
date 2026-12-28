@@ -60,13 +60,13 @@ impl HaltonSeq {
     for (i, row) in out.chunks_exact_mut(self.n_dims).enumerate() {
       let index = offset + i + 1;
       // Bit reversal is exact through 53 digits. Beyond that, preserve digit-by-digit rounding.
-      row[0] = T::from_f64_fast(if (index as u64) <= 1u64 << 53 {
+      row[0] = super::half_open(T::from_f64_fast(if (index as u64) <= 1u64 << 53 {
         (index as u64).reverse_bits() as f64 * 2.0f64.powi(-64)
       } else {
         van_der_corput(index, 2)
-      });
+      }));
       for (value, &base) in row[1..].iter_mut().zip(&PRIMES[1..]) {
-        *value = T::from_f64_fast(van_der_corput(index, base));
+        *value = super::half_open(T::from_f64_fast(van_der_corput(index, base)));
       }
     }
   }

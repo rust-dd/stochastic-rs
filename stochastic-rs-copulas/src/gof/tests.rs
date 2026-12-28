@@ -1,0 +1,419 @@
+use ndarray::Array1;
+use ndarray::ArrayView1;
+use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_distributions::traits::HypothesisTest;
+
+use super::*;
+use crate::bivariate::BivariateFamily;
+use crate::bivariate::clayton::Clayton;
+use crate::bivariate::conditional::check_pairs;
+use crate::bivariate::gaussian::GaussianCopula;
+use crate::correlation::kendall_tau_b;
+use crate::traits::TailDependence;
+
+fn data_for(seed: u64) -> Array2<f64> {
+  let truth = Clayton::from_tau(0.6).unwrap(); // θ = 2τ/(1 − τ) = 3
+  pseudo_observations(truth.sample(600, &Deterministic::new(seed)).unwrap().view())
+}
+
+#[test]
+fn rosenblatt_of_the_true_copula_is_uniform_and_independent() {
+  let copula = Clayton::from_tau(0.5).unwrap(); // θ = 2τ/(1 − τ) = 2
+  let sample = copula.sample(3000, &Deterministic::new(3)).unwrap();
+  let r = rosenblatt(&copula, sample.view()).unwrap();
+  let (mean_a, mean_b) = (r.column(0).mean().unwrap(), r.column(1).mean().unwrap());
+  assert!(
+    (mean_a - 0.5).abs() < 0.03 && (mean_b - 0.5).abs() < 0.03,
+    "means {mean_a} {mean_b}"
+  );
+  let (u, v): (Vec<f64>, Vec<f64>) = (r.column(0).to_vec(), r.column(1).to_vec());
+  let (tau, ..) =
+    kendalls::tau_b_with_comparator(&u, &v, |a: &f64, b: &f64| a.partial_cmp(b).unwrap()).unwrap();
+  assert!(tau.abs() < 0.05, "tau {tau}");
+  assert!(cramer_von_mises_independence(r.view()) < 0.2);
+}
+
+/// A Gaussian copula fitted to Clayton data is rejected, the true family is not; its p-value
+/// is uniform under the null, so the best of three pinned data seeds is asserted.
+#[test]
+fn bootstrap_test_rejects_the_wrong_family() {
+  let refit = |c: &mut Clayton, x: ArrayView2<f64>| c.fit(x);
+  let best_right = [5u64, 6, 7]
+    .into_iter()
+    .map(|seed| {
+      let data = data_for(seed);
+      let mut fitted = Clayton::default();
+      fitted.fit(data.view()).unwrap();
+      gof_cramer_von_mises(
+        &fitted,
+        data.view(),
+        GofConfig::default().with_replications(60),
+        &Deterministic::new(100),
+        refit,
+      )
+      .unwrap()
+      .p_value
+    })
+    .fold(0.0_f64, f64::max);
+  assert!(
+    best_right > 0.05,
+    "true family rejected on every seed (best p {best_right})"
+  );
+  let data = data_for(5);
+  let mut fitted = Clayton::default();
+  fitted.fit(data.view()).unwrap();
+  let right = gof_cramer_von_mises(
+    &fitted,
+    data.view(),
+    GofConfig::default().with_replications(1),
+    &Deterministic::new(100),
+    refit,
+  )
+  .unwrap();
+  let mut gaussian = GaussianCopula::default();
+  gaussian.fit(data.view()).unwrap();
+  let wrong = gof_cramer_von_mises(
+    &gaussian,
+    data.view(),
+    GofConfig::default().with_replications(60),
+    &Deterministic::new(100),
+    |c: &mut GaussianCopula, x| c.fit(x),
+  )
+  .unwrap();
+  assert!(wrong.p_value < 0.05, "wrong family p {}", wrong.p_value);
+  assert!(wrong.statistic > right.statistic);
+}
+
+/// The transform is `(v, ∂_v C(u, v))`, the trait's h-function.
+#[test]
+fn rosenblatt_conditions_on_the_second_coordinate() {
+  let copula = Clayton::new(2.0);
+  let x = ndarray::array![[0.3, 0.7], [0.5, 0.2], [0.9, 0.4]];
+  let r = rosenblatt(&copula, x.view()).unwrap();
+  assert_eq!(r.column(0), x.column(1));
+  assert_eq!(r.column(1), copula.partial_derivative(x.view()).unwrap());
+}
+
+#[test]
+fn the_decision_is_the_p_value_against_alpha() {
+  let on_clayton = |seed: u64, alpha: f64| {
+    let data = data_for(seed);
+    let mut fitted = Clayton::default();
+    fitted.fit(data.view()).unwrap();
+    let config = GofConfig::default().with_replications(60).with_alpha(alpha);
+    gof_cramer_von_mises(
+      &fitted,
+      data.view(),
+      config,
+      &Deterministic::new(100),
+      |c: &mut Clayton, x| c.fit(x),
+    )
+    .unwrap()
+  };
+  let p = 10.0 / 61.0;
+  let keeps = on_clayton(6, 0.1);
+  assert_eq!(keeps.p_value, p);
+  assert!(!keeps.rejects_null);
+  assert_eq!(keeps.null_rejected(), Some(false));
+  assert_eq!((keeps.replications, keeps.alpha), (60, 0.1));
+  assert!(!on_clayton(6, p).rejects_null, "p < alpha is strict");
+  assert!(on_clayton(6, 0.2).rejects_null);
+  let kept = [5u64, 6, 7]
+    .into_iter()
+    .any(|seed| !on_clayton(seed, 0.05).rejects_null);
+  assert!(kept, "the true family was rejected on every seed");
+}
+
+#[test]
+fn the_p_value_counts_the_data_as_one_more_draw() {
+  let data = data_for(5);
+  let mut gaussian = GaussianCopula::default();
+  gaussian.fit(data.view()).unwrap();
+  let run = |replications: usize, alpha: f64| {
+    let config = GofConfig::default()
+      .with_replications(replications)
+      .with_alpha(alpha);
+    gof_cramer_von_mises(
+      &gaussian,
+      data.view(),
+      config,
+      &Deterministic::new(100),
+      |c: &mut GaussianCopula, x| c.fit(x),
+    )
+    .unwrap()
+  };
+  let wrong = run(10, 0.05);
+  assert_eq!(wrong.p_value, 1.0 / 11.0, "no draw reaches the statistic");
+  assert!(!wrong.rejects_null, "ten draws cannot reject at 5 %");
+  assert!(run(10, 0.1).rejects_null);
+  assert!(!run(19, 0.05).rejects_null, "p = 1/20 is not below 0.05");
+  assert!(run(20, 0.05).rejects_null, "20 = ⌊1/0.05⌋ draws can");
+}
+
+/// Independence whose h-function turns NaN once `poisoned`.
+#[derive(Clone)]
+struct Poisonable {
+  poisoned: bool,
+}
+
+impl BivariateExt for Poisonable {
+  fn family(&self) -> BivariateFamily {
+    BivariateFamily::Independence
+  }
+
+  fn theta(&self) -> Option<f64> {
+    None
+  }
+
+  fn theta_bounds(&self) -> (f64, f64) {
+    (0.0, 0.0)
+  }
+
+  fn invalid_thetas(&self) -> Vec<f64> {
+    vec![]
+  }
+
+  fn set_theta(&mut self, _theta: f64) {}
+
+  fn tau_from_theta(&self, _theta: f64) -> f64 {
+    0.0
+  }
+
+  fn theta_from_tau(&self, _tau: f64) -> Result<f64, CopulaError> {
+    Ok(0.0)
+  }
+
+  fn tail_dependence(&self) -> Result<TailDependence<f64>, CopulaError> {
+    Ok(TailDependence {
+      lower: 0.0,
+      upper: 0.0,
+    })
+  }
+
+  fn check_fit(&self) -> Result<(), CopulaError> {
+    Ok(())
+  }
+
+  fn pdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
+    Ok(Array1::ones(x.nrows()))
+  }
+
+  fn cdf(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
+    Ok(&x.column(0) * &x.column(1))
+  }
+
+  fn percent_point_unchecked(
+    &self,
+    y: ArrayView1<f64>,
+    _v: ArrayView1<f64>,
+  ) -> Option<Result<Array1<f64>, CopulaError>> {
+    Some(Ok(y.to_owned()))
+  }
+
+  fn partial_derivative(&self, x: ArrayView2<f64>) -> Result<Array1<f64>, CopulaError> {
+    Ok(if self.poisoned {
+      Array1::from_elem(x.nrows(), f64::NAN)
+    } else {
+      x.column(0).to_owned()
+    })
+  }
+}
+
+#[test]
+fn a_non_finite_statistic_is_an_error_not_a_rejection() {
+  let data = data_for(5);
+  let config = GofConfig::default().with_replications(3);
+  let seed = Deterministic::new(1);
+  let fine = Poisonable { poisoned: false };
+  let clean = gof_cramer_von_mises(&fine, data.view(), config, &seed, |_, _| Ok(())).unwrap();
+  assert!(clean.statistic.is_finite());
+  let nan = Poisonable { poisoned: true };
+  let data_err = gof_cramer_von_mises(&nan, data.view(), config, &seed, |_, _| Ok(())).unwrap_err();
+  assert!(matches!(data_err, CopulaError::Numerical(_)), "{data_err}");
+  let poison = |c: &mut Poisonable, _: ArrayView2<f64>| {
+    c.poisoned = true;
+    Ok(())
+  };
+  let boot_err = gof_cramer_von_mises(&fine, data.view(), config, &seed, poison).unwrap_err();
+  assert!(matches!(boot_err, CopulaError::Numerical(_)), "{boot_err}");
+}
+
+/// Raw uniform samples fail a KS gate on their margins by chance (17 of 1000 seeds at n = 600,
+/// four of these 200); the input check must not.
+#[test]
+fn a_raw_uniform_sample_passes_the_input_check_on_every_seed() {
+  let copula = Clayton::new(3.0);
+  for seed in 0..200 {
+    let raw = copula.sample(600, &Deterministic::new(seed)).unwrap();
+    assert_eq!(check_pairs(raw.view()), Ok(()), "seed {seed}");
+  }
+}
+
+#[test]
+fn the_input_must_be_a_two_column_sample_in_the_unit_square() {
+  let copula = Clayton::new(2.0);
+  let config = GofConfig::default().with_replications(2);
+  let err = |x: ArrayView2<f64>| {
+    let refit = |c: &mut Clayton, x: ArrayView2<f64>| c.fit(x);
+    gof_cramer_von_mises(&copula, x, config, &Deterministic::new(1), refit).unwrap_err()
+  };
+  let data = data_for(5);
+  let one = data.column(0).insert_axis(Axis(1));
+  let mismatch = |got| CopulaError::DimensionMismatch { expected: 2, got };
+  assert_eq!(err(one), mismatch(1));
+  let three = stack![Axis(1), data.column(0), data.column(1), data.column(0)];
+  assert_eq!(err(three.view()), mismatch(3));
+  for outside in [1.5, -0.1, f64::NAN] {
+    let mut bad = data.clone();
+    bad[(3, 1)] = outside;
+    assert!(matches!(
+      err(bad.view()),
+      CopulaError::MarginalOutOfRange { row: 3, column: 1, value }
+        if value.to_bits() == outside.to_bits()
+    ));
+  }
+}
+
+#[test]
+#[should_panic(expected = "replications must satisfy `replications > 0`")]
+fn zero_replications_is_a_precondition() {
+  let copula = Clayton::new(2.0);
+  let data = data_for(5);
+  let config = GofConfig {
+    replications: 0,
+    alpha: 0.05,
+  };
+  let _ = gof_cramer_von_mises(
+    &copula,
+    data.view(),
+    config,
+    &Deterministic::new(1),
+    |c: &mut Clayton, x| c.fit(x),
+  );
+}
+
+#[test]
+#[should_panic(expected = "alpha must satisfy `0.0 < alpha < 1.0`")]
+fn alpha_outside_the_unit_interval_is_a_precondition() {
+  let copula = Clayton::new(2.0);
+  let data = data_for(5);
+  let config = GofConfig {
+    replications: 10,
+    alpha: 1.0,
+  };
+  let _ = gof_cramer_von_mises(
+    &copula,
+    data.view(),
+    config,
+    &Deterministic::new(1),
+    |c: &mut Clayton, x| c.fit(x),
+  );
+}
+
+#[test]
+fn pseudo_observations_are_normalised_ranks() {
+  let data = ndarray::array![[3.0, 10.0], [1.0, 30.0], [2.0, 20.0]];
+  let u = pseudo_observations(data.view());
+  assert_eq!(u[(0, 0)], 0.75);
+  assert_eq!(u[(1, 0)], 0.25);
+  assert_eq!(u[(1, 1)], 0.75);
+}
+
+/// A tie group takes its mean rank, so the pseudo-observations ignore row order and keep the
+/// data's τ-b: `(1,1,2,3)` × `(1,2,2,3)` is `0.8` in both orders (ordinal ranks: `1.0`, `2/3`).
+#[test]
+fn tied_values_share_their_mean_rank_in_every_row_order() {
+  let a = ndarray::array![[1.0, 1.0], [1.0, 2.0], [2.0, 2.0], [3.0, 3.0]];
+  let b = ndarray::array![[1.0, 2.0], [1.0, 1.0], [2.0, 2.0], [3.0, 3.0]];
+  let (ua, ub) = (pseudo_observations(a.view()), pseudo_observations(b.view()));
+  assert_eq!(
+    ua,
+    ndarray::array![[0.3, 0.2], [0.3, 0.5], [0.6, 0.5], [0.8, 0.8]]
+  );
+  assert_eq!(
+    ub,
+    ndarray::array![[0.3, 0.5], [0.3, 0.2], [0.6, 0.5], [0.8, 0.8]]
+  );
+  for (raw, pseudo) in [(&a, &ua), (&b, &ub)] {
+    let tau = |m: &Array2<f64>| kendall_tau_b(m.column(0), m.column(1)).unwrap();
+    assert!((tau(raw) - 0.8).abs() < 1e-15 && (tau(pseudo) - 0.8).abs() < 1e-15);
+  }
+}
+
+#[test]
+fn infinities_order_and_signed_zeros_tie_as_numbers() {
+  let data = ndarray::array![
+    [f64::INFINITY, -0.0],
+    [1.0, 0.0],
+    [f64::INFINITY, 1.0],
+    [f64::NEG_INFINITY, 2.0]
+  ];
+  let u = pseudo_observations(data.view());
+  assert_eq!(u.column(0).to_vec(), vec![0.7, 0.4, 0.7, 0.2]);
+  assert_eq!(u.column(1).to_vec(), vec![0.3, 0.3, 0.6, 0.8]);
+}
+
+#[test]
+fn strided_ranks_match_pairwise_counts_across_the_number_line() {
+  let tiny = f64::from_bits(1);
+  let values = [
+    f64::NEG_INFINITY,
+    -f64::MAX,
+    -1.0,
+    -tiny,
+    -0.0,
+    0.0,
+    tiny,
+    1.0,
+    f64::MAX,
+    f64::INFINITY,
+  ];
+  let mut data = Array2::from_shape_fn((103, 5), |(i, j)| values[(i * 7 + j) % values.len()]);
+  data[(16, 2)] = f64::NAN;
+  let view = data.slice(ndarray::s![..;-1, ..;2]);
+  let ranks = pseudo_observations(view);
+  assert!(ranks.column(1).iter().all(|v| v.is_nan()));
+  for j in [0, 2] {
+    let column = view.column(j);
+    for (i, &x) in column.iter().enumerate() {
+      let less = column.iter().filter(|&&y| y < x).count();
+      let ties = column.iter().filter(|&&y| y == x).count();
+      let rank = (2 * less + ties + 1) as f64 / 2.0 / (column.len() + 1) as f64;
+      assert_eq!(ranks[(i, j)].to_bits(), rank.to_bits());
+    }
+  }
+}
+
+/// A column holding a NaN comes out all NaN, as scipy's `rankdata(nan_policy="propagate")` (an
+/// unordered pair panics the std sort from about 40 rows); other columns keep their ranks.
+#[test]
+fn a_column_with_a_nan_is_all_nan_at_any_size() {
+  let n = 100;
+  let mut data = Array2::from_shape_fn((n, 2), |(i, j)| {
+    if j == 0 {
+      ((i * 37) % n) as f64
+    } else {
+      i as f64
+    }
+  });
+  data[(50, 0)] = f64::NAN;
+  let u = pseudo_observations(data.view());
+  assert!(u.column(0).iter().all(|v| v.is_nan()));
+  assert_eq!(
+    u.column(1),
+    Array1::from_shape_fn(n, |i| (i + 1) as f64 / 101.0)
+  );
+}
+
+#[test]
+fn a_gof_result_is_a_hypothesis_test() {
+  let result = GofResult {
+    statistic: 0.042,
+    p_value: 0.31,
+    replications: 200,
+    alpha: 0.05,
+    rejects_null: false,
+  };
+  assert_eq!(result.statistic(), 0.042);
+  assert_eq!(result.null_rejected(), Some(false));
+}

@@ -330,7 +330,7 @@ jobs:
       - name: Install build and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install 'maturin>=1.9.4,<2' '${{ matrix.numpy }}' pytest scipy
+          python -m pip install 'maturin>=1.12.1,<2' '${{ matrix.numpy }}' pytest scipy
       - name: Build and verify the installed wheel
         run: |
           maturin build --locked --release --out dist -i '${{ steps.interpreter.outputs.python-path }}' ${{ matrix.features }}

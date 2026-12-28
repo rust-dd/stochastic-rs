@@ -1,5 +1,7 @@
 use ndarray::Array1;
 use ndarray::parallel::prelude::*;
+#[cfg(feature = "cuda")]
+use rayon::iter::ParallelExtend;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
@@ -204,13 +206,7 @@ impl<T: crate::noise::fgn::cuda::sampler::Precision> FgnBackend<T> for Cuda {
     m: usize,
     seed: &S2,
   ) -> Result<Vec<Array1<T>>, DeviceError> {
-    Ok(
-      fgn
-        .sample_cuda_impl(m, seed, self)?
-        .outer_iter()
-        .map(|row| row.to_owned())
-        .collect(),
-    )
+    self.try_generate_map(fgn, m, seed, |row| row.to_owned())
   }
 
   fn try_generate_map<S: SeedExt, S2: SeedExt, R: Send>(
@@ -220,8 +216,11 @@ impl<T: crate::noise::fgn::cuda::sampler::Precision> FgnBackend<T> for Cuda {
     seed: &S2,
     f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
   ) -> Result<Vec<R>, DeviceError> {
-    let batch = fgn.sample_cuda_impl(m, seed, self)?;
-    Ok(batch.outer_iter().into_par_iter().map(&f).collect())
+    let mut output = Vec::with_capacity(m);
+    fgn.visit_cuda_chunks(m, seed, self, |chunk| {
+      output.par_extend(chunk.outer_iter().into_par_iter().map(&f));
+    })?;
+    Ok(output)
   }
 }
 

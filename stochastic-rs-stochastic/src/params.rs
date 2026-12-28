@@ -2,8 +2,29 @@
 
 use std::fmt;
 
+use crate::precondition::check_n;
+use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::Fn1D;
+
+/// A uniform path grid including the initial value and the horizon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TimeGrid<T: FloatExt> {
+  /// Number of observations. The grid has `points - 1` time steps.
+  pub points: usize,
+  /// Elapsed time from the first to the last point. `None` uses one time unit.
+  pub horizon: Option<T>,
+}
+
+impl<T: FloatExt> TimeGrid<T> {
+  /// Panics unless there are at least two points and any supplied horizon is finite and positive.
+  pub fn new(points: usize, horizon: Option<T>) -> Self {
+    check_n(points);
+    check_t(horizon);
+    Self { points, horizon }
+  }
+}
 
 /// How an Euler step treats a square-root state `x̃` that leaves the half-line, as the `f`s of
 /// $$\tilde x_{t+\Delta} = f_1(\tilde x_t) + \kappa(\theta - f_2(\tilde x_t))\Delta + \sigma\sqrt{f_3(\tilde x_t)}\\,\Delta W$$

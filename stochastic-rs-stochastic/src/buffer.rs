@@ -1,5 +1,4 @@
-//! The one home of the `uninit → write-all → assume_init` pattern; zeroing costs 3.5–6% of a call.
-//! Crate-private, because `fill` must write every element and only the crate's call sites do:
+//! Path buffers and ordered, fallible collection of worker results.
 //!
 //! ```compile_fail,E0603
 //! use stochastic_rs_stochastic::buffer::array1_from_fill;
@@ -12,15 +11,11 @@ use rayon::prelude::*;
 
 use crate::traits::FloatExt;
 
-/// Allocates an `Array1<T>` without zeroing; `fill` receives the whole buffer and must write
-/// every element.
+/// A safe filler can read or leave any element untouched, so it receives valid floats.
 pub(crate) fn array1_from_fill<T: FloatExt>(n: usize, fill: impl FnOnce(&mut [T])) -> Array1<T> {
-  let mut arr = Array1::<T>::uninit(n);
-  // SAFETY: FloatExt elements are plain floats — no invalid bit patterns, no
-  // drop glue — and `fill` writes all `n` elements before `assume_init`.
-  let slice = unsafe { std::slice::from_raw_parts_mut(arr.as_mut_ptr() as *mut T, n) };
-  fill(slice);
-  unsafe { arr.assume_init() }
+  let mut arr = Array1::zeros(n);
+  fill(arr.as_slice_mut().expect("contiguous path"));
+  arr
 }
 
 // A failed draw or panic must also drop the prefixes written by the other workers.
@@ -79,6 +74,13 @@ mod tests {
   use std::sync::Arc;
 
   use super::*;
+
+  #[test]
+  fn safe_fillers_can_read_or_leave_slots_untouched() {
+    let path = array1_from_fill::<f64>(3, |out| out[1] += 2.);
+    assert_eq!(path.as_slice().unwrap(), &[0., 2., 0.]);
+    assert!(array1_from_fill::<f32>(0, |out| assert!(out.is_empty())).is_empty());
+  }
 
   #[test]
   fn chunk_collection_drops_completed_and_partial_results() {

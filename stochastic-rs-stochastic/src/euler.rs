@@ -22,7 +22,6 @@ use crate::diffusion::cir::Cir;
 use crate::diffusion::gbm::Gbm;
 use crate::diffusion::ou::Ou;
 use crate::traits::FloatExt;
-use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Paths one launch may hold: the budget at `per_path` scalars each, cut by
@@ -75,6 +74,7 @@ mod tests;
 
 mod backend;
 mod coefficients;
+mod factors;
 mod jumps;
 mod kernel_trait;
 mod slots;

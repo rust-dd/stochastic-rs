@@ -36,6 +36,13 @@ columns in the network's order; `new(&model, market)` takes the flat vector alre
 
 ## Training data
 
+`TrainConfig::with_device_data_budget_bytes` limits the space for input rows,
+targets and shuffle indices on the device. The default is 64 MiB. Training
+streams batches when the full dataset would exceed the budget, and evaluates
+training and validation errors in batches on either path. One batch must
+fit in the budget. Weights, optimizer state and activations need additional
+space. A failed fit leaves the previous weights and scaler intact.
+
 The three gzip-npy training sets the tests use (about 52 MB, in `tests/data`) are
 copies of [amuguruza/NN-StochVol-Calibrations](https://github.com/amuguruza/NN-StochVol-Calibrations/tree/master/Data)
 (MIT, © 2019 Aitor Muguruza; licence text in `tests/data/LICENSE`). They live in the

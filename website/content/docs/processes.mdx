@@ -424,7 +424,7 @@ The recursion is the Euler–Maruyama scheme of Kloeden, P. E. & Platen, E. (199
 
 ## Generic SDE solver
 
-`Sde` integrates a user-supplied $d$-dimensional Itô SDE $dX_t = a(X_t, t)\,dt + b(X_t, t)\,dW_t$ from a drift closure and a diffusion-matrix closure, with Euler–Maruyama, Milstein, SRK2 or SRK4 (`SdeMethod`), under Brownian or fractional noise (`NoiseModel`). It is not a `ProcessExt` implementor: `solve` returns all paths as an `Array3<T>` of shape `[n_paths, steps + 1, dim]`. `.on::<B>()` re-types it; under `NoiseModel::Fractional` the fGN increments come from `Fgn::on::<B>()`, while the integration loop and Gaussian noise run on the host. It has no Python class.
+`Sde` integrates a user-supplied $d$-dimensional equation $dX_t = a(X_t, t)\,dt + b(X_t, t)\,dW_t$ from drift and diffusion closures. `solve` returns an `Array3<T>` of shape `[n_paths, steps + 1, dim]`. The integration loop and Gaussian noise run on the host. Under `NoiseModel::Fractional`, the solver generates one path of fGn at a time with the selected backend, including the ordinal and budget passed to `with_backend`. This solver has no Python class.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -432,7 +432,7 @@ The recursion is the Euler–Maruyama scheme of Kloeden, P. E. & Platen, E. (199
 </Tab>
 </Tabs>
 
-Reach for `Sde` when the equation is not one of the built-in processes, or to compare schemes on one equation; a built-in model has its own sampler and its place in the pricing stack. Every scheme takes one Brownian increment $\Delta W_n \sim \mathcal N(0, \Delta t)$ per step, and under `NoiseModel::Fractional` the field `hursts` holds one Hurst exponent $H \in (0, 1)$ per dimension.
+With `NoiseModel::Gaussian`, the equation is interpreted in the Itô sense. Each step uses one Brownian increment per dimension, $\Delta W_n \sim \mathcal N(0, \Delta t)$. The orders below apply to this setting under the usual regularity assumptions. Fractional noise requires one finite Hurst exponent in $[0,1]$ per dimension. Brownian convergence orders do not extend to arbitrary Hurst exponents.
 
 | `SdeMethod` | Strong order | Weak order |
 |---|---|---|
@@ -465,22 +465,16 @@ $$
 
 The off-diagonal approximation holds only when $\mathcal{L}^{j_1} b^{i,j_2} = \mathcal{L}^{j_2} b^{i,j_1}$; otherwise the Lévy area has to be simulated, which `Sde` does not do. The partial derivatives are forward finite differences with step $\varepsilon = 10^{-7}$.
 
-**Stochastic midpoint** (`SRK2`) evaluates both coefficients at an intermediate point:
+**Midpoint drift** (`SRK2`) with Brownian noise uses $b_n=b(X_n,t_n)$ throughout the step. Evaluating diffusion at a stage that already contains $\Delta W_n$ would add spurious drift for multiplicative Itô noise.
 
 $$
-\hat{X} = X_n + \tfrac{1}{2}\,a(X_n, t_n)\,\Delta t + \tfrac{1}{2}\,b(X_n, t_n)\,\Delta W_n, \qquad
-X_{n+1} = X_n + a\bigl(\hat{X}, t_n + \tfrac{\Delta t}{2}\bigr)\,\Delta t + b\bigl(\hat{X}, t_n + \tfrac{\Delta t}{2}\bigr)\,\Delta W_n .
+\hat{X} = X_n + \tfrac{1}{2}\,a(X_n, t_n)\,\Delta t + \tfrac{1}{2}\,b_n\,\Delta W_n, \qquad
+X_{n+1} = X_n + a\bigl(\hat{X}, t_n + \tfrac{\Delta t}{2}\bigr)\,\Delta t + b_n\,\Delta W_n .
 $$
 
-**RK4 structure** (`SRK4`) averages four stages, at $t_n$, $t_n + \Delta t/2$ twice and $t_n + \Delta t$, with the weights $(1, 2, 2, 1)/6$ for the drift and the diffusion alike:
+**RK4 drift** (`SRK4`) uses the same fixed Brownian diffusion and the classical four drift stages, with weights $(1,2,2,1)/6$. Each intermediate state includes the corresponding fraction of $b_n\,\Delta W_n$. For zero diffusion these two methods reduce to the deterministic midpoint and RK4 schemes.
 
-$$
-X_{n+1} = X_n + \bar{a}\,\Delta t + \sum_j \bar{b}^{ij}\,\Delta W^j, \qquad
-\bar{a} = \tfrac{1}{6}(a_1 + 2a_2 + 2a_3 + a_4), \quad
-\bar{b}^{ij} = \tfrac{1}{6}\bigl(b_1^{ij} + 2b_2^{ij} + 2b_3^{ij} + b_4^{ij}\bigr).
-$$
-
-It is a heuristic: with one Brownian increment per step its strong order is 0.5, not 4. It helps where the drift dominates or the noise is small; for schemes of higher stochastic order see Rößler (2010) or Burrage & Platen (1994).
+With fractional noise, the two Runge–Kutta schemes follow the piecewise linear driving path, evaluating both coefficients at each stage. Even at $H=1/2$ that pathwise convention differs from the Gaussian Itô rule for state-dependent diffusion.
 
 References: Maruyama, G. (1955), *Continuous Markov processes and stochastic equations*, Rendiconti del Circolo Matematico di Palermo 4, 48–90; Milstein, G. N. (1974), *Approximate integration of stochastic differential equations*, Theory of Probability & Its Applications 19(3), 557–562.
 

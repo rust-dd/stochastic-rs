@@ -23,38 +23,30 @@ pub(crate) fn chunk_lens(m: usize, chunks: usize) -> impl Iterator<Item = usize>
 
 /// The trait's default `sample_map`: chunked host samplers on rayon, chunk order
 /// preserved. A backend-parameterised process calls this on its host path.
-pub(crate) fn sample_map_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized, R: Send>(
+pub(crate) fn try_sample_map_chunked<T: FloatExt, P: ProcessExt<T> + ?Sized, R: Send>(
   p: &P,
   m: usize,
   f: impl Fn(&P::Output) -> R + Sync,
-) -> Vec<R> {
+) -> Result<Vec<R>, DeviceError> {
   if m == 0 {
-    return Vec::new();
+    return Ok(Vec::new());
   }
   if m == 1 {
-    return vec![f(&p.sample())];
-  }
-  let chunks = p.chunked_samplers(m);
-  if chunks.len() == m {
-    return chunks
-      .into_par_iter()
-      .map(|(mut sampler, _)| f(&sampler.sample()))
-      .collect();
+    return Ok(vec![f(&p.try_sample()?)]);
   }
   let f = &f;
-  try_collect_chunks(chunks, m, |mut sampler| {
+  try_collect_chunks(p.chunked_samplers(m), m, |mut sampler| {
     let mut slot = None;
     move || {
       let path = if let Some(buf) = &mut slot {
-        sampler.sample_into(buf);
+        sampler.try_sample_into(buf)?;
         buf
       } else {
-        slot.insert(sampler.sample())
+        slot.insert(sampler.try_sample()?)
       };
-      Ok::<_, Infallible>(f(path))
+      Ok(f(path))
     }
   })
-  .unwrap()
 }
 
 /// The trait's default `sample_par`: chunked host samplers on rayon, chunk order
@@ -120,7 +112,7 @@ mod tests {
           let mut results = Vec::new();
           for n in [0, 1, 32, 63, 64, 65, 127, 513] {
             let paths = sample_par_chunked(&sampled, n);
-            let owned = sample_map_chunked(&mapped, n, Clone::clone);
+            let owned = try_sample_map_chunked(&mapped, n, Clone::clone).unwrap();
             assert_eq!(owned, paths);
             assert_eq!(try_sample_par_chunked(&fallible, n).unwrap(), paths);
             let next = sampled.sample();
@@ -132,5 +124,61 @@ mod tests {
         })
     };
     assert_eq!(run(1), run(4));
+  }
+
+  #[derive(Clone, Copy)]
+  struct FailingSampler {
+    fail_first: bool,
+  }
+
+  impl crate::traits::Sealed for FailingSampler {}
+
+  impl PathSampler<f64> for FailingSampler {
+    type Output = Array1<f64>;
+
+    fn sample_into(&mut self, _: &mut Self::Output) {
+      panic!("unexpected infallible refill");
+    }
+
+    fn sample(&mut self) -> Self::Output {
+      panic!("unexpected infallible draw");
+    }
+
+    fn try_sample(&mut self) -> Result<Self::Output, DeviceError> {
+      if self.fail_first {
+        Err(DeviceError::Launch("first draw".into()))
+      } else {
+        Ok(Array1::zeros(1))
+      }
+    }
+
+    fn try_sample_into(&mut self, _: &mut Self::Output) -> Result<(), DeviceError> {
+      Err(DeviceError::Launch("refill".into()))
+    }
+  }
+
+  impl ProcessExt<f64> for FailingSampler {
+    type Output = Array1<f64>;
+    type Sampler<'a> = Self;
+    fn sampler(&self) -> Self {
+      *self
+    }
+  }
+
+  #[test]
+  fn fallible_maps_return_errors_on_initial_draw_and_reused_buffers() {
+    for (m, fail_first, message) in [
+      (1, true, "first draw"),
+      (64, true, "first draw"),
+      (65, false, "refill"),
+    ] {
+      let process = FailingSampler { fail_first };
+      let failure = DeviceError::Launch(message.into());
+      assert_eq!(process.try_sample_map(m, |x| x[0]).unwrap_err(), failure);
+      assert_eq!(
+        process.try_sample_map_view(m, |x| x[0]).unwrap_err(),
+        failure
+      );
+    }
   }
 }

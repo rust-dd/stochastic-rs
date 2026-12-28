@@ -367,12 +367,6 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> EulerSystem<T, 2> for LiftedHe
       x0: T::zero(),
     })
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> Sealed for LiftedHeston<T, S, B> {}
@@ -400,25 +394,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for LiftedHeston
     }
   }
 
-  fn sample(&self) -> Self::Output {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Self::Output> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Self::Output, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Self::Output>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 
   fn device_fallback(&self) -> Option<&'static str> {
     if self.grid.decay.len() > crate::euler::LIFT_SLOTS {

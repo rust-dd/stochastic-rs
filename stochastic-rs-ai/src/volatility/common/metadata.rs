@@ -14,12 +14,12 @@ pub(super) fn serialize_metadata(spec: &StochVolModelSpec, scaler: &StandardScal
   out.push_str(&format!("version={FORMAT_VERSION}\n"));
   out.push_str(&format!("model_id={}\n", spec.model_id));
   out.push_str(&format!("hidden_dim={}\n", spec.hidden_dim));
-  out.push_str(&format!("param_lb={}\n", join_f32(&spec.param_lb)));
-  out.push_str(&format!("param_ub={}\n", join_f32(&spec.param_ub)));
-  out.push_str(&format!("strikes={}\n", join_f64(&spec.strikes)));
-  out.push_str(&format!("maturities={}\n", join_f64(&spec.maturities)));
-  out.push_str(&format!("surface_mean={}\n", join_f32(&scaler.mean)));
-  out.push_str(&format!("surface_std={}\n", join_f32(&scaler.std)));
+  out.push_str(&format!("param_lb={}\n", join(&spec.param_lb)));
+  out.push_str(&format!("param_ub={}\n", join(&spec.param_ub)));
+  out.push_str(&format!("strikes={}\n", join(&spec.strikes)));
+  out.push_str(&format!("maturities={}\n", join(&spec.maturities)));
+  out.push_str(&format!("surface_mean={}\n", join(&scaler.mean)));
+  out.push_str(&format!("surface_std={}\n", join(&scaler.std)));
   out
 }
 
@@ -79,18 +79,10 @@ pub(super) fn parse_f64_vec_field(map: &HashMap<String, String>, key: &str) -> R
     .collect()
 }
 
-fn join_f64(values: &[f64]) -> String {
+fn join(values: &[impl std::fmt::Debug]) -> String {
   values
     .iter()
     .map(|v| format!("{v:?}"))
-    .collect::<Vec<String>>()
-    .join(",")
-}
-
-fn join_f32(values: &[f32]) -> String {
-  values
-    .iter()
-    .map(|v| format!("{v:.9}"))
     .collect::<Vec<String>>()
     .join(",")
 }

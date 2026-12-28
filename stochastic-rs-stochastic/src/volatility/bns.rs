@@ -193,10 +193,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    crate::traits::process::sample_host(self)
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Bns<T, S> { s0, sigma2_0, lambda, mu, nu, jump_shape, n, t, seed } via euler);

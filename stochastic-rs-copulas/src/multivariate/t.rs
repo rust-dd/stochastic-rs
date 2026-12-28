@@ -22,6 +22,7 @@
 //! Reference: McNeil, Frey, Embrechts (2015), *Quantitative Risk Management*, Princeton UP, §7.5.
 //! Reference: Brent, R.P. (1973), Prentice-Hall, ch. 5 (`localmin`).
 
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use ndarray::Array1;
@@ -61,12 +62,13 @@ use crate::student_t::check_nu;
 use crate::student_t::ln_gamma_constant;
 use crate::traits::MultivariateExt;
 
-/// Multivariate Student-t copula with correlation `Σ` and `ν` degrees of freedom; as `ν → ∞` it
-/// collapses to the Gaussian copula, and at finite `ν` every pair has symmetric tail dependence.
+/// Multivariate Student-t copula. Fitting estimates ν on a default instance and holds it fixed
+/// when supplied to [`Self::new`], [`Self::try_new`] or [`Self::set_nu`].
 #[derive(Debug, Clone)]
 pub struct TMultivariate {
   /// Degrees of freedom, `0 < nu < inf`; 4 by default.
   nu: f64,
+  fixed_nu: bool,
   corr: Option<CorrelationMatrix>,
   /// The cdf's χ scales, a function of `nu` alone, built by the first query that integrates.
   chi: OnceLock<Array1<f64>>,
@@ -76,6 +78,7 @@ impl Default for TMultivariate {
   fn default() -> Self {
     Self {
       nu: 4.0,
+      fixed_nu: false,
       corr: None,
       chi: OnceLock::new(),
     }
@@ -91,12 +94,26 @@ impl TMultivariate {
 
   /// `new` with the error returned instead of a panic; `nu` is checked first.
   pub fn try_new(corr: Array2<f64>, nu: f64) -> Result<Self, CopulaError> {
+    Self::from_parameters(Some(corr), nu, true)
+  }
+
+  pub(crate) fn from_parameters(
+    corr: Option<Array2<f64>>,
+    nu: f64,
+    fixed_nu: bool,
+  ) -> Result<Self, CopulaError> {
     check_nu(nu)?;
     Ok(Self {
       nu,
-      corr: Some(CorrelationMatrix::try_new(corr)?),
+      fixed_nu,
+      corr: corr.map(CorrelationMatrix::try_new).transpose()?,
       chi: OnceLock::new(),
     })
+  }
+
+  #[cfg(feature = "python")]
+  pub(crate) fn fixed_nu(&self) -> bool {
+    self.fixed_nu
   }
 
   /// Returns a reference to the internal correlation matrix, if fitted.
@@ -113,6 +130,7 @@ impl TMultivariate {
   pub fn set_nu(&mut self, nu: f64) {
     check_nu(nu).unwrap_or_else(|e| panic!("{e}"));
     self.nu = nu;
+    self.fixed_nu = true;
     self.chi = OnceLock::new();
   }
 
@@ -191,8 +209,8 @@ impl MultivariateExt for TMultivariate {
     Ok(u)
   }
 
-  /// Σ from Kendall's τ, shrunk until every eigenvalue is at least `1e-3`; ν by profile likelihood,
-  /// Brent's `localmin` on `[2.1, 50]` to a relative `1e-6`.
+  /// Σ from Kendall's τ, shrunk until every eigenvalue is at least `1e-3`. Unless supplied,
+  /// ν is estimated by profile likelihood on `[2.1, 50]`.
   fn fit(&mut self, x: ArrayView2<f64>) -> Result<(), CopulaError> {
     if x.ncols() < 2 {
       return Err(CopulaError::InvalidStructure(format!(
@@ -209,9 +227,10 @@ impl MultivariateExt for TMultivariate {
     check_unit(x)?;
     check_open(x)?;
     let corr = CorrelationMatrix::try_new(shrink_to_spd(Self::estimate_corr_from_kendall(x)?))?;
-    // Profile MLE for ν conditional on Σ.
-    self.nu = Self::optimise_nu(&corr, x);
-    self.chi = OnceLock::new();
+    if !self.fixed_nu {
+      self.nu = Self::optimise_nu(&corr, x);
+      self.chi = OnceLock::new();
+    }
     self.corr = Some(corr);
     Ok(())
   }
@@ -240,9 +259,7 @@ impl MultivariateExt for TMultivariate {
     self.check_input(uv)?;
     let corr = self.fitted()?;
     let mut points = None;
-    let d = corr.dim();
-    // One bivariate law per pair of free coordinates, built on the first row that needs it.
-    let mut pairs: Vec<Option<BivariateT>> = vec![None; d * d];
+    let mut pairs = HashMap::new();
     Ok(
       uv.rows()
         .into_iter()
@@ -250,8 +267,9 @@ impl MultivariateExt for TMultivariate {
           None => 0.0,
           Some([]) => 1.0,
           Some(&[i]) => u[i],
-          Some(&[i, j]) => pairs[i * d + j]
-            .get_or_insert_with(|| BivariateT::new(corr.corr()[[i, j]], self.nu))
+          Some(&[i, j]) => pairs
+            .entry((i, j))
+            .or_insert_with(|| BivariateT::new(corr.corr()[[i, j]], self.nu))
             .copula_cdf(u[i], u[j]),
           Some(open) => {
             let points = points.get_or_insert_with(|| sobol_points(corr.dim()));

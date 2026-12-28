@@ -20,6 +20,7 @@ use stochastic_rs_core::simd_rng::Unseeded;
 
 use crate::device::Cpu;
 use crate::noise::cgns::Cgns;
+use crate::params::TimeGrid;
 use crate::params::VarianceBoundary;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
@@ -28,6 +29,8 @@ use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 mod parameters;
+
+pub use parameters::DoubleHestonFactor;
 
 /// Double Heston stochastic volatility: the two variance factors are independent, and each
 /// correlates with its own stock shock only ($\rho_1$, $\rho_2$).
@@ -96,6 +99,74 @@ impl<T: FloatExt, S: SeedExt> DoubleHeston<T, S> {
     boundary: VarianceBoundary,
     seed: S,
   ) -> Self {
+    Self::from_factors(
+      s0,
+      DoubleHestonFactor {
+        v0: v1_0,
+        kappa: kappa1,
+        theta: theta1,
+        sigma: sigma1,
+        rho: rho1,
+      },
+      DoubleHestonFactor {
+        v0: v2_0,
+        kappa: kappa2,
+        theta: theta2,
+        sigma: sigma2,
+        rho: rho2,
+      },
+      mu,
+      TimeGrid {
+        points: n,
+        horizon: t,
+      },
+      boundary,
+      seed,
+    )
+  }
+
+  /// Groups the independent variance factors in the order of the returned variance paths.
+  /// Panics under the same conditions as [`Self::new`].
+  ///
+  /// ```
+  /// use stochastic_rs_core::simd_rng::Unseeded;
+  /// use stochastic_rs_stochastic::params::{TimeGrid, VarianceBoundary};
+  /// use stochastic_rs_stochastic::volatility::double_heston::{DoubleHeston, DoubleHestonFactor};
+  ///
+  /// let fast = DoubleHestonFactor { v0: 0.03, kappa: 3.0, theta: 0.02, sigma: 0.4, rho: -0.6 };
+  /// let slow = DoubleHestonFactor { v0: 0.01, kappa: 0.5, theta: 0.04, sigma: 0.2, rho: -0.3 };
+  /// let model = DoubleHeston::from_factors(
+  ///     100.0, fast, slow, 0.05, TimeGrid::new(64, None), VarianceBoundary::Reflect, Unseeded,
+  /// );
+  /// assert_eq!(model.kappa1(), fast.kappa);
+  /// ```
+  pub fn from_factors(
+    s0: T,
+    first: DoubleHestonFactor<T>,
+    second: DoubleHestonFactor<T>,
+    mu: T,
+    grid: TimeGrid<T>,
+    boundary: VarianceBoundary,
+    seed: S,
+  ) -> Self {
+    let DoubleHestonFactor {
+      v0: v1_0,
+      kappa: kappa1,
+      theta: theta1,
+      sigma: sigma1,
+      rho: rho1,
+    } = first;
+    let DoubleHestonFactor {
+      v0: v2_0,
+      kappa: kappa2,
+      theta: theta2,
+      sigma: sigma2,
+      rho: rho2,
+    } = second;
+    let TimeGrid {
+      points: n,
+      horizon: t,
+    } = grid;
     Self::check_s0(s0);
     Self::check_v1_0(v1_0);
     Self::check_v2_0(v2_0);
@@ -362,12 +433,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> DoubleHestonPaths<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] DoubleHeston<T, S> { s0, v1_0, v2_0, kappa1, theta1, sigma1, rho1, kappa2, theta2, sigma2, rho2, mu, n, t, boundary, seed, cgns1, cgns2 } via euler);
@@ -410,30 +475,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> DoubleHestonPaths<T> {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&DoubleHestonPaths<T>) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<DoubleHestonPaths<T>> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<DoubleHestonPaths<T>, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(
-    &self,
-    m: usize,
-  ) -> Result<Vec<DoubleHestonPaths<T>>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`DoubleHeston`] sampling state: both correlated-Gaussian generators and the seed

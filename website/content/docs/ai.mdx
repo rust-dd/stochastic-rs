@@ -33,6 +33,8 @@ All three surrogates predict an implied-volatility surface on one fixed grid: 11
 
 Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The constructor borrows a seed source for weights and biases. For reproducible CPU training on the same data, initialize each model with a fresh `&Deterministic::new(7)` and reuse the same `TrainConfig`. The default configuration uses `Deterministic::new(42)` for the split and shuffling. Use `.with_random_seed(Unseeded)` to draw a fresh split each run.
 
+The training data budget defaults to 64 MiB. Set it with `TrainConfig::with_device_data_budget_bytes` in Rust or the `device_data_budget_bytes` keyword of `train` in Python. If the dataset exceeds the budget, the trainer uploads batches as needed. One batch must fit. Weights, optimizer state and activations require additional memory. The reported training and validation errors include the final partial batch.
+
 ### Inference
 
 1. Scale the parameters to `[-1, 1]` with the training box (`PARAM_LB` / `PARAM_UB`); values outside the box are not clamped.

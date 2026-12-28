@@ -13,9 +13,36 @@
 
 use ndarray::Array1;
 use ndarray::Array2;
+use stochastic_rs_distributions::linalg::try_expm;
 
 use crate::QuantError;
 use crate::traits::RealExt;
+
+fn check_matrix_inputs<T: RealExt>(
+  what: &'static str,
+  matrix: &Array2<T>,
+  tol: T,
+) -> Result<(), QuantError> {
+  if !tol.is_finite() || tol < T::zero() {
+    return Err(QuantError::invalid(
+      what,
+      format!("tolerance must be finite and non-negative, got {tol:?}"),
+    ));
+  }
+  if matrix.is_empty() {
+    return Err(QuantError::invalid(
+      what,
+      "at least one rating state is required",
+    ));
+  }
+  if let Some(((i, j), value)) = matrix.indexed_iter().find(|(_, x)| !x.is_finite()) {
+    return Err(QuantError::invalid(
+      what,
+      format!("entry ({i},{j}) must be finite, got {value:?}"),
+    ));
+  }
+  Ok(())
+}
 
 /// Discrete-time rating transition matrix: row is the starting rating, column the rating at the
 /// period's end, and the last index is the absorbing default state.
@@ -73,8 +100,9 @@ impl<T: RealExt> TransitionMatrix<T> {
     powered.matrix.column(self.default_state()).to_owned()
   }
 
-  /// Validate that the matrix is row-stochastic to within `tol`.
+  /// Checks row stochasticity for a finite nonempty matrix and finite, non-negative `tol`.
   pub fn check_row_stochastic(&self, tol: T) -> Result<(), QuantError> {
+    check_matrix_inputs("transition matrix", &self.matrix, tol)?;
     let invalid = |reason| QuantError::invalid("transition matrix", reason);
     for (i, row) in self.matrix.rows().into_iter().enumerate() {
       let mut s = T::zero();
@@ -124,8 +152,8 @@ impl<T: RealExt> GeneratorMatrix<T> {
     &self.matrix
   }
 
-  /// Transition matrix $P(t)=\exp(tQ)$ for a holding period of `t` years, by scaling and squaring
-  /// with a Padé approximant (Higham 2005).
+  /// Transition matrix $P(t)=\exp(tQ)$ for `t` years. Panics on a non-finite matrix norm or
+  /// a singular Padé denominator.
   pub fn transition_at(&self, t: T) -> TransitionMatrix<T> {
     let scaled = &self.matrix * t;
     let p = expm(&scaled);
@@ -210,6 +238,7 @@ impl<T: RealExt> GeneratorMatrix<T> {
   /// `Err` unless, within `tol`, the off-diagonal entries are non-negative, the diagonal is
   /// non-positive and every row sums to zero.
   pub fn check_generator(&self, tol: T) -> Result<(), QuantError> {
+    check_matrix_inputs("generator matrix", &self.matrix, tol)?;
     let invalid = |reason| QuantError::invalid("generator matrix", reason);
     let n = self.states();
     for i in 0..n {
@@ -240,150 +269,8 @@ fn identity_matrix<T: RealExt>(n: usize) -> Array2<T> {
   m
 }
 
-/// Scaling-and-squaring Padé-13 matrix exponential, Higham (2005) Algorithm 2.3 with the
-/// $\theta_{13}$ threshold.
 fn expm<T: RealExt>(a: &Array2<T>) -> Array2<T> {
-  let n = a.nrows();
-  if n == 0 {
-    return a.clone();
-  }
-  let theta13 = T::from_f64_fast(5.371920351148152);
-  let norm_a = one_norm(a);
-
-  if norm_a <= theta13 {
-    return pade13(a);
-  }
-
-  let s = (norm_a / theta13)
-    .ln()
-    .to_f64()
-    .unwrap_or(0.0)
-    .max(0.0)
-    .ceil() as i32;
-  let s = s.max(1);
-  let scale = T::from_f64_fast(2f64.powi(s));
-  let a_scaled = a / scale;
-  let mut result = pade13(&a_scaled);
-  for _ in 0..s {
-    result = result.dot(&result);
-  }
-  result
-}
-
-fn one_norm<T: RealExt>(a: &Array2<T>) -> T {
-  let mut max_col = T::zero();
-  for j in 0..a.ncols() {
-    let mut s = T::zero();
-    for i in 0..a.nrows() {
-      s += a[[i, j]].abs();
-    }
-    if s > max_col {
-      max_col = s;
-    }
-  }
-  max_col
-}
-
-fn pade13<T: RealExt>(a: &Array2<T>) -> Array2<T> {
-  // Padé-13 coefficients from Higham (2005), Table 2.3.
-  let b: [T; 14] = [
-    T::from_f64_fast(64764752532480000.0),
-    T::from_f64_fast(32382376266240000.0),
-    T::from_f64_fast(7771770303897600.0),
-    T::from_f64_fast(1187353796428800.0),
-    T::from_f64_fast(129060195264000.0),
-    T::from_f64_fast(10559470521600.0),
-    T::from_f64_fast(670442572800.0),
-    T::from_f64_fast(33522128640.0),
-    T::from_f64_fast(1323241920.0),
-    T::from_f64_fast(40840800.0),
-    T::from_f64_fast(960960.0),
-    T::from_f64_fast(16380.0),
-    T::from_f64_fast(182.0),
-    T::from_f64_fast(1.0),
-  ];
-
-  let n = a.nrows();
-  let id = identity_matrix::<T>(n);
-  let a2 = a.dot(a);
-  let a4 = a2.dot(&a2);
-  let a6 = a4.dot(&a2);
-
-  let u_outer = &a6 * b[13] + &a4 * b[11] + &a2 * b[9];
-  let u_inner = a6.dot(&u_outer);
-  let u_low = &a6 * b[7] + &a4 * b[5] + &a2 * b[3] + &id * b[1];
-  let u = a.dot(&(&u_inner + &u_low));
-
-  let v_outer = &a6 * b[12] + &a4 * b[10] + &a2 * b[8];
-  let v_inner = a6.dot(&v_outer);
-  let v_low = &a6 * b[6] + &a4 * b[4] + &a2 * b[2] + &id * b[0];
-  let v = &v_inner + &v_low;
-
-  let numer = &v + &u;
-  let denom = &v - &u;
-  let denom_inv = invert_matrix(&denom);
-  denom_inv.dot(&numer)
-}
-
-/// Gauss-Jordan elimination matrix inverse. Suitable for small matrices
-/// (rating matrices are typically 8×8).
-fn invert_matrix<T: RealExt>(a: &Array2<T>) -> Array2<T> {
-  let n = a.nrows();
-  assert_eq!(n, a.ncols(), "matrix must be square for inversion");
-  let mut aug = Array2::<T>::zeros((n, 2 * n));
-  for i in 0..n {
-    for j in 0..n {
-      aug[[i, j]] = a[[i, j]];
-    }
-    aug[[i, n + i]] = T::one();
-  }
-
-  for col in 0..n {
-    let mut pivot_row = col;
-    let mut pivot_val = aug[[col, col]].abs();
-    for row in (col + 1)..n {
-      let v = aug[[row, col]].abs();
-      if v > pivot_val {
-        pivot_val = v;
-        pivot_row = row;
-      }
-    }
-    assert!(pivot_val > T::min_positive_val(), "singular matrix");
-    if pivot_row != col {
-      for j in 0..(2 * n) {
-        let tmp = aug[[col, j]];
-        aug[[col, j]] = aug[[pivot_row, j]];
-        aug[[pivot_row, j]] = tmp;
-      }
-    }
-
-    let inv_pivot = T::one() / aug[[col, col]];
-    for j in 0..(2 * n) {
-      aug[[col, j]] = aug[[col, j]] * inv_pivot;
-    }
-
-    for row in 0..n {
-      if row == col {
-        continue;
-      }
-      let factor = aug[[row, col]];
-      if factor == T::zero() {
-        continue;
-      }
-      for j in 0..(2 * n) {
-        let sub = factor * aug[[col, j]];
-        aug[[row, j]] -= sub;
-      }
-    }
-  }
-
-  let mut inv = Array2::<T>::zeros((n, n));
-  for i in 0..n {
-    for j in 0..n {
-      inv[[i, j]] = aug[[i, n + j]];
-    }
-  }
-  inv
+  try_expm(a).expect("singular matrix or non-finite matrix norm")
 }
 
 #[cfg(test)]
@@ -391,6 +278,32 @@ mod tests {
   use ndarray::array;
 
   use super::*;
+
+  #[test]
+  fn matrix_checks_reject_nonfinite_entries_and_invalid_tolerances() {
+    let p = TransitionMatrix::new(array![[0.8, 0.2], [0.0, 1.0]]);
+    let q = GeneratorMatrix::new(array![[-0.2, 0.2], [0.0, 0.0]]);
+    assert!(p.check_row_stochastic(0.0).is_ok());
+    assert!(q.check_generator(0.0).is_ok());
+    for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
+      assert!(p.check_row_stochastic(x).is_err());
+      assert!(q.check_generator(x).is_err());
+      for ij in [[0, 0], [1, 0]] {
+        let mut bad_p = p.clone();
+        let mut bad_q = q.clone();
+        bad_p.matrix[ij] = x;
+        bad_q.matrix[ij] = x;
+        assert!(bad_p.check_row_stochastic(1e-12).is_err());
+        assert!(bad_q.check_generator(1e-12).is_err());
+      }
+    }
+  }
+
+  #[test]
+  #[should_panic(expected = "non-finite matrix norm")]
+  fn a_nonfinite_generator_cannot_produce_a_transition_matrix() {
+    GeneratorMatrix::new(array![[f64::NAN]]).transition_at(1.0);
+  }
 
   #[test]
   #[should_panic(expected = "matrix must satisfy `rows == cols`, got rows = 1, cols = 2")]

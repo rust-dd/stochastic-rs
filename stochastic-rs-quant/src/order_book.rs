@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::collections::VecDeque;
+use std::collections::hash_map::Entry;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
@@ -152,7 +153,7 @@ impl OrderBook {
     )
   }
 
-  #[cfg(feature = "python")]
+  #[cfg(any(feature = "python", test))]
   pub(crate) fn from_snapshot(next_id: u64, orders: Vec<Order>) -> Option<Self> {
     let mut book = Self {
       next_id,
@@ -175,7 +176,12 @@ impl OrderBook {
         Side::Buy => &mut book.bids,
         Side::Sell => &mut book.asks,
       };
-      levels.entry(price).or_default().push_back(order);
+      let queue = levels.entry(price).or_default();
+      // Binary search must respect the snapshot's FIFO order within each price level.
+      if queue.back().is_some_and(|last| last.id >= order.id) {
+        return None;
+      }
+      queue.push_back(order);
     }
     if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask())
       && bid.price >= ask.price
@@ -273,25 +279,29 @@ impl OrderBook {
 
   /// Cancel an existing order by id.
   pub fn cancel_order(&mut self, id: u64) -> bool {
-    let Some((side, price)) = self.index.remove(&id) else {
+    let Entry::Occupied(entry) = self.index.entry(id) else {
       return false;
     };
+    let &(side, price) = entry.get();
     let book = match side {
       Side::Buy => &mut self.bids,
       Side::Sell => &mut self.asks,
     };
-    if let Some(queue) = book.get_mut(&price) {
-      // Each FIFO receives strictly increasing order IDs, even across a wrap of its ring buffer.
-      if queue.front().is_some_and(|o| o.id == id) {
-        queue.pop_front();
-      } else if queue.back().is_some_and(|o| o.id == id) {
-        queue.pop_back();
-      } else if let Ok(pos) = queue.binary_search_by_key(&id, |o| o.id) {
-        queue.remove(pos);
-      }
-      if queue.is_empty() {
-        book.remove(&price);
-      }
+    let Some(queue) = book.get_mut(&price) else {
+      return false;
+    };
+    if queue.front().is_some_and(|o| o.id == id) {
+      queue.pop_front();
+    } else if queue.back().is_some_and(|o| o.id == id) {
+      queue.pop_back();
+    } else if let Ok(pos) = queue.binary_search_by_key(&id, |o| o.id) {
+      queue.remove(pos);
+    } else {
+      return false;
+    }
+    entry.remove();
+    if queue.is_empty() {
+      book.remove(&price);
     }
     true
   }
@@ -342,6 +352,34 @@ mod tests {
       }
     }
     assert_eq!(count, book.index.len());
+  }
+
+  #[test]
+  fn restored_price_levels_keep_increasing_ids_and_cancel_before_a_sweep() {
+    let ask = |id, price| Order::new(id, Side::Sell, price, 1.0, 0);
+    let invalid = [1, 3, 2, 4].map(|id| ask(id, 100.0));
+    assert!(OrderBook::from_snapshot(4, invalid.into()).is_none());
+
+    let orders = vec![ask(2, 100.0), ask(1, 101.0), ask(3, 100.0), ask(4, 100.0)];
+    let mut book = OrderBook::from_snapshot(4, orders).unwrap();
+    assert!(book.cancel_order(3));
+    assert!(!book.cancel_order(3));
+    check_index(&book);
+    let sweep = book.execute_order(Side::Buy, 4.0);
+    assert_eq!(sweep.unfilled, 1.0);
+    assert!(sweep.trades.iter().map(|t| t.maker_id).eq([2, 4, 1]));
+    check_index(&book);
+  }
+
+  #[test]
+  fn cancellation_only_removes_the_index_entry_if_the_order_was_found() {
+    let mut book = OrderBook::new();
+    book.add_order(Side::Buy, 100.0, 1.0);
+    for price in [100.0, 99.0] {
+      book.index.insert(2, (Side::Buy, Price::from(price)));
+      assert!(!book.cancel_order(2));
+      assert!(book.index.contains_key(&2));
+    }
   }
 
   #[test]

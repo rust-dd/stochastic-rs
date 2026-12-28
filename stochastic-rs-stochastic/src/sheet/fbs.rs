@@ -33,6 +33,8 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use self::embedding::Embedding;
 use crate::device::Cpu;
+#[cfg(any(test, device_backend))]
+use crate::device::DeviceError;
 use crate::device::SheetBackend;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
@@ -275,6 +277,23 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for FbsSampler<T, S> {
   }
 }
 
+// Finishing the device read before calling user code lets a callback sample again on this thread.
+#[cfg(any(test, device_backend))]
+fn collect_sheet_chunks<T: FloatExt, R>(
+  sheets: usize,
+  rows: usize,
+  mut launch: impl FnMut(usize, usize) -> Result<Vec<Array2<T>>, DeviceError>,
+  mut consume: impl FnMut(&mut Vec<R>, Vec<Array2<T>>),
+) -> Result<Vec<R>, DeviceError> {
+  let mut out = Vec::with_capacity(sheets);
+  crate::device::over_chunks(sheets, rows, |first, len| {
+    let chunk = launch(first, len)?;
+    consume(&mut out, chunk);
+    Ok(())
+  })?;
+  Ok(out)
+}
+
 /// The FFT plans and cached roots depend on both the field and the periodic grid.
 #[cfg(device_backend)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -360,6 +379,102 @@ mod tests {
         assert!(Arc::ptr_eq(&process.grid, &sampler.grid));
       }
     }
+  }
+
+  #[test]
+  fn sheet_chunks_are_consumed_in_order_before_retrying_or_launching_more() {
+    use std::cell::Cell;
+
+    for sheets in [0, 1, 7, 101] {
+      let mapped = Cell::new(0);
+      let mut launches = Vec::new();
+      let values = collect_sheet_chunks(
+        sheets,
+        3,
+        |first, len| {
+          assert_eq!(first, mapped.get());
+          assert!(len <= 3);
+          launches.push((first, len));
+          if first == 3 && len == 3 {
+            return Err(DeviceError::OutOfMemory("retry".into()));
+          }
+          Ok(
+            (first..first + len)
+              .map(|i| Array2::from_elem((2, 2), i as f32))
+              .collect(),
+          )
+        },
+        |out, chunk| {
+          mapped.set(mapped.get() + chunk.len());
+          out.extend(chunk.iter().map(|a| a[[0, 0]] as usize));
+        },
+      )
+      .unwrap();
+      assert!(values.into_iter().eq(0..sheets));
+      if sheets >= 7 {
+        assert_eq!(&launches[..3], &[(0, 3), (3, 3), (3, 1)]);
+      }
+    }
+  }
+
+  #[cfg(device_backend)]
+  fn check_mapped_sheets<T: FloatExt, B: SheetBackend<T> + Default>(device: B) {
+    let make = |device| {
+      Fbs::<T, _>::new(
+        T::from_f64_fast(0.7),
+        9,
+        5,
+        T::one(),
+        Deterministic::new(319),
+      )
+      .with_backend(device)
+    };
+    let full = make(B::default());
+    let mapped = make(device);
+    let stream = mapped.seed().clone();
+    for count in [0, 1, 7, 5] {
+      let expected = full.try_sample_par(count).unwrap();
+      let values = mapped.try_sample_map(count, |sheet| sheet[[8, 4]]).unwrap();
+      assert!(values.into_iter().eq(expected.iter().map(|a| a[[8, 4]])));
+      stream.next_seed();
+      assert_eq!(stream.current(), mapped.seed().current());
+    }
+    assert_eq!(full.sample(), mapped.sample());
+  }
+
+  #[cfg(feature = "cuda")]
+  #[test]
+  fn mapped_cuda_sheets_keep_the_order_and_seed_of_a_full_batch() {
+    let device = crate::device::Cuda::default().with_batch_budget(1);
+    check_mapped_sheets::<f32, _>(device.clone());
+    check_mapped_sheets::<f64, _>(device);
+  }
+
+  #[cfg(metal_backend)]
+  #[test]
+  fn mapped_metal_sheets_keep_the_order_and_seed_of_a_full_batch() {
+    check_mapped_sheets::<f32, _>(crate::device::Metal::default().with_batch_budget(1));
+  }
+
+  #[cfg(metal_backend)]
+  #[test]
+  fn a_metal_map_callback_can_sample_another_sheet_on_the_same_thread() {
+    use crate::device::Metal;
+
+    rayon::ThreadPoolBuilder::new()
+      .num_threads(1)
+      .build()
+      .unwrap()
+      .install(|| {
+        let outer = Fbs::<f32, _>::new(0.7, 9, 5, 1.0, Deterministic::new(329))
+          .with_backend(Metal::default().with_batch_budget(1));
+        let inner = Fbs::<f32, _>::new(0.7, 5, 5, 1.0, Deterministic::new(331)).on::<Metal>();
+        let sums = outer
+          .try_sample_map(3, |a| a[[8, 4]] + inner.sample()[[4, 4]])
+          .unwrap();
+        assert_eq!(sums.len(), 3);
+        assert!(sums.iter().all(|x| x.is_finite()));
+      });
   }
 
   #[test]

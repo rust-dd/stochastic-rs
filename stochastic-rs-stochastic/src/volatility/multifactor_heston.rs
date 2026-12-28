@@ -302,12 +302,6 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>>
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 3] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 /// The three slots as the spot and `K` variances the model reports; a padded slot is dropped.
@@ -356,49 +350,26 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// Through the Euler engine for one or two factors, stepped with the spot in one kernel; more
-  /// factors stay on the host sampler, since a launch has four shocks and each factor takes two.
-  fn sample(&self) -> MultifactorHestonPaths<T, K> {
-    if self.device_ready() {
-      slots_to_output(self.backend.system_sample(&MultifactorHestonLaunch(self)))
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
+  sample_from_try!();
 
-  fn sample_map<R: Send>(
+  fn try_sample_map<R: Send>(
     &self,
     m: usize,
     f: impl Fn(&MultifactorHestonPaths<T, K>) -> R + Sync,
-  ) -> Vec<R> {
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
     if self.device_ready() {
       self
         .backend
-        .system_paths_map(&MultifactorHestonLaunch(self), m, |slots| {
+        .try_system_paths_map(&MultifactorHestonLaunch(self), m, |slots| {
           f(&slots_to_output(slots.clone()))
         })
     } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
+      crate::traits::process::try_sample_map_chunked(self, m, f)
     }
   }
 
   fn device_fallback(&self) -> Option<&'static str> {
     (K > DEVICE_FACTORS).then_some(FACTOR_LIMIT)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<MultifactorHestonPaths<T, K>> {
-    if self.device_ready() {
-      self
-        .backend
-        .system_paths(&MultifactorHestonLaunch(self), m)
-        .into_iter()
-        .map(slots_to_output)
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
   }
 
   fn try_sample(&self) -> Result<MultifactorHestonPaths<T, K>, crate::device::DeviceError> {
@@ -409,7 +380,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
           .try_system_sample(&MultifactorHestonLaunch(self))?,
       ))
     } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
+      Ok(crate::traits::process::sample_host(self))
     }
   }
 
@@ -427,7 +398,7 @@ impl<T: FloatExt, const K: usize, S: SeedExt, B: crate::euler::EulerBackend<T>> 
           .collect(),
       )
     } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
+      Ok(crate::traits::process::sample_par_chunked(self, m))
     }
   }
 }

@@ -20,12 +20,11 @@ use ndarray::ArrayView1;
 use owens_t::biv_norm;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
-use stochastic_rs_distributions::linalg::spd_cholesky_lower;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 use crate::QuantError;
-use crate::error::check_grid_shape;
 use crate::pricing::digital::expired;
+use crate::pricing::mc_stats::correlation_factor;
 use crate::pricing::mc_stats::off_domain;
 use crate::pricing::mc_stats::par_estimate_normals;
 use crate::pricing::mc_stats::pathless;
@@ -205,8 +204,7 @@ pub(crate) fn assert_volatilities(sigma: &Array1<f64>) {
   }
 }
 
-/// Monte Carlo rainbow pricer on `n` correlated Gbm assets through a Cholesky factor; the shape and
-/// positive-definiteness checks stay in [`try_price`](Self::try_price), its only way to an `Err`.
+/// Monte Carlo rainbow pricer on correlated GBM assets.
 #[derive(Debug, Clone)]
 pub struct McRainbowPricer<S: SeedExt = Unseeded> {
   /// Payoff type — a term of the contract, not a market quote.
@@ -252,8 +250,8 @@ impl<S: SeedExt> McRainbowPricer<S> {
     }
   }
 
-  /// Falliable variant of [`Self::price`] that surfaces invalid inputs
-  /// (non-SPD correlation, dimension mismatch) as an `Err` instead of a panic.
+  /// Returns an error for inconsistent asset counts or invalid correlation data.
+  /// A query outside the pricing domain gives a NaN estimate.
   pub fn try_price(
     &self,
     s: ArrayView1<'_, f64>,
@@ -263,33 +261,43 @@ impl<S: SeedExt> McRainbowPricer<S> {
     tau: f64,
   ) -> Result<McEstimate<f64>, QuantError> {
     let n_assets = s.len();
-    check_grid_shape(
-      ["rho rows, one per asset", "rho columns, one per asset"],
-      (n_assets, n_assets),
-      self.rho.dim(),
+    let l = correlation_factor(
+      self.rho.view(),
+      n_assets,
+      &[
+        ("sigma, one per asset", self.sigma.len()),
+        ("q, one per asset", q.len()),
+      ],
     )?;
-    for (what, got) in [
-      ("sigma, one per asset", self.sigma.len()),
-      ("q, one per asset", q.len()),
-    ] {
-      if got != n_assets {
-        return Err(QuantError::DimensionMismatch {
-          what,
-          expected: n_assets,
-          got,
+    let positive = s.iter().copied().chain([k]).collect::<Vec<f64>>();
+    let others = q.iter().copied().chain([r]).collect::<Vec<f64>>();
+    if off_domain(&positive, &others, tau) {
+      return Ok(pathless(f64::NAN));
+    }
+    let drifts = Array1::from_shape_fn(n_assets, |i| {
+      (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau
+    });
+    let vols = Array1::from_shape_fn(n_assets, |i| self.sigma[i] * tau.sqrt());
+
+    Ok(par_estimate_normals(
+      self.n_paths,
+      n_assets,
+      (-r * tau).exp(),
+      &self.seed,
+      |z| {
+        let prices = (0..n_assets).map(|i| {
+          let mut correlated = 0.0;
+          for j in 0..=i {
+            correlated += l[[i, j]] * z[j];
+          }
+          s[i] * (drifts[i] + vols[i] * correlated).exp()
         });
-      }
-    }
-    if !crate::linalg::is_spd_t(self.rho.view()) {
-      return Err(QuantError::NotPositiveDefinite {
-        what: "the correlation matrix rho",
-      });
-    }
-    Ok(self.price(s, k, r, q, tau))
+        self.payoff.evaluate_prices(prices, k)
+      },
+    ))
   }
 
-  /// The contract at one query point: NaN for a NaN query, `tau < 0` or, before expiry, a spot or
-  /// strike not positive; panics on a `rho` not positive definite, which `try_price` reports.
+  /// Panics on data errors reported by [`Self::try_price`]. An invalid pricing query gives NaN.
   pub fn price(
     &self,
     s: ArrayView1<'_, f64>,
@@ -298,30 +306,9 @@ impl<S: SeedExt> McRainbowPricer<S> {
     q: ArrayView1<'_, f64>,
     tau: f64,
   ) -> McEstimate<f64> {
-    let positive = s.iter().copied().chain([k]).collect::<Vec<f64>>();
-    let others = q.iter().copied().chain([r]).collect::<Vec<f64>>();
-    if off_domain(&positive, &others, tau) {
-      return pathless(f64::NAN);
-    }
-    let n_assets = s.len();
-    let l: Array2<f64> = spd_cholesky_lower(self.rho.view()).expect(
-      "correlation matrix must be positive definite — call try_price() to handle this gracefully",
-    );
-    let drifts = Array1::from_shape_fn(n_assets, |i| {
-      (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau
-    });
-    let vols = Array1::from_shape_fn(n_assets, |i| self.sigma[i] * tau.sqrt());
-
-    par_estimate_normals(self.n_paths, n_assets, (-r * tau).exp(), &self.seed, |z| {
-      let prices = (0..n_assets).map(|i| {
-        let mut correlated = 0.0;
-        for j in 0..=i {
-          correlated += l[[i, j]] * z[j];
-        }
-        s[i] * (drifts[i] + vols[i] * correlated).exp()
-      });
-      self.payoff.evaluate_prices(prices, k)
-    })
+    self
+      .try_price(s, k, r, q, tau)
+      .unwrap_or_else(|err| panic!("{err}"))
   }
 }
 

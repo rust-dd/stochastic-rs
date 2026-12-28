@@ -7,13 +7,12 @@ use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
-use stochastic_rs_distributions::linalg::spd_cholesky_lower;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_stochastic::mc::McEstimate;
 
 use crate::OptionType;
 use crate::QuantError;
-use crate::error::check_grid_shape;
+use crate::pricing::mc_stats::correlation_factor;
 use crate::pricing::mc_stats::off_domain;
 use crate::pricing::mc_stats::par_estimate_draws;
 use crate::pricing::mc_stats::pathless;
@@ -29,8 +28,7 @@ pub enum BasketAverageType {
   Geometric,
 }
 
-/// Monte Carlo arithmetic or geometric basket on a Cholesky factor of `rho`; the shape and
-/// positive-definiteness checks stay in [`try_price`](Self::try_price), its only way to an `Err`.
+/// Monte Carlo arithmetic or geometric basket with correlated asset returns.
 #[derive(Debug, Clone)]
 pub struct McBasketPricer<S: SeedExt = Unseeded> {
   /// Weights — a term of the contract, not a market quote.
@@ -86,8 +84,8 @@ impl<S: SeedExt> McBasketPricer<S> {
     }
   }
 
-  /// Falliable variant of [`Self::price_option`] that surfaces invalid inputs
-  /// (non-SPD correlation, dimension mismatch) as an `Err` instead of a panic.
+  /// Returns an error for inconsistent asset counts or invalid weights or correlation data.
+  /// A query outside the pricing domain gives a NaN estimate.
   pub fn try_price(
     &self,
     s: ArrayView1<'_, f64>,
@@ -98,43 +96,21 @@ impl<S: SeedExt> McBasketPricer<S> {
     option_type: OptionType,
   ) -> Result<McEstimate<f64>, QuantError> {
     let n_assets = s.len();
-    check_grid_shape(
-      ["rho rows, one per asset", "rho columns, one per asset"],
-      (n_assets, n_assets),
-      self.rho.dim(),
+    let l = correlation_factor(
+      self.rho.view(),
+      n_assets,
+      &[
+        ("weights, one per asset", self.weights.len()),
+        ("sigma, one per asset", self.sigma.len()),
+        ("q, one per asset", q.len()),
+      ],
     )?;
-    for (what, got) in [
-      ("weights, one per asset", self.weights.len()),
-      ("sigma, one per asset", self.sigma.len()),
-      ("q, one per asset", q.len()),
-    ] {
-      if got != n_assets {
-        return Err(QuantError::DimensionMismatch {
-          what,
-          expected: n_assets,
-          got,
-        });
-      }
+    if let Some(i) = self.weights.iter().position(|w| !w.is_finite()) {
+      return Err(QuantError::invalid(
+        "weights",
+        format!("weight {i} must be finite"),
+      ));
     }
-    if !crate::linalg::is_spd_t(self.rho.view()) {
-      return Err(QuantError::NotPositiveDefinite {
-        what: "the correlation matrix rho",
-      });
-    }
-    Ok(self.price_option(s, k, r, q, tau, option_type))
-  }
-
-  /// One simulation for either leg: NaN for a NaN query, `tau < 0` or, before expiry, a spot or
-  /// (unless an arithmetic weight is negative) a strike not positive; a non-SPD `rho` panics.
-  pub fn price_option(
-    &self,
-    s: ArrayView1<'_, f64>,
-    k: f64,
-    r: f64,
-    q: ArrayView1<'_, f64>,
-    tau: f64,
-    option_type: OptionType,
-  ) -> McEstimate<f64> {
     let mut positive = s.iter().copied().collect::<Vec<f64>>();
     let mut others = q.iter().copied().chain([r]).collect::<Vec<f64>>();
     // A negative weight lets the arithmetic basket end below zero, so its strike is a spread's.
@@ -147,12 +123,8 @@ impl<S: SeedExt> McBasketPricer<S> {
     }
     .push(k);
     if off_domain(&positive, &others, tau) {
-      return pathless(f64::NAN);
+      return Ok(pathless(f64::NAN));
     }
-    let n_assets = s.len();
-    let l: Array2<f64> = spd_cholesky_lower(self.rho.view()).expect(
-      "correlation matrix must be positive definite — call try_price() to handle this gracefully",
-    );
     let drifts = Array1::from_shape_fn(n_assets, |i| {
       (r - q[i] - 0.5 * self.sigma[i] * self.sigma[i]) * tau
     });
@@ -183,14 +155,29 @@ impl<S: SeedExt> McBasketPricer<S> {
       };
       (phi * (basket - k)).max_or_nan(0.0)
     };
-    par_estimate_draws(
+    Ok(par_estimate_draws(
       n_paths,
       n_assets,
       32,
       (-r * tau).exp(),
       |out| normal.fill_slice(out),
       payoff,
-    )
+    ))
+  }
+
+  /// Panics on data errors reported by [`Self::try_price`]. An invalid pricing query gives NaN.
+  pub fn price_option(
+    &self,
+    s: ArrayView1<'_, f64>,
+    k: f64,
+    r: f64,
+    q: ArrayView1<'_, f64>,
+    tau: f64,
+    option_type: OptionType,
+  ) -> McEstimate<f64> {
+    self
+      .try_price(s, k, r, q, tau, option_type)
+      .unwrap_or_else(|err| panic!("{err}"))
   }
 
   /// Price the basket call at one query point.

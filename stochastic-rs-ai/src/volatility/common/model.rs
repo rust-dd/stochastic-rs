@@ -9,19 +9,12 @@ use anyhow::bail;
 use candle_core::DType;
 use candle_core::Device;
 use candle_core::Tensor;
-use candle_nn::AdamW;
 use candle_nn::Module;
-use candle_nn::Optimizer;
-use candle_nn::ParamsAdamW;
 use candle_nn::VarBuilder;
 use candle_nn::VarMap;
 use ndarray::Array2;
-use ndarray::Axis;
-use rand::seq::SliceRandom;
 use stochastic_rs_core::simd_rng::SeedExt;
-use stochastic_rs_core::simd_rng::SimdRng;
 
-use super::dataset::train_test_split_indices;
 use super::init::seed_weights;
 use super::metadata::FORMAT_VERSION;
 use super::metadata::parse_f64_vec_field;
@@ -31,15 +24,15 @@ use super::metadata::parse_vec_field;
 use super::metadata::serialize_metadata;
 use super::network::FeedForwardNet;
 use super::network::array2_to_tensor;
-use super::network::model_rmse;
 use super::scaler::BoundedScaler;
 use super::scaler::StandardScaler;
-use super::spec::EpochMetrics;
 use super::spec::StochVolModelSpec;
 use super::spec::TrainConfig;
 use super::spec::TrainReport;
 #[cfg(feature = "quant")]
 use super::spec::check_ascending;
+
+mod training;
 
 const META_FILE: &str = "metadata.txt";
 const WEIGHTS_FILE: &str = "weights.safetensors";
@@ -93,95 +86,15 @@ impl StochVolNn {
     &self.spec
   }
 
-  /// Fits the network and records the error on both sides of the data split.
+  /// Fits a copy of the current weights. A failed fit leaves the model unchanged.
   pub fn train(
     &mut self,
     params: &Array2<f32>,
     surfaces: &Array2<f32>,
     config: &TrainConfig<impl SeedExt>,
   ) -> Result<TrainReport> {
-    if params.nrows() != surfaces.nrows() {
-      bail!("params and surfaces must have the same number of rows");
-    }
-    if params.nrows() < 2 {
-      bail!("at least two samples are required for train/test split");
-    }
-    if params.ncols() != self.spec.input_dim() {
-      bail!("params width must equal input_dim");
-    }
-    if surfaces.ncols() != self.spec.output_dim() {
-      bail!("surfaces width must equal output_dim");
-    }
-    if config.batch_size == 0 {
-      bail!("batch_size must be > 0");
-    }
-    if !(0.0..1.0).contains(&config.test_ratio) {
-      bail!("test_ratio must be in [0,1)");
-    }
-
-    let seed = config.random_seed.clone().reserve_seeds(1);
-    let (train_idx, test_idx) =
-      train_test_split_indices(params.nrows(), config.test_ratio, SimdRng::from_seed(seed));
-    let n_train = train_idx.len();
-    let inputs = |rows: &[usize]| {
-      let x = self
-        .param_scaler
-        .scale_array2(&params.select(Axis(0), rows))?;
-      array2_to_tensor(&x, &self.device)
-    };
-    let x_train = inputs(&train_idx)?;
-    let x_test = inputs(&test_idx)?;
-    let (output_scaler, y_train) = {
-      let train = surfaces.select(Axis(0), &train_idx);
-      let scaler = StandardScaler::fit(&train)?;
-      let y = array2_to_tensor(&scaler.transform(&train)?, &self.device)?;
-      (scaler, y)
-    };
-    let y_test = array2_to_tensor(
-      &output_scaler.transform(&surfaces.select(Axis(0), &test_idx))?,
-      &self.device,
-    )?;
-    self.output_scaler = Some(output_scaler);
-
-    let optimizer_params = ParamsAdamW {
-      lr: config.learning_rate,
-      beta1: 0.9,
-      beta2: 0.999,
-      eps: 1e-7,
-      weight_decay: 0.0,
-    };
-    let mut opt = AdamW::new(self.varmap.all_vars(), optimizer_params)?;
-
-    let mut report = TrainReport { epochs: Vec::new() };
-    let mut order = (0..n_train as i64).collect::<Vec<_>>();
-    let mut rng = SimdRng::from_seed(seed ^ 0xABCD_1234_EF98_7654);
-
-    for epoch in 1..=config.epochs {
-      // The permutation evolves in place across epochs. Only its indices cross the device boundary.
-      let permutation = if config.shuffle {
-        order.shuffle(&mut rng);
-        Some(Tensor::from_slice(&order, n_train, &self.device)?)
-      } else {
-        None
-      };
-      for start in (0..n_train).step_by(config.batch_size) {
-        let len = config.batch_size.min(n_train - start);
-        let (xb, yb) = batch_rows(&x_train, &y_train, permutation.as_ref(), start, len)?;
-
-        let pred = self.model.forward(&xb)?;
-        let rmse = candle_nn::loss::mse(&pred, &yb)?.sqrt()?;
-        opt.backward_step(&rmse)?;
-      }
-
-      let train_rmse = model_rmse(&self.model, &x_train, &y_train)?;
-      let val_rmse = model_rmse(&self.model, &x_test, &y_test)?;
-      report.epochs.push(EpochMetrics {
-        epoch,
-        train_rmse,
-        val_rmse,
-      });
-    }
-
+    let (trained, report) = self.fit(params, surfaces, config)?;
+    *self = trained;
     Ok(report)
   }
 

@@ -19,14 +19,17 @@ impl BoundedScaler {
     0.5 * (self.ub[j] - self.lb[j])
   }
 
+  pub(super) fn scale(&self, x: f32, j: usize) -> f32 {
+    (x - 0.5 * (self.lb[j] + self.ub[j])) / self.half_range(j)
+  }
+
   pub(super) fn scale_array2(&self, x: &Array2<f32>) -> Result<Array2<f32>> {
     if x.ncols() != self.lb.len() {
       bail!("input width mismatch for bounded scaling");
     }
     // Candle reads a row-major slice even when the input is a transposed or strided array.
     Ok(Array2::from_shape_fn(x.dim(), |(i, j)| {
-      let center = 0.5 * (self.lb[j] + self.ub[j]);
-      (x[[i, j]] - center) / self.half_range(j)
+      self.scale(x[[i, j]], j)
     }))
   }
 
@@ -36,9 +39,7 @@ impl BoundedScaler {
     }
     let mut out = vec![0.0_f32; x.len()];
     for i in 0..x.len() {
-      let center = 0.5 * (self.lb[i] + self.ub[i]);
-      let half_range = 0.5 * (self.ub[i] - self.lb[i]);
-      out[i] = (x[i] - center) / half_range;
+      out[i] = self.scale(x[i], i);
     }
     Ok(out)
   }
@@ -51,46 +52,37 @@ pub(super) struct StandardScaler {
 }
 
 impl StandardScaler {
-  pub(super) fn fit(data: &Array2<f32>) -> Result<Self> {
-    if data.nrows() == 0 || data.ncols() == 0 {
+  pub(super) fn fit(data: &Array2<f32>, rows: &[usize]) -> Result<Self> {
+    if rows.is_empty() || data.ncols() == 0 {
       bail!("cannot fit StandardScaler on empty matrix");
     }
-    let rows = data.nrows();
-    let cols = data.ncols();
-    let mut mean = vec![0.0_f32; cols];
-    let mut std = vec![0.0_f32; cols];
-
-    for j in 0..cols {
-      let mut s = 0.0_f32;
-      for i in 0..rows {
-        s += data[[i, j]];
+    let mut mean = vec![0.0_f32; data.ncols()];
+    let mut std = vec![0.0_f32; data.ncols()];
+    for &i in rows {
+      for (sum, &x) in mean.iter_mut().zip(data.row(i)) {
+        *sum += x;
       }
-      mean[j] = s / rows as f32;
     }
-
-    for j in 0..cols {
-      let mut s2 = 0.0_f32;
-      for i in 0..rows {
-        let d = data[[i, j]] - mean[j];
-        s2 += d * d;
+    for value in &mut mean {
+      *value /= rows.len() as f32;
+    }
+    for &i in rows {
+      for ((sum, &x), &center) in std.iter_mut().zip(data.row(i)).zip(&mean) {
+        let d = x - center;
+        *sum += d * d;
       }
-      std[j] = (s2 / rows as f32).sqrt().max(1e-6);
     }
-
+    for value in &mut std {
+      if !value.is_finite() {
+        bail!("surface scaling overflowed");
+      }
+      *value = (*value / rows.len() as f32).sqrt().max(1e-6);
+    }
     Ok(Self { mean, std })
   }
 
-  pub(super) fn transform(&self, data: &Array2<f32>) -> Result<Array2<f32>> {
-    if data.ncols() != self.mean.len() {
-      bail!("input width mismatch for StandardScaler::transform");
-    }
-    let mut out = data.clone();
-    for i in 0..out.nrows() {
-      for j in 0..out.ncols() {
-        out[[i, j]] = (data[[i, j]] - self.mean[j]) / self.std[j];
-      }
-    }
-    Ok(out)
+  pub(super) fn scale(&self, x: f32, j: usize) -> f32 {
+    (x - self.mean[j]) / self.std[j]
   }
 
   pub(super) fn inverse_transform(&self, mut data: Array2<f32>) -> Result<Array2<f32>> {

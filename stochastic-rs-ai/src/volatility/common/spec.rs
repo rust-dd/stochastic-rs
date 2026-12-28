@@ -13,6 +13,8 @@ pub struct TrainConfig<S: SeedExt = Deterministic> {
   pub test_ratio: f32,
   /// Number of training examples per optimizer update.
   pub batch_size: usize,
+  /// Bytes for device inputs, targets and permutation indices, excluding model and activations.
+  pub device_data_budget_bytes: usize,
   /// Number of complete passes over the training observations.
   pub epochs: usize,
   /// Step scale passed to the optimizer.
@@ -28,6 +30,7 @@ impl Default for TrainConfig {
     Self {
       test_ratio: 0.15,
       batch_size: 32,
+      device_data_budget_bytes: 64 * 1024 * 1024,
       epochs: 200,
       learning_rate: 1e-3,
       random_seed: Deterministic::new(42),
@@ -51,6 +54,13 @@ impl<S: SeedExt> TrainConfig<S> {
     self
   }
 
+  /// Stream batches when the full data would exceed this budget. One batch must still fit.
+  #[must_use]
+  pub fn with_device_data_budget_bytes(mut self, bytes: usize) -> Self {
+    self.device_data_budget_bytes = bytes;
+    self
+  }
+
   /// Sets the number of passes over the training data.
   #[must_use]
   pub fn with_epochs(mut self, epochs: usize) -> Self {
@@ -71,6 +81,7 @@ impl<S: SeedExt> TrainConfig<S> {
     TrainConfig {
       test_ratio: self.test_ratio,
       batch_size: self.batch_size,
+      device_data_budget_bytes: self.device_data_budget_bytes,
       epochs: self.epochs,
       learning_rate: self.learning_rate,
       random_seed,

@@ -164,9 +164,9 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
 
   /// Reads `grid_points()` first, so the host refuses a horizon-mode process as a device does
   /// and never returns the variable-length path the engine did not describe.
-  fn host_sample(&self) -> Array1<T> {
+  fn try_host_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
     let _ = crate::euler::EulerCoefficients::grid_points(self);
-    crate::traits::process::sample_host(self)
+    crate::traits::process::try_sample_host(self)
   }
 }
 

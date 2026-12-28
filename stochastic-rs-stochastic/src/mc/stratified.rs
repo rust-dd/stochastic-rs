@@ -5,13 +5,16 @@
 //! U_k\sim\mathrm{Unif}(0,1),\\;k=1,\dots,K
 //! $$
 //!
-//! Equal strata of `[0, 1]` through the inverse normal CDF give variance-reduced normal samples.
+//! In multiple dimensions, independently permute each additional column's strata. Matching
+//! ranks across columns would give them nearly perfect positive correlation.
 //!
 //! Reference: Glasserman (2003), Springer, §4.3, DOI 10.1007/978-0-387-21617-1
 
 use ndarray::Array1;
 use ndarray::Array2;
+use rand::RngExt;
 use stochastic_rs_core::simd_rng::SeedExt;
+use stochastic_rs_core::simd_rng::derive_fork_seed;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::special::ndtri;
@@ -44,8 +47,56 @@ fn stratum<T: FloatExt>(k: usize, u: f64, n: f64) -> T {
   T::from_f64_fast(ndtri(p.clamp(1e-10, 1.0 - 1e-10)))
 }
 
-/// `(n_samples, dim)` stratified standard normals, each column stratified on its own, all from one
-/// stream of `seed`.
+// A Feistel permutation of the next power of four. Each round is reversible because the
+// unchanged half determines the update to the other half. Cycle walking restricts the result
+// to [0, n). The final independent rotation makes each row uniform even for small n.
+#[derive(Default)]
+struct Order {
+  half: u32,
+  keys: [u64; 6],
+  rotation: usize,
+  n: usize,
+}
+
+impl Order {
+  fn index(&self, i: usize) -> usize {
+    if self.half == 0 {
+      return i;
+    }
+    let mask = (1 << self.half) - 1;
+    let (mut left, mut right) = (i >> self.half, i & mask);
+    loop {
+      for key in self.keys {
+        let update = derive_fork_seed(key, right as u64) as usize & mask;
+        (left, right) = (right, left ^ update);
+      }
+      let rank = (left << self.half) | right;
+      if rank < self.n {
+        return (rank + self.rotation) % self.n;
+      }
+    }
+  }
+}
+
+fn orders(n: usize, dim: usize, seed: &impl SeedExt) -> impl Iterator<Item = Order> {
+  let mut rng = (dim > 1 && n > 1).then(|| seed.rng());
+  (0..dim).map(move |j| {
+    if j != 0
+      && let Some(rng) = &mut rng
+    {
+      return Order {
+        half: (n - 1).ilog2() / 2 + 1,
+        keys: rng.random(),
+        rotation: rng.random_range(0..n),
+        n,
+      };
+    }
+    Order::default()
+  })
+}
+
+/// `(n_samples, dim)` standard normals. The first column is in stratum order. Each additional
+/// column visits every stratum once in a separately randomized order.
 pub fn stratified_normals<T: FloatExt, S: SeedExt>(
   n_samples: usize,
   dim: usize,
@@ -55,16 +106,21 @@ pub fn stratified_normals<T: FloatExt, S: SeedExt>(
   let mut out = Array2::<T>::zeros((n_samples, dim));
   let mut scratch = Array1::zeros(n_samples);
   let values = scratch.as_slice_mut().expect("contiguous uniforms");
-  for mut col in out.columns_mut() {
+  for (mut col, order) in out
+    .columns_mut()
+    .into_iter()
+    .zip(orders(n_samples, dim, seed))
+  {
     uniform.fill_slice(values);
-    for (dst, z) in col.iter_mut().zip(strata::<T>(values)) {
-      *dst = z;
+    for (i, (dst, &u)) in col.iter_mut().zip(values.iter()).enumerate() {
+      *dst = stratum(order.index(i), u, n_samples as f64);
     }
   }
   out
 }
 
-/// The mean of `payoff` over [`stratified_normals`] from `seed`.
+/// The mean of `payoff` over [`stratified_normals`] from `seed`. The reported standard error
+/// uses sample dispersion. Use independent replicates to measure uncertainty across designs.
 pub fn estimate<T, F, S>(n_paths: usize, dim: usize, payoff: F, seed: &S) -> McEstimate<T>
 where
   T: FloatExt,
@@ -113,8 +169,8 @@ fn estimate_blocks<T: FloatExt, S: SeedExt>(
 
   // Snapshot each column's start in the original single stream before visiting rows by block.
   let mut columns = Vec::with_capacity(dim);
-  for j in 0..dim {
-    columns.push(stream.clone());
+  for (j, order) in orders(n, dim, seed).enumerate() {
+    columns.push((stream.clone(), order));
     if j + 1 < dim {
       for (_, len) in blocks.clone() {
         stream.fill_slice(&mut uniforms[..len]);
@@ -123,10 +179,10 @@ fn estimate_blocks<T: FloatExt, S: SeedExt>(
   }
   let mut tile = Array2::zeros((2 * BLOCK, dim));
   for (start, len) in blocks {
-    for (stream, mut col) in columns.iter_mut().zip(tile.columns_mut()) {
+    for ((stream, order), mut col) in columns.iter_mut().zip(tile.columns_mut()) {
       stream.fill_slice(&mut uniforms[..len]);
       for (i, (dst, &u)) in col.iter_mut().zip(&uniforms[..len]).enumerate() {
-        *dst = stratum(start + i, u, n as f64);
+        *dst = stratum(order.index(start + i), u, n as f64);
       }
     }
     for row in tile.rows().into_iter().take(len) {
@@ -201,5 +257,53 @@ mod tests {
   fn blocked_draws_match_every_stratum_and_column_in_order() {
     check_blocks::<f32>();
     check_blocks::<f64>();
+  }
+
+  #[test]
+  fn column_orders_are_bijective_on_the_requested_size() {
+    for n in [0, 1, 2, 3, 5, 16, 17, 127, 128, 129, 1025] {
+      for order in orders(n, 6, &Deterministic::new(77)) {
+        let mut cells = (0..n).map(|i| order.index(i)).collect::<Vec<_>>();
+        cells.sort_unstable();
+        assert_eq!(cells, (0..n).collect::<Vec<_>>());
+      }
+    }
+  }
+
+  #[test]
+  fn periodic_payoffs_do_not_lock_together_across_columns() {
+    use stochastic_rs_distributions::special::norm_cdf;
+
+    for (n, seed) in [(1024, 197), (8192, 50)] {
+      let frequency = n as f64 * std::f64::consts::PI;
+      let estimate = estimate(
+        n,
+        2,
+        |z: &Array1<f64>| (frequency * norm_cdf(z[0])).sin() * (frequency * norm_cdf(z[1])).sin(),
+        &Deterministic::new(seed),
+      );
+      // The product has mean zero and variance 1/4 under independent uniforms.
+      assert!(estimate.mean.abs() < 3. / (n as f64).sqrt(), "{estimate:?}");
+    }
+  }
+
+  #[test]
+  fn independent_coordinates_cover_both_signs_and_each_stratum() {
+    for n in [1022, 1024, 8192] {
+      let seed = || Deterministic::new(42);
+      let est = estimate(n, 2, |z: &Array1<f64>| f64::from(z[0] * z[1] < 0.), &seed());
+      assert!((est.mean - 0.5).abs() < 0.08, "{n}: {est:?}");
+      let draws = stratified_normals::<f64, _>(n, 2, &seed());
+      let product = draws.column(0).dot(&draws.column(1)) / n as f64;
+      assert!(product.abs() < 0.12, "{n}: {product}");
+      for col in draws.columns() {
+        let mut occupied = vec![false; n];
+        for &v in col {
+          let cell = (stochastic_rs_distributions::special::norm_cdf(v) * n as f64) as usize;
+          assert!(!occupied[cell]);
+          occupied[cell] = true;
+        }
+      }
+    }
   }
 }
