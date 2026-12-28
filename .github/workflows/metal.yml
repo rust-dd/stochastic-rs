@@ -10,7 +10,6 @@ permissions:
 jobs:
   fft:
     if: github.event.label.name == 'metal'
-    # The checked-in AIR targets macOS 27, even though its manifest requests 15.
     runs-on: xcode-27
     timeout-minutes: 20
     env:

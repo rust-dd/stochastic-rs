@@ -32,8 +32,8 @@ kendalls = "1.0.0"
 libm = "0.2.16"
 linreg = "0.2.0"
 log = "0.4.34"
-metal-oxide = "=0.1.0-alpha.1"
-metal-oxide-device = "=0.1.0-alpha.1"
+metal-oxide = "=0.1.0-alpha.2"
+metal-oxide-device = "=0.1.0-alpha.2"
 ndarray = { version = "0.17.2", features = ["rayon", "matrixmultiply-threading"] }
 ndarray-npy = { version = "0.10.0", default-features = false }
 ndrustfft = "0.6.2"

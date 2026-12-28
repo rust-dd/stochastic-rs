@@ -74,6 +74,7 @@ mod tests;
 
 mod backend;
 mod coefficients;
+mod factors;
 mod jumps;
 mod kernel_trait;
 mod slots;

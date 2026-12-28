@@ -16,7 +16,7 @@ Every process carries its sampling backend as a type parameter and is re-typed w
 | Euler engine, systems | 40 processes | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | the same kernel, up to four components | the same kernel |
 | Euler engine, fractional | `Fbm`, `Fou`, `Fcir`, `Fgbm`, `Fjacobi`, `Fvasicek`, `Cfgns`, `Cfbms`, `Cfou`, `JumpFou`, `JumpFouCustom` (11, counted above) | `EulerBackend<T>` | the process's own SIMD sampler | same as `Cpu` | fGN pipeline feeds the same Metal kernel | fGN pipeline feeds the same NVRTC kernel |
 
-`Metal` runs on Apple Silicon. The bundled library targets macOS 27, where the Metal tests run. Earlier releases remain unverified. Calling `probe()` opens the device and loads that library. To check a deployment, also run a sample on the oldest macOS release you plan to use.
+`Metal` runs on Apple Silicon. The bundled library targets macOS 15. Hardware tests run on macOS 27. Earlier releases remain unverified. Calling `probe()` opens the device and creates a pipeline from the library. To check a deployment, also run a sample on the oldest macOS release you plan to use.
 
 The `cuda` feature builds without a GPU or a CUDA toolkit. Running on NVIDIA hardware requires the driver and NVRTC, plus cuFFT for the FFT pipelines. See [feature flags](/docs/concepts/feature-flags).
 
@@ -75,7 +75,7 @@ print(model.device_fallback())
 
 CUDA and Metal use `batch_budget` (1 GiB by default) to size each launch. Set it with `with_batch_budget(bytes)` or use `from_env()` to read `STOCHASTIC_RS_DEVICE_BATCH_BYTES`. A launch always attempts at least one path or sheet. FFT plans, cached buffers and the returned results can use additional memory.
 
-Each independent launch stream draws one seed per batch. Philox uses the absolute path or cell index, so splitting the batch preserves the sequence of random draws. `sample_par(m)` returns all `m` paths or sheets. For fGn, fractional Brownian sheets and single-launch Euler models, `sample_map(m, f)` maps each chunk on the host before launching the next and keeps the `m` mapped results. If a later launch fails, callbacks for earlier chunks have already run. `Adg` and `WuZhang` assemble all factor rows into full batches before mapping.
+Each independent launch stream draws one seed per batch. Philox uses the absolute path or cell index, so splitting the batch preserves the sequence of random draws. `sample_par(m)` returns all `m` paths or sheets. For fGn, fractional Brownian sheets and Euler models, `sample_map(m, f)` maps each chunk on the host before launching the next and keeps the `m` mapped results. If a later launch fails, callbacks for earlier chunks have already run. `Adg` and `WuZhang` assemble all factor rows for one chunk at a time. They reserve one launch seed per factor and reuse it with the absolute path index, including on retries.
 
 The backends cache kernels, FFT plans, device buffers and CUDA staging memory between calls. `Cuda::default().release()` clears the cache for that ordinal. `Metal::default().release()` clears it on the calling thread. `device::release_host_scratch()` frees host FFT workspaces on the calling thread and the Rayon pool. The next launch rebuilds what it needs.
 

@@ -12,6 +12,7 @@ mod deterministic_parallelism_jump_fou_custom;
 mod device_introspection;
 mod device_law;
 mod euler_program_metal;
+mod factor_maps;
 mod fgn_family_resize;
 mod fgn_family_setters;
 mod fgn_metal_migration;

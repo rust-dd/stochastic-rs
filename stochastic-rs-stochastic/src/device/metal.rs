@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::thread::LocalKey;
 
 use metal_oxide::Device;
-use metal_oxide::Module;
+use metal_oxide::Pipeline;
 
 use super::DeviceError;
 use super::DeviceInfo;
@@ -17,7 +17,12 @@ type Result<T> = std::result::Result<T, DeviceError>;
 pub(crate) struct Context {
   pub(crate) ordinal: usize,
   pub(crate) device: Device,
-  pub(crate) module: Module,
+}
+
+impl Context {
+  pub(crate) fn pipeline(&self, name: &str) -> Result<Pipeline> {
+    bindings::pipeline(&self.device, name).map_err(device_error)
+  }
 }
 
 thread_local! {
@@ -30,12 +35,7 @@ pub(crate) fn context(ordinal: usize) -> Result<Rc<Context>> {
       return Ok(Rc::clone(context));
     }
     let device = create_device(ordinal)?;
-    let module = bindings::module(&device).map_err(device_error)?;
-    let context = Rc::new(Context {
-      ordinal,
-      device,
-      module,
-    });
+    let context = Rc::new(Context { ordinal, device });
     contexts.push(Rc::clone(&context));
     Ok(context)
   })
@@ -82,6 +82,7 @@ pub(crate) fn working_set(ordinal: usize) -> usize {
 
 pub(crate) fn probe(ordinal: usize) -> Result<DeviceInfo> {
   let context = context(ordinal)?;
+  context.pipeline("fft_tile")?;
   Ok(DeviceInfo::new(
     "Metal",
     context.device.name(),

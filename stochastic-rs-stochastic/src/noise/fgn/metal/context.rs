@@ -74,20 +74,18 @@ pub(super) fn with<R>(
 impl Context {
   fn new(ordinal: usize) -> Result<Self> {
     let common = metal::context(ordinal)?;
-    let pipeline =
-      |name: &str| Pipeline::new(&common.device, &common.module, name).map_err(device_error);
-    let tile = pipeline("gen_tile_fft")?;
-    let single = pipeline("gen_fft_extract")?;
+    let tile = common.pipeline("gen_tile_fft")?;
+    let single = common.pipeline("gen_fft_extract")?;
     if tile.thread_execution_width() != 32 || single.thread_execution_width() != 32 {
       return Err(DeviceError::Unavailable(
         "fGN tiles need 32-lane SIMD groups".into(),
       ));
     }
     let columns = (2..=3)
-      .map(|stages| pipeline(&format!("fft_columns_{stages}")))
+      .map(|stages| common.pipeline(&format!("fft_columns_{stages}")))
       .collect::<Result<Vec<_>>>()?;
     let extract = (1..=3)
-      .map(|stages| pipeline(&format!("fft_columns_extract_{stages}")))
+      .map(|stages| common.pipeline(&format!("fft_columns_extract_{stages}")))
       .collect::<Result<Vec<_>>>()?;
     Ok(Self {
       max_threads: tile
