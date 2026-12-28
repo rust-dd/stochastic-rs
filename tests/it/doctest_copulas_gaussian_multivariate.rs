@@ -1,8 +1,6 @@
 // docs: copulas#gaussian-copula--multivariate-sampling
-//! Backs the Gaussian multivariate copula example on the copulas page.
-
-use ndarray::array;
 use stochastic_rs::copulas::multivariate::gaussian::GaussianMultivariate;
+use stochastic_rs::ndarray::array;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::traits::MultivariateExt;
 

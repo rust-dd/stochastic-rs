@@ -1,13 +1,13 @@
 ---
 title: Stochastic processes
 seo_title: Stochastic processes in Rust and Python
-description: 131 stochastic processes — diffusion, jump, volatility, interest-rate, fractional / rough, and noise. Catalog organised by mathematical family.
+description: Choose among 131 stochastic processes, compare numerical schemes, and sample paths in Rust and Python. Includes SDE and Volterra solvers.
 category: process
 since: 2.0.0
 status: stable
 ---
 
-The `stochastic-rs-stochastic` crate ships **131 processes** in eleven families (below). Every process implements [`ProcessExt<T>`](/docs/concepts/process-ext): `sample()` returns one path, `sample_map(m, f)` maps over `m` paths in parallel, and `sample_par(m)` returns `Vec<Output>` (one `ndarray::Array1<T>` per path for single-factor models).
+The `stochastic-rs-stochastic` crate has **131 processes** in eleven families. They implement [`ProcessExt<T>`](/docs/concepts/process-ext). In Rust, `sample()` returns one path, `sample_par(m)` returns a `Vec` of `m` paths, and `sample_map(m, f)` returns the result of applying `f` to each path. The path type depends on the model. For example, `Gbm` returns an array of prices and `Heston` returns two arrays for spot and variance.
 
 ## Families
 
@@ -25,27 +25,32 @@ The `stochastic-rs-stochastic` crate ships **131 processes** in eleven families 
 | **Sheet**                       | 1     | Fractional Brownian sheet (`Fbs`) |
 | **Volterra**                    | 4     | See the Volterra section below |
 
-Each row lists representative examples; [docs.rs](https://docs.rs/stochastic-rs-stochastic) has the full list.
+See the [Rust API reference](https://docs.rs/stochastic-rs-stochastic/3.0.0-rc.7/) for all constructors and parameters.
 
 ## Choosing a family
 
 | You need | Start with | Then |
 |---|---|---|
-| A price path with constant volatility | `Gbm` (exact log-normal steps) | `GbmLog` for the log-price, `Cev` for a local-vol elasticity |
-| Mean reversion | `Ou` (Gaussian), `Cir` (positive, square-root), `Vasicek` / `HullWhite` for rates | `CirPlusPlus` to fit a term structure, `Cheyette` for a quasi-Gaussian HJM |
-| Stochastic volatility | `Heston` (Euler / QE schemes), `Sabr`, `Bergomi` | `DoubleHeston`, `MultifactorHeston`, `HestonStochCorr`, `HestonSlv` |
-| Rough volatility | `RoughBergomi` (hybrid scheme), `Fheston`, `RlHeston` (Markov lift), [`LiftedHeston`](#lifted-heston) | the `volterra` module for a general kernel |
-| Long memory / fractional noise | `Fgn` → `Fbm`, `Fou`, `Fcir`, `Fgbm` | all driven by the fGN FFT pipeline, on the host or a device |
-| Jumps | `Merton`, `Kou`, `Bates`, `CompoundPoisson`, `Hawkes` | `LevyDiffusion` with any `Distribution` for the jump size |
-| Several correlated assets | `Mcgns` (driver) → `MultiGbm`, `Wishart` (covariance) | `Cfgns` for correlated fractional noise |
-| A rates curve, not a rate | `Hjm`, `Lmm`, `Adg` | `G2pp`-style two-factor: `HullWhite2F`, `Cir2F` |
-| Time-series style | `Ar`, `Arima`, `Garch` / `Egarch` / `GjrGarch`, `Sarima` | the stats crate fits them |
+| Constant volatility | `Gbm` for Euler steps in price | `GbmLog` for exact lognormal transitions, `Cev` for level-dependent volatility |
+| Mean reversion | `Ou` for Gaussian dynamics, `Cir` for square-root dynamics | `Vasicek` or `HullWhite` for rates, `CirPlusPlus` for a shifted CIR process |
+| Stochastic volatility | `Heston`, `Sabr`, `Bergomi` | `DoubleHeston`, `MultifactorHeston`, `HestonStochCorr`, `HestonSlv` |
+| Rough volatility | `RoughBergomi`, `Fheston`, `RlHeston`, [`LiftedHeston`](#lifted-heston) | [Volterra models](#volterra-stochastic-volterra-equations) for other kernels |
+| Fractional increments or levels | `Fgn` for increments, `Fbm` for levels | `Fou`, `Fcir`, `Fgbm` for dynamics driven by fractional noise |
+| Jumps | `Merton`, `Kou`, `Bates`, `CompoundPoisson`, `Hawkes` | `LevyDiffusion` for a custom jump-size distribution |
+| Correlated assets | `Mcgns` for Gaussian increments, `MultiGbm` for asset prices | `Cfgns` for correlated fractional noise, `Wishart` for stochastic covariance |
+| A yield curve | `Hjm`, `Lmm`, `Cheyette` | `HullWhite2F` for two Gaussian factors, `Cir2F` for two square-root factors |
+| Time series | `Ar`, `Arima`, `Sarima` | `Garch`, `Egarch` or `GjrGarch` for conditional heteroskedasticity |
 
 ## Examples
 
-### Geometric Brownian Motion
+### Geometric Brownian motion
 
-The textbook log-normal diffusion $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$.
+Both `Gbm` and `GbmLog` return price levels for $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$. Their updates differ.
+
+- `Gbm` uses Euler–Maruyama, $S_{i+1} = S_i(1 + \mu \Delta t + \sigma \Delta W_i)$. A sufficiently negative shock can produce a negative price.
+- `GbmLog` uses the exact transition $S_{i+1} = S_i \exp((\mu - \sigma^2/2)\Delta t + \sigma \Delta W_i)$. In Python, pass the initial price as `s0` for `GbmLog` and `x0` for `Gbm`.
+
+Both include the initial price in the `n` grid points, so $\Delta t = T/(n-1)$. The lognormal [`DistributionExt`](/docs/concepts/distribution-ext) formulas on Rust's `Gbm` describe the continuous-time terminal law. Expect discretisation error when comparing those formulas with Euler samples.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -55,7 +60,7 @@ The textbook log-normal diffusion $dS_t = \mu S_t\,dt + \sigma S_t\,dW_t$.
 ```python
 import stochastic_rs as srs
 
-p = srs.Gbm(mu=0.05, sigma=0.2, n=1000, x0=100.0, t=1.0)
+p = srs.Gbm(mu=0.05, sigma=0.2, n=1000, x0=100.0, t=1.0, seed=42)
 path = p.sample()                   # numpy.ndarray, shape (1000,)
 paths = p.sample_par(10_000)        # shape (10_000, 1000)
 ```
@@ -75,7 +80,7 @@ Two-factor model $dS_t = \mu S_t\,dt + \sqrt{V_t}\,S_t\,dW^1_t$, $dV_t = \kappa(
 import stochastic_rs as srs
 
 p = srs.Heston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
-               n=1000, s0=100.0, v0=0.04, t=1.0)
+               n=1000, s0=100.0, v0=0.04, t=1.0, boundary="reflect")
 s, v = p.sample()                   # both numpy arrays
 ```
 </Tab>
@@ -83,7 +88,9 @@ s, v = p.sample()                   # both numpy arrays
 
 #### Discretisation schemes
 
-`sample()` integrates the variance with the **Euler** full-truncation scheme by default. For large `κ`, high `|ρ|` or long maturities Euler carries a noticeable discretisation bias; switch to the Andersen (2008) **Quadratic-Exponential (QE)** scheme with `.qe()`:
+`Heston` uses Euler by default. Rust's constructor takes a variance boundary explicitly. Python defaults to full truncation. Both examples above choose reflection.
+
+Andersen's quadratic-exponential (QE) scheme matches the first two conditional moments of the square-root variance. To compare discretisation error, run both schemes on successively finer grids. Select QE with `.qe()` in Rust or `scheme="qe"` in Python.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -100,7 +107,7 @@ assert spot.shape == variance.shape == (1_000,)
 </Tab>
 </Tabs>
 
-The scheme is a zero-sized type parameter (`Heston<T, Sch, S, B>`), so the choice costs no per-step branch. QE is defined for the square-root (CIR) variance only, so keep `HestonPow::Sqrt`. Reference: Andersen, L. (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3). In Python, `Heston(..., scheme="qe")` selects it.
+In Rust, `Sch` in `Heston<T, Sch, S, B>` selects the scheme at compile time. QE requires `HestonPow::Sqrt` and strictly positive `kappa`, `sigma` and `s0`. See Andersen (2008), *Efficient simulation of the Heston stochastic volatility model*, Journal of Computational Finance 11(3).
 
 #### Euler variance boundaries
 
@@ -147,7 +154,16 @@ See [Abi Jaber, *Lifting the Heston model*, Appendix C](https://arxiv.org/abs/18
 
 ### Heston stochastic-local volatility
 
-The Heston model under a leverage function $L(t, S)$ and a mixing fraction $\eta$: $dS_t = \mu S_t\,dt + L(t, S_t)\sqrt{V_t}\,S_t\,dW^1_t$, $dV_t = \kappa(\theta - V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW^2_t$. The leverage is an `Fn2D` of time and spot: an `Expr` reaches a device; a closure, a Python callable or a tabulated `Grid2D` — what a calibrated `LeverageSurface` converts into — keeps the process on the host. With $\eta = 1$ and $L \equiv 1$ the path is `HestonLog`'s, bit for bit. The [quant page](/docs/quant#heston-slv-leverage-calibration) calibrates $L$ to a vanilla surface.
+`HestonSlv` multiplies the spot volatility by a leverage function $L(t,S)$ and scales the volatility of variance by a mixing fraction $\eta$.
+
+$$
+\begin{aligned}
+dS_t &= \mu S_t\,dt + L(t, S_t)\sqrt{V_t}\,S_t\,dW^1_t, \\
+dV_t &= \kappa(\theta - V_t)\,dt + \eta\sigma\sqrt{V_t}\,dW^2_t.
+\end{aligned}
+$$
+
+With $\eta = 1$ and $L \equiv 1$ this gives the dynamics of `HestonLog`. In Rust, a leverage function expressed as an `Expr` can run on a GPU. A closure, a Python callable or a `Grid2D` runs on the host. See [leverage calibration](/docs/quant#heston-slv-leverage-calibration) for fitting a `LeverageSurface` to vanilla option prices.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -161,7 +177,7 @@ import stochastic_rs as srs
 # the LeverageSurface a HestonSlvCalibrator returns
 p = srs.HestonSlv(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03, eta=0.6,
                     leverage=lambda t, s: 1.2 - 0.003 * s, n=1000,
-                    s0=100.0, v0=0.04, t=1.0)
+                    s0=100.0, v0=0.04, t=1.0, seed=7)
 s, v = p.sample()                   # both numpy arrays
 ```
 </Tab>
@@ -169,7 +185,7 @@ s, v = p.sample()                   # both numpy arrays
 
 ### Heston Hull-White 2F hybrid
 
-The Heston-Gaussian two-factor hybrid (H-G2++) of Grzelak, Oosterlee and van Weeren (2011): Heston equity on the `HullWhite2F` short rate, the four drivers $(x, v, r, u)$ under one correlation matrix.
+`HestonHullWhite2F` combines Heston equity dynamics with a two-factor Gaussian short rate. Supply the additive drift $\theta_r(t)$ for the short rate and a positive-definite $4 \times 4$ correlation matrix `rho` in driver order $(x,v,r,u)$.
 
 $$
 \begin{aligned}
@@ -178,7 +194,9 @@ dr_t &= \bigl[\theta_r(t) + u_t - a\,r_t\bigr]\,dt + \sigma_1\,dW^r_t, & du_t &=
 \end{aligned}
 $$
 
-The model is simulated in full, not as the paper's affine approximation (which is its reference pricer). `sample()` returns a `HestonHullWhite2FPaths { s, v, r, u, integrated_rate }`: spot, variance, short rate, auxiliary factor and the integrated short rate $\int_0^t r$, so a path discounts its own payoff; the rate enters the spot and the integral through the same trapezoidal sum, which keeps the discounted spot a martingale of the Euler scheme; QE carries the bias of Andersen's asset step. `rho` is the full $4 \times 4$ correlation matrix, validated symmetric with unit diagonal and factorised once; the rate-variance entries are zero in the paper and typically in practice. The variance steps by Euler under full truncation, `Heston`'s default `VarianceBoundary::FullTruncation` with no other boundary to choose, or by Andersen's QE scheme after `.qe()`, which requires those two entries to be zero. $\theta_r(t)$ is the additive drift target `HullWhite2F` takes, fitted to the initial curve by the user. On a device the kernel steps the four drivers under either scheme, and the integrated rate is rebuilt on the host from the rate row, the same trapezoid.
+The Euler scheme defaults to full truncation and supports all three [variance boundaries](#euler-variance-boundaries). QE requires positive `kappa`, `theta` and `sigma` and zero correlations between the variance driver and both rate drivers ($\rho_{vr}=\rho_{vu}=0$).
+
+Rust returns `HestonHullWhite2FPaths` with fields `s`, `v`, `r`, `u` and `integrated_rate`. Python returns the same components in that order. The spot step and the accumulated short rate use the same trapezoidal rule. Discount a terminal payoff by multiplying it by $\exp(-\int_0^T r_t\,dt)$. With GPU sampling the host reconstructs the integral from the simulated rates.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -202,11 +220,13 @@ discounted = s[:, -1] * np.exp(-integrated_rate[:, -1])
 </Tab>
 </Tabs>
 
-Reference: Grzelak, L. A., Oosterlee, C. W. and van Weeren, S. (2011), *The affine Heston model with correlated Gaussian interest rates for pricing hybrid derivatives*, Quantitative Finance 11(11), 1647-1663, doi:10.1080/14697688.2011.615216. `tests/it/heston_hull_white_2f_grzelak_tables.rs` holds the simulated implied volatilities to the paper's tables 3 and 4.
+The integration test `tests/it/heston_hull_white_2f_grzelak_tables.rs` compares simulated implied volatilities with tables 3 and 4 of [Grzelak, Oosterlee and van Weeren (2011)](https://doi.org/10.1080/14697688.2011.615216).
 
 ### Fractional Brownian motion
 
-Roughness controlled by the Hurst parameter $H \in (0, 1)$. $H = 0.5$ recovers standard Brownian motion; $H < 0.5$ is rough, $H > 0.5$ is persistent.
+The Hurst exponent $H \in (0, 1)$ controls roughness. At $H=0.5$ the process is standard Brownian motion. Increments are negatively correlated for $H<0.5$ and positively correlated for $H>0.5$.
+
+`Fgn` returns `n` increments over the horizon. Summing them and prepending zero gives `n + 1` fractional Brownian motion levels. To request `n` levels including the initial zero directly, use `Fbm`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -219,14 +239,17 @@ import numpy as np
 
 fgn = srs.Fgn(hurst=0.3, n=4096, t=1.0, seed=42)
 increments = fgn.sample()
-fbm = np.cumsum(increments)
+fbm = np.concatenate(([0.0], np.cumsum(increments)))
+assert fbm.shape == (4097,)
 ```
 </Tab>
 </Tabs>
 
 ### Quasi-Monte Carlo paths (Sobol + Brownian bridge)
 
-`SobolSeq` (`stochastic_rs::distributions::qmc`) carries Joe and Kuo's full `new-joe-kuo-6.21201` direction table (any dimension up to 21201) and an Owen-type scramble (`SobolSeq::scrambled`, random linear scrambling plus digital shift) for randomised-QMC error bars. `BrownianBridgeQmc` turns one Sobol point per path into Brownian levels by bridge bisection — terminal value first, then midpoints — so the sequence's best-equidistributed coordinates carry the path's coarsest features; `increments()` hands the same paths to an Euler loop.
+`SobolSeq` in `stochastic_rs::distributions::qmc` uses Joe and Kuo's direction numbers for up to 21,201 dimensions. `SobolSeq::scrambled` applies a random linear scramble and a digital shift. To estimate the sampling error, compare estimates from independent scrambles.
+
+`BrownianBridgeQmc` maps each Sobol point to one path. It samples the terminal value first, then successive midpoints. `paths(m)` returns `m` rows of Brownian levels, excluding the initial zero. `increments(m)` returns increments for an Euler loop.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -249,7 +272,7 @@ print(sobol.sample(8)[:, 999])
 
 ### Correlated multi-asset GBM
 
-`MultiGbm` simulates `k` geometric Brownian motions on one grid from a correlation matrix: the increments come from `Mcgns`, the `k`-dimensional correlated driver (independent normals through the Cholesky factor of ρ), and each asset is stepped by the exact log-Euler scheme, so the grid law is the multivariate lognormal. The output is one `(k, n)` matrix per path.
+`MultiGbm` uses `Mcgns` to correlate the Gaussian shocks through a Cholesky factor of `rho`. Each asset follows the exact GBM transition. Each path is a `(k, n)` matrix of prices for `k` assets at `n` times. Compare `rho` with the sample correlation of terminal **log** prices.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -271,7 +294,14 @@ print(np.corrcoef(np.log(terminal).T))    # ≈ rho
 
 ### Wishart process (stochastic covariance)
 
-`Wishart` simulates the matrix-valued diffusion `dX = (α aᵀa + bX + Xbᵀ) dt + √X dW a + aᵀ dWᵀ √X` on the positive semidefinite cone: the matrix CIR behind the Gouriéroux–Sufana and Da Fonseca–Grasselli–Tebaldi stochastic-covariance models. Every grid step is sampled **exactly** with the Ahdida–Alfonsi (2013) splitting (one noncentral χ² and `r` Gaussians per coordinate after an extended Cholesky of the remaining block), so any degree `α ≥ d − 1` is admissible and the paths never leave the cone. The closed-form mean and Laplace transform are available for validation. Each path is one `(n, d, d)` array.
+`Wishart` models a positive semidefinite covariance matrix of dimension $d$.
+
+$$
+dX_t = (\alpha a^\top a + bX_t + X_t b^\top)\,dt
+       + \sqrt{X_t}\,dW_t\,a + a^\top dW_t^\top \sqrt{X_t}.
+$$
+
+The Ahdida–Alfonsi splitting samples the exact transition law for $\alpha \ge d-1$, up to floating-point error. Each path has shape `(n, d, d)`. The analytic mean and Laplace transform provide checks on a batch of paths.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -288,7 +318,7 @@ x0 = np.array([[1.0, 0.2], [0.2, 0.5]])
 process = srs.Wishart(alpha=2.5, b=b, a=a, x0=x0, n=5, t=1.0, seed=7)
 paths = process.sample_par(10_000)                    # shape (10_000, 5, 2, 2)
 terminal = paths[:, -1].mean(axis=0)
-print(np.abs(terminal - process.mean(1.0)).max())     # ≈ 0: the scheme is exact
+print(np.abs(terminal - process.mean(1.0)).max())     # Monte Carlo error in the mean
 v = -0.4 * np.array([[1.0, 0.3], [0.3, 1.0]])
 print(process.laplace_transform(v, 1.0))              # E[exp(Tr(v X_1))], eq. (10)
 ```
@@ -297,7 +327,23 @@ print(process.laplace_transform(v, 1.0))              # E[exp(Tr(v X_1))], eq. (
 
 ### Cheyette quasi-Gaussian short rate
 
-`Cheyette` is the one-factor quasi-Gaussian HJM model: the state `(x, y)` follows `dx = (y − κx) dt + σ(t, x) dW`, `dy = (σ² − 2κy) dt`, and the whole forward curve is a function of that pair — `f_t(T) = f_0(T) + e^{−κ(T−t)} (x_t + G y_t)` and `P_t(T) = P_0(T)/P_0(t) · exp(−G x_t − ½ G² y_t)` with `G = (1 − e^{−κ(T−t)})/κ`. A constant `σ` is Hull–White; a displaced or CEV `σ(t, x)` adds the rate skew (Andersen–Piterbarg Vol. II, Ch. 13). The path output is the pair `[x, y]`; `short_rate`, `forward_rate` and `zero_bond` rebuild rates and bonds from it.
+`Cheyette` is a one-factor quasi-Gaussian HJM model. It returns two state paths $(x,y)$ with
+
+$$
+dx_t = (y_t-\kappa x_t)\,dt + \sigma(t,x_t)\,dW_t, \qquad
+dy_t = (\sigma(t,x_t)^2 - 2\kappa y_t)\,dt.
+$$
+
+Use `short_rate` for $r_t=f_0(t)+x_t$. With $G=(1-e^{-\kappa(T-t)})/\kappa$, `forward_rate` and `zero_bond` recover the forward rate and discount bond from the same state.
+
+$$
+\begin{aligned}
+f_t(T) &= f_0(T) + e^{-\kappa(T-t)} (x_t + G y_t),\\
+P_t(T) &= \frac{P_0(T)}{P_0(t)} \exp(-G x_t - \tfrac12 G^2 y_t).
+\end{aligned}
+$$
+
+A constant $\sigma$ gives Hull–White dynamics. The example uses a state-dependent volatility.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -311,7 +357,7 @@ import stochastic_rs as srs
 model = srs.Cheyette(f0=lambda t: 0.03, kappa=0.5, sigma=lambda t, x: 0.01 + 0.3 * x, n=101, t=1.0, seed=7)
 x, y = model.sample()                          # one state path (x_t, y_t), both length 101
 xs, ys = model.sample_par(256).swapaxes(0, 1)    # (256, 101) each
-print(model.short_rate(1.0, xs[:, -1].mean()))  # ≈ 0.03: x is centred
+print(model.short_rate(1.0, xs[:, -1].mean()))  # sample mean short rate at t = 1
 print(model.zero_bond(1.0, 3.0, 0.0, 0.0))      # P_0(3) / P_0(1) at the zero state
 ```
 </Tab>
@@ -321,7 +367,7 @@ print(model.zero_bond(1.0, 3.0, 0.0, 0.0))      # P_0(3) / P_0(1) at the zero st
 
 ### Construction
 
-Every process follows the same `new(args…, seed)` pattern — the model parameters first, then `n`, `x0`, `t`, and the seed source **last**, a value implementing [`SeedExt`](/docs/concepts/seeding). `Gbm` stands in for any process below:
+Rust constructors take a [seed source](/docs/concepts/seeding) implementing `SeedExt`. For `Gbm::new` the other arguments are the drift, volatility, number of points, initial price and optional horizon. In Python, omit `seed` for fresh randomness or pass an integer to replay a run.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -340,11 +386,11 @@ np.testing.assert_array_equal(p.sample(), replay.sample())
 </Tab>
 </Tabs>
 
-Use `Deterministic` in tests so they replay bit-exactly, and give each process its own `Deterministic::new(seed)`: a clone of a `Deterministic` is a snapshot, so processes built from clones of one source draw identical paths. `SeedExt::reseed(u64)` resets a `Deterministic` source in place to sweep seeds without rebuilding the process.
+For a reproducible CPU test, start two identical models with `Deterministic::new(seed)` and make the same calls on each. Cloning a `Deterministic` takes a snapshot of the current stream position. Use distinct seeds or `derive()` for separate streams.
 
 ### Sampling
 
-`sample` / `sample_par` are `ProcessExt` methods, so the trait has to be in scope:
+In Rust, import `stochastic_rs::traits::ProcessExt` to call `sample()` and `sample_par(m)`. In Python the first axis of a batch indexes paths.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -361,11 +407,11 @@ assert model.sample_par(64).shape == (64, 1_000)
 </Tab>
 </Tabs>
 
-`sample_par(m)` runs on Rayon. With a `Deterministic` seed its output is bit-identical for any thread count (see [determinism](/docs/concepts/process-ext#parallel-sampling-and-determinism)).
+On the CPU, `sample_par(m)` distributes work across Rayon threads. For a fixed build and target, changing the thread count preserves the [order and values of deterministic paths](/docs/concepts/process-ext#parallel-sampling-and-determinism).
 
 ### Acceleration
 
-The CPU path uses SIMD (`f32x8` / `f64x8`). Every process also takes a sampling **backend** at compile time with `.on::<B>()`; `Cuda` only exists when the `cuda` feature is compiled:
+Rust's `.on::<B>()` changes the backend type. The example uses CUDA for fractional Gaussian noise. In Python, pass `device=` to a model that supports it. The example below runs on the CPU unless you set `SRS_EXAMPLE_DEVICE`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -384,18 +430,20 @@ assert fgn.sample().shape == (65_536,)
 </Tab>
 </Tabs>
 
-Backends: `Cpu` (default), `Cuda` (`cuda`), `Metal` (`metal`), `Accelerate` (`accelerate`); each handle exists only when its feature is compiled, so an unavailable backend is a compile error. See [Backends](/docs/concepts/backends) and the [Feature flags](/docs/concepts/feature-flags) matrix.
+`Cpu` is always available. To compile `Cuda`, `Metal` or `Accelerate`, enable the corresponding [feature](/docs/concepts/feature-flags). [Sampling backends](/docs/concepts/backends) covers runtime checks, memory budgets and precision.
 
 ## Euler engine
 
-The sampling backend is a **type parameter of every process** (`Name<T, S, B = Cpu>`, switched with `.on::<B>()`), and the Euler engine is the device capability behind 129 of the 131: `gbm.on::<Metal>().sample_par(m)` samples through `ProcessExt` as usual. On `Cpu` (and `Accelerate`) that is the process's own sampler — GBM keeps its exact log-normal scheme, OU and CIR their SIMD steppers. The GPU back-ends run one device thread per path with the whole Euler–Maruyama recursion in the kernel and Philox Box–Muller normals (`sample_par` is one launch for all `m` paths):
+Of the 131 processes, 129 use the Euler engine for GPU sampling. `Fgn` and `Fbs` have dedicated FFT pipelines. A thread in the Euler engine advances one path through its grid. The numerical scheme depends on the model. For example, `Gbm` advances the price by Euler–Maruyama, `GbmLog` uses exact lognormal transitions and `Heston` can use QE.
 
 | Backend | Feature | Device | Precision |
 |---|---|---|---|
-| `Cuda` | `cuda` | NVIDIA, cudarc + NVRTC | `f32` or `f64`, after `T` |
+| `Cuda` | `cuda` | NVIDIA, cudarc and NVRTC | `f32` or `f64` |
 | `Metal` | `metal` | Apple Silicon GPUs, metal-oxide kernels | `f32` |
 
-The device seed is drawn from the process's own seed source (the same `Deterministic` seed value gives the same paths, consecutive calls advance the stream, `Unseeded` draws fresh entropy). The device kernels and the fGN and sheet pipelines share one generator, Philox-4x32-10 keyed on the whole seed, so the Euler engine's back-ends agree with each other seed for seed up to libm rounding (the pipelines' back-ends draw the same normal at a cell but cut their rows from the transforms differently); the host path is the process's own stream, so CPU and device paths agree in distribution rather than bit for bit. Every process answers `device_ready()` for the configuration it holds — a `false` samples on the host, bit-identically to the `Cpu` build. [GPU support](/docs/concepts/gpu-support) tabulates what runs where.
+The GPU draws a launch seed from the process and generates random numbers with Philox-4x32-10. A large batch can span several launches. The random streams and floating-point operations can differ between backends, so compare distributions across devices.
+
+Call `device_ready()` to check whether the configuration fits the kernel. A false result means the process will use its host sampler. `device_fallback()` explains why. Check the runtime separately with a [device probe](/docs/concepts/backends#probing-a-device-and-handling-its-failures). See [GPU support](/docs/concepts/gpu-support) for model-specific limits.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -418,9 +466,9 @@ assert ou.shape == (1_000, 501)
 
 ### What is public
 
-`EulerBackend` is the capability a generic bound names — `B: EulerBackend<T>` says a process runs on the device `B` through this engine — and it is the one item of the `euler` module a caller writes. Everything else is the engine's own machinery: the family specification `EulerSpec`, the launch hooks `EulerCoefficients` and `EulerSystem`, the lift, table and program specifications, the slot caps and the kernel-implementor trait `EulerKernel`. Those items are public so the crate's sub-modules, tests and probes can reach them, hidden from the rendered documentation, and outside the stability promise. A process reaches a device by declaring a family in the crate's table and describing its coefficients as an `EulerSpec` through `EulerCoefficients`, not by implementing these traits from outside.
+Use `B: EulerBackend<T>` as the bound for a generic backend that supports the Euler engine. Models driven by fractional Gaussian noise can also need `FgnBackend<T>`. The kernel specifications, launch hooks and slot limits are internal implementation details.
 
-The recursion is the Euler–Maruyama scheme of Kloeden, P. E. & Platen, E. (1992), *Numerical Solution of Stochastic Differential Equations*, Springer, §10.2. The square-root processes that take a `VarianceBoundary` (`Heston`, `HestonLog`, `DoubleHeston`, `Heston2D`, `Bates`, `Hkde`, `Cir`, `Fcir`, `CirPlusPlus`, `Cir2F`, `SquaredBessel`, `Bessel`, `FellerLogistic`) take it on the host and on a device: full truncation (the default), absorption or reflection, the three fixes of Lord, R., Koekkoek, R. & van Dijk, D. (2010), *A comparison of biased simulation schemes for stochastic volatility models*, Quantitative Finance 10(2), 177–194. `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and `HestonHullWhite2F` also expose this choice for Euler paths. The generator is Philox-4x32-10: Salmon, J. K., Moraes, M. A., Dror, R. O. & Shaw, D. E. (2011), *Parallel random numbers: as easy as 1, 2, 3*, SC'11, DOI 10.1145/2063384.2063405.
+The [Euler variance boundaries](#euler-variance-boundaries) apply on both CPU and GPU. Their treatment of negative proposals follows Lord, Koekkoek and van Dijk (2010), *A comparison of biased simulation schemes for stochastic volatility models*. For Philox, see [Salmon et al. (2011)](https://doi.org/10.1145/2063384.2063405).
 
 ## Generic SDE solver
 
@@ -437,11 +485,11 @@ With `NoiseModel::Gaussian`, the equation is interpreted in the Itô sense. Each
 | `SdeMethod` | Strong order | Weak order |
 |---|---|---|
 | `Euler` (Euler–Maruyama) | 0.5 | 1.0 |
-| `Milstein` | 1.0 | 1.0 |
+| `Milstein` (commutative noise) | 1.0 | 1.0 |
 | `SRK2` (stochastic midpoint) | 0.5 | |
 | `SRK4` (RK4 structure) | 0.5 | |
 
-**Euler–Maruyama** (Maruyama, 1955):
+**Euler–Maruyama** (Maruyama, 1955) evaluates both coefficients at the start of the step.
 
 $$
 X_{n+1}^i = X_n^i + a^i(X_n, t_n)\,\Delta t + \sum_{j=1}^{d} b^{ij}(X_n, t_n)\,\Delta W_n^j .
@@ -456,14 +504,14 @@ X_{n+1}^i = X_n^i + a^i \Delta t + \sum_j b^{ij} \Delta W^j
 \mathcal{L}^{j_1} b^{i,j_2} = \sum_{k=1}^{d} b^{k,j_1}\,\frac{\partial b^{i,j_2}}{\partial x_k},
 $$
 
-with the double Itô integrals taken under the commutative-noise assumption,
+where the double Itô integrals satisfy
 
 $$
 I_{(j,j)} = \tfrac{1}{2}\bigl((\Delta W^j)^2 - \Delta t\bigr), \qquad
-I_{(j_1,j_2)} \approx \tfrac{1}{2}\,\Delta W^{j_1}\,\Delta W^{j_2} \quad (j_1 \neq j_2).
+I_{(j_1,j_2)} + I_{(j_2,j_1)} = \Delta W^{j_1}\,\Delta W^{j_2} \quad (j_1 \neq j_2).
 $$
 
-The off-diagonal approximation holds only when $\mathcal{L}^{j_1} b^{i,j_2} = \mathcal{L}^{j_2} b^{i,j_1}$; otherwise the Lévy area has to be simulated, which `Sde` does not do. The partial derivatives are forward finite differences with step $\varepsilon = 10^{-7}$.
+For commutative noise, $\mathcal{L}^{j_1} b^{i,j_2} = \mathcal{L}^{j_2} b^{i,j_1}$, so only the sum of each off-diagonal pair matters. `Sde` assigns half the product to each term. It does not simulate the Lévy areas required for general noncommutative noise. The partial derivatives use forward finite differences with step $\varepsilon = 10^{-7}$.
 
 **Midpoint drift** (`SRK2`) with Brownian noise uses $b_n=b(X_n,t_n)$ throughout the step. Evaluating diffusion at a stage that already contains $\Delta W_n$ would add spurious drift for multiplicative Itô noise.
 
@@ -476,32 +524,40 @@ $$
 
 With fractional noise, the two Runge–Kutta schemes follow the piecewise linear driving path, evaluating both coefficients at each stage. Even at $H=1/2$ that pathwise convention differs from the Gaussian Itô rule for state-dependent diffusion.
 
-References: Maruyama, G. (1955), *Continuous Markov processes and stochastic equations*, Rendiconti del Circolo Matematico di Palermo 4, 48–90; Milstein, G. N. (1974), *Approximate integration of stochastic differential equations*, Theory of Probability & Its Applications 19(3), 557–562.
+For the underlying schemes, see Maruyama (1955), *Continuous Markov processes and stochastic equations*, and Milstein (1974), [*Approximate integration of stochastic differential equations*](https://doi.org/10.1137/1119062).
 
 ## Volterra (stochastic Volterra equations)
 
-Solved by Markovian lift at `O(n N')` rather than the naive `O(n^2)` convolution. See `stochastic_rs::stochastic::volterra`.
+The `stochastic_rs::stochastic::volterra` module models how past states and shocks affect the current value through a kernel $K$. Its general equation is
 
-| Type | What it is |
+$$
+X_t = X_0 + \int_0^t K(t-s)b(s,X_s)\,ds + \int_0^t K(t-s)\sigma(s,X_s)\,dW_s.
+$$
+
+| Type | Path returned |
 |---|---|
-| `VolterraSde` | The general equation `X_t = X_0 + ∫ K(t-s) b(s,X_s) ds + ∫ K(t-s) σ(s,X_s) dW_s` |
-| `VolterraSquareRoot` | The Volterra Heston variance leg, nonnegative by construction |
-| `GaussianPolynomialVolatility` | Volatility as a polynomial of a Gaussian Volterra process, incl. the quintic parameterisation |
-| `Volterra` | The Gaussian process `∫ K(t,s) dW_s` under an fBM, power-law or exponential kernel, by Markov lift for an fBM with `H < 1/2` and by the direct convolution otherwise |
+| `VolterraSde` | State $X$ for the supplied kernel, drift and diffusion |
+| `VolterraSquareRoot` | Variance in a Volterra Heston model, with negative observations floored at zero |
+| `GaussianPolynomialVolatility` | Volatility $p(X_t)$ for a polynomial $p$ of a Gaussian Volterra driver |
+| `Volterra` | Gaussian process $\int_0^t K(t,s)\,dW_s$ for a fractional, power-law or exponential kernel |
 
-Kernels implementing `VolterraKernel`: `RlKernel` (Riemann–Liouville), `ExponentialKernel` (exact at one mode), `GammaKernel`, `SumOfExponentials`.
+`VolterraSde`, `VolterraSquareRoot` and `GaussianPolynomialVolatility` accept kernels implementing `VolterraKernel`, including `RlKernel` (Riemann–Liouville), `ExponentialKernel`, `GammaKernel` and `SumOfExponentials`.
 
 In Rust, `ExponentialKernel::with_beta` updates the decay rate. For `GammaKernel`, use `with_hurst`, `with_lambda` or `with_degree` to rebuild the nodes and weights. Pass the new kernel to `process.with_kernel(kernel)` to refresh the solver’s tables. To change the step size on a `VolterraLift`, use `lift.with_dt(dt)`.
 
-A weakly singular kernel makes $X$ neither Markov nor a semimartingale, so every step of the direct convolution needs the whole path. Writing $K(t) \approx \sum_{l=1}^{N'} w_l e^{-x_l t}$ turns the equation into $N' \ll n$ coupled Ornstein–Uhlenbeck-like factors, each updated from its own previous value. A `VolterraKernel` supplies the nodes and weights and two closed forms the sum cannot give for the current step, which has no history yet: $K(\delta t)$ and $\int_0^{\delta t} K(u)\,du$. `VolterraLift` is the stepper, `VolterraSde` the process built on it, and `rough::MarkovLift` the same lift for `RlKernel` and coefficients of the state alone. `volterra::reference::reference_path` is the direct $O(n^2)$ discretisation with the exact kernel: the cross-implementation oracle of the lift, and the sampler `Volterra` uses for a kernel the lift cannot represent, such as an fBM kernel with $H \ge 1/2$.
+Direct convolution over $n$ points costs $O(n^2)$. A Markovian lift approximates $K(t)$ by $\sum_{\ell=1}^{N'} w_\ell e^{-x_\ell t}$ and updates $N'$ factors at each step, costing $O(nN')$. `VolterraLift` uses the kernel's own $K(\Delta t)$ and $\int_0^{\Delta t} K(u)\,du$ for the newest interval. Use `volterra::reference::reference_path` to compare the lift with direct convolution on the same grid.
+
+For `Volterra`, `VolterraKernelSpec::FractionalBM` means the Riemann–Liouville kernel $(t-s)^{H-1/2}/\Gamma(H+1/2)$. It generally produces nonstationary increments. Use [`Fbm`](#fractional-brownian-motion) if you need stationary increments. `Volterra` uses a lift for this kernel when $0 < H < 1/2$ and direct convolution in the other cases.
 
 ### Convergence
 
-The rates of ordinary SDE schemes do not carry over. For weakly singular kernels the strong rate is $\min\{1-\alpha,\ \tfrac12-\beta\}$ for the $\theta$-Euler–Maruyama scheme and $\min\{1-\alpha,\ 1-2\beta\}$ for Milstein (Li, Huang & Hu, 2020, arXiv:2004.04916), not $1/2$ and $1$; Liu, Hu & Gao (2024, arXiv:2412.11126) show that the Milstein rate $n^{-2H}$ is optimal. `VolterraSde` evaluates its coefficients explicitly at the left point, which puts it in the Euler–Maruyama class; these rates are the literature's and are not measured for this implementation. The kernel approximation is a second, separate error: Bayer & Breneis prove superpolynomial strong convergence in $N'$ for Lipschitz coefficients (2021, arXiv:2108.05048) and that the weak error is governed by the $L^1$ error of the kernel (2023, arXiv:2309.07023).
+There are two sources of approximation error. `VolterraSde` evaluates the coefficients at the left endpoint of each interval. Refine the time grid to check the effect of this discretisation. Separately, vary the number of exponential factors to check the kernel approximation. The Brownian SDE orders above do not carry over to singular kernels. For analysis of the lift with Lipschitz coefficients, see [Bayer and Breneis (2021)](https://arxiv.org/abs/2108.05048).
 
 ### An $L^1$ weight refit
 
-A quadrature fit such as `RlKernel`'s Gauss–Laguerre rule targets a pointwise criterion, the right one for pathwise error. `volterra::fit::fit_l1` keeps the nodes and refits the weights in $L^1$ by iteratively reweighted least squares on a log-spaced grid, the objective that bounds the weak (pricing) error; `l1_error` measures the result. Use the quadrature fit for pathwise work and the refit for pricing. Measured at degree 40 on $[10^{-4}, 1]$:
+`volterra::fit::fit_l1(&kernel, t_min, t_max, grid)` keeps the nodes fixed and fits the weights by up to five iterations of reweighted least squares. Choose `0 < t_min < t_max` and at least two grid points, with at least one per factor. Use `l1_error` to compare the old and new fits on the same interval. [Bayer and Breneis (2023)](https://arxiv.org/abs/2309.07023) relate kernel error in $L^1$ to weak error in rough Heston pricing.
+
+The degree-40 `RlKernel<f64>` example in `stochastic-rs-stochastic/src/volterra/fit/tests.rs` uses 4,000 log-spaced points on $[10^{-4},1]$ for fitting and integration. It checks the worst relative error at 400 points.
 
 | $H$ | $L^1$ error, before → after | worst pointwise relative error, before → after |
 |---|---|---|
@@ -510,165 +566,133 @@ A quadrature fit such as `RlKernel`'s Gauss–Laguerre rule targets a pointwise 
 | 0.30 | 3.83e-3 → 1.35e-3 (2.83×) | 5.31e-1 → 4.19e-1 (0.79×) |
 | 0.45 | 4.16e-4 → 1.14e-4 (3.64×) | 1.68e-1 → 1.17e-1 (0.70×) |
 
-The refit can still be worse at a single $t$ (at $t = 10^{-2}$ the quadrature fit is the tighter one), and it cannot repair badly placed nodes. Near the singularity neither fit is accurate: at $t = 10^{-4}$ with $H = 0.05$ both are about 80% off, because no degree-40 exponential sum tracks $t^{H-1/2}$ that close to the origin. That is why the lift takes the first step from the closed-form boundary term and not from the sum.
+A smaller integrated error can still leave large local errors. For example, at $H=0.05$ the worst relative error in the fitted kernel is about 71%. Check the interval and nodes against the time scales of your simulation.
 
 ### The square-root process
 
-`VolterraSquareRoot` is the variance leg of the Volterra Heston model (Abi Jaber & El Euch, arXiv:1803.00477), and of rough Heston under the Riemann–Liouville kernel. $\sqrt{V}$ is not Lipschitz at the origin, and a naive step of the lifted system drives $V$ negative whenever the Feller condition fails. The process uses full truncation (Lord, Koekkoek & van Dijk, 2010, Quantitative Finance 10(2)): both coefficients are evaluated at $V^+ = \max(V, 0)$ and the reported path is floored. The output is nonnegative at any parameters, and the scheme is biased, not exact in law.
+`VolterraSquareRoot` evaluates the drift and diffusion at $V^+ = \max(V, 0)$ and floors the reported variance at zero. This full-truncation rule keeps the output nonnegative, but can introduce bias. Use `RlKernel` for the rough Heston variance model.
 
-Three constructions in the literature keep the law and are not implemented: the state space of the multifactor approximation as a linear image of the nonnegative orthant (Abi Jaber, Bayer & Breneis, 2024, arXiv:2412.17526); simulating the integrated process first, exact in two regimes for the classical square-root process (Abi Jaber, 2024, arXiv:2412.11264); and iVi, its Volterra generalisation, which proves weak convergence with few steps and not exactness (Abi Jaber & Attal, 2025, arXiv:2504.19885). A path that touches zero is not a defect of the scheme: Friesen, Gerhold & Wiedermann (2026, arXiv:2606.07290) give a time-dependent Feller condition and show that rough kernels can attain the boundary.
-
-`GaussianPolynomialVolatility` is the volatility $\sigma_t = p(X_t)$ alone, without the price leg; over an `ExponentialKernel` the driver $X$ is an exact Ornstein–Uhlenbeck process, the setting of the quintic model (Abi Jaber, Illand & Li, 2022, arXiv:2212.08297 and arXiv:2212.10917).
+`GaussianPolynomialVolatility` returns only the volatility path. With an `ExponentialKernel` its Gaussian driver has Ornstein–Uhlenbeck dynamics, as in the [quintic model of Abi Jaber, Illand and Li](https://arxiv.org/abs/2212.10917).
 
 ## Symbol glossary
 
-**Design principle.** This crate keeps literature-faithful, per-model parameter names instead of forcing one global naming convention across 131 processes. The same Greek letter legitimately plays different roles in different models: `theta` is a mean-reversion **speed** in `Ou` / `Cir` / `Vasicek`, but a long-run **variance level** in `Heston`; `alpha` alone has around seven unrelated meanings in this crate (see below). Renaming every colliding field to remove the ambiguity would break positional constructor calls, diverge from the paper each model transcribes, and erase the very naming convention practitioners expect to find.
-
-So instead: **every field's own `///` doc states its role in that specific model**, and this section is the cross-model index for the symbols that recur most. Read a field's own doc comment for the authoritative answer; this page is a map to help you find the right model, not a replacement for the field doc.
-
-Coverage note: these tables survey only `stochastic-rs-stochastic`. The same letters accumulate still more meanings elsewhere in the workspace (e.g. `alpha` as a CVaR confidence level in `stochastic-rs-quant`, or as a copula shape parameter in `stochastic-rs-copulas`) — out of scope here.
+Parameter names follow each model's equation. For example, the drift of `Cir` is `theta * (mu - x)`, while the variance drift of `Heston` is `kappa * (theta - v)`. Check the role of each parameter before transferring estimates between models.
 
 ### θ (theta)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| Mean-reversion **speed** (κ in the model's own SDE) | `Ou`, `Cir`, `Vasicek`, `Fou`, `Fcir`, `JumpFou`/`JumpFouCustom` (`theta`); `Adg` plays the same role via a time-dependent function rather than a constant (`theta: Fn1D<T>`) |
-| Long-run **level** of a CIR-type mean-reverting factor (θ in the model's own literature notation; Brigo & Mercurio 2006 §3.9), paired with a *speed* field named `kappa` rather than `theta` — the opposite of the row directly above, where `theta` names `Cir`'s own speed; a deliberate literature-notation choice for this type, not an inconsistency to unify | `CirPlusPlus` (`theta`) |
-| Carrying-capacity **level** of a logistic-growth diffusion (θ in `κ(θ−X)X`), paired with a speed field named `kappa` rather than `theta` — the same naming inversion as the row above, for an unrelated (density-dependent, not CIR-linear) drift shape | `FellerLogistic` (`theta`) |
-| Long-run **variance level** (θ in the model's own SDE) | `Heston`, `RlHeston`, and the wider Heston family (`theta`) |
-| Time-dependent additive drift **target function** θ(t), fitted to the initial term structure | `HullWhite`, `HullWhite2F`, `BlackKarasinski` (`theta: Fn1D<T>`); the same role is played by `Adg`'s `k` field, which is named differently |
-| Jump-size **compensator** (κ/E\[Y−1\] in the model's own SDE), subtracted from the drift, scaled by `lambda` | `Merton`, `Kou` (`theta`); the same role is played by `Bates`'s `k` field |
-| Drift per unit of subordinated time, which skews the law (θ in the model's own display; Barndorff-Nielsen's β is θ/σ²) — **not** mean reversion; NIG has none | `Nig` (`theta`) |
-
-`Ckls`'s `theta1..theta4` are a separate, non-colliding convention: the Chan–Karolyi–Longstaff–Sanders paper itself numbers its four coefficients θ₁–θ₄ (drift intercept, drift slope, diffusion scale, diffusion elasticity) — not an instance of the single-θ ambiguity above.
+| Mean-reversion speed | `Ou`, `Cir`, `Vasicek`, `Fou`, `Fcir`, `JumpFou`, `JumpFouCustom` |
+| Time-dependent speed in $k(t)-\theta(t)x$ | `Adg` |
+| Long-run level paired with speed `kappa` | `CirPlusPlus` for the unshifted factor, `Heston` and `RlHeston` for variance |
+| Carrying capacity in $\kappa(\theta-x)x$ | `FellerLogistic` |
+| Time-dependent additive drift | `HullWhite`, `HullWhite2F`, `BlackKarasinski` |
+| Jump compensator subtracted from the drift as `lambda * theta` | `Merton`, `Kou` |
+| Drift per unit of inverse-Gaussian time | `Nig` |
 
 ### α (alpha)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| Mean-reversion speed | `HullWhite` (`alpha`) |
-| Lévy tail/stability index Y ∈ (0, 2) | `Cgmy`, `Cts`, `Rdts`, `Kobol` (`alpha`) |
-| Drift rate μ (despite the name) | `Merton`, `Kou` (`alpha`) |
-| Linear-drift **intercept** (κθ combined) in a reparametrized `drift = alpha − beta·X` form | `Bates`'s variance factor, `Fjacobi`, `Jacobi` (`alpha`) |
-| Constant (zeroth-order) term of a polynomial drift | `Quadratic` (`alpha`) |
-| Self-excitation jump magnitude added to the intensity on each event | `Hawkes`, `MultivariateHawkes`, `HawkesJd` (`alpha`) |
-| Affine diffusion-loading coefficient (multiplies a state variable inside a shared volatility loading) | `DuffieKanJumpExp` (`alpha`) |
+| Mean-reversion speed | `HullWhite` |
+| Stability index of the Lévy measure | `Cgmy`, `Cts`, `Rdts`, `Kobol` |
+| Drift before jump compensation | `Merton`, `Kou` |
+| Intercept in `alpha - beta * x` | `Bates` variance, `Fjacobi`, `Jacobi` |
+| Constant term of a polynomial drift | `Quadratic` |
+| Excitation added to the intensity after an event | `Hawkes`, `MultivariateHawkes`, `HawkesJd` |
+| Coefficient of a state variable in an affine diffusion loading | `DuffieKanJumpExp` |
 
 ### σ (sigma)
 
-Mostly consistent: the diffusion scale of a Brownian driver. Two notes:
-
-- In most of the Heston family, `sigma` is the **vol-of-vol** — it scales the *variance* process's own noise, one level removed from the asset. Two members spell this same role `xi` instead (`HestonLog`, `FbatesSvj`; see the ξ section below), and `Hkde` spells it `sigma_v` — a third and fourth spelling of the same role, not a new meaning.
-- In jump models built as Brownian-subordinated Lévy processes (`Vg`, `Nig`), `sigma` scales only the Gaussian half of the model, not overall dispersion.
-
-`RlFou`, `RlHeston` and `LiftedHeston` name their vol-of-vol `nu`, as their own formulas do, and have no `sigma` field.
-
-`VolterraSde` and `VolterraLift` are the one place in this crate where the diffusion coefficient is **not** spelled `sigma` at all — deliberately, not a collision to resolve. Both are kernel-generic engines taking an arbitrary $(t,x)\mapsto T$ callable, not a fixed named model with a literature-pinned Greek letter for that slot, so the fields are spelled out in English (`drift`, `diffusion`) instead; `MarkovLift`, the same engine for `RlKernel` and $(x)$-only coefficients, takes its `f`/`g` closures the same way.
+`sigma` usually scales a Brownian driver. In `Gbm` it sets price volatility. In `Heston` it scales the noise driving variance, a role called `xi` in `HestonLog` and `sigma_v` in `Hkde`. In `Vg` and `Nig` it controls the Brownian component on a random clock. Both the clock and the Brownian component affect the dispersion of returns.
 
 ### ν (nu)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| Vol-of-vol (diffusion scale of a stochastic-volatility state) | `Sabr`, `MultifactorSabr`, `RlFou`, `RlHeston`, `LiftedHeston`, `Bergomi`, `RoughBergomi`, `Fheston` (`nu`) |
-| Variance rate of a gamma time-change (kurtosis/tail-thickness control) — not a volatility at all | `Vg` (`nu`) |
-| Mean of a log-jump-size distribution (a **location**, not a scale) | `MjdLog`, `LogNormalJump`, `FbatesSvj` (`nu`) |
-| Jump (Poisson) intensity — an arrival rate, despite the letter this glossary's λ table otherwise reserves for that role | `Bns` (`nu`) |
+| Volatility of volatility or scale of variance shocks | `Sabr`, `MultifactorSabr`, `RlHeston`, `LiftedHeston`, `Bergomi`, `RoughBergomi`, `Fheston` |
+| Scale of the fractional noise driving the state | `RlFou` |
+| Variance per unit time of the gamma clock | `Vg` |
+| Mean log jump size | `MjdLog`, `LogNormalJump`, `FbatesSvj` |
+| Poisson intensity on the rescaled clock, giving `lambda * nu` arrivals per unit of calendar time on average | `Bns` |
 
 ### ξ (xi)
 
-| Role | Models (field) |
-|---|---|
-| Vol-of-vol (diffusion scale of a stochastic-volatility state) — the same role `nu`/`sigma` play elsewhere in this glossary (see the σ and ν sections above) | `HestonLog`, `FbatesSvj` (`xi`) |
+`HestonLog` and `FbatesSvj` use `xi` for the scale of the noise driving variance.
 
 ### β (beta)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| CEV exponent (elasticity of the state's own volatility) | `Sabr`, `MultifactorSabr` (`beta`) |
-| Linear-drift **slope** (mean-reversion speed κ), paired with `alpha`'s intercept role | `Bates`'s variance factor, `Fjacobi`, `Jacobi` (`beta`) |
-| Linear coefficient of a polynomial drift | `Quadratic` (`beta`) |
-| Excitation-kernel decay rate (how fast a jump's influence fades) | `Hawkes`, `MultivariateHawkes` (`beta`) |
-| Displacement / shift applied to the driven state before GBM-style dynamics act on it (`S_t + beta`) | `DisplacedDiffusion` (`beta`) |
+| Elasticity in the forward's diffusion coefficient | `Sabr`, `MultifactorSabr` |
+| Mean-reversion speed in `alpha - beta * x` | `Bates` variance, `Fjacobi`, `Jacobi` |
+| Linear term of the polynomial drift | `Quadratic` |
+| Decay rate of the excitation kernel | `Hawkes`, `MultivariateHawkes` |
+| Shift applied to the price before multiplicative dynamics | `DisplacedDiffusion` |
 
 ### δ (delta)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| Dimension of a (squared) Bessel process; δ ≥ 2 keeps it strictly positive | `SquaredBessel`, `Bessel` (`delta`) |
-| Curvature of a hyperbolic restoring drift term | `Hyperbolic2` (`delta`) |
-| Scale of an Inverse-Gaussian subordinator | `IgSubordinator` (`delta`) |
-| Per-lag negative-shock (leverage) coefficient vector, unrelated to the scalar roles above | `Agarch` (`delta`) |
+| Dimension of the Bessel process | `SquaredBessel`, `Bessel` |
+| Curvature of the restoring drift | `Hyperbolic2` |
+| Scale of the inverse-Gaussian subordinator | `IgSubordinator` |
+| Extra variance loading on negative shocks, one coefficient per lag | `Agarch` |
 
 ### μ (mu)
 
-| Role | Models (field) |
+| Role | Models |
 |---|---|
-| Constant proportional drift rate — **no** mean reversion | `Gbm`, `Fgbm`, `GbmIh`, `DisplacedDiffusion` (`mu`) |
-| Long-run mean **level** (θ in the model's own SDE), reverted toward by a separate speed field | `Ou`, `Cir`, `Vasicek`, `Fou`, `Fcir`, `JumpFou`/`JumpFouCustom` (`mu`); the same role is played by `CirPlusPlus`'s `theta` field, which is named differently |
-| Drift-in-subordinated-time (θ in the model's own SDE) — a skewness parameter, not a level | `Vg` (`mu`) |
-| Baseline Poisson intensity vector — not a drift or level | `MultivariateHawkes` (`mu`) |
-| Location parameter inside a rational drift term (not a rate) | `Hyperbolic2` (`mu`) |
+| Proportional drift | `Gbm`, `Fgbm`, `GbmIh`, `DisplacedDiffusion` |
+| Mean-reversion target | `Ou`, `Cir`, `Vasicek`, `Fou`, `Fcir`, `JumpFou`, `JumpFouCustom` |
+| Drift per unit of gamma time | `Vg` |
+| Baseline intensity | `Hawkes` (scalar), `MultivariateHawkes` (vector) |
+| Location in a rational drift term | `Hyperbolic2` |
 
 ### λ (lambda)
 
-| Role | Models (field) |
-|---|---|
-| Jump (Poisson) intensity — arrival rate | `Merton`, `Kou`, `Bates`, `MjdLog`, `JumpFou`, `LevyDiffusion` (`lambda`) |
-| Lévy-density tempering rate (`lambda_plus`/`lambda_minus`, CGMY's M/G) — the jump-size density's decay, exponential (Gaussian for `Rdts`), not an arrival rate | `Cgmy`, `Cts`, `Rdts`, `Kobol`, `BilateralGamma` (`lambda_plus`/`lambda_minus` or `lambda_p`/`lambda_m`) |
+`lambda` is the Poisson arrival rate in `Merton`, `Kou`, `Bates`, `MjdLog`, `JumpFou` and `LevyDiffusion`. In `Bns` it controls both mean reversion and the speed of the jump clock. In a Hawkes model $\lambda_t$ is the evolving intensity.
 
-In the Hawkes family, `lambda_t` is the modeled self-exciting intensity **state**, not an input parameter; the input baseline is a separate `mu` field.
+`Cgmy`, `Cts`, `Rdts` and `Kobol` use `lambda_plus` and `lambda_minus` to temper positive and negative jumps. `BilateralGamma` uses `lambda_p` and `lambda_m`.
 
 ### κ (kappa)
 
-| Role | Models (field) |
-|---|---|
-| Mean-reversion speed | `Cir` (as `theta`), `CirPlusPlus`, `FellerLogistic`, `ThreeHalf`, `Pearson` (`kappa`) |
-| Jump-size compensator (E\[Y−1\]-like term), unrelated to speed | `Bates` (`k`) |
-| Variance rate of an inverse-Gaussian subordinator (dispersion control, akin to `nu` in `Vg`) — **not** a mean-reversion speed, despite the letter; NIG has no mean reversion | `Nig` (`kappa`) |
+`kappa` controls mean reversion in `CirPlusPlus`, `FellerLogistic`, `ThreeHalf`, `Pearson` and `Heston`. In `Nig` it is the variance per unit time of the inverse-Gaussian clock. The separate `k` parameter in `Bates` compensates for jumps.
 
 ### ρ (rho)
 
-| Role | Models (field) |
-|---|---|
-| Instantaneous correlation between two driving Brownian motions (an input constant) | `Heston`, `Sabr`, `Bates`, `HullWhite2F`, `DuffieKanJumpExp` (`rho`) |
-| The modeled correlation **process** itself (an output, not an input) | `TransformedOu`, `VanEmmerich`, `TengScp` (implicit; their `rho0` is the level it starts from / reverts to) |
+`Heston`, `Sabr`, `Bates`, `HullWhite2F` and `DuffieKanJumpExp` take a constant correlation between Brownian drivers. `MultiGbm` and `HestonHullWhite2F` take a correlation matrix. `TransformedOu`, `VanEmmerich` and `TengScp` simulate correlation itself, starting at `rho0`.
 
 ### φ (phi)
 
-| Role | Models (field) |
+In `Cir2F` and `CirPlusPlus`, `phi` is a deterministic shift added to the underlying factors. Choose it to fit the initial term structure.
+
+### Initial values
+
+| Field | Initial state |
 |---|---|
-| Deterministic time-dependent shift added to a CIR-type factor (or sum of factors) so the observed short rate matches today's initial term structure exactly (the shift-extension trick) | `Cir2F`, `CirPlusPlus` (`phi: Fn1D<T>`) |
+| `x0` | Primary state, including the price in `Gbm` |
+| `s0` | Spot in `GbmLog`, `Heston` and `Bates` |
+| `v0` | Variance in `Heston` |
+| `f0` | Forward in `Sabr` or `MultifactorSabr`, forward rate in `Hjm`, initial forward curve in `Cheyette` |
+| `alpha0` | Volatility in `Sabr` and `MultifactorSabr` |
+| `r0` | Short rate in `Hjm`, `DuffieKanJumpExp` and `BlackKarasinski` |
+| `p0` | Bond price in `Hjm` |
+| `y0` | Second state in `FouqueOu2D` |
+| `rho0` | Initial correlation in `TransformedOu`, `VanEmmerich` and `TengScp` |
 
-### The x₀ family (x0 / s0 / v0 / f0 / r0 / alpha0 / …)
+`BrownianBridge` takes both `x0` and `xt`. The latter pins the terminal value at time $T$.
 
-All name an **initial value**, but of different state variables:
+### Numbered coefficients
 
-| Field | Initial value of |
-|---|---|
-| `x0` | The generic primary state variable — used across most non-financially-typed processes; `Gbm` is the financially-typed exception, spelling its asset-price initial value `x0` rather than `s0` |
-| `s0` | Spot / asset price (`Heston`, `Bates`) |
-| `v0` | Variance / volatility state (`Heston`, `Bergomi`) |
-| `f0` | Forward rate/price, for models built around a forward rather than a spot (`Sabr`, `MultifactorSabr`) |
-| `alpha0` | Volatility state, specifically in `Sabr` / `MultifactorSabr` — named for the model's own α_t, not `v0` |
-| `r0` | Short rate (`Hjm`, `DuffieKanJumpExp`, `BlackKarasinski`) |
-| `p0` | Bond price / auxiliary level (`Hjm`) |
-| `y0` | Secondary state variable, paired with a primary `x0` (`FouqueOu2D`) |
-| `rho0` | Correlation level a stochastic-correlation process starts from / reverts to — the odd one out, since it anchors a correlation, not a price or rate (`TransformedOu`, `VanEmmerich`) |
-
-`BrownianBridge` pairs `x0` with `xt`, the pinned **terminal** value at `s = T` — the one field in this family that is not an initial value; named to mirror `x0` rather than to fit this table's own "Initial value of" column.
-
-### Numbered-coefficient conventions (not collisions)
-
-A handful of models transcribe a paper that itself indexes its coefficients rather than naming them: `Ckls` (`theta1..theta4`), `AitSahalia` / `NonlinearSde` (`am1, a0, a1, a2, b0..b3`), `Pearson` (`kappa, mu, a, b, c`), `FellerRoot` (`theta1, theta2, theta3`). These are not instances of the cross-model ambiguity documented above — each field's own doc states which term of the model's own formula it multiplies.
+`Ckls` uses `theta1` and `theta2` as the intercept and slope of its drift, and `theta3` and `theta4` as the scale and exponent of its diffusion. `FellerRoot` uses `theta1` through `theta3` for a different drift and a fixed diffusion exponent of $3/2$.
 
 ### Volterra kernel symbols
 
-These belong to the `volterra` engine rather than to a single model, and are listed here because they appear on several types.
-
-| Symbol | Role | Where |
+| Symbol | Role | API |
 |---|---|---|
-| $K$ | The Volterra kernel itself. `evaluate` returns it exactly; the exponential sum approximates it | `VolterraKernel` |
-| $N'$ | Number of exponential factors in the fit — the lift's state size, and what turns $O(n^2)$ into $O(n N')$ | `degree()` on every kernel |
-| $x_l$ | Quadrature **nodes**: the mean-reversion speeds of the lifted factors | `nodes()` |
-| $w_l$ | Quadrature **weights**, already carrying any normalising constant. See the invariant on `weights` — a kernel-generic caller must not re-apply a normalisation on top | `weights()` |
-| $H$ | Hurst exponent of the Riemann–Liouville kernel, $K(t)=t^{H-1/2}/\Gamma(H+1/2)$. Note this is the *kernel's* roughness, distinct from the `hurst` field on fractional-noise processes, though they coincide for `RlKernel` | `RlKernel` |
+| $K$ | Target kernel before approximation by an exponential sum | `VolterraKernel::evaluate` |
+| $N'$ | Number of factors in the lift | `degree()` |
+| $x_\ell$ | Decay rates of the exponential factors | `nodes()` |
+| $w_\ell$ | Weights including the kernel normalisation | `weights()` |
+| $H$ | Hurst exponent in $K(t)=t^{H-1/2}/\Gamma(H+1/2)$ | `RlKernel` |

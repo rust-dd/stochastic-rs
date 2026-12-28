@@ -1,12 +1,12 @@
 ---
 title: DistributionExt
-description: Closed-form pdf, cdf, characteristic function and moments for 32 of the 36 distribution types — every method returns Option; a gap is None, never zero.
+description: Query densities, quantiles, transforms and moments on 32 scalar laws, and distinguish an unavailable method from an undefined or infinite result.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-`DistributionExt` is `f64`-only (not generic over `T`), and every method returns `Option` and defaults to `None` — a distribution overrides only the methods it has a closed form for:
+In Rust, import `stochastic_rs::traits::DistributionExt` and query the law directly, or use `stream.dist()` to borrow it from a seeded stream. The methods accept `f64` arguments even when the sampler draws `f32` or integers. Results are `Option<f64>`, except for `characteristic_function`, which returns `Option<Complex64>`.
 
 | Quantity | Methods |
 | --- | --- |
@@ -32,13 +32,22 @@ assert law.variance() == 1.0
 
 ## Coverage
 
-**32 of the 36** distribution types implement `DistributionExt`. The four that do not are `SimdDirichlet` and `SimdWishart` (vector- and matrix-valued draws, with their own inherent `pdf` / `log_pdf`), `SimdNonCentralChiSquared` (its noncentrality is supplied per draw) and `ComplexDistribution` (pairs two distributions as the parts of a complex draw).
+**32 scalar laws** in `stochastic-rs-distributions` implement the trait. `SimdDirichlet` and `SimdWishart` have their own `log_pdf` methods, `SimdNonCentralChiSquared` takes its noncentrality per draw, and `ComplexDistribution` combines two component laws. In the stochastic crate, `Gbm` on `Cpu` also implements the trait for its continuous-time terminal law.
 
-Implementing the trait does not mean every method has a closed form: eight laws (`SimdCauchy`, `SimdChiSquared`, `SimdExp`, `SimdGamma`, `SimdGeometric`, `SimdNormal`, `SimdPoisson`, `SimdUniform`) answer all twelve methods, and the other twenty-four answer `None` on specific methods (a GED characteristic function, a Skellam quantile).
+The [coverage test](https://github.com/rust-dd/stochastic-rs/blob/main/stochastic-rs-distributions/tests/it/distribution_ext_coverage.rs) checks all twelve methods at representative parameters. Nine laws return `Some` for all twelve probes — `SimdCauchy`, `SimdChiSquared`, `SimdExp`, `SimdGamma`, `SimdGeometric`, `SimdNormal`, `SimdPoisson`, `SimdTruncatedExp` and `SimdUniform`. Availability can depend on the parameters. For example, `SimdAlphaStable` supplies a median and mode for symmetric draws.
 
 ## A missing closed form is None, never zero
 
-In Rust a quantity the law has no closed form for is `None`, never a silent `0.0` and never a panic, so generic code can test for it. `Some(NaN)` means the quantity provably does not exist (the Cauchy mean) or the argument is outside the method's domain. A NaN argument and a `quantile` level outside `[0, 1]` answer `Some(NaN)`; `quantile(0)` and `quantile(1)` are the ends of the support; a moment generating function whose integral diverges answers `Some(+∞)`.
+| Rust result | Python result | Interpretation |
+|---|---|---|
+| `None` | `NotImplementedError` | The implementation has no answer for this query. |
+| `Some(NaN)` | `nan` | The quantity is undefined or the argument is outside its domain. The Cauchy mean is an example. |
+| `Some(+∞)` | `inf` | An infinite result, such as the Cauchy moment generating function at a nonzero argument. |
+| `Some(0.0)` | `0.0` | A numerical result, such as the mean of a standard normal. |
+
+For a discrete law `pdf(x)` gives the mass at `x`. `kurtosis()` reports excess kurtosis, so a normal law returns zero. An implemented quantile uses the support endpoints at probabilities 0 and 1, which can be infinite.
+
+The Rust example checks the generalized error distribution. Python has no class for that law. The Python example uses `Beta` to show how to handle an unavailable characteristic function.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -48,17 +57,17 @@ In Rust a quantity the law has no closed form for is `None`, never a silent `0.0
 ```python
 import stochastic_rs as srs
 
-# A missing closed form raises NotImplementedError in Python.
+# The density is available even though the characteristic function is unavailable.
 law = srs.Beta(2.0, 5.0)
 assert law.pdf(0.5) > 0
 try:
     value = law.characteristic_function(1.0)
 except NotImplementedError:
-    print("No closed form for this law")
+    print("Characteristic function unavailable")
 ```
 </Tab>
 </Tabs>
 
-If you hit such a `None`, use a different distribution, or open an issue / PR with the closed form and its citation.
+Check availability before using the result in a calculation. If you also require a finite number, test the returned value with `is_finite()` in Rust or `numpy.isfinite` in Python.
 
 The [Distributions](/docs/distributions) page lists the laws and their sampling methods.

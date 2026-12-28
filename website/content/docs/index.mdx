@@ -1,19 +1,19 @@
 ---
 title: stochastic-rs
 seo_title: "stochastic-rs docs: quant finance in Rust and Python"
-description: Simulate 131 stochastic processes, price and calibrate against them, and move any of it to a GPU by naming one — in Rust or in Python.
+description: Simulate stochastic processes, price options, fit models and estimate parameters in Rust and Python. Compare CPU, CUDA and Metal sampling.
 category: concept
 status: stable
 since: 2.0.0
 ---
 
-stochastic-rs is an open-source quantitative-finance library for Rust and Python. Simulate **131 stochastic processes**, price and calibrate against them, and move any of it to a GPU by naming one. The model and its law stay the same on the device; a configuration the kernels cannot carry samples on the host, and `device_fallback()` says why.
+stochastic-rs is an open-source quantitative finance library for Rust and Python. It includes **131 stochastic processes** in Rust, option pricers, calibration routines and statistical estimators. Python bindings accept and return NumPy arrays. The default installation runs on the CPU.
 
-## One thread, end to end
+Start with the [Rust crate](/docs/getting-started/installation-rust) or [Python package](/docs/getting-started/installation-python). If you're upgrading from 2.x, see the [migration guide](/docs/migration).
 
-Simulate a batch, move it to a GPU, price a Heston option, and estimate a parameter from a path.
+## Simulation, pricing and estimation
 
-**Sample a batch.** Every process is built the same way — parameters, grid, horizon, seed — and every one has `sample`, `sample_par` and a mapped form.
+**Simulate geometric Brownian motion.** Use `sample()` for one path and `sample_par(m)` for a batch. Here each path starts at 100 and has 1,000 observations over one year. The second call draws 10,000 new paths.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -34,7 +34,7 @@ assert gbm.sample_par(10_000).shape == (10_000, 1_000)
 </Tab>
 </Tabs>
 
-**Move it to a GPU.** `.on::<Metal>()` — or `device="cuda"` from Python — is the only change. `sample_map_view` reads each row where the kernel wrote it instead of copying the batch out first.
+**Collect terminal prices.** The next example uses single precision and runs on the CPU by default. With the `metal` feature on Apple Silicon, the Rust test selects `Metal`. Its `sample_map_view` callback reads the last element of each borrowed row. Python selects the final column of a NumPy batch. To try a GPU in Python, [build the matching backend](/docs/getting-started/installation-python#build-from-source) and set `SRS_EXAMPLE_DEVICE` to `cuda` or `metal`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -59,10 +59,10 @@ assert terminal.shape == (1_000,)
 </Tabs>
 
 <Callout>
-The host and the device draw different random streams, so no path is shared, but the *law* is, and a test suite compares the two on every process the engine serves. [What that means exactly →](/docs/concepts/gpu-support)
+GPU sampling uses different random streams from the CPU. Compare distributions and sampling error across backends. Check `device_fallback()` before timing a run, since some configurations [sample on the host](/docs/concepts/gpu-support#what-stays-on-the-host).
 </Callout>
 
-**Price a Heston call.** A pricer holds model parameters and takes the query as arguments, so one instance prices a whole strike-maturity grid.
+**Price a European option under Heston.** The pricer stores the model parameters. Supply spot, strike, interest rate, dividend yield and time to expiry on each call to reuse it across contracts.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -79,7 +79,7 @@ print(f"call={call:.4f}, put={put:.4f}")
 </Tab>
 </Tabs>
 
-**Read a parameter back out.** The estimators take a path and return the parameter that generated it, with diagnostics.
+**Estimate the Hurst exponent.** Generate fractional Gaussian noise with $H=0.3$ and compare the rescaled-range estimate with that input. The noise already consists of increments, so the estimator skips its usual differencing step.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -96,18 +96,15 @@ print(fit.hurst)
 </Tab>
 </Tabs>
 
-## What are you here for?
+## Find a model or method
 
-**To simulate.** 131 processes behind one trait — diffusions, jumps, stochastic volatility, short rates, fractional and rough, point processes, subordinators, conditional-variance time series: Heston and its rough relatives, Bates, SABR, CGMY, Hull-White, LMM, fBm. → [Processes](/docs/processes) · [Tutorials](/docs/tutorials)
+| Task | Where to start |
+|---|---|
+| Choose a simulator | [Processes](/docs/processes) groups diffusions, jumps, short rates, fractional noise and volatility models by family. |
+| Price and calibrate | [Quant](/docs/quant) covers pricing methods, Greeks, 17 Rust calibrators, volatility surfaces, fixed income, credit and risk. |
+| Estimate parameters or test a series | [Statistics](/docs/stats) covers Hurst estimation, realised variance, jump detection, cointegration and GARCH fitting. |
+| Sample a law or model dependence | [Distributions](/docs/distributions) describes 35 SIMD samplers. [Copulas](/docs/copulas) covers 15 bivariate and 6 multivariate models. |
+| Approximate implied volatility | [Neural surrogates](/docs/ai) explains the experimental networks, training data and calibration grids. |
+| Choose hardware and precision | [GPU support](/docs/concepts/gpu-support) lists the available kernels. [Python bindings](/docs/python#devices) lists the classes that run only on the host. |
 
-**To price or calibrate.** Use analytic, Fourier, ADI and Monte Carlo pricers for first- and second-order Greeks. The 17 calibrators share the `Calibrator` trait. The library also covers SVI and SSVI surfaces, curves, bonds, credit and risk. → [Quant](/docs/quant)
-
-**To estimate.** Seven Hurst estimators, a Whittle fit for volatility roughness, realised measures, jump tests, cointegration, changepoints, extreme value, GARCH fitting — each with the paper it came from. → [Stats](/docs/stats)
-
-**To draw.** 35 SIMD distribution samplers, most with closed-form characteristic function, pdf, cdf and moments, and 21 copulas with fitting and goodness-of-fit. → [Distributions](/docs/distributions) · [Copulas](/docs/copulas)
-
-**To do it from Python.** Use NumPy arrays for inputs and outputs, and select a backend with `device=`. → [Python](/docs/python)
-
-## Where to start
-
-New to it: the [Quickstart](/docs/getting-started/quickstart) — three short examples in Rust and Python. Reaching for a GPU: [GPU support](/docs/concepts/gpu-support) — what runs where, what `device_fallback()` reports, and what reproducibility does and does not promise across backends. Coming from 2.x: [Migration](/docs/migration).
+For a complete example, follow the [Heston tutorial](/docs/tutorials/heston) from simulating paths to fitting option quotes. The [quickstart](/docs/getting-started/quickstart) explains the inputs to three independent examples in Rust and Python.

@@ -475,7 +475,7 @@ analytic `jacobian`). The names `SviCalibrator` / `SsviCalibrator` exist only as
 ## Related SKILLs
 
 - `python-bindings` — for the PyXyz wrapper layer.
-- `release-checklist` — `MIGRATION.md` notes a new calibrator's parameter
+- `release-checklist` — `website/content/docs/migration.mdx` notes a new calibrator's parameter
   conventions in the breaking-change list.
 - `stats-estimator` — sister pattern for statistical estimators (a similar
   `Result` shape, but no `ToModel` bridge).

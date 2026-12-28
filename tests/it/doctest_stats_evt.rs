@@ -1,10 +1,8 @@
 // docs: stats#extreme-value-theory-hill-peaks-over-threshold-and-block-maxima
-//! Backs the extreme-value example on the stats page.
-
-use ndarray::Array1;
 use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::pareto::SimdPareto;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::evt::block_maxima;
 use stochastic_rs::stats::evt::fit_gev;

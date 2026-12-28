@@ -1,6 +1,6 @@
 ![Build Workflow](https://github.com/rust-dd/stochastic-rs/actions/workflows/rust.yml/badge.svg)
 [![Crates.io](https://img.shields.io/crates/v/stochastic-rs?style=flat-square)](https://crates.io/crates/stochastic-rs)
-[![docs.rs](https://img.shields.io/docsrs/stochastic-rs?style=flat-square)](https://docs.rs/stochastic-rs)
+[![docs.rs](https://img.shields.io/docsrs/stochastic-rs?style=flat-square)](https://docs.rs/stochastic-rs/3.0.0-rc.7/)
 [![Downloads](https://img.shields.io/crates/d/stochastic-rs?style=flat-square)](https://crates.io/crates/stochastic-rs)
 [![PyPI](https://img.shields.io/pypi/v/stochastic-rs?style=flat-square&logo=pypi&logoColor=white)](https://pypi.org/project/stochastic-rs/)
 ![License](https://img.shields.io/crates/l/stochastic-rs?style=flat-square)
@@ -9,62 +9,59 @@
 
 # stochastic-rs
 
-**Quantitative finance in Rust**: stochastic process simulation, option pricing and calibration, volatility surfaces, fixed income and credit, risk, statistics, copulas and neural volatility surrogates. Simulation is generic over `f32` / `f64`, with SIMD on the CPU, CUDA and Metal back-ends, and Python bindings via PyO3.
+Simulate stochastic processes, price options and calibrate models, construct volatility surfaces and analyse time series in Rust or Python. The library also covers fixed income, credit, risk, copulas and experimental neural volatility models.
+
+Simulation supports `f32` and `f64` on the CPU. Optional CUDA and Metal backends accelerate [supported process configurations](https://stochastic.rust-dd.com/docs/concepts/gpu-support). Python bindings use PyO3 and NumPy.
 
 ## Documentation
 
-**[stochastic.rust-dd.com](https://stochastic.rust-dd.com)** is the reference; this README only gets you installed and running.
+- [Quickstart](https://stochastic.rust-dd.com/docs/getting-started/quickstart) shows how to simulate an Ornstein–Uhlenbeck path, price a Heston option and estimate a Hurst exponent in both languages.
+- [Rust traits](https://stochastic.rust-dd.com/docs/concepts/traits) and [Python bindings](https://stochastic.rust-dd.com/docs/python) explain imports, sampling methods, array shapes and precision.
+- [Tutorials](https://stochastic.rust-dd.com/docs/tutorials) cover [Heston calibration](https://stochastic.rust-dd.com/docs/tutorials/heston), [Hurst estimation](https://stochastic.rust-dd.com/docs/tutorials/hurst-exponent), [SVI and SSVI surfaces](https://stochastic.rust-dd.com/docs/tutorials/svi-volatility-surface) and [CUDA in Colab](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab).
+- [Comparison with QuantLib and RustQuant](https://stochastic.rust-dd.com/docs/comparison) and [migration from 2.x](https://stochastic.rust-dd.com/docs/migration) cover API differences.
 
-- [Getting started](https://stochastic.rust-dd.com/docs/getting-started/quickstart) — Rust and Python installation, first program
-- [Concepts](https://stochastic.rust-dd.com/docs/concepts/traits) — the traits (`ProcessExt`, `DistributionExt`, `ModelPricer`), seeding, feature flags, [design philosophy](https://stochastic.rust-dd.com/docs/concepts/design-philosophy)
-- [Tutorials](https://stochastic.rust-dd.com/docs/tutorials) — end to end, in Rust and Python: [the Heston model](https://stochastic.rust-dd.com/docs/tutorials/heston) (simulate, price, calibrate), [the Hurst exponent](https://stochastic.rust-dd.com/docs/tutorials/hurst-exponent), [SVI and SSVI volatility surfaces](https://stochastic.rust-dd.com/docs/tutorials/svi-volatility-surface) and [GPU paths on a free Colab GPU](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab)
-- [Processes](https://stochastic.rust-dd.com/docs/processes) · [Distributions](https://stochastic.rust-dd.com/docs/distributions) · [Copulas](https://stochastic.rust-dd.com/docs/copulas) · [Statistics](https://stochastic.rust-dd.com/docs/stats) · [Quant](https://stochastic.rust-dd.com/docs/quant) · [AI](https://stochastic.rust-dd.com/docs/ai) — the catalogues with selection guides
-- [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) — what runs on which device, precision, an executed T4 run
-- [Python](https://stochastic.rust-dd.com/docs/python) — the bindings, `device=`, NumPy interop
-- [Comparison with QuantLib and RustQuant](https://stochastic.rust-dd.com/docs/comparison) — where each library is the better choice
-- [Benchmarks](https://stochastic.rust-dd.com/docs/benchmarks) · [Migrating to v3](https://stochastic.rust-dd.com/docs/migration)
+## Rust crates
 
-## What is inside
-
-One workspace, one umbrella crate (`stochastic-rs`) that re-exports the sub-crates:
+The `stochastic-rs` umbrella crate exposes the six core libraries and optionally `stochastic-rs-ai`. The [workspace guide](https://stochastic.rust-dd.com/docs/getting-started/workspace-layout) lists their dependencies and the separate Python and Metal build crates.
 
 | Crate | Contents |
 |---|---|
-| `stochastic-rs-core` | the SIMD RNG and seed sources (`Deterministic`, `Unseeded`) |
-| `stochastic-rs-distributions` | SIMD samplers with closed-form pdf / cdf / characteristic function / moments, special functions |
-| `stochastic-rs-stochastic` | 131 processes behind one `ProcessExt` trait: diffusion, jump, stochastic and rough volatility, short rate, HJM / LMM, fractional noise, Volterra |
-| `stochastic-rs-copulas` | 15 bivariate and 6 multivariate copulas, vine fitting, goodness of fit |
-| `stochastic-rs-stats` | Hurst and diffusion estimators, unit-root and cointegration tests, realised volatility, filters, extreme values, risk measures |
-| `stochastic-rs-quant` | closed-form, Fourier, PDE, lattice and Monte Carlo pricers, calibrators, vol surfaces, curves, credit, XVA, market microstructure |
-| `stochastic-rs-ai` | experimental neural volatility surrogates and surrogate calibration (`ai` feature) |
-| `stochastic-rs-py` | the Python module: distributions, processes, pricers, calibrators, copulas and estimators, NumPy in and out |
+| `stochastic-rs-core` | [Random streams and seeding](https://stochastic.rust-dd.com/docs/concepts/seeding) with `Deterministic` and `Unseeded` |
+| `stochastic-rs-distributions` | [SIMD samplers](https://stochastic.rust-dd.com/docs/distributions), special functions and distribution queries where implemented |
+| `stochastic-rs-stochastic` | [131 processes](https://stochastic.rust-dd.com/docs/processes) including diffusions, jumps, short rates, fractional noise and rough volatility |
+| `stochastic-rs-copulas` | [15 bivariate and 6 multivariate copulas](https://stochastic.rust-dd.com/docs/copulas), vine fitting and goodness-of-fit tests |
+| `stochastic-rs-stats` | [Estimators and tests](https://stochastic.rust-dd.com/docs/stats) for Hurst exponents, diffusions, stationarity, cointegration, realised volatility and extreme values |
+| `stochastic-rs-quant` | [Pricing and calibration](https://stochastic.rust-dd.com/docs/quant), surfaces, curves, credit, XVA and market microstructure |
+| `stochastic-rs-ai` | [Experimental neural volatility surrogates](https://stochastic.rust-dd.com/docs/ai) and calibration with the `ai` feature |
 
 ## Installation
 
-The Rust crates require Rust 1.89 or newer. On x86-64, building `stochastic-rs-ai` or enabling the `ai` feature requires Rust 1.94 or newer.
+### Rust
+
+Use Rust 1.89 or newer. On x86-64, building `stochastic-rs-ai` or enabling the `ai` feature requires Rust 1.94 or newer.
 
 ```toml
 [dependencies]
 stochastic-rs = "=3.0.0-rc.7"
 ```
 
-Cargo features select optional backends. The bundled `metal` library is verified on Apple Silicon with macOS 27. Earlier macOS releases are unverified. The `accelerate` feature requires macOS. See the [installation guide](https://stochastic.rust-dd.com/docs/getting-started/installation-rust) and the [feature flags](https://stochastic.rust-dd.com/docs/concepts/feature-flags) for dependencies and platform support. Sub-crates can be used directly for lean builds.
+The default build uses the CPU. The `metal` feature targets Apple Silicon and includes a kernel library built for macOS 15. Hardware tests run on macOS 27. Earlier macOS releases are unverified. The `accelerate` feature uses Apple's CPU libraries on macOS. See [Rust installation](https://stochastic.rust-dd.com/docs/getting-started/installation-rust) and [feature flags](https://stochastic.rust-dd.com/docs/concepts/feature-flags) for platform requirements.
 
-The `ai` feature and the `stochastic-rs-ai` crate are experimental and outside the stability promise.
+### Python
 
 ```bash
-pip install stochastic-rs==3.0.0rc7
+python -m pip install stochastic-rs==3.0.0rc7
 ```
 
-The wheels (Linux, macOS, Windows) are CPU-only and carry everything except the `ai` surrogates. A source build with a device back-end: `maturin develop --release --features metal` (or `cuda`) in a checkout.
+Use Python 3.11 or newer. The published CPU wheels target Linux x86-64 and ARM64, macOS on Apple Silicon and Windows x86-64. [Build from source](https://stochastic.rust-dd.com/docs/getting-started/installation-python#build-from-source) for CUDA, Metal, Accelerate or the experimental neural surrogates.
 
 ## API stability
 
-The [stability policy](https://stochastic.rust-dd.com/docs/stability) covers the public Rust and Python APIs, toolchain support and numerical changes. For an exact replay of built-in process paths, use `Deterministic` on `Cpu` with the same build, target, floating-point type, inputs, seed state, call order and path count. Any callbacks must also be deterministic. A compatible upgrade can change a seeded path or the last digits of a fit.
+The [stability policy](https://stochastic.rust-dd.com/docs/stability) covers the public Rust and Python APIs, toolchain support and numerical changes for stable 3.x releases. Release candidates can change. The `ai` and `ai-metal` features and `stochastic-rs-ai` are experimental. For an exact replay of built-in process paths, use `Deterministic` on `Cpu` with the same build, target, floating-point type, inputs, seed state, call order and path count. Any callbacks must also be deterministic. A compatible upgrade can change a seeded path or the last digits of a fit.
 
 ### Public dependencies
 
-The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
+Use the umbrella's re-exports of `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` to match types in public signatures. After 3.0 stabilises, an incompatible upgrade of one of these dependencies requires a new major release of `stochastic-rs`. The hidden `wide` vector types used by the SIMD kernels are implementation details.
 
 ```rust
 use stochastic_rs::ndarray::Array1;
@@ -73,37 +70,36 @@ use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::process::bm::Bm;
 
 fn total(path: &Array1<f64>) -> f64 {
-  path.sum()
+    path.sum()
 }
 
-let path = Bm::<f64>::new(16, Some(1.0), Unseeded).sample();
-assert!(total(&path).is_finite());
+fn main() {
+    let path = Bm::<f64>::new(16, Some(1.0), Unseeded).sample();
+    assert!(total(&path).is_finite());
+}
 ```
 
 ## Quickstart
 
 ```rust
 use stochastic_rs::prelude::*;
-use stochastic_rs::simd_rng::Unseeded;
-use stochastic_rs::stochastic::diffusion::ou::Ou;
 use stochastic_rs::quant::pricing::heston::HestonParams;
 use stochastic_rs::quant::pricing::heston::HestonPricer;
+use stochastic_rs::simd_rng::Deterministic;
+use stochastic_rs::stochastic::diffusion::ou::Ou;
 
 fn main() {
-    // Mean-reverting Ornstein-Uhlenbeck path: Ou::new(theta, mu, sigma, n, x0, t, seed)
-    let ou = Ou::<f64>::new(2.0, 0.0, 1.0, 1_000, Some(0.0), Some(1.0), Unseeded);
+    // Simulate 1,000 observations over one year.
+    let ou = Ou::<f64, _>::new(2.0, 0.0, 1.0, 1_000, Some(0.0), Some(1.0), Deterministic::new(42));
     let path = ou.sample();
     println!("OU path points: {}", path.len());
 
-    // Heston (1993) European option, closed form. The model holds only its own
-    // parameters; the pricing query is passed to the call, so one model can
-    // price a whole strike/maturity grid.
+    // Price a European call and put with the same model parameters.
     let params = HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5);
     let pricer = HestonPricer::new(params);
-    // price_call/price_put args: s, k, r, q, tau
-    let call = pricer.price_call(100.0, 100.0, 0.03, 0.0, 1.0);
-    let put = pricer.price_put(100.0, 100.0, 0.03, 0.0, 1.0);
-    println!("call={call:.4}, put={put:.4}");
+    // Supply spot, strike, interest rate, dividend yield and time to expiry.
+    let pair = pricer.price_call_put(100.0, 100.0, 0.03, 0.0, 1.0);
+    println!("call={:.4}, put={:.4}", pair.call, pair.put);
 }
 ```
 
@@ -114,25 +110,27 @@ import stochastic_rs as srs
 path = srs.Ou(2.0, 0.0, 1.0, 1000, x0=0.0, t=1.0, seed=42).sample()
 assert path.shape == (1000,)
 
-# Reuse the Heston model across European option contracts.
+# Price a European call and put with the same model parameters.
 pricer = srs.HestonPricer(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.5)
 call, put = pricer.call_put(s=100, k=100, r=0.03, q=0.0, tau=1.0)
 print(f"call={call:.4f}, put={put:.4f}")
 ```
 
-In Rust, check the device with `handle.probe()`, then select a backend with `Gbm::new(...).on::<Metal>()` (or `Cuda`, `Accelerate`). In a Python build with the Metal feature, pass `device="metal", dtype="f32"` to a supported process. The [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support) page has the support matrix, and [`notebooks/`](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) a Colab notebook that runs the CUDA back-end on a free T4.
+Both Heston examples give `call=9.2450, put=6.2896`.
+
+For GPU sampling in Rust, select a backend such as `.on::<Metal>()` on an `f32` process, then call `probe()` to check the device. In a Python build with the Metal feature, pass `device="metal", dtype="f32"` to a supported process. Check `device_fallback()` to see whether the configuration requires host sampling. The [support matrix](https://stochastic.rust-dd.com/docs/concepts/gpu-support) and [Colab notebooks](https://github.com/rust-dd/stochastic-rs/tree/main/notebooks) cover hardware requirements and example runs.
 
 ## Benchmarks
 
-Criterion suites live under `benches/`; the [benchmarks page](https://stochastic.rust-dd.com/docs/benchmarks) carries the numbers: fractional Gaussian noise on CPU, Accelerate, Metal and cuFFT, the Euler engine on Metal and CUDA, and the SIMD Normal sampler against `rand_distr`.
+The [benchmarks page](https://stochastic.rust-dd.com/docs/benchmarks) reports hardware, workloads and timings for process sampling, distribution draws and batched inference. Run the Criterion suites under `benches/` on your target machine to compare backends.
 
 ## Citing
 
-The concept DOI [10.5281/zenodo.21553307](https://doi.org/10.5281/zenodo.21553307) always resolves to the latest release; [`CITATION.cff`](https://github.com/rust-dd/stochastic-rs/blob/main/CITATION.cff) carries the version DOI of the current one.
+Use the [concept DOI](https://doi.org/10.5281/zenodo.21553307) to cite the project. For a specific release, use its version DOI from [`CITATION.cff`](https://github.com/rust-dd/stochastic-rs/blob/main/CITATION.cff).
 
 ## Contributing
 
-Bug reports, suggestions and pull requests are welcome on GitHub. The [contributing page](https://stochastic.rust-dd.com/docs/contributing) has the development rules; per-feature recipes (`add-diffusion-process`, `adding-distribution`, `calibration-pattern`, …) live under [`.claude/skills/`](https://github.com/rust-dd/stochastic-rs/tree/main/.claude/skills).
+See [contributing](https://stochastic.rust-dd.com/docs/contributing) for development checks and guides. Report bugs on [GitHub](https://github.com/rust-dd/stochastic-rs/issues) and follow the [security policy](https://github.com/rust-dd/stochastic-rs/blob/main/SECURITY.md) for private vulnerability reports.
 
 ## License
 

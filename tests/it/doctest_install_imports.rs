@@ -1,6 +1,4 @@
-// docs: getting-started/installation-rust#umbrella-crate-everything
-//! Backs the umbrella-crate import example on the Rust installation page.
-
+// docs: getting-started/installation-rust#umbrella-crate
 use stochastic_rs::prelude::*;
 use stochastic_rs::quant::pricing::heston::HestonPricer;
 use stochastic_rs::simd_rng::Deterministic;

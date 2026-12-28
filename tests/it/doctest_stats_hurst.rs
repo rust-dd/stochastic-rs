@@ -1,6 +1,5 @@
 // docs: stats#hurst-exponent-estimation
-//! Backs the statistics-page Hurst example with `RescaledRange`: the Fukasawa estimator
-//! (`stats::hurst::whittle`) reads realized variances of a latent volatility, not raw `Fgn` paths.
+//! Use increments here. The Whittle estimator for latent volatility takes realised variances.
 
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::hurst::HurstEstimator;

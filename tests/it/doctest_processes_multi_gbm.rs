@@ -1,7 +1,5 @@
 // docs: processes#correlated-multi-asset-gbm
-//! Backs the correlated multi-asset GBM example on the processes page.
-
-use ndarray::array;
+use stochastic_rs::ndarray::array;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::diffusion::multi_gbm::MultiGbm;
 use stochastic_rs::traits::ProcessExt;

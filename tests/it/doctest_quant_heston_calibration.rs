@@ -1,6 +1,5 @@
 // docs: quant#heston-calibration-to-a-market-vol-surface
-//! Backs the Heston calibration example on the quant catalog page: one maturity of market call
-//! prices, fitted directly rather than through an `ImpliedVolSurface`.
+//! Fit call prices at one maturity directly from quotes.
 
 use stochastic_rs::quant::OptionQuote;
 use stochastic_rs::quant::OptionType;

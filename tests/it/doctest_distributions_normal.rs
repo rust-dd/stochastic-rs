@@ -1,6 +1,4 @@
 // docs: distributions#normal--bulk-sampling-and-closed-form-moments
-//! Backs the Normal example on the distributions catalog page.
-
 use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::normal::SimdNormal;

@@ -1,52 +1,72 @@
 ---
 title: AI surrogates
-seo_title: Neural volatility surrogates in Rust
-description: Experimental neural volatility surrogates for Heston, one-factor Bergomi and rough Bergomi, trained offline with sub-millisecond inference via candle.
+seo_title: Neural volatility surrogates in Rust and Python
+description: Train a Heston or Bergomi network, predict an implied volatility grid and calibrate to quotes. Check parameter order, scaling and fit diagnostics.
 category: ai
+crate: stochastic-rs-ai
+module_path: stochastic_rs::ai::volatility
 since: 2.0.0
 status: experimental
 features: ["ai"]
+references:
+  - author: "Horvath, B., Muguruza, A. and Tomas, M."
+    year: 2021
+    title: "Deep learning volatility: a deep neural network perspective on pricing and calibration in (rough) volatility models"
+    doi: "10.1080/14697688.2020.1817974"
 ---
 
-The `stochastic-rs-ai` crate ships neural-network volatility surrogates for fast pricing and calibration. It is behind the `ai` feature and uses `candle-core` as its runtime.
+A volatility surrogate takes model parameters and predicts implied volatilities at fixed strikes and maturities. You can fit it offline to surfaces from a reference pricer, then evaluate the network repeatedly during calibration.
 
-> **Status: experimental.** `stochastic-rs-ai` is outside the stability promise of stochastic-rs 3.x: its API, the saved-model format and the candle types in its signatures (`candle_core::Device`) can change in any release, and no pretrained weights are published. Use the surrogates to warm-start a calibrator or for sub-millisecond price approximations in a feedback loop, not as the primary pricing surface for production trading.
+Enable `ai` on the [Rust umbrella crate](/docs/concepts/feature-flags) or [build the Python package](/docs/getting-started/installation-python#build-from-source) with `--features ai`. A direct dependency on `stochastic-rs-ai` needs its own `quant` feature for calibration and conversion to `ImpliedVolSurface`.
 
-## Models shipped
+<Callout type="warn">
+The API, Candle types and saved-model format are [experimental](/docs/stability#3-experimental-and-internal-interfaces). The packages include no trained weights. Train a model or load one you have saved, and check its predictions against independent reference prices.
+</Callout>
 
-| Model                  | Spec module                           | Training set (repository only, `stochastic-rs-ai/tests/data`) |
-|------------------------|---------------------------------------|---------------------------------------------------------------|
-| **Heston**             | `volatility::heston::HestonNn`        | `HestonTrainSet.txt.gz`                                       |
-| **One-factor Bergomi** | `volatility::one_factor::OneFactorNn` | `Bergomi1FactorTrainSet.txt.gz`                               |
-| **Rough Bergomi**      | `volatility::rbergomi::RBergomiNn`    | `rBergomiTrainSet.txt.gz`                                     |
+## Models and training data
 
-The training sets are copies of the [NN-StochVol-Calibrations](https://github.com/amuguruza/NN-StochVol-Calibrations/tree/master/Data) data (MIT, © 2019 Aitor Muguruza) and are not part of the crates.io package.
+The repository includes three [training sets](https://github.com/rust-dd/stochastic-rs/tree/main/stochastic-rs-ai/tests/data) from [NN-StochVol-Calibrations](https://github.com/amuguruza/NN-StochVol-Calibrations/tree/master/Data) (MIT, © 2019 Aitor Muguruza). The crates.io package excludes them. Despite the `.txt.gz` extension, each file is a gzip-compressed NumPy array. Use `volatility::common::load_trainset_gzip_npy` to read it in Rust.
+
+| Model in `volatility` | Input columns in network order | File | Rows |
+|---|---|---|---:|
+| `heston::HestonNn` | `v0, rho, sigma, theta, kappa` | `HestonTrainSet.txt.gz` | 12,000 |
+| `one_factor::OneFactorNn` | `xi0, nu, beta, rho` | `Bergomi1FactorTrainSet.txt.gz` | 40,000 |
+| `rbergomi::RBergomiNn` | `xi0, nu, rho, H` | `rBergomiTrainSet.txt.gz` | 40,000 |
+
+Each row begins with the model inputs followed by 88 implied volatilities. For Heston, the input order differs from `HestonParams::new(v0, kappa, theta, sigma, rho)`. The Rust functions `calibration::heston_params_to_surrogate` and `heston_params_from_surrogate` convert between them. Both Bergomi models assume a flat initial forward variance `xi0`.
 
 ## The grid
 
-All three surrogates predict an implied-volatility surface on one fixed grid: 11 strike nodes from 0.5 to 1.5 and 8 maturities from 0.1 to 2.0 years, at zero rates — a flat, maturity-major vector of 88 values (`volatility::grid::{MONEYNESS, MATURITIES}`). The grid travels on `StochVolModelSpec` (`strikes` as `K/S0` in the network's column order, `maturities` ascending), so `predict_implied_vol_surface(params, spot, &forwards)` needs no axis from the caller.
+The training sets use unit spot and zero rates. Each prediction contains eight consecutive blocks of 11 values. The blocks correspond to maturities of `0.1, 0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.0` years. The column order depends on the model.
 
-- `one_factor::STRIKES` and `rbergomi::STRIKES` are the nodes as `K / S0`, ascending from 0.5 to 1.5.
-- The shipped Heston set is indexed by inverse moneyness `S0 / K`, so `heston::STRIKES` (`K / S0`) descends from 2 to 2/3; `predict_implied_vol_surface` returns the strikes ascending.
+- **Bergomi** uses strike divided by spot, `K / S0`, from 0.5 to 1.5 in steps of 0.1.
+- **Heston** uses those same nodes for inverse moneyness, `S0 / K`. Its `K / S0` values therefore descend from 2 to 2/3. Reverse each block to obtain ascending strikes.
 
-## How they work
+`StochVolModelSpec.strikes` and the Python `model.strikes` property always give `K / S0` in network order. For example, the first Heston column at spot 100 represents strike 200.
 
-Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The constructor borrows a seed source for weights and biases. For reproducible CPU training on the same data, initialize each model with a fresh `&Deterministic::new(7)` and reuse the same `TrainConfig`. The default configuration uses `Deterministic::new(42)` for the split and shuffling. Use `.with_random_seed(Unseeded)` to draw a fresh split each run.
+## Training and scaling
 
-The training data budget defaults to 64 MiB. Set it with `TrainConfig::with_device_data_budget_bytes` in Rust or the `device_data_budget_bytes` keyword of `train` in Python. If the dataset exceeds the budget, the trainer uploads batches as needed. One batch must fit. Weights, optimizer state and activations require additional memory. The reported training and validation errors include the final partial batch.
+Each network has three hidden layers with ELU activation and a linear output layer. The default width is 30. Choose another width with `with_hidden` in Rust or `hidden_dim` in Python.
+
+The network scales each parameter's range from `PARAM_LB` to `PARAM_UB` into `[-1, 1]`. It standardises each target column with the training split's mean and standard deviation. AdamW minimises batch root-mean-square error (RMSE) with zero weight decay. The defaults are 200 epochs, batches of 32 rows, learning rate `0.001` and a 15% validation split. At least one row goes into each split.
+
+`train_rmse` and `val_rmse` use **standardised target units**. Both include the final partial batch. To measure errors in implied volatility units, compare `predict_surfaces` with held-out surfaces in their original units.
+
+The constructor seed controls the initial weights and biases. The training seed controls the data split and shuffle. To repeat CPU training, start from a fresh model with the same seeds, data, configuration and build. Rust's `TrainConfig::default()` uses `Deterministic::new(42)` for training. In Python the constructor and `train` each default to `seed=42`.
+
+The device data budget defaults to 64 MiB. Set `TrainConfig::with_device_data_budget_bytes` in Rust or pass `device_data_budget_bytes` to `train` in Python. If the full data and shuffle buffers exceed this budget, the trainer uploads one batch at a time. At least one batch must fit. Weights, optimiser state and activations require additional memory. A failed fit leaves the existing weights and scaler intact.
 
 ### Inference
 
-1. Scale the parameters to `[-1, 1]` with the training box (`PARAM_LB` / `PARAM_UB`); values outside the box are not clamped.
-2. Forward-pass through the MLP.
-3. De-standardise the output with the training-set mean and standard deviation to a flat IV grid.
-4. `predict_implied_vol_surface` (feature `quant`) hands the grid to `ImpliedVolSurface::from_iv_grid` for downstream pricing or smile / skew analytics.
+`predict_surface` scales its inputs without clipping them, evaluates the network and converts the output back to implied volatility units. Values outside the training ranges are extrapolations.
 
-Use `predict_surfaces(params)` to evaluate many points at once in Rust or a Python build with the `ai` feature. An input of shape `(rows, input_dim)` gives `(rows, output_dim)`, including zero rows. Each row uses the same parameter scaling and maturity-major grid as `predict_surface`. Python returns a C-contiguous `float64` array. The network computes in `f32`, so a batched matrix product can round differently from a single prediction.
+`predict_surfaces(params)` maps an array of shape `(rows, input_dim)` to `(rows, 88)`, including zero rows. Python returns a C-contiguous `float64` array. The network computes in `f32`, so a batched matrix product can round differently from a single prediction.
+
+In Rust, `predict_implied_vol_surface(params, spot, &forwards)` multiplies each strike ratio by spot and returns an `ImpliedVolSurface` with ascending strikes. Supply a positive spot and one positive forward per maturity. These values label the resulting surface. They do not change the network inputs or retrain it for different rates.
 
 ## Example — Heston surrogate inference
 
-`HestonNn` is not generic. `load` takes a model directory plus a `candle_core::Device`, and `predict_surface` takes a fixed-size `[f32; INPUT_DIM]` parameter array (`INPUT_DIM = 5`). `predict_implied_vol_surface`, behind this crate's own `quant` feature, returns a full `ImpliedVolSurface`: pass the spot and the forward of every maturity — equal to the spot at zero rates — and the strikes are the model's `STRIKES` times the spot. No trained model ships with the crate, so the example trains a throwaway network on a synthetic target and reloads it from disk.
+The examples train on synthetic targets, save the model, reload it and compare individual and batched predictions. They demonstrate the API without requiring the training files. The Rust test also converts a prediction into an `ImpliedVolSurface`. When copying a Rust test into a separate project, enable `ai` on `stochastic-rs` and remove the test's `#![cfg(feature = "ai")]` guard. That guard refers to features of the project containing the test.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -58,48 +78,58 @@ import tempfile
 import numpy as np
 import stochastic_rs as srs
 
-# Use a wheel built with the ai feature. The synthetic rows exercise the API.
-model = srs.HestonNn(seed=42)
-lower = np.array(model.param_lb)
-upper = np.array(model.param_ub)
-unit = np.random.default_rng(7).uniform(size=(64, model.input_dim))
-params = lower + unit * (upper - lower)
-axis = np.arange(1, model.output_dim + 1)
-basis = np.sin(np.outer(np.arange(1, 6), axis) * 0.11)
-surfaces = 0.2 + 0.02 * (unit - 0.5) @ basis
-model.train(params, surfaces, epochs=3, seed=7)
+def training_rows(model, rows):
+    lower = np.array(model.param_lb, dtype=np.float32)
+    upper = np.array(model.param_ub, dtype=np.float32)
+    i, j = np.indices((rows, model.input_dim))
+    unit = ((7 * i + 13 * j) % 97).astype(np.float32) / 96
+    return lower + unit * (upper - lower)
 
-batch = model.predict_surfaces(params)
-assert batch.shape == (64, model.output_dim)
-np.testing.assert_allclose(batch[0], model.predict_surface(params[0]), atol=1e-6)
+model = srs.HestonNn(seed=7)
+params = training_rows(model, 64)
+k = np.arange(model.output_dim, dtype=np.float32)
+surfaces = 0.2 + 0.1 * params[:, :1] + 0.02 * (k / model.output_dim)
+model.train(params, surfaces, epochs=2, seed=42)
 
-point = list(lower + 0.4 * (upper - lower))
-surface = model.predict_surface(point)
 with tempfile.TemporaryDirectory() as directory:
     model.save(directory)
     restored = srs.HestonNn.load(directory)
-    np.testing.assert_allclose(restored.predict_surface(point), surface, atol=1e-5)
+
+batch = restored.predict_surfaces(params)
+assert batch.shape == (64, model.output_dim)
+np.testing.assert_allclose(batch[0], restored.predict_surface(params[0]), atol=1e-6)
+point = [0.03, -0.5, 0.3, 0.04, 2.0]
+np.testing.assert_allclose(restored.predict_surface(point), model.predict_surface(point))
 ```
 </Tab>
 </Tabs>
 
 ## Saving and loading
 
-`save(dir)` writes the weights as `weights.safetensors` plus a `metadata.txt` into a directory, and `load(dir, &device)` reads them back. The weights are stored device-independently, so a model trained on a GPU loads on the CPU and vice versa. The metadata carries the grid and a format number, `load` reads only the current format, and a wrapper's `load` requires its own grid.
+`save(dir)` writes `weights.safetensors` and `metadata.txt`. Keep them together. Rust's `load(dir, &device)` can restore weights on a different device, and Python's `load(dir)` selects the device automatically. The loader checks the format number and model identifier. Each wrapper also verifies its strike and maturity grid.
 
 ## Calibrating with a surrogate
 
-The second step of Horvath, Muguruza & Tomas (2021): once a network $\tilde F$ reproduces the implied-volatility surface on its fixed strike–maturity grid, a calibration is the deterministic least-squares problem
+Following Horvath, Muguruza and Tomas (2021), fit the parameters of the trained network $\tilde F$ to market implied volatilities by minimising weighted squared errors.
 
 $$
-\hat\theta = \arg\min_{\theta}\ \sum_{ij} w_{ij}^2\bigl(\tilde F(\theta)_{ij} - \sigma^{\text{mkt}}_{ij}\bigr)^2 ,
+\hat\theta = \arg\min_{\theta}\ \sum_{ij} w_{ij}^2\bigl(\tilde F(\theta)_{ij} - \sigma^{\text{mkt}}_{ij}\bigr)^2 .
 $$
 
-solved with Levenberg–Marquardt on the surrogate's **exact Jacobian**. The network shares hidden-layer derivatives across quotes. Residual and Jacobian callbacks borrow the same prediction until the optimiser updates its parameters.
+The Levenberg–Marquardt solver uses the network's analytic Jacobian. Each weight multiplies a residual, so its contribution to the squared objective is proportional to the **square** of the weight. The reported `rmse` and `max_error` use unweighted errors in implied volatility units.
 
-`SurrogateCalibrator` works on any `StochVolNn`. The `HestonSurrogateCalibrator` and `RBergomiSurrogateCalibrator` wrappers map the result to quant's `HestonParams` and `RBergomiParams` and implement `Calibrator` and `ToModel`. Check the reported bounds before using a fit. The network was trained inside a parameter box, so a solution at the boundary can indicate extrapolation.
+Interpolate market quotes onto the model grid before fitting. Choose the input format that matches your data.
 
-Interpolate market quotes onto the network's grid first. Pass the ascending `ImpliedVolSurface` from `predict_implied_vol_surface` to `from_surface(&model, &surface, spot)` to check both axes and reorder the columns. For a flat vector, `new` expects the network's own column order. Heston uses descending strikes (`heston::STRIKES`).
+| Input | Rust | Python |
+|---|---|---|
+| Flat vector in network order | `new(&model, market)` | `calibrate_surrogate(model, market)` |
+| Ascending strike grid | `from_surface(&model, &surface, spot)` | Supply `strikes`, `maturities` and `spot` together with the grid. |
+
+The grid form checks both axes and reorders the columns internally. Rust's `with_weights` always takes weights in network order. In Python, supply a flat list of weights in the same row-major order as the market data.
+
+The solver starts at the centre of the training ranges by default and can step outside them. Check both `converged` and `in_bounds`, then reprice with the original model. In Rust, `HestonSurrogateCalibrator` and `RBergomiSurrogateCalibrator` implement `Calibrator`. Their **results** implement `ToModel` and can construct `HestonFourier` or `RBergomiPricer` respectively.
+
+Both examples train a fresh model on synthetic targets and reverse the Heston columns for the ascending market grid. The Python example reuses `training_rows` and the imports above. These synthetic values test the fitting procedure. For an accuracy study, use implied volatilities from the reference model.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -107,8 +137,26 @@ Interpolate market quotes onto the network's grid first. Pass the ascending `Imp
 </Tab>
 <Tab value="Python">
 ```python
-# Continue with the trained model and surface above.
+model = srs.HestonNn(seed=7)
+lower = np.array(model.param_lb, dtype=np.float32)
+upper = np.array(model.param_ub, dtype=np.float32)
+k = np.arange(model.output_dim, dtype=np.float32)
+j = np.arange(1, model.input_dim + 1, dtype=np.float32)
+basis = np.sin(np.outer(j, k + 1) * 0.11)
+
+def synthetic_surface(params):
+    x = (params - 0.5 * (lower + upper)) / (0.5 * (upper - lower))
+    return 0.8 + 0.03 * k / model.output_dim + (x * (0.08 + 0.02 * j)) @ basis
+
+params = training_rows(model, 256)
+surfaces = synthetic_surface(params)
+assert (surfaces > 0).all()
+model.train(params, surfaces, epochs=30, seed=42)
+
+point = np.array([0.02, -0.6, 0.4, 0.05, 3.0], dtype=np.float32)
+surface = synthetic_surface(point)
 grid = surface.reshape(len(model.maturities), len(model.strikes))[:, ::-1]
+assert (grid > 0).all()
 fit = srs.calibrate_surrogate(
     model, grid, strikes=sorted(100 * k for k in model.strikes),
     maturities=model.maturities, spot=100.0,
@@ -116,15 +164,16 @@ fit = srs.calibrate_surrogate(
 print(fit.params, fit.rmse, fit.converged, fit.in_bounds)
 prediction, jacobian = model.predict_surface_with_jacobian(fit.params)
 assert jacobian.shape == (model.output_dim, model.input_dim)
+np.testing.assert_allclose(fit.rmse, np.sqrt(np.mean((prediction - surface) ** 2)), atol=1e-6)
 ```
-
-> Requires the `ai` feature. The example trains a tiny network on a synthetic surface so it runs without the bundled train sets; with a production surrogate, load it with `HestonNn::load` instead.
 </Tab>
 </Tabs>
 
 ## Training on the GPU
 
-candle runs on the CPU by default. The umbrella's `ai-metal` feature (macOS) compiles candle's Metal back-end; for CUDA, enable `candle-core/cuda` in your own manifest (candle's kernels need a CUDA toolkit to build, so the crate cannot carry that feature). `ai::device::best_available()` picks the fastest device at run time — pass it to any surrogate constructor instead of `Device::Cpu`. GPU reductions are not bitwise deterministic, so on Metal or CUDA the seed fixes the start, not the run.
+Candle uses the CPU by default. On macOS, the Rust umbrella feature `ai-metal` enables Candle's Metal backend. For CUDA training, enable `cuda` on a matching direct dependency on `candle-core` in your Rust project. Building those kernels requires a CUDA toolkit. The process-sampling features `cuda` and `metal` do not enable GPU training.
+
+`ai::device::best_available()` checks CUDA first, then Metal, then CPU. It selects device zero for a GPU and returns an error if initialisation fails. It does not benchmark the hardware. Python uses the same selection when constructing or loading a model. GPU reductions can vary across runs even with fixed seeds.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -134,8 +183,20 @@ candle runs on the CPU by default. The umbrella's `ai-metal` feature (macOS) com
 ```python
 import stochastic_rs as srs
 
-# Construction selects the best backend supported by the installed wheel and hardware.
+# A build with only the ai feature uses the CPU.
 model = srs.HestonNn(seed=42)
 ```
 </Tab>
 </Tabs>
+
+## Validation and timing
+
+From a repository checkout, the following commands test save/load round trips and the training data, then benchmark the CPU implementation.
+
+```bash
+cargo test --locked -p stochastic-rs-ai --lib train_save_load_roundtrip
+cargo test --locked -p stochastic-rs-ai --features quant --test it real_trainsets::
+cargo bench --locked --features ai --bench ai_surrogate
+```
+
+The Heston data test compares the **training targets** with Fourier prices converted to implied volatilities. It checks the strike convention. To assess a trained network, compare its own predictions with a reference pricer on unseen parameters. The [Python benchmarks](/docs/benchmarks#cpu-path-and-inference-benchmarks) compare individual and batched inference on the same trained network. They exclude training time.

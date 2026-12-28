@@ -1,8 +1,7 @@
 // docs: processes#wishart-process-stochastic-covariance
-//! Backs the Wishart process example on the processes page.
-
-use ndarray::Array2;
-use ndarray::array;
+use stochastic_rs::ndarray::Array2;
+use stochastic_rs::ndarray::Axis;
+use stochastic_rs::ndarray::array;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::diffusion::wishart::Wishart;
 use stochastic_rs::traits::ProcessExt;
@@ -25,7 +24,7 @@ fn wishart_terminal_law_matches_the_closed_forms() {
   // Terminal mean against E[X_1] = m x₀ mᵀ + α q (affine moment formula).
   let mut mean = Array2::<f64>::zeros((2, 2));
   for p in &paths {
-    mean += &p.index_axis(ndarray::Axis(0), 4);
+    mean += &p.index_axis(Axis(0), 4);
   }
   mean /= paths.len() as f64;
   let want = process.mean(1.0);
@@ -39,7 +38,7 @@ fn wishart_terminal_law_matches_the_closed_forms() {
   let mc = paths
     .iter()
     .map(|p| {
-      let x = p.index_axis(ndarray::Axis(0), 4);
+      let x = p.index_axis(Axis(0), 4);
       (v.dot(&x)).diag().sum().exp()
     })
     .sum::<f64>()

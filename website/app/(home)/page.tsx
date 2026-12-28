@@ -27,12 +27,9 @@ function Hero() {
         stochastic-rs
       </h1>
       <p className="mt-6 max-w-2xl text-balance text-lg text-fd-muted-foreground">
-        stochastic-rs is an open-source quantitative-finance library for Rust
-        and Python. Simulate {FACTS.processes} stochastic processes, price and
-        calibrate against them, and move any of it to a GPU by naming one. The
-        model does not change, the numbers keep their law, and the crate tells
-        you when a device cannot take a configuration instead of quietly
-        running it on the host.
+        Simulate paths, price options and estimate model parameters in Rust
+        and Python. Choose from {FACTS.processes} stochastic processes. Run
+        simulations on the CPU or use CUDA or Metal for supported models.
       </p>
 
       <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -40,7 +37,7 @@ function Hero() {
           href="/docs/getting-started/quickstart"
           className="rounded-lg bg-fd-primary px-5 py-3 text-sm font-medium text-fd-primary-foreground shadow-sm transition hover:opacity-90"
         >
-          Start in five minutes
+          Run the quickstart
         </Link>
         <Link
           href="/docs"
@@ -65,9 +62,9 @@ function Hero() {
 
 const STATS: [string, string][] = [
   [String(FACTS.processes), 'processes behind one trait'],
-  ['17×', 'the CPU on a batch of 200 000 paths'],
-  [`${FACTS.testsFloor.toLocaleString('en-US').replace(',', ' ')}+`, 'tests: laws, devices, reproducibility'],
-  [String(FACTS.pythonEntries), 'entries in the Python module'],
+  [String(FACTS.calibrators), 'model calibrators'],
+  [`${FACTS.testsFloor.toLocaleString('en-US').replace(',', ' ')}+`, 'tests across the Rust workspace'],
+  [String(FACTS.pythonEntries), 'Python classes and functions'],
 ];
 
 function Stats() {
@@ -87,33 +84,34 @@ function Stats() {
 
 const THREAD: { title: string; body: string; code: string }[] = [
   {
-    title: 'Sample a batch',
-    body: 'Every process is built the same way — parameters, grid, horizon, seed — and every one gives you a single path, a parallel batch, and a mapped form over it.',
+    title: 'Simulate a price path batch',
+    body: 'Draw 1,000 geometric Brownian motion paths with Euler–Maruyama. Each row includes the initial price and 1,023 subsequent values.',
     code: `let gbm = Gbm::<f32, _>::new(
   0.05, 0.2, 1_024, 100.0, Some(1.0), Deterministic::new(7),
 );
 let paths = gbm.sample_par(1_000);`,
   },
   {
-    title: 'Move it to a GPU',
-    body: 'Naming a backend is the only change, and the mapped form reads the batch where the kernel wrote it rather than copying it out — which at two hundred thousand paths is 17× the same call on the CPU.',
-    code: `let terminal: Vec<f32> = gbm
+    title: 'Collect terminal prices on Metal',
+    body: 'On Apple silicon with the metal feature enabled, the callback borrows each path and returns just its final price. Use try_sample_map_view to handle device errors.',
+    code: `let terminal = gbm
   .on::<Metal>()
-  .sample_map_view(200_000, |p| p[p.len() - 1]);`,
+  .try_sample_map_view(1_000, |p| p[p.len() - 1])?;`,
   },
   {
-    title: 'Price the same model in closed form',
-    body: 'Simulators and pricers are separate: a pricer holds the parameters and takes the query as arguments, so a whole strike-maturity grid is one vectorised sweep.',
-    code: `let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.7));
-let call = model.price_call(100.0, 100.0, 0.05, 0.02, 0.75);
-// 7.7311`,
+    title: 'Price a Heston call',
+    body: 'Supply the variance parameters once. This call has one year to expiry, a 3% risk-free rate and zero dividend yield.',
+    code: `let model = HestonPricer::new(HestonParams::new(0.04, 2.0, 0.04, 0.3, -0.5));
+let call = model.price_call(100.0, 100.0, 0.03, 0.0, 1.0);
+// 9.2450`,
   },
   {
-    title: 'Read a parameter back out',
-    body: 'The estimators take a path and return the number that generated it, with the diagnostics to judge how much to believe it.',
-    code: `let fbm = Fbm::<f64, _>::new(0.7, 4_096, Some(1.0), Deterministic::new(11)).sample();
-let h = RescaledRange::default().estimate(fbm.view())?;
-// 0.61, for a true 0.7`,
+    title: 'Estimate the Hurst exponent',
+    body: 'Fractional Gaussian noise already consists of increments. Turn off differencing before applying the rescaled-range estimator.',
+    code: `let noise = Fgn::<f64, _>::new(0.3, 4_096, Some(1.0), Deterministic::new(7)).sample();
+let fit = RescaledRange::default()
+  .with_take_differences(false)
+  .estimate(noise.view())?;`,
   },
 ];
 
@@ -121,11 +119,10 @@ function Thread() {
   return (
     <section className="mt-24 w-full max-w-5xl">
       <h2 className="text-2xl font-semibold tracking-tight">
-        One thread, end to end
+        Rust examples
       </h2>
       <p className="mt-2 max-w-2xl text-fd-muted-foreground">
-        Four steps, each one real code that runs. The same four are shown in
-        Python in the{' '}
+        For complete examples with imports and Python equivalents, see the{' '}
         <Link href="/docs/getting-started/quickstart" className="underline underline-offset-4">
           quickstart
         </Link>
@@ -176,16 +173,16 @@ function Code({ text }: { text: string }) {
 
 const TASKS: { title: string; body: string; links: [string, string][] }[] = [
   {
-    title: 'To simulate',
-    body: `${FACTS.processes} processes behind one trait — diffusions, jumps, stochastic volatility, short rates, fractional and rough, point processes, subordinators, conditional-variance time series. Heston and its rough relatives, Bates, SABR, CGMY, Hull-White, LMM, fBm and everything built on it.`,
+    title: 'Simulate paths',
+    body: 'Choose a process, time grid and seed. Compare CPU and GPU samples or collect a payoff from each path.',
     links: [
       ['Processes', '/docs/processes'],
       ['GPU paths on Colab', '/docs/tutorials/gpu-paths-on-colab'],
     ],
   },
   {
-    title: 'To price or calibrate',
-    body: `Analytic, Fourier, ADI and Monte Carlo pricers with first- and second-order Greeks; ${FACTS.calibrators} calibrators behind one trait, SVI and SSVI surfaces, curves, bonds, credit and risk.`,
+    title: 'Price and calibrate options',
+    body: 'Compare Fourier, finite-difference and Monte Carlo prices. Check a calibration against the original quotes.',
     links: [
       ['Quant', '/docs/quant'],
       ['Heston tutorial', '/docs/tutorials/heston'],
@@ -193,25 +190,36 @@ const TASKS: { title: string; body: string; links: [string, string][] }[] = [
     ],
   },
   {
-    title: 'To estimate',
-    body: 'Eight Hurst estimators, realised measures, jump tests, cointegration, changepoints, extreme value, GARCH fitting — each carrying the paper it came from.',
+    title: 'Measure counterparty exposure',
+    body: 'Build a discount curve, simulate a swap or supply your own trade values. Compare credit losses before and after netting.',
+    links: [
+      ['Swap CVA', '/docs/tutorials/swap-cva'],
+      ['Commodity forwards', '/docs/tutorials/commodity-forward-cva'],
+    ],
+  },
+  {
+    title: 'Estimate from data',
+    body: 'Estimate persistence, fit a time series or test for jumps and changes in volatility.',
     links: [
       ['Stats', '/docs/stats'],
       ['Hurst tutorial', '/docs/tutorials/hurst-exponent'],
     ],
   },
   {
-    title: 'To draw',
-    body: `${FACTS.distributions} SIMD distribution samplers, most with characteristic function, pdf, cdf and moments in closed form, and ${FACTS.copulas} copulas with fitting and goodness-of-fit.`,
+    title: 'Sample distributions',
+    body: `Choose from ${FACTS.distributions} SIMD samplers. Use a copula to model dependence between marginals.`,
     links: [
       ['Distributions', '/docs/distributions'],
       ['Copulas', '/docs/copulas'],
     ],
   },
   {
-    title: 'To do it from Python',
-    body: `${FACTS.pythonEntries} entries, numpy in and numpy out, and the same device argument. Wheels for every platform, no feature flags to choose.`,
-    links: [['Python', '/docs/python']],
+    title: 'Use Python',
+    body: 'Install the CPU wheel or build from source for optional device support. Check array shapes and numeric precision before running large batches.',
+    links: [
+      ['Installation', '/docs/getting-started/installation-python'],
+      ['Python API', '/docs/python'],
+    ],
   },
 ];
 
@@ -219,7 +227,7 @@ function Tasks() {
   return (
     <section className="mt-28 w-full max-w-5xl">
       <h2 className="text-2xl font-semibold tracking-tight">
-        What are you here for?
+        Guides by task
       </h2>
       <div className="mt-8 divide-y divide-fd-border border-y border-fd-border">
         {TASKS.map((task) => (
@@ -250,23 +258,23 @@ function Tasks() {
 
 const WHY: { title: string; body: string }[] = [
   {
-    title: 'A declaration, not a kernel',
-    body: `A family is written once in a small DSL — its state, its noise, its step — and the same text is rendered as CUDA C for NVRTC and as MSL for Metal. Adding a process means adding a declaration, not writing and debugging two kernels. ${FACTS.deviceFamilies} families carry ${FACTS.processesOnEngine} of the processes; the two that need pipelines of their own — fractional Gaussian noise and the fractional Brownian sheet — have them.`,
+    title: 'Device support',
+    body: 'The simulation engine generates CUDA and Metal kernels from shared model definitions. Fractional Gaussian noise and fractional Brownian sheets use separate FFT pipelines.',
   },
   {
-    title: 'The speed is in the shape of the call',
-    body: 'Ask for the grid and you get the grid; ask for a borrowed view and nothing is copied; ask for a fold and the kernel never writes it. No flags, no tuning — the same program, told what you actually want back.',
+    title: 'Output and memory',
+    body: 'A batch of full paths retains every time step. A mapped call keeps the result of your callback for each path. Some models also offer a dedicated terminal sampler.',
   },
   {
-    title: 'Measured against mathematics',
-    body: 'Beyond the host-versus-device suite there is one that states each model’s closed form, so a sampler wrong on both sides still fails. It earns its keep: a ziggurat tail folded inward, a circulant embedding that lost its long memory in f32, an inverse-Gaussian draw that cancelled to zero on a fine grid.',
+    title: 'Numerical checks',
+    body: 'Tests compare model statistics with analytical values where available. Other tests compare host and device samples or replay a fixed seed under concurrent calls.',
   },
 ];
 
 function Why() {
   return (
     <section className="mt-28 w-full max-w-5xl">
-      <h2 className="text-2xl font-semibold tracking-tight">Why this one</h2>
+      <h2 className="text-2xl font-semibold tracking-tight">Simulation details</h2>
       <div className="mt-8 grid gap-8 lg:grid-cols-3">
         {WHY.map((item) => (
           <div key={item.title}>
@@ -278,12 +286,14 @@ function Why() {
         ))}
       </div>
       <p className="mt-8 text-sm text-fd-muted-foreground">
-        The numbers behind all three, the method that produced them, and what
-        did <em>not</em> work are in{' '}
+        See the{' '}
+        <Link href="/docs/concepts/gpu-support" className="underline underline-offset-4">
+          device requirements
+        </Link>{' '}
+        and compare{' '}
         <Link href="/docs/benchmarks" className="underline underline-offset-4">
-          Benchmarks
-        </Link>
-        .
+          timings by batch size and hardware
+        </Link>.
       </p>
     </section>
   );

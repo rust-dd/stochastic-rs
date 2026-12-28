@@ -1,7 +1,4 @@
 // docs: getting-started/quickstart#2-price-a-heston-european-call
-//! Backs vignette 2 (price a Heston European call) on the quickstart
-//! page.
-
 use stochastic_rs::prelude::*;
 use stochastic_rs::quant::OptionType;
 use stochastic_rs::quant::pricing::heston::HestonParams;

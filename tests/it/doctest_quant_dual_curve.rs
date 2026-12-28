@@ -1,7 +1,5 @@
 // docs: quant#dual-curve-bootstrap--ois-discounting-tenor-forecasting
-//! Backs the dual-curve bootstrap example on the quant catalog page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::quant::cashflows::RateTenor;
 use stochastic_rs::quant::curves::BootstrapInstrument;
 use stochastic_rs::quant::curves::BootstrapSpec;

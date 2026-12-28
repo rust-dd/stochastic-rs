@@ -1,16 +1,14 @@
 [![Crates.io](https://img.shields.io/crates/v/stochastic-rs-stochastic?style=flat-square)](https://crates.io/crates/stochastic-rs-stochastic)
-[![docs.rs](https://img.shields.io/docsrs/stochastic-rs-stochastic?style=flat-square)](https://docs.rs/stochastic-rs-stochastic)
+[![docs.rs](https://img.shields.io/docsrs/stochastic-rs-stochastic?style=flat-square)](https://docs.rs/stochastic-rs-stochastic/3.0.0-rc.7/)
 ![License](https://img.shields.io/crates/l/stochastic-rs-stochastic?style=flat-square)
 
 # stochastic-rs-stochastic
 
-**Stochastic process simulation — 131 processes**
+All [131 processes](https://stochastic.rust-dd.com/docs/processes) implement
+`ProcessExt<T>` for `f32` and `f64`. Use `sample()` for one path, `sample_par(m)`
+for an ordered batch or `sample_map(m, f)` for one result per path.
 
-The simulation engine: 131 processes behind one `ProcessExt<T>` trait,
-generic over `f32` / `f64`, each of which samples on CUDA, Metal or Apple
-Accelerate as well as on the CPU.
-
-## What is in it
+## Model families
 
 - **Diffusions** — GBM, OU, CIR, CEV, CKLS, Jacobi, Ait-Sahalia, Pearson,
   Verhulst, Kimura, three-halves, and their fractional counterparts.
@@ -25,8 +23,12 @@ Accelerate as well as on the CPU.
   HJM, LMM with drift coupling, Duffie-Kan, Wu-Zhang, ADG.
 - **Monte Carlo** — antithetic, control variates, stratified sampling,
   importance sampling, MLMC.
-- **Backends** — CPU SIMD by default; CUDA, Metal and Accelerate for every
-  process via `.on::<B>()`.
+
+The CPU sampler is the default. Enable `cuda`, `metal` or `accelerate` and
+select a backend with `.on::<B>()`. Metal requires `f32`. Accelerate uses
+Apple's CPU libraries. A process can fall back to the host for unsupported
+configurations. Check `device_fallback()` before timing a GPU run.
+See [GPU support](https://stochastic.rust-dd.com/docs/concepts/gpu-support).
 
 ## Usage
 
@@ -37,26 +39,24 @@ use stochastic_rs_stochastic::traits::ProcessExt;
 
 let ou = Ou::<f64>::new(2.0, 0.0, 1.0, 1_000, Some(0.0), Some(1.0), Unseeded);
 let path = ou.sample();          // Array1<f64>, length 1000
-let paths = ou.sample_par(512);  // 512 paths across rayon workers
+let paths = ou.sample_par(512);  // 512 paths across Rayon workers
 ```
 
-## Part of stochastic-rs
+## Installation
 
-This crate is one of the sub-crates of
-[**stochastic-rs**](https://github.com/rust-dd/stochastic-rs). Most users
-should depend on the umbrella crate, which re-exports everything:
+The [`stochastic-rs` umbrella crate](https://github.com/rust-dd/stochastic-rs)
+re-exports this crate. To use the imports shown above, depend on the component
+crates directly.
 
 ```toml
 [dependencies]
-stochastic-rs = "=3.0.0-rc.7"
+stochastic-rs-stochastic = "=3.0.0-rc.7"
+stochastic-rs-core = "=3.0.0-rc.7"
 ```
 
-Depend on `stochastic-rs-stochastic` directly only when you want this slice and nothing else.
-
-- Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
+- [API reference](https://docs.rs/stochastic-rs-stochastic/3.0.0-rc.7/)
 - [API stability and reproducibility](https://stochastic.rust-dd.com/docs/stability)
-- Tutorials: [stochastic.rust-dd.com/docs/tutorials](https://stochastic.rust-dd.com/docs/tutorials)
-- API reference: [docs.rs/stochastic-rs-stochastic](https://docs.rs/stochastic-rs-stochastic)
+- [Tutorials](https://stochastic.rust-dd.com/docs/tutorials)
 
 ## License
 

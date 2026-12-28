@@ -1,7 +1,4 @@
 // docs: concepts/seeding#the-two-seed-strategies
-//! Backs the Unseeded / Deterministic constructor example on the seeding
-//! concept page.
-
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::diffusion::gbm::Gbm;

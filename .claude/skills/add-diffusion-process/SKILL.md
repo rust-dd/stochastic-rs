@@ -311,7 +311,7 @@ m.add_class::<PyFoo>()?;
 ## 6. Renames keep no alias
 
 A renamed or removed process leaves no deprecated alias, shim or second path: delete the old name
-outright and record the change in `MIGRATION.md` (there is no `aliases.rs`).
+outright and record the change in `website/content/docs/migration.mdx` (there is no `aliases.rs`).
 
 ## 7. Testing requirements
 

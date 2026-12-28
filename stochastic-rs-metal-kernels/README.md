@@ -1,29 +1,43 @@
 # Metal kernels
 
-Rust device code for the Apple Silicon Metal backend of `stochastic-rs-stochastic`,
-which launches it through
-`#[metal_oxide::kernels(path = "../stochastic-rs-metal-kernels", math = "fast")]`.
-The host crate embeds the compiled library, so downstream builds use stable Rust
-and need no Metal compiler. The kernel crate is not published.
+This unpublished crate provides the Apple Silicon kernels for fractional
+Gaussian noise, fractional Brownian sheets and the Euler engine.
+`stochastic-rs-stochastic` embeds the compiled library. Downstream users can
+build with stable Rust without installing a Metal compiler.
 
-To regenerate the packaged library, install the `cargo-metal` version pinned
-for `metal-oxide` in the workspace, run `cargo metal setup`, then build
-`cargo build --locked -p stochastic-rs-stochastic --features metal` with
-`METAL_OXIDE_ARTIFACTS` unset. The build script derives Euler entry names
-from the family definitions. The kernel macro compiles changed inputs and
-saves the library and metadata in `stochastic-rs-stochastic/metal/`.
+## Regenerate the library
+
+On Apple Silicon, install `cargo-metal` matching the `metal-oxide` version in
+the workspace `Cargo.toml`. From the workspace root, run
+
+```sh
+cargo metal setup
+unset METAL_OXIDE_ARTIFACTS
+cargo build --locked -p stochastic-rs-stochastic --features metal
+```
+
+The host crate's build script derives the files in `src/euler/entries/` from
+its Euler family definitions. Each combination of jump and gamma inputs
+that changes the draws a family consumes gets its own entry. The
+`metal_oxide::kernels` macro compiles changed inputs using fast math and
+writes the library and metadata to `stochastic-rs-stochastic/metal/`.
+
+## Check the artifacts
 
 CI sets `METAL_OXIDE_ARTIFACTS=locked` to reject stale entries or a stale
-library. Check this mode after regenerating the library and before committing.
+library. Test in this mode on hardware before committing the kernel sources,
+generated entries and packaged library together.
 
-Commit kernel sources, Euler entries and `stochastic-rs-stochastic/metal/` together.
-The kernels build with fast math, and the artifact records the numerical mode.
-The runtime validates the library digest, ABI and device requirements when loading.
-Run the stochastic crate's Metal tests on hardware after regeneration.
+```sh
+METAL_OXIDE_ARTIFACTS=locked \
+  cargo test --locked -p stochastic-rs-stochastic --features metal -- --test-threads=1
+```
 
-The fGN, sheet and Euler pipelines use these Rust kernels. Euler family formulas
-are shared with the host and CUDA generator. The build script derives the entry
-names; a family gets one entry per jump/gamma shape that changes the draws it reads.
+The bitwise comparisons are ignored by default. See the separate instructions
+for [Euler paths](../stochastic-rs-stochastic/tests/fixtures/metal_euler.md)
+and [Volterra expressions](../stochastic-rs-stochastic/tests/fixtures/metal_euler_program.md).
+
+## Deployment target
 
 The bundled library targets macOS 15 on Apple Silicon. Hardware tests run on
 macOS 27. To check the actual deployment target after linking, inspect the

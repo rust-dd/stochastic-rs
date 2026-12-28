@@ -1,7 +1,5 @@
 // docs: stats#garch-family-qmle
-//! Backs the GARCH QMLE example on the stats page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::garch::GarchSpec;
 use stochastic_rs::stats::garch::MeanSpec;

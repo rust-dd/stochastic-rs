@@ -6,7 +6,7 @@ export const SITE = {
   url: 'https://stochastic.rust-dd.com',
   repository: 'https://github.com/rust-dd/stochastic-rs',
   crates: 'https://crates.io/crates/stochastic-rs',
-  docsRs: 'https://docs.rs/stochastic-rs',
+  docsRs: `https://docs.rs/stochastic-rs/${FACTS.version}/`,
   pypi: 'https://pypi.org/project/stochastic-rs/',
   /** Zenodo concept DOI — always resolves to the latest release. */
   doi: '10.5281/zenodo.21553307',
@@ -15,8 +15,8 @@ export const SITE = {
   tagline: 'Quantitative Finance in Rust',
   /** The sentence an answer to "what is stochastic-rs?" should be able to quote. */
   definition:
-    'stochastic-rs is an open-source quantitative-finance library for Rust and Python: it simulates stochastic processes on the CPU and the GPU, prices and calibrates option models, and estimates their parameters from data.',
-  description: `Open-source quantitative finance for Rust and Python: ${FACTS.processes} stochastic processes, option pricing, Heston/SABR calibration, vol surfaces, fixed income and risk.`,
+    'stochastic-rs is an open-source quantitative finance library for Rust and Python. It supports stochastic simulation, model calibration, derivatives pricing and counterparty risk calculations.',
+  description: `Simulate ${FACTS.processes} stochastic processes in Rust and Python. Price options, fit Heston and SABR, build discount curves and measure credit exposure.`,
 } as const;
 
 const AUTHOR_ID = `${SITE.url}/#author`;

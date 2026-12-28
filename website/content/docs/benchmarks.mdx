@@ -224,7 +224,7 @@ The same report recorded these times for an fGN batch on the M4 Max GPU. Use `ca
 
 ## Euler engine — CPU against CUDA
 
-The [Colab T4 report](https://github.com/rust-dd/stochastic-rs/blob/3f8ace4def9508d6361de4b0f8d600600862c075/CUDA_BENCHMARK.md#euler-engine-colab-tesla-t4) recorded the best of five GBM calls through `sample_map` on 7 September 2026. Its CPU column is the shared Colab host. The 50,000-path `f32` case took 31.6 ms on the GPU in another run on the same code, so that row is particularly sensitive to the host environment.
+The [Colab T4 report](https://github.com/rust-dd/stochastic-rs/blob/3f8ace4def9508d6361de4b0f8d600600862c075/CUDA_BENCHMARK.md#euler-engine-colab-tesla-t4) recorded the best of five GBM calls through [`sample_map_view`](https://github.com/rust-dd/stochastic-rs/blob/32315f959c46fa1de571a49c6c68f9c156cb3507/examples/cuda_engine_profile.rs) on 7 September 2026. Its CPU column is the shared Colab host. The 50,000-path `f32` case took 31.6 ms on the GPU in another run on the same code, so that row is particularly sensitive to the host environment.
 
 | Paths | Points | Type | CPU (ms) | CUDA (ms) |
 |---:|---:|---|---:|---:|
@@ -243,7 +243,7 @@ The same machine ran fGN `sample_par` in `f32` at H = 0.7, again taking the best
 | 1,000 | 16,384 | 360.4 | 117.7 |
 | 10,000 | 4,096 | 891.5 | 301.4 |
 
-The current profiling example uses `sample_map_view` for GBM. Its callback borrows a path instead of taking ownership, which changes the work timed by the example.
+To repeat the comparison, run the profiling example on a CUDA host. Record the GPU model, host CPU and Rayon worker count alongside the results.
 
 ```bash
 cargo run --locked --release --example cuda_engine_profile --features cuda

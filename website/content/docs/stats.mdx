@@ -1,35 +1,53 @@
 ---
 title: Statistics & estimators
 seo_title: Statistics and estimators in Rust and Python
-description: Hurst estimators, MLE for 1-D diffusions with 6 transition densities, ADF/KPSS/Phillips-Perron, realized variance with BNHLS, HMM, changepoint.
+description: Fit diffusions and volatility models, test stationarity and cointegration, and estimate realized variance, jump times, tail risk and Hurst exponents.
 category: estimator
+crate: stochastic-rs-stats
+module_path: stochastic_rs::stats
 since: 2.0.0
 status: stable
+references:
+  - author: "Lee, S. S. and Mykland, P. A."
+    year: 2008
+    title: "Jumps in Financial Markets: A New Nonparametric Test and Jump Dynamics"
+    doi: "10.1093/rfs/hhm056"
+  - author: "Kwiatkowski, D., Phillips, P. C. B., Schmidt, P. and Shin, Y."
+    year: 1992
+    title: "Testing the null hypothesis of stationarity against the alternative of a unit root"
+    doi: "10.1016/0304-4076(92)90104-Y"
 ---
 
-The `stochastic-rs-stats` crate ships estimators for common quant-finance workflows. Most take an `ArrayView1<T>` (a price or log-return series) and return a flat struct: an estimate (`*Fit`) with estimator-specific fields, or a hypothesis test (`*Test`) with the four fields every `HypothesisTest` shares (see [Common pattern](#common-pattern)).
+Choose the estimator by what you observe. For example, a Heston fit can use paired prices and variances, filter variance from prices alone, or [calibrate to option quotes](/docs/quant#choosing-a-calibrator). The first two estimate a time-series model. The third fits prices under a pricing measure.
 
 ## Sub-modules
 
-| Module                 | What's inside                                                                  |
-|------------------------|--------------------------------------------------------------------------------|
-| `mle`                  | MLE for 1-D diffusions, 6 transition-density approximations (Euler, Ozaki, Shoji-Ozaki, Elerian, Kessler, Aït-Sahalia), L-BFGS-B via Basin. Plus the dedicated Heston MLE / NMLE-CEKF. |
-| `realized`             | Realised variance / bipower / MinRV / MedRV / flat-top kernel (Bartlett, Parzen, Tukey-Hanning, Cubic, Quadratic-Spectral) with BNHLS bandwidth. Semivariance, realised skew / kurtosis, HAR-RV, EWMA / RiskMetrics variance, Jacod pre-averaging, TSRV, multi-scale RV, BNS and Lee–Mykland jump tests. |
-| `normality`            | Jarque-Bera, Shapiro-Francia, Anderson-Darling                                 |
-| `stationarity`         | 9 `HypothesisTest` implementors: ADF, KPSS, Phillips-Perron, Leybourne-McCabe and ERS DF-GLS test unit-root/stationarity; Andrews-Ploberger and CUSUM test regression-parameter stability; Lo-MacKinlay tests the random-walk hypothesis; RESET tests linear functional form. See [Choosing a stationarity test](#choosing-a-stationarity-test). |
-| `econometrics`         | Engle-Granger and Johansen (trace + maximum-eigenvalue) cointegration with VECM estimation, Granger causality, Gaussian-emission HMM with Baum-Welch, CUSUM and PELT changepoint |
-| `filtering`            | Particle filter, UKF, random-walk Metropolis-Hastings                          |
-| `hurst`                | Five native estimators behind one `HurstEstimator` trait: rescaled-range, DFA, GPH, wavelet, variations. Two more implement the same trait by adapting a fractal-dimension estimate (`fractal_dim::{Higuchi, Variogram}`, `H = 2 - D`) — **7** `HurstEstimator` implementors in total. `hurst::whittle::Whittle::fit` estimates a different quantity (the roughness of latent volatility from log realized variance, Fukasawa, Takabatake & Westphal 2019) and is not a `HurstEstimator` — see below |
-| `kde`                  | Gaussian KDE                                                                   |
-| `spectral`             | Periodogram and spectrum search                                                |
-| `fou`                  | fOU estimators by method: filtered variations and central differences (Brouste & Iacus 2013), power variation (Hu, Nualart & Zhou 2019) |
-| `garch`                | GARCH / GJR-GARCH / EGARCH Gaussian QMLE with inverse-Hessian and Bollerslev-Wooldridge robust standard errors |
-| `evt`                  | Extreme-value theory: Hill tail index, GPD peaks-over-threshold (MLE and Hosking-Wallis PWM) with VaR / ES, GEV block-maxima MLE with return levels |
-| `distfit`              | Maximum-likelihood fits of the skewed return laws: Johnson SU, Hansen skew-t with location and scale, variance gamma |
+Import these modules from `stochastic_rs::stats` in Rust. The examples below show the corresponding Python classes.
+
+| Module | Data and methods |
+|---|---|
+| `mle` | One-dimensional diffusions. `fit_mle` uses bounded L-BFGS-B via Basin. Choose the exact transition density where available, or an approximation such as Euler, Ozaki, Shoji–Ozaki, Elerian, Kessler or a model-supplied Aït-Sahalia expansion. |
+| `qmle`, `gmm_cir`, `bayesian_diffusion` | Gaussian quasi-likelihood with exact OU or CIR conditional moments, moment estimation for CIR, and random-walk Metropolis for OU or CIR. |
+| `heston_mle`, `heston_nmle_cekf` | NMLE and PMLE with paired prices and variances, or [NMLE with a consistent extended Kalman filter](/docs/tutorials/heston#estimate-from-prices-alone) for prices alone. |
+| `particle_mle`, `log_realized_variance_qml` | Particle likelihood for a discrete-time stochastic volatility model fitted to returns, or scalar Kalman quasi-likelihood for latent log variance observed through block realized variance. |
+| `realized` | Realized variance, bipower variation, MinRV, MedRV, semivariance, skewness, kurtosis, HAR-RV, EWMA, pre-averaging, two-scale and multiscale RV, realized kernels, BNS and Lee–Mykland jump tests. |
+| `garch` | GARCH, GJR-GARCH and EGARCH by Gaussian quasi-maximum likelihood, with inverse-Hessian and robust standard errors. |
+| `acf`, `spectral` | Autocorrelation, partial autocorrelation, Ljung–Box tests, periodograms and spectrum search. |
+| `stationarity` | [Unit roots, stationarity, regression stability, random walks and functional form](#choosing-a-stationarity-test). |
+| `econometrics` | Engle–Granger and Johansen cointegration, VECM, Granger causality, Gaussian hidden Markov models, CUSUM and PELT changepoint detection. |
+| `filtering` | Particle and unscented Kalman filters, random-walk Metropolis–Hastings. |
+| `hurst`, `fractal_dim`, `fou` | [Hurst and fractal dimension estimates](#choosing-a-hurst-estimator), adapted Whittle estimation from log realized variance, and fractional OU fitting by variations. |
+| `normality`, `goodness_of_fit` | Jarque–Bera, Shapiro–Francia and Anderson–Darling normality tests, [Kolmogorov–Smirnov and Pearson chi-square tests](#choosing-a-goodness-of-fit-test). |
+| `kde`, `distfit` | Gaussian kernel density estimation and maximum likelihood for Johnson SU, Hansen skew-t and variance gamma. |
+| `evt` | Hill tail index, generalized Pareto threshold excesses, tail quantiles and expected shortfall, generalized extreme value fits to block maxima and return levels. |
 
 ## Examples
 
 ### Realized variance from intraday returns
+
+For one day of intraday log returns, realized variance is $RV = \sum_i r_i^2$. The Python `annualisation` factor scales `volatility` to $\sqrt{252\,RV}$ here. The `variance` field stays in daily units.
+
+If market noise matters, `realized::kernel` provides Bartlett, Parzen (the default), Tukey–Hanning, Tukey–Hanning 2, cubic and quadratic-spectral weights. `parzen_default_bandwidth` computes the Barndorff-Nielsen, Hansen, Lunde and Shephard bandwidth for Parzen weights.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -40,8 +58,10 @@ The `stochastic-rs-stats` crate ships estimators for common quant-finance workfl
 import stochastic_rs as srs
 import numpy as np
 
-log_returns = np.random.default_rng(42).normal(0, 0.0005, 390)  # one trading day
-# annualisation scales straight into `.volatility`; there is no standard-error field
+log_returns = np.array([
+    0.001, -0.0007, 0.0012, -0.0003, 0.0009,
+    -0.0011, 0.0004, -0.0002, 0.0006, -0.0008,
+])
 res = srs.RealizedMoments(log_returns, annualisation=252.0)
 print("RV     =", res.variance)
 print("annVol =", res.volatility)
@@ -51,7 +71,7 @@ print("annVol =", res.volatility)
 
 ### EWMA / RiskMetrics variance
 
-The exponentially weighted recursion $\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2 + (1-\lambda)r_{t-1}^2$, seeded at $r_0^2$. `riskmetrics_variance` fixes the decay at the RiskMetrics daily $\lambda = 0.94$; `ewma_variance` takes any $\lambda \in (0,1)$. The result carries the full conditional-variance series, the one-step-ahead `forecast`, `lambda` and `nobs`.
+Start with $r_0^2$ and update the conditional variance as $\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2 + (1-\lambda)r_{t-1}^2$. `riskmetrics_variance` fixes the daily decay at $\lambda = 0.94$. `ewma_variance` accepts any $\lambda \in (0,1)$. A lower decay gives the latest squared return more weight. `forecast` applies the update to the last return, one step beyond the stored variance series.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -62,19 +82,20 @@ The exponentially weighted recursion $\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2
 import numpy as np
 import stochastic_rs as srs
 
-returns = np.random.default_rng(7).normal(0, 0.01, 20)
-
-# lambda_ defaults to the RiskMetrics daily 0.94
-res = srs.EwmaVariance(returns, lambda_=0.94)
-print("sigma2 series:", res.variance())
-print("1-step forecast:", res.forecast)
+returns = np.array([0.012, -0.007, 0.021, 0.0, -0.015, 0.004])
+daily = srs.EwmaVariance(returns)  # lambda_ defaults to 0.94
+fast = srs.EwmaVariance(returns, lambda_=0.80)
+print(daily.variance())
+print(daily.forecast, fast.forecast)
 ```
 </Tab>
 </Tabs>
 
 ### Lee-Mykland jump test
 
-Every return is standardised by a bipower estimate of the local volatility from the $K$ observations before it, $\mathcal L(i) = r_i / \hat\sigma(t_i)$, and flagged as a jump when $(|\mathcal L(i)| - C_n) / S_n$ leaves the Gumbel region of the sample maximum at level $\alpha$ (Lee & Mykland 2008, Lemma 1). Unlike the BNS test, which only says whether an interval contains jumps, this one returns the jump *times* and sizes. `lee_mykland_window` implements the paper's window rule — the smallest integer above $\sqrt{252 \times \text{observations per day}}$, 16 for daily data.
+The BNS test asks whether an interval contains jumps. Lee–Mykland locates individual returns. It divides $r_i$ by a local volatility estimate built from $K-2$ adjacent absolute-return products over the preceding $K-1$ returns. The first $K-1$ statistics are NaN because the window is incomplete.
+
+`jump_indices` lists the zero-based indices where $|\mathcal L(i)|$ exceeds the Gumbel threshold for the sample maximum. Index the original returns to recover the observed moves. `lee_mykland_window` gives $K=16$ for daily data and $K=141$ for 78 observations per day.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -82,23 +103,26 @@ Every return is standardised by a bipower estimate of the local volatility from 
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
 import stochastic_rs as srs
 
-returns = np.random.default_rng(8).normal(0, 0.001, 780)
-returns[400] += 0.02
-
-window = srs.LeeMyklandJumpTest.recommended_window(78)  # 5-minute data → 141
+returns = srs.Normal(0.0, 0.001, seed=42).sample(2_000)
+returns[1_200] = 0.02
+window = srs.LeeMyklandJumpTest.recommended_window(78)
 test = srs.LeeMyklandJumpTest(returns, window, alpha=0.01)
-print("jumps at:", test.jump_indices)
-print("threshold on |L(i)|:", test.threshold)
+assert 1_200 in test.jump_indices
+for i in test.jump_indices:
+    print(i, returns[i])
 ```
 </Tab>
 </Tabs>
 
 ### Johansen cointegration and VECM
 
-`johansen_test` returns both rank statistics of the concentrated likelihood — $\lambda_{\mathrm{trace}}(r) = -T\sum_{i>r}\log(1-\hat\lambda_i)$ and $\lambda_{\max}(r) = -T\log(1-\hat\lambda_{r+1})$ — with the 5% MacKinnon–Haug–Michelis critical values for an unrestricted constant, and the rank each sequential procedure selects. `fit_vecm` then gives the maximum-likelihood VECM at a chosen rank: $\hat\beta$ (Johansen's normalisation $\hat\beta' S_{11}\hat\beta = I$), $\hat\alpha$, $\hat\Pi = \hat\alpha\hat\beta'$, the short-run $\hat\Gamma_i$, the constant, residuals and their covariance.
+Both price series share one random walk. The spread $y_2-0.7y_1$ is stationary, so the pair has cointegrating rank one. Supply one row per observation. `lags=2` specifies the VAR order in levels, leaving one lag of differences in the vector error correction model (VECM).
+
+`johansen_test` compares the trace and maximum-eigenvalue statistics with the 5% MacKinnon–Haug–Michelis critical values for an unrestricted constant. For rank $r$ the statistics are $-T\sum_{i>r}\log(1-\hat\lambda_i)$ and $-T\log(1-\hat\lambda_{r+1})$. Each procedure selects a rank sequentially.
+
+`fit_vecm` estimates the cointegrating vectors $\hat\beta$, adjustment speeds $\hat\alpha$, long-run matrix $\hat\Pi = \hat\alpha\hat\beta'$, short-run matrices $\hat\Gamma_i$, constant, residuals and their covariance. The normalization is $\hat\beta' S_{11}\hat\beta = I$, so compare ratios of coefficients when checking the estimated spread.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -109,13 +133,13 @@ print("threshold on |L(i)|:", test.threshold)
 import numpy as np
 import stochastic_rs as srs
 
-rng = np.random.default_rng(9)
-trend = rng.normal(size=300).cumsum()
-prices = np.column_stack((trend, 0.8 * trend + rng.normal(size=300)))
+trend = srs.Normal(0.0, 1.0, seed=7).sample(500).cumsum()
+noise = srs.Normal(0.0, 0.1, seed=11).sample(500)
+prices = np.column_stack((trend, 0.7 * trend + noise))
 
 test = srs.Johansen(prices, lags=2)          # prices: (t, k) array
 print("rank (trace):", test.rank_trace, "rank (max-eig):", test.rank_max_eig)
-print("max-eig stats:", test.max_eig_statistics())
+assert test.rank_trace == test.rank_max_eig == 1
 
 fit = srs.Vecm(prices, lags=2, rank=test.rank_trace)
 print("pi:", fit.pi())
@@ -136,12 +160,11 @@ For EGARCH the fit enforces $\alpha_i \geq |\gamma_i|$, $\beta_1 \geq \dots \geq
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
 import stochastic_rs as srs
 
-returns = np.random.default_rng(12).normal(0, 0.01, 500)
-
-fit = srs.GarchFit(returns, kind="gjr", p=1, q=1, mean="constant")
+returns = srs.Garch(0.05, [0.10], [0.85], 2_000, seed=42).sample()
+fit = srs.GarchFit(returns, kind="garch", p=1, q=1, mean="zero")
+assert fit.converged
 for name, value, se in zip(fit.param_names(), fit.params(), fit.robust_std_errors()):
     print(f"{name:9s} {value: .5f} ({se:.5f})")
 print("persistence:", fit.persistence, "log-likelihood:", fit.log_likelihood)
@@ -151,7 +174,11 @@ print("persistence:", fit.persistence, "log-likelihood:", fit.log_likelihood)
 
 ### Extreme-value theory: Hill, peaks-over-threshold and block maxima
 
-`fit_hill` is Hill's (1975) tail index from the $k$ largest positive observations with its $\hat\xi/\sqrt k$ standard error. `fit_pot` fits a generalised Pareto distribution to the excesses over a threshold by maximum likelihood (`fit_gpd` on its own for pre-computed excesses) and turns it into tail quantiles and expected shortfall with the McNeil–Frey–Embrechts formulas; `mean_excess` is the mean-residual-life plot for choosing the threshold. `block_maxima` and `fit_gev` are the block-maxima route, with `return_level(m)` for the level exceeded once every $m$ blocks. The MLE fitters report inverse-information standard errors, and the fits reproduce `scipy` on identical data.
+The simulated Pareto losses have a known tail index $\xi=1/3$. The three estimates use different parts of the sample.
+
+- `fit_hill` compares the largest $k$ observations with the next largest. At least $k+1$ observations must be positive. The asymptotic standard error is $\hat\xi/\sqrt{k}$.
+- `fit_pot` fits a generalized Pareto distribution (GPD) to excesses over a threshold and estimates tail quantiles and expected shortfall. Use `mean_excess` to explore thresholds. For excesses already computed, use `fit_gpd` for maximum likelihood or `fit_gpd_pwm` for the Hosking–Wallis probability-weighted moment estimate.
+- `block_maxima` and `fit_gev` fit a generalized extreme value distribution to block maxima. `return_level(m)` has exceedance probability $1/m$ per block.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -161,27 +188,26 @@ If you already fitted the excesses with `fit_gpd`, use `PotFit::from_gpd(thresho
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
 import stochastic_rs as srs
 
-returns = np.random.default_rng(10).standard_t(5, 2_100) * 0.01
+losses = srs.Pareto(1.0, 3.0, seed=7).sample(20_000)
+hill = srs.HillEstimator(losses, k=500)
+pot = srs.PotFit(losses, threshold=3.0)
+gev = srs.GevFit(srs.block_maxima(losses, 100))
+assert pot.converged and gev.converged
 
-losses = -returns                                   # right tail = losses
-hill = srs.HillEstimator(losses, k=100)
-print("xi:", hill.xi, "+/-", hill.std_error)
-
-pot = srs.PotFit(losses, threshold=np.quantile(losses, 0.95))
+print("Tail indices:", hill.xi, pot.xi, gev.xi)
 print("VaR99:", pot.quantile(0.99), "ES99:", pot.expected_shortfall(0.99))
-
-gev = srs.GevFit(srs.block_maxima(losses, 21))    # monthly maxima
-print("100-block return level:", gev.return_level(100.0))
+print("50-block return level:", gev.return_level(50.0))
 ```
 </Tab>
 </Tabs>
 
 ### Fitting the skewed return distributions
 
-`distfit` fits the skewed laws of the distributions crate by maximum likelihood with their closed-form densities: `fit_johnson_su` (γ, δ, ξ, λ), `fit_skew_t` (Hansen's standardised skew-t with location μ and scale σ, so η > 2 and |λ| < 1 are kept by construction) and `fit_variance_gamma` (σ, ν, θ, μ through the Bessel-form density). Each returns the estimates, inverse-information standard errors, log-likelihood, AIC and BIC; the estimates match tightly converged `scipy` / `arch` optima on identical data. `evt::fit_gpd_pwm` is the matching closed-form Hosking-Wallis estimator for threshold excesses.
+`fit_johnson_su`, `fit_skew_t` and `fit_variance_gamma` maximize the likelihood under the corresponding return law. Each fit reports estimates, inverse-information standard errors, log-likelihood, AIC and BIC. Check convergence before comparing information criteria on the same observations.
+
+Here the returns follow Hansen's standardized skew-t with $\eta=6$ and $\lambda=-0.3$, shifted by 0.0005 and scaled by 0.015. The fitted skew-t has a lower AIC than Johnson SU on this sample.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -189,24 +215,21 @@ print("100-block return level:", gev.return_level(100.0))
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
 import stochastic_rs as srs
 
-returns = np.random.default_rng(11).standard_t(6, 250) * 0.01
-
+returns = 0.0005 + 0.015 * srs.SkewT(6.0, -0.3, seed=11).sample(4_000)
 fit = srs.SkewTFit(returns)
+jsu = srs.JohnsonSuFit(returns)
+assert fit.converged and jsu.converged
 print("eta:", fit.eta, "lambda:", fit.lambda_, "sigma:", fit.sigma)
-print("SEs:", fit.std_errors(), "AIC:", fit.aic)
-
-vg = srs.VarianceGammaFit(returns)
-print("sigma, nu, theta, mu:", vg.sigma, vg.nu, vg.theta, vg.mu)
+print("AIC (skew-t, Johnson SU):", fit.aic, jsu.aic)
 ```
 </Tab>
 </Tabs>
 
 ### ADF stationarity test
 
-Null hypothesis: unit root (non-stationary). `adf_test` lives in the `stationarity` module and reports the decision as `rejects_null` at the `alpha` set on `AdfConfig`; `p_value` is `None` (no p-value table) and `critical_values` holds the 1 %, 5 % and 10 % levels.
+The augmented Dickey–Fuller (ADF) test has a unit-root null. With the default settings it rejects that null for the simulated mean-reverting OU series below. Rust exposes the decision as `rejects_null` and Python as `reject_unit_root`. The Rust result has `p_value = None` and tabulated critical values at 1%, 5% and 10%.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -214,12 +237,11 @@ Null hypothesis: unit root (non-stationary). `adf_test` lives in the `stationari
 </Tab>
 <Tab value="Python">
 ```python
-import numpy as np
 import stochastic_rs as srs
 
-series = np.random.default_rng(6).normal(size=500)
-
-res = srs.AdfTest(series, max_lags=5)        # .statistic, .reject_unit_root, .critical_values
+series = srs.Ou(2.0, 0.0, 0.5, 500, x0=0.0, t=10.0, seed=7).sample()
+res = srs.AdfTest(series)
+assert res.reject_unit_root
 print(f"t-stat={res.statistic:.3f}, reject_unit_root={res.reject_unit_root}")
 ```
 </Tab>
@@ -227,7 +249,7 @@ print(f"t-stat={res.statistic:.3f}, reject_unit_root={res.reject_unit_root}")
 
 ### Hurst exponent estimation
 
-The `hurst` module unifies five estimators (rescaled-range, DFA, GPH, wavelet, variations) behind one `HurstEstimator` trait — `estimate(x) -> Result<HurstFit, StatsError>` — plus two more (`Higuchi`, `Variogram`) that reach the same trait by adapting a fractal-dimension estimate. The example uses `RescaledRange` (Hurst 1951 + Anis-Lloyd 1976 bias correction), which estimates the Hurst exponent of a signal directly:
+The input here is fractional Gaussian noise, which already consists of increments. Disable the first differencing that `RescaledRange` uses by default for a fractional Brownian path. The default Anis–Lloyd correction adjusts the rescaled-range estimate for finite samples.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -244,106 +266,92 @@ print(f"H = {res.hurst:.3f}")
 </Tab>
 </Tabs>
 
-All seven `HurstEstimator` implementors have Python classes (`RescaledRange`, `Dfa`, `Gph`, `Wavelet`, `Variations`, `Higuchi`, `Variogram` — the last two also via `.estimate_hurst(x)` alongside their native `.estimate(x) -> FdFit` fractal-dimension output).
-
-`hurst::whittle::Whittle::fit` is the Fukasawa, Takabatake & Westphal (2019) adapted-Whittle quasi-likelihood, and it is not a `HurstEstimator`: it estimates the roughness of a *latent volatility* process from log realized variance, not the Hurst exponent of a path sampled directly from `Fgn`; fed raw path samples, it returns a number unrelated to the path's exponent. Build its input from intraday returns. In Python, `Whittle(...).estimate(log_rv)` returns a `FukasawaHurst`, as `FukasawaHurst.from_log_rv(log_rv, m, delta)` does.
+The [Hurst tutorial](/docs/tutorials/hurst-exponent) compares the estimators on simulated data. For the roughness of latent volatility, start with log realized variance and use [adapted Whittle estimation](#choosing-a-hurst-estimator).
 
 ## Choosing a stationarity test
 
-The `stationarity` module holds nine `HypothesisTest` implementors on `ArrayView1<f64>` / `ArrayView2<f64>`, under four different null hypotheses. Pick by the null, not by the module name:
+Select the test by its null hypothesis. The nine functions in `stationarity` cover five questions. Only the first five test a unit root or stationarity in a single series.
 
 | Test | H₀ | Input | Minimum observations |
 |---|---|---|---|
-| `adf::adf_test` (ADF) | unit root | 1 series | 20 |
+| `adf::adf_test` (ADF) | unit root | 1 series | `max(20, 2p + c + 3)` |
 | `kpss::kpss_test` (KPSS) | (trend-)stationarity | 1 series | 20 |
-| `ers_dfgls::ers_dfgls_test` (ERS / DF-GLS) | unit root | 1 series | 20 |
+| `ers_dfgls::ers_dfgls_test` (ERS / DF-GLS) | unit root | 1 series | `max(20, 2p + 3)` |
 | `phillips_perron::phillips_perron_test` (PP) | unit root | 1 series | 20 |
-| `leybourne_mccabe::leybourne_mccabe_test` (LM) | (trend-)stationarity | 1 series | 40 |
+| `leybourne_mccabe::leybourne_mccabe_test` (LM) | (trend-)stationarity | 1 series | `max(40, p + 15, 2p + 1)` |
 | `andrews_ploberger::andrews_ploberger_test` | regression-parameter constancy | series + design matrix | `3k + 4` |
 | `cusum::cusum_test` | regression-parameter constancy | series + design matrix | `k + 2` |
 | `lo_mackinlay::lo_mackinlay_test` | random walk (`VR(q) = 1`) | 1 series | `4q + 1` (`4q` returns) |
 | `reset::reset_test` | correct linear functional form | series + design matrix | `k + q + 2` |
 
-`k` is the number of design-matrix columns and `q` the aggregation horizon (Lo–MacKinlay) or the number of extra powers (RESET). The lag-dependent tests need more than their floor when the largest lag asks for it.
-
-| Question you're actually asking | Reach for |
-|---|---|
-| Does this series have a unit root? (H₀: unit root) | `adf::adf_test`, `ers_dfgls::ers_dfgls_test` (usually the better default), `phillips_perron::phillips_perron_test` |
-| Is this series stationary? (H₀: stationarity) | `kpss::kpss_test`, `leybourne_mccabe::leybourne_mccabe_test` |
-| Are this regression's coefficients stable over time? | `andrews_ploberger::andrews_ploberger_test` (one unknown breakpoint) or `cusum::cusum_test` (gradual drift in the mean or variance) |
-| Is this specifically a random walk (uncorrelated increments)? | `lo_mackinlay::lo_mackinlay_test` |
-| Is my linear model's functional form correct? | `reset::reset_test` — not a time-series question at all |
+Here `p` is the largest lag considered for ADF or DF-GLS, or the AR order for Leybourne–McCabe. ADF has `c` deterministic terms (0, 1 or 2). The design matrix has `k` columns. `q` denotes the aggregation horizon for Lo–MacKinlay and the number of extra powers for RESET. A valid regression also needs a nonsingular design, and the Andrews–Ploberger search needs at least one admissible break date after trimming.
 
 ### Unit-root and stationarity tests on one series
 
-Failing to reject never proves the null, so run a unit-root test and a stationarity test together. Kwiatkowski, Phillips, Schmidt & Shin (1992, *Journal of Econometrics* 54(1-3), 159-178, DOI 10.1016/0304-4076(92)90104-Y) built KPSS to pair with ADF for this reason:
+Use matching deterministic terms when comparing ADF with KPSS (Kwiatkowski et al., 1992). For example, a test around a fixed level and a test around a linear trend can disagree simply because they ask different questions. Failing to reject a null does not establish that it is true.
 
-| ADF (H₀: unit root) | KPSS (H₀: stationary) | Reading |
+| ADF (unit root) | KPSS (stationary) | Interpretation |
 |---|---|---|
-| rejects | fails to reject | stationary — both agree |
-| fails to reject | rejects | unit root — both agree |
-| rejects | rejects | contradiction, often long-range dependence rather than a clean I(0)/I(1) split — estimate `H` directly, see [Choosing a Hurst estimator](#choosing-a-hurst-estimator) |
-| fails to reject | fails to reject | inconclusive, usually a power problem rather than evidence either way |
+| Reject | Fail to reject | Consistent with stationarity around the specified deterministic terms |
+| Fail to reject | Reject | Consistent with a unit root |
+| Reject | Reject | Check for structural breaks, long memory and sensitivity to lags and bandwidth |
+| Fail to reject | Fail to reject | Inconclusive, especially on short samples or near a unit root |
 
-- **ADF.** The statistic is Dickey & Fuller's (1979, *Journal of the American Statistical Association* 74(366), 427-431, DOI 10.2307/2286348); the lagged differences that keep it valid under ARMA errors are Said & Dickey's (1984, *Biometrika* 71(3), 599-607).
-- **ERS / DF-GLS.** Elliott, Rothenberg & Stock (1996, *Econometrica* 64(4), 813-836, DOI 10.2307/2171846) GLS-detrend before testing, which recovers the power OLS-detrended ADF loses near a unit root; it takes `Trend::Constant` or `Trend::ConstantTrend` only, so a series with no deterministic component goes to ADF or PP with `Trend::None`.
-- **Phillips–Perron.** A Newey–West correction replaces ADF's lag augmentation (Phillips & Perron 1988, *Biometrika* 75(2), 335-346, DOI 10.1093/biomet/75.2.335); Schwert (1989, *Journal of Business & Economic Statistics* 7(2), 147-159, DOI 10.1080/07350015.1989.10509723) shows it is size-distorted under strong negative MA errors, and his lag rule is the default of ADF, DF-GLS, KPSS and PP here.
-- **Leybourne–McCabe.** AR prewhitening and a bootstrap p-value replace KPSS's long-run variance (Leybourne & McCabe 1994, *Journal of Business & Economic Statistics* 12(2), 157-166): more robust to strongly autocorrelated residuals, at twice the minimum sample, an AR order to choose and 400 bootstrap fits by default.
+- **ADF** augments the Dickey–Fuller regression with lagged differences to account for serial correlation (Dickey & Fuller, 1979 and Said & Dickey, 1984).
+- **ERS / DF-GLS** uses GLS detrending to improve power near a unit root (Elliott, Rothenberg & Stock, 1996). It accepts `Trend::Constant` or `Trend::ConstantTrend`. For `Trend::None` use ADF or Phillips–Perron.
+- **Phillips–Perron** uses a Newey–West correction in place of lagged differences (Phillips & Perron, 1988). Strong negative moving-average errors can distort the size of the test (Schwert, 1989). `PpTestType::Rho` reports a statistic without a rejection decision.
+- **Leybourne–McCabe** prewhitens the series with an autoregression and uses a parametric bootstrap for the p-value. Specify the AR order and allow for the cost of 400 bootstrap fits by default.
 
 ### Structural-break tests on a regression
 
-Both take a design matrix `x` and test whether the regression's coefficients stay constant, which is a different question from a unit root even when `x` is one intercept column.
+Supply the response and a design matrix `x`, even when the only regressor is an intercept.
 
-- **Andrews–Ploberger** searches for one unknown breakpoint and reports where it is (Andrews 1993, *Econometrica* 61(4), 821-856; Andrews & Ploberger 1994, *Econometrica* 62(6), 1383-1414).
-- **CUSUM** follows the cumulated recursive residuals against a boundary (Brown, Durbin & Evans 1975, *JRSS B* 37(2), 149-192), which suits gradual drift better than one sharp break; `CusumVariant` chooses CUSUM for a shift in the mean and CUSUMQ for one in the variance.
+- **Andrews–Ploberger** evaluates a Wald statistic at each admissible break date (Andrews, 1993 and Andrews & Ploberger, 1994). `breakpoint_frac` locates its maximum. For an average or exponential Wald statistic, this location is a diagnostic. When no critical value is available, the decision is `None`.
+- **CUSUM** sums recursive residuals and checks them against a boundary (Brown, Durbin & Evans, 1975). `CusumVariant` selects CUSUM or CUSUMQ, which uses squared residuals and is sensitive to changes in variance.
 
 ### Random-walk and functional-form tests
 
-- **Lo–MacKinlay** tests that increments are uncorrelated at horizon `q`, which is stronger than a unit root: an ARIMA(1,1,0) has one and fails it (Lo & MacKinlay 1988, *Review of Financial Studies* 1(1), 41-66). `statistic` is the heteroskedasticity-robust `M2`, which `HypothesisTest` decides on, and `z_iid` is `M1`.
-- **RESET** detects omitted nonlinearity in a linear regression's functional form (Ramsey 1969, *JRSS B* 31(2), 350-371); it has no series-only entry point and says nothing about persistence.
+- **Lo–MacKinlay** tests whether the variance ratio at horizon `q` is one. A series with a unit root can still have correlated increments. The test bases its decision on the heteroskedasticity-robust statistic `M2` and also reports the i.i.d. statistic `M1` as `z_iid` (Lo & MacKinlay, 1988).
+- **RESET** checks a linear regression for omitted nonlinear terms (Ramsey, 1969). It needs the design matrix and the response.
 
 ## Choosing a Hurst estimator
 
-All seven `HurstEstimator` implementors estimate the same quantity — the self-similarity exponent of the series handed to `.estimate()` — by different routes; `Whittle::fit` estimates something else. Each returns a `HurstFit` with the estimate, an optional standard error, the sample size and a method-specific `HurstDiagnostic`.
+The seven Rust implementations of `HurstEstimator` share a result type, `HurstFit`. They measure different features of a series. A local roughness estimate and a long-memory estimate can disagree outside a self-similar model.
 
-| Need | Reach for |
+| What you want to measure | Estimator and input |
 |---|---|
-| A reasonable general-purpose default | `dfa::Dfa` — its polynomial detrending is why it tolerates real (trending) data better than `rs::RescaledRange` |
-| A confidence interval, not just a point estimate | `gph::Gph` or `wavelet::Wavelet` — the only two that report a closed-form standard error |
-| The series is believed to be a rough, mean-reverting (fractional-OU-like) process rather than pure fBM/fGN | `variations::Variations` with `VariationKind::PowerVariation` |
-| You already think in terms of fractal dimension `D` | `fractal_dim::Higuchi` / `fractal_dim::Variogram` via the `H = 2 - D` adapter, which reports `2 - D` unclamped; `FractalDimEstimator` gives `D` itself |
-| Roughness of *latent volatility* from a realized-variance series (rough-vol calibration) | `hurst::whittle::Whittle::fit` — and only that input |
+| Growth of the rescaled range across windows | `rs::RescaledRange` uses an optional Anis–Lloyd correction. Pass increments with `take_differences=false` or a path with differencing enabled. |
+| Fluctuations after removing smooth trends | `dfa::Dfa` detrends the integrated profile with a polynomial of degree `order` in each window. |
+| Low-frequency dependence | `gph::Gph` fits a log-periodogram regression. The bandwidth controls how many low frequencies enter the fit. |
+| Scaling across dyadic resolutions | `wavelet::Wavelet` regresses log wavelet energy on scale. Its four-tap Daubechies filter has two vanishing moments. |
+| Local roughness of a path, including a fractional OU path | `variations::Variations` compares filtered variations at two scales. Choose central differences, a Daubechies filter or power variations. |
+| Graph dimension $D$ of a path | `fractal_dim::Higuchi` uses curve length and `fractal_dim::Variogram` uses a variogram ratio. Their Hurst adapters apply the fBM identity $H=2-D$ without clipping. |
 
-The estimators fall into three groups.
+In Python, `.estimate(x)` returns `HurstResult` for the first five estimators. On `Higuchi` and `Variogram` it returns `FdResult` with dimension `d`. Use `.estimate_hurst(x)` to obtain `HurstResult` from either. Only GPH and wavelet supply `std_err`, an approximation under the method's assumptions.
 
-- **Path self-similarity** (`RescaledRange`, `Dfa`, `Gph`, `Wavelet`, `Variations`): a log-log or log-frequency regression on the series itself, after optional first-differencing.
-  - `RescaledRange` is the oldest (Hurst 1951) and, per Weron (2002), the least reliable in finite samples; it is cheap, not the recommended default.
-  - `Dfa` detrends every window with a degree-`order` polynomial, which is why Peng et al. (1994) and Kantelhardt et al. (2001) built it: robustness to the smooth trends that mislead `RescaledRange`.
-  - `Gph` (Geweke & Porter-Hudak 1983) and `Wavelet` (Veitch & Abry 1999) work in the frequency and scale domains and are the two that fill `std_err`. `Wavelet`'s Daubechies-4 filter has two vanishing moments, so it is blind to a linear trend but not to a quadratic one, which `Dfa` at a higher `order` removes.
-  - `Variations` (Achard & Coeurjolly 2010; Brouste & Iacus 2013, arXiv:1112.3777) is derived for a discretely observed fractional Ornstein–Uhlenbeck-type process; its three `VariationKind` values differ in the filter and, for `PowerVariation`, the power.
-- **Fractal-dimension route** (`fractal_dim::Higuchi`, `fractal_dim::Variogram`): curve length (Higuchi 1988) and the variogram ratio (Constantine & Hall 1994), converted by the fBM identity `H = 2 - D`. The adapter reports `2 - D` unclamped, so a noisy `D` outside `[1, 2]` shows as an `H` outside `[0, 1]`. Both types implement `FractalDimEstimator` and `HurstEstimator`, so import the trait whose output you want.
-- **A different quantity** (`Whittle::fit`): Fukasawa, Takabatake & Westphal (2019, arXiv:1905.04852) estimate the roughness of a latent volatility process from log realized variance aggregated from intraday returns, not the self-similarity of a sampled path. `Whittle` is therefore not a `HurstEstimator`, and it returns a `FukasawaFit`.
+**Latent volatility** needs different observations. Aggregate intraday returns into blocks, sum the squared returns in each block and take the logarithm of each positive sum. `hurst::whittle::Whittle::fit` applies the adapted Whittle method of Fukasawa, Takabatake & Westphal (2019) to this log realized variance series and returns `FukasawaFit`. In Python, `Whittle(...).estimate(log_rv)` and `FukasawaHurst.from_log_rv(log_rv, m, delta)` return `FukasawaHurst`. A raw fractional Gaussian noise series is unsuitable here.
 
-Data requirements, the hard validation floor for `f32` or `f64` input:
+The following minima are input checks. A successful fit may require more data to supply enough usable scales, frequencies or windows.
 
 | Estimator | Minimum observations (defaults) |
 |---|---|
 | `RescaledRange` | `4 (min_window + 1)` → 68 (`2 max(min_window + 1, 8)` with `max_window`) |
 | `Dfa` | `4 (min_window + 1)` → 36 (`max(4 min_window, order + 4)` with `max_window`) |
 | `Gph` | 64 |
-| `Wavelet` | `max(64, 2^(j_min + 3) + 1)` → 64 |
+| `Wavelet` | `max(64, 2^(j_min + 3) + 1)` → 64 with differencing. Omit the `+ 1` without differencing. |
 | `Variations` | 5 (`CentralDiff`, the default) to 7 (`Daubechies`), or `2k + 1` for `PowerVariation { k, .. }` |
 | `fractal_dim::Higuchi` | 3, far below what a log-log regression over `kmax` lags needs |
-| `fractal_dim::Variogram` | 3, with the same caveat |
+| `fractal_dim::Variogram` | 3, subject to the selected lags |
+| `Whittle::fit` | 30 log realized variances |
 
 ## Choosing a goodness-of-fit test
 
-`goodness_of_fit` tests a sample against a **fully specified** law, through any `cdf` closure such as a distribution's `DistributionExt::cdf`.
+Both tests assume a **fully specified** null distribution.
 
-- `kolmogorov_smirnov::kolmogorov_smirnov_test` is for continuous samples. Its p-value and critical value both come from Kolmogorov's (1933) limit, with no finite-sample correction, and the critical value solves `Q(c) = alpha` for the survival function `Q` the p-value reads, so the two agree on rejection.
-- `chi_square::chi_square_gof_test` is for discrete or binned counts: on an integer lattice the null CDF jumps at every support point and the KS statistic is not calibrated. `chi_square::pool_integer_bins` pools adjacent cells until each expects at least `min_expected` counts (Cochran's 1954 rule of thumb is 5), and the test answers `Err` when a bin expects fewer than 1.
+- For continuous observations, pass a sample and a CDF closure to `kolmogorov_smirnov::kolmogorov_smirnov_test`. The p-value and critical value use the same asymptotic Kolmogorov distribution without a finite-sample correction.
+- For discrete or binned observations, pass observed counts and expected **probabilities** to `chi_square::chi_square_gof_test`. The test uses `bins - 1` degrees of freedom. It returns an error for fewer than two bins or any expected count below one. For integer-valued data, `chi_square::pool_integer_bins` uses the CDF to pool adjacent cells. A common target is five expected observations per bin.
 
-Neither test corrects for parameters fitted from the sample under test. A fitted CDF hugs the empirical one, so the plain tables under-reject; Lilliefors (1967) gives the corrected KS values, and a fitted chi-square loses one degree of freedom per estimated parameter.
+Fitting the null distribution to the same sample changes the reference distribution. For example, a normal law with estimated mean and variance needs a Lilliefors correction for KS. Neither function adjusts for fitted parameters. A parametric bootstrap can account for estimation by fitting the model again in each simulated sample.
 
 ## Common pattern
 
@@ -351,25 +359,10 @@ In Rust, start with a configuration's defaults and chain `with_*` calls. For exa
 
 Choose the GARCH family and lag orders with `GarchSpec::garch(p, q)`, `GarchSpec::gjr(p, q)` or `GarchSpec::egarch(p, q)`. For a CEKF correction with prior bounds, supply the upper limits on `|1 − κΔ|`, `|κθ|` and `|σ|` to `HestonCekfConsistencyBounds::new` in that order. Each bound must be finite and nonnegative.
 
-Every hypothesis test that answers through `HypothesisTest` shares `statistic`, `p_value: Option<f64>`, `critical_values: Option<CriticalValues>` and `rejects_null`; `JohansenTest`, which tests every cointegrating rank, and `LeeMyklandTest`, which tests every return, carry their own fields instead. Estimates keep **estimator-specific** fields, not a uniform `point`/`se` pair. For example:
+The Rust `HypothesisTest` trait exposes `statistic() -> f64` and `null_rejected() -> Option<bool>`. A result of `None` means that the test supplied no decision. Look for p-values, critical values and diagnostics on the concrete result type. Johansen reports results by rank, and Lee–Mykland reports them by return.
 
-<Tabs items={['Rust', 'Python']}>
-<Tab value="Rust">
-<RustExample path="tests/it/doctest_stats_hurst.rs" />
-</Tab>
-<Tab value="Python">
-```python
-import stochastic_rs as srs
+`CriticalValues::at(alpha)` looks up an exact table entry and returns an `Option`. `value_at(alpha)` takes the largest tabulated level at or below `alpha` and panics below the smallest level. For ADF, `alpha = 0.075` therefore uses the 5% cutoff. ADF also reports `used_lags` and the number of observations in the fitted regression, `nobs`.
 
-path = srs.Fbm(0.7, 4096, seed=5).sample()
-fit = srs.RescaledRange().estimate(path)
-print(fit.hurst, fit.std_err)
-test = srs.AdfTest(path, max_lags=5)
-print(test.statistic, test.used_lags, test.reject_unit_root)
-```
-</Tab>
-</Tabs>
-
-In Rust, `HurstFit` carries `hurst`, `std_err`, `nobs` and `diagnostic`. GPH and wavelet estimates provide the optional standard error. The ADF result adds `used_lags` and `nobs` to the shared test fields. Its critical values cover the 1%, 5% and 10% levels.
+Rust's `HurstFit` carries `hurst`, `std_err`, `nobs` and a method-specific `diagnostic`. Python's `HurstResult` exposes `n_obs` and optional fields such as `slope`, `r_squared` and `fractal_dim`.
 
 Read result fields directly or include `..` when destructuring, as in `let HurstFit { hurst, nobs, .. } = fit;`. If you implement your own estimator, return `Ok(HurstFit::new(hurst, std_err, nobs, diagnostic))` or `Ok(FdFit::new(d, nobs, diagnostic))`. Use `HurstDiagnostic::None` or `FdDiagnostic::None` when the method has no diagnostics.

@@ -23,7 +23,9 @@ function toCode(node: JsxElement, workspace: string): Code {
     type: 'code',
     lang: 'rust',
     meta: range ? `title="${path}" {${range}}` : `title="${path}"`,
-    value: readFileSync(join(workspace, path), 'utf8').trimEnd(),
+    value: readFileSync(join(workspace, path), 'utf8')
+      .replace(/^\/\/ docs: [^\n]*\n/, '')
+      .trimEnd(),
   };
 }
 

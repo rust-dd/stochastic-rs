@@ -7,13 +7,13 @@ since: 2.0.0
 status: stable
 ---
 
-[Install the Python package](/docs/getting-started/installation-python) and import `stochastic_rs`. Public classes use the Rust names. For example, `Heston` simulates spot and variance, while `HestonPricer` prices contracts. See the [migration guide](/docs/migration) for renamed classes and changed return shapes.
+[Install the Python package](/docs/getting-started/installation-python) and import `stochastic_rs`. Choose a class by the calculation you want. For example, `Heston` simulates spot and variance, while `HestonPricer` prices contracts. `Poisson` returns arrival times and `PoissonDistribution` draws counts. See the [migration guide](/docs/migration) for renamed classes and changed return shapes.
 
 The CPU wheel covers processes, distributions, pricing, calibration, curves, copulas and estimation. Inspect `stochastic_rs.__all__` for the names in your build. A source build with `--features ai` adds `HestonNn`, `RBergomiNn`, `OneFactorNn`, `calibrate_surrogate` and `SurrogateCalibrationResult`.
 
 ## Simulate, estimate and price
 
-Estimate the Hurst exponent of a simulated fractional Gaussian noise series. Pass `take_differences=False` because the series already contains increments. The default estimator differences a series of levels first.
+Estimate the Hurst exponent of a simulated fractional Gaussian noise series. Pass `take_differences=False` because the series already contains increments. By default, `RescaledRange` differences a series of levels first. The second example draws dependent uniform pairs from a Clayton copula and measures their rank dependence.
 
 ```python
 import numpy as np
@@ -61,7 +61,7 @@ payoffs = np.maximum(terminals - 100.0, 0.0)
 print("Monte Carlo call =", np.exp(-0.03) * payoffs.mean())
 ```
 
-For a payoff that depends only on the last value, use `Gbm.sample_terminal(m)`, `Ou.sample_terminal(m)`, `Cir.sample_terminal(m)` or `Heston.sample_terminal_spot(m)`. Each returns a CPU array of shape `(m,)` with the process dtype. For Heston variance, intermediate times or an explicit device, use `sample_par(m)`. See [choosing a method](/docs/concepts/process-ext#choosing-a-method) for a seeded comparison.
+For a terminal payoff on `device="cpu"`, use `Gbm.sample_terminal(m)`, `Ou.sample_terminal(m)`, `Cir.sample_terminal(m)` or `Heston.sample_terminal_spot(m)`. Each returns an array of shape `(m,)` with the process dtype. Calling these methods on a CUDA, Metal or Accelerate process raises `ValueError`. Use `sample_par(m)` on those backends or when you also need intermediate values. See [choosing a method](/docs/concepts/process-ext#choosing-a-method) for a seeded comparison.
 
 | Sampler | Batch result |
 |---|---|
@@ -70,6 +70,7 @@ For a payoff that depends only on the last value, use `Gbm.sample_terminal(m)`, 
 | `Wishart` | `(m, n, d, d)` for a matrix of dimension `d` at each time |
 | `Poisson`, `Hawkes` with a fixed event count | `(m, n + 1)` including time zero |
 | `Poisson`, `Hawkes` with `t_max` | A list of `m` arrays whose lengths may differ |
+| `CompoundCustom`, `CompoundPoisson` | `(m, 3, n + 1)` for a fixed jump count, or a list of triples of arrays with `t_max` |
 | `MultivariateHawkes` | A list of `m` tuples, each with one arrival array per component |
 | `Normal` and other scalar distributions | `sample_par(m, n)` returns `(m, n)` draws |
 
@@ -85,9 +86,9 @@ print([len(path) for path in arrivals])
 
 ## Precision and seeds
 
-Processes and scalar distributions default to `float64`. Use `dtype="f32"`, `"float32"`, `np.float32` or `np.dtype("float32")` for single precision. The corresponding `f64` and `float64` forms select double precision. `Cfou` returns the matching complex dtype. Precision controls the computation, so casting a double-precision result can give different samples.
+Processes and continuous distributions default to `float64`. Use `dtype="f32"`, `"float32"`, `np.float32` or `np.dtype("float32")` for single precision. The corresponding `f64` and `float64` forms select double precision. `Cfou` returns `complex64` or `complex128` respectively. Precision controls the computation, so casting a double-precision result can give different samples. `Binomial`, `Geometric`, `Hypergeometric` and `PoissonDistribution` return `int64` draws and have no `dtype` argument.
 
-A seeded sampler advances its stream on successive calls. Recreate it with the same seed, dtype and backend to replay a sequence of calls. Bivariate copulas take the seed on `sample(n, seed=...)`. For independent streams across threads, give each thread a sampler with a distinct seed.
+A seeded sampler advances its stream as it draws. To replay a CPU process, create a fresh instance with the same parameters, seed and dtype. Use the same build and target, and repeat the calls in the same order with the same batch sizes. GPU and Accelerate computations have [different replay guarantees](/docs/stability#8-replaying-a-simulation). Give each thread its own sampler and distinct seed if the order of concurrent calls can vary. Bivariate copulas take the seed on `sample(n, seed=...)`.
 
 ```python
 import numpy as np
@@ -103,7 +104,7 @@ np.testing.assert_array_equal(batch, draws())
 
 ## Devices
 
-Device-capable processes default to `device="cpu"`. Build from source with the corresponding feature to request `"cuda"`, `"metal"` or `"accelerate"`. Use `probe_device` to see the available precisions before choosing a dtype. For example, Metal requires `dtype="f32"`.
+A process that accepts `device=` defaults to `"cpu"`. [Build from source](/docs/getting-started/installation-python#build-from-source) with the corresponding feature to request `"cuda"`, `"metal"` or `"accelerate"`. For CUDA, [check that the NVIDIA driver is installed](/docs/concepts/backends#probing-a-device-and-handling-its-failures) first. Use `probe_device` to open a backend and see its supported precisions. Metal requires `dtype="f32"`.
 
 ```python
 import stochastic_rs as sr
@@ -113,13 +114,21 @@ process = sr.Gbm(0.05, 0.2, 253, x0=100.0, t=1.0, seed=7, device="cpu")
 print(process.device_ready(), process.device_fallback())
 ```
 
-`device_ready()` checks whether the selected backend supports this configuration. Check `device_fallback()` for the reason a configuration uses the host. For a second CUDA device use `device="cuda:1"`. Without an explicit GPU ordinal, `STOCHASTIC_RS_DEVICE` selects the device and defaults to zero. `STOCHASTIC_RS_DEVICE_BATCH_BYTES` sets a positive batch budget in bytes, including for an explicit ordinal. The CPU ignores both variables.
+`device_ready()` checks whether a device kernel can handle the model configuration. It can return `True` even for a process running on the CPU. If it returns `False`, sampling uses the host and `device_fallback()` gives the reason. For example, a `Poisson` process with a fixed event count can use a device kernel, while one with `t_max` uses the host.
+
+These Python classes sample on the host and omit `device=` from their constructors, even in a GPU build.
+
+- `Adg`, `Bates`, `Cheyette`, `CompoundCustom`, `CompoundPoisson`, `Ctrw`, `CustomJt`
+- `Fheston`, `HestonSlv`, `Hjm`, `JumpFou`, `JumpFouCustom`, `Kou`, `LevyDiffusion`
+- `Mcgns`, `Merton`, `MultiGbm`, `RoughBergomi`, `Volterra`, `Wishart`, `WuZhang`
+
+For a second CUDA device use `device="cuda:1"`. Without an explicit GPU ordinal, `STOCHASTIC_RS_DEVICE` selects the device and defaults to zero. `STOCHASTIC_RS_DEVICE_BATCH_BYTES` sets a positive batch budget in bytes, including for an explicit ordinal. The CPU ignores both variables.
 
 A missing backend, an unsupported precision or a malformed device setting raises `ValueError`. A device that fails to open raises `RuntimeError`. See [GPU support](/docs/concepts/gpu-support) for the available kernels.
 
 ## Credit curves
 
-Build a `SurvivalCurve` from hazard rates on a time grid. The same curve can supply the counterparty hazard in `ExposureProfile.cva` and a constituent hazard in `CdsIndex` or `CdoTranche`. Use `SurvivalCurve.flat(h)` for a constant hazard.
+Build a `SurvivalCurve` from piecewise constant hazard rates. In the example, the integrated hazard over four years is $0.010 \times 1 + 0.015 \times 2 + 0.020 \times 1 = 0.060$. The same curve can supply the counterparty hazard in `ExposureProfile.cva` and a constituent hazard in `CdsIndex` or `CdoTranche`. Use `SurvivalCurve.flat(h)` for a constant hazard.
 
 ```python
 import numpy as np
@@ -135,4 +144,4 @@ print("CVA =", profile.cva(curve, discount, lgd=0.6))
 
 ## Callbacks and errors
 
-A sampler such as `HullWhite` can call a Python function from worker threads. Native sampling releases the GIL on standard CPython and reacquires it for each Python callback. A callback that raises an exception keeps its original exception type and traceback. Invalid model parameters raise `ValueError`. A native sampling failure raises `RuntimeError`.
+A sampler such as `HullWhite` can call a Python function from worker threads. Native sampling releases the GIL on standard CPython and reacquires it for each Python callback. A callback that raises an exception keeps its original exception type and traceback. A model parameter outside its valid range generally raises `ValueError`. A native sampling failure raises `RuntimeError`. A callback that draws from its own random generator needs separate seeding. To replay parallel sampling, its result must also be independent of worker scheduling.

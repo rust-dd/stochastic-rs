@@ -6,7 +6,7 @@ since: 2.0.0
 status: stable
 ---
 
-Every stochastic process in `stochastic-rs-stochastic` — diffusion, jump, volatility, interest, rough, noise — implements `ProcessExt<T>`. The trait is sealed: new processes are added inside the crate.
+Import `stochastic_rs::traits::ProcessExt` to sample any of the [131 built-in processes](/docs/processes). The trait is sealed. You can compose the existing processes or use the [generic SDE solver](/docs/processes#generic-sde-solver) for a custom drift and diffusion.
 
 | Operation | Rust | Python |
 | --- | --- | --- |
@@ -16,11 +16,11 @@ Every stochastic process in `stochastic-rs-stochastic` — diffusion, jump, vola
 | Last spot on CPU for `Heston` | `sample_terminal_spot(m)` | `sample_terminal_spot(m)` |
 | Reduce each path | `sample_map(m, f)` or `sample_map_view(m, f)` for a single row | Apply a NumPy reduction to the batch |
 | Handle a device failure | `try_sample()`, `try_sample_par(m)`, `try_sample_map(m, f)` and `try_sample_map_view(m, f)` return a `Result` | Catch `RuntimeError` |
-| Inspect a configuration | `device_ready()`, `device_fallback()` | `device_ready()`, `device_fallback()` |
+| Check whether a configuration fits a device kernel | `device_ready()`, `device_fallback()` | `device_ready()`, `device_fallback()` |
 
 A dense Python batch has shape `(m, n)` for a single series, `(m, d, n)` for `d` coupled series and `(m, n, d, d)` for Wishart. An empty batch keeps the same trailing dimensions. Event times sampled up to a time limit can have different lengths and return as a list.
 
-The device methods are covered in [Sampling backends](/docs/concepts/backends).
+`device_ready()` describes the model configuration. It does not open a GPU or indicate which backend is selected. Use [`probe()` or `probe_device`](/docs/concepts/backends#probing-a-device-and-handling-its-failures) for a runtime check.
 
 ## Output shape
 
@@ -30,17 +30,19 @@ The device methods are covered in [Sampling backends](/docs/concepts/backends).
 |----------------------------------------------------------------------------------------------------------------|-----------------------------------------------|
 | Single-factor (OU, GBM, CIR, Vasicek, …)                                                                       | `Array1<T>`                                   |
 | Multi-state (Heston, SABR, Bergomi, …)                                                                         | `[Array1<T>; N]`                              |
-| Named slots (Hjm, DoubleHeston, HestonStochCorr, Heston2D, MultifactorHeston, CompoundPoisson, CompoundCustom) | a `…Paths` struct (`HjmPaths { r, p, f }`, …) |
-| Matrix rows / sheet (Adg, MultiGbm, Fbs)                                                                       | `Array2<T>`                                   |
+| Named fields (`Hjm`, `HestonHullWhite2F`, `DoubleHeston`, `CompoundPoisson`, …) | a `…Paths` struct (`HjmPaths { r, p, f }`, …) |
+| Matrix rows or sheet (`Adg`, `Lmm`, `WuZhang`, `Mcgns`, `MultiGbm`, `Fbs`)                                                                       | `Array2<T>`                                   |
 | Matrix-valued (Wishart)                                                                                        | `Array3<T>`                                   |
 | Variable-dimension (multivariate Hawkes)                                                                       | `Vec<Array1<T>>`                              |
-| Complex-state (cfOU)                                                                                           | `Array1<Complex<T>>`                          |
+| Complex state (`Cfou`)                                                                                           | `Array1<Complex<T>>`                          |
 
 The dimensional marker traits (`OneDimensional`, `TwoDimensional`, `MultiDimensional<N>`, `CurveOutput`, `VariableDimensional`, `ComplexPathOutput`) are implemented automatically from `Output`, so generic code can bound on the shape it expects.
 
 ## Path length and time grid
 
-For these diffusions, `n` counts the initial point and `t` is the horizon. Omitting `t` gives one unit of time. The step is $\Delta t = t / (n - 1)$. Supply the initial value `x0` for `Gbm`. It defaults to zero for `Ou` and `Cir`.
+For `Gbm`, `Ou` and `Cir`, `n` counts grid points including the initial value. The spacing is $\Delta t=t/(n-1)$, with $t=1$ by default. Supply a positive `x0` for `Gbm`. The initial value defaults to zero for `Ou` and `Cir`.
+
+Noise generators count **increments**. For example, `Fgn` with `n=252` returns 252 increments, while `Fbm` with `n=253` returns 253 levels starting at zero. Point processes can instead use an event count or time horizon.
 
 ## Choosing a method
 
@@ -99,7 +101,7 @@ For the built-in samplers on `Cpu`, replay starts from the process's seed state.
 
 A callback that reads external state or draws its own random numbers needs its own replay controls. In particular, a Python jump-size callback can ignore the process RNG.
 
-`Fgn::sample_pair` produces two independent paths from one FFT.
+`Fgn::sample_pair` uses the real and imaginary parts of a single CPU FFT to produce two independent paths. This method always uses the CPU, even on a process configured with a GPU backend.
 
 ### What reproducibility covers
 
@@ -107,9 +109,9 @@ The [replay guarantee](/docs/stability#8-replaying-a-simulation) depends on what
 
 - **Same CPU configuration.** The reproducibility suite checks serial and parallel paths, including batches with several paths per chunk.
 - **Different backends.** A process that falls back to the host can match `Cpu` exactly. Native device kernels can use different random streams or arithmetic. Compare means, spreads and covariances across backends.
-- **Same seed, different version of the crate.** Not promised. A sampler's stream is an implementation detail, and two things move it: a correctness fix, and a performance change that reorders how draws are assigned to paths. The second kind is named in the release notes with the backend and the processes it touches, so a stored result can be re-blessed deliberately. Within a release nothing moves.
+- **Different releases.** Sampling fixes and changes in how draws are assigned to paths can change the sequence. Record the library version with any regression baseline.
 
-The backends other than `Cpu` carry a weaker, measured contract; [Sampling backends](/docs/concepts/backends#reproducibility-per-backend) tabulates it.
+See [sampling backends](/docs/concepts/backends#reproducibility-per-backend) for Accelerate, CUDA and Metal.
 
 ### How the parallel methods stay deterministic
 
@@ -117,13 +119,7 @@ The default CPU implementation splits `m` paths into `min(m, 64)` contiguous chu
 
 `sample_map` reuses a path buffer within each chunk, and `sample_par` retains every path. Changing the batch size can change how paths share streams. Specialised backends can partition work differently. For example, CPU `Fgn` derives a separate seed per path.
 
-The rule this places on a process, for contributors: its `sampler()` takes its basis with `self.seed.derive()`, which advances the shared seed state and hash-mixes the result, so every chunk's basis is a distinct, uncorrelated hash output.
-
-- **Never `self.seed.clone()`.** A clone copies the raw counter without advancing or mixing, so adjacent chunks get bases one arithmetic stride apart, close enough to overlap: measured, only 78 of 1000 `Sabr` paths and 67 of 256 `Heston` paths came out distinct.
-- **Never read `&self.seed` per path from inside the sampler.** Every chunk's sampler would then share live access to one atomic and race on it in the parallel region.
-- A sampler may call `.derive()` again on its *own* derived basis, for per-path sub-streams or because a constructor needs an owned seed (`MultifactorSabr` builds two `Gn` generators per path this way): that basis is already unique to its chunk.
-- `advance_chunk_seed` covers the one remaining case, a `sampler()` that clones because the clone feeds a persistent engine built once per chunk and reused across its paths (`CirPlusPlus`). Overriding it to tick the seed gives each chunk's clone a distinct state. It is called once before each chunk's `sampler()` and once *after* a plain `sample()`, so repeated `sample()` calls advance instead of replaying the first path.
-- The default `sample()` routes through `sampler()`, so a sampler must not call back into `ProcessExt::sample` of the same process unless that process overrides `sample` with a real body.
+For contributors, build each chunk’s sampler from its own derived seed or generator before scheduling the work. Copying an unchanged seed can duplicate paths. Reading a shared seed inside parallel callbacks can make the outcome depend on scheduling. The [reproducibility tests](https://github.com/rust-dd/stochastic-rs/tree/main/stochastic-rs-stochastic/tests/it/reproducibility_all_processes) exercise these cases across the process catalogue.
 
 ## Acceleration
 
@@ -131,7 +127,7 @@ The CPU path uses `wide` SIMD (`f32x8` / `f64x8`) where the sampler allows. For 
 
 ## Construction patterns
 
-Every process has one `new(args…, seed)` constructor — model parameters first, seed source **last** (see [seeding](/docs/concepts/seeding)). `Gbm` stands in for any process below:
+The Rust constructor takes the [seed source](/docs/concepts/seeding) last. Python uses the optional `seed` keyword. For example, the following two seeded GBM models start from the same state.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -150,4 +146,4 @@ np.testing.assert_array_equal(p.sample(), replay.sample())
 </Tab>
 </Tabs>
 
-Use `Deterministic` in tests so they replay bit-exactly. A `Deterministic` clone is a snapshot of its state, so two processes built from clones of one source draw identical paths; give each process its own `Deterministic::new(seed)` for independent streams. `SeedExt::reseed(u64)` resets a `Deterministic` source in place to sweep seeds without rebuilding the process.
+A cloned `Deterministic` source starts at the same stream position. Use distinct seed values for independent runs. In Rust, `model.seed().reseed(s)` resets a `Gbm` source in place when `SeedExt` is in scope.

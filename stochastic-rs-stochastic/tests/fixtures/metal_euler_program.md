@@ -1,12 +1,13 @@
-The expression fixture records real Volterra process paths from the metal-oxide
-Euler interpreter with fast math enabled, on Philox-4x32-10 noise; classic Metal
-and Metal 4 record the same bits. Each row contains a
-case name, point index and hexadecimal f32 bits. Every value compares bit for
+The expression fixture records Volterra paths from the metal-oxide Euler
+interpreter with fast math and Philox-4x32-10 noise. Each row gives the
+case name, point index and hexadecimal f32 bits. The test compares every
 bit, including NaN signs and payloads, infinities and signed zeros.
 
-The recording contains 56 cases and 113 values. Its first line identifies the
-source revision, metal-oxide version, the artifact's `kernels.metallib` hash,
-GPU, operating system, Xcode/SDK and compilation mode.
+The 56 cases contain 113 values. The first line identifies the source
+revision, compiler, library hash, GPU, operating system, Xcode, SDK and math
+mode. This capture used metal-oxide 0.1.0-alpha.1 on an Apple M4 Max.
+Classic Metal and Metal 4 produced identical bits in the recorded comparison.
+Fast math can change results across devices and compiler versions.
 
 The cases exercise all sixteen opcodes, stack depth eight, 62 instructions,
 both long-program offsets, and a later step with nonzero time and state.
@@ -16,18 +17,20 @@ wrong sign. Capture checks each case's intended result class, then writes its
 raw bits without normalization. The first Volterra step has no accumulated
 history.
 
-To record a new baseline with all other GPU work stopped:
+Stop other GPU work, fill in the provenance fields and run the recorder
+from the workspace root.
 
 ```sh
-STOCHASTIC_RS_PROGRAM_FIXTURE=/absolute/fresh/path/metal_euler_program.txt \
+capture_dir=$(mktemp -d)
+STOCHASTIC_RS_PROGRAM_FIXTURE="$capture_dir/metal_euler_program.txt" \
 STOCHASTIC_RS_PROGRAM_BASELINE_LABEL='revision=<sha>; metal-oxide=<version>; artifact=<metallib sha256>; GPU=<name>; OS=<version>; Xcode=<version>; SDK=<version>; math=Fast; Euler=metal-oxide' \
 cargo test -p stochastic-rs-stochastic --features metal --test it --locked \
   euler_program_metal::record_program_paths -- --ignored --exact --test-threads=1
 ```
 
-The recorder creates its destination exclusively. Copy the captured file here
-after reviewing its provenance and case coverage. Ordinary comparison never
-updates it:
+The recorder creates a new file in `$capture_dir`. Review its provenance and
+case coverage before copying it here. The comparison below always reads the
+checked-in file and leaves it unchanged.
 
 ```sh
 METAL_OXIDE_BACKEND=classic \

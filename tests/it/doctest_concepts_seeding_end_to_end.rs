@@ -1,6 +1,4 @@
 // docs: concepts/seeding#end-to-end-example
-//! Backs the end-to-end example on the seeding concept page.
-
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::SeedExt;
 use stochastic_rs::simd_rng::Unseeded;

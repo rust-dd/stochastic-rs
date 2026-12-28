@@ -16,12 +16,15 @@ stochastic-rs/                        (workspace root + umbrella)
 ├── stochastic-rs-stats/              — estimators
 ├── stochastic-rs-quant/              — pricing/calibration/vol_surface + ModelPricer/ShortRatePricer/ToModel
 ├── stochastic-rs-ai/                 — experimental neural surrogates + surrogate→Calibrator bridge (feature-gated upstream, outside the stability promise)
-└── stochastic-rs-py/                 — pyo3 cdylib (308 entries: 286 PyO3 classes + 22 pyfunctions, plus 3 classes + 1 pyfunction behind the py `ai` feature (source builds only), across distributions/stochastic/quant/copulas/stats; AI bindings behind the py `ai` feature). Built via `maturin` (see pyproject.toml `[tool.maturin] manifest-path`)
+├── stochastic-rs-metal-kernels/     — Metal kernel sources and build artifacts (unpublished)
+└── stochastic-rs-py/                — PyO3 extension built by maturin (pyproject.toml)
 ```
 
-The umbrella crate `stochastic-rs` keeps the existing public API
-(`stochastic_rs::stochastic::diffusion::gbm::GBM`, etc.) — sub-crate split is
-transparent to users.
+The umbrella re-exports the simulation crate as `stochastic_rs::stochastic`.
+For example, import `stochastic_rs::stochastic::diffusion::gbm::Gbm`.
+The default Python module exports 348 classes and 22 functions. The optional
+`ai` build adds four classes and one function. Check `stochastic_rs.__all__`
+in the installed wheel when updating the Python reference.
 
 The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and
 `jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass

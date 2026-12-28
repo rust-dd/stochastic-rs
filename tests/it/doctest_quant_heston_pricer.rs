@@ -1,6 +1,5 @@
 // docs: quant#heston--semi-closed-form-pricer
-//! Backs the Heston pricer example on the quant catalog page: the model holds only its six Heston
-//! parameters, while spot, strike, rate, dividend yield and maturity travel to the call.
+//! HestonParams holds five model parameters. Each query supplies spot, strike, rates and expiry.
 
 use stochastic_rs::quant::OptionType;
 use stochastic_rs::quant::pricing::heston::HestonParams;

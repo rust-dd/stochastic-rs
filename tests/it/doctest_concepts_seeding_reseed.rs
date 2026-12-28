@@ -1,6 +1,4 @@
 // docs: concepts/seeding#reseeding-in-place
-//! Backs the in-place `reseed` example on the seeding concept page.
-
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::simd_rng::SeedExt;
 use stochastic_rs::stochastic::process::fbm::Fbm;

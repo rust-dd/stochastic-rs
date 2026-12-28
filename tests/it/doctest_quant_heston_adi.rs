@@ -1,6 +1,4 @@
 // docs: quant#heston-pde-by-adi-finite-differences
-//! Backs the Heston ADI example on the quant catalog page.
-
 use stochastic_rs::quant::pricing::heston::HestonParams;
 use stochastic_rs::quant::pricing::heston::HestonPricer;
 use stochastic_rs::quant::pricing::heston_adi::AdiScheme;

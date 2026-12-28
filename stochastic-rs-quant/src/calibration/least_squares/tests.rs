@@ -547,7 +547,7 @@ fn a_problem_its_trail_and_the_checks_read_views() {
 }
 
 /// basin's pivoted QR rounds these trajectories: counts that move are a numerical change to review
-/// and record in MIGRATION.md, not to re-pin.
+/// and record in the migration guide, not to re-pin.
 #[test]
 fn two_pivoted_qr_fits_keep_their_iteration_and_evaluation_counts() {
   let counts = |start, a| {

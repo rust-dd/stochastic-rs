@@ -1,6 +1,4 @@
 // docs: processes#cheyette-quasi-gaussian-short-rate
-//! Backs the Cheyette example on the processes page.
-
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::interest::cheyette::Cheyette;
 use stochastic_rs::traits::ProcessExt;

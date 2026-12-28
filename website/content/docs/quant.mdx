@@ -1,72 +1,94 @@
 ---
 title: Quantitative finance
 seo_title: Option pricing and calibration in Rust and Python
-description: Pricing, calibration, vol surface, risk, credit, curves, bonds, instruments, portfolio, microstructure — the stochastic-rs-quant crate.
+description: Choose a pricer or calibrator, build discount and forecast curves, fit volatility surfaces and calculate exposure, credit and funding adjustments.
 category: pricer
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant
 since: 2.0.0
 status: stable
+references:
+  - author: "Heston, S. L."
+    year: 1993
+    title: "A Closed-Form Solution for Options with Stochastic Volatility with Applications to Bond and Currency Options"
+    doi: "10.1093/rfs/6.2.327"
+  - author: "Cui, Y., del Baño Rollin, S. and Germano, G."
+    year: 2017
+    title: "Full and fast calibration of the Heston stochastic volatility model"
+    doi: "10.1016/j.ejor.2017.05.018"
 ---
 
-The `stochastic-rs-quant` crate covers pricing, calibration, vol surface construction, risk, credit, yield curves, bonds, cashflows, instruments, portfolio, microstructure, and factor / strategy primitives.
+For a spot, strike and expiry, start with [Choosing a pricer](#choosing-a-pricer). To infer parameters from market data, [choose a calibrator](#choosing-a-calibrator) by the type of quote. For a swap or bond, build the [discount and forecast curves](#dual-curve-bootstrap--ois-discounting-tenor-forecasting) before valuing the cash flows.
 
 ## Sub-areas
 
-| Area | Module | What's inside |
+These modules live under `stochastic_rs::quant` in Rust. Python exposes individual classes and functions under `stochastic_rs`.
+
+| Task | Modules | Methods and instruments |
 |---|---|---|
-| **Pricing** | `pricing`, `lattice`, `fourier_malliavin` | Closed-form (BSM, Bachelier with normal implied-vol inversion, Black76, Garman-Kohlhagen, Margrabe, Kirk, Stulz, Bjerksund-Stensland, digital / gap / supershare, geometric Asian and basket, Levy moment-matching), and the exotics on a `pricing::exotic` contract (barrier, Kunitomo–Ikeda double barrier, lookback, simple and complex chooser, forward start, Geske compound, cliquet). Fourier (Carr-Madan, Lewis, Gil-Pelaez) for Heston / Bates / Merton-jump / Kou / VG / CGMY / HKDE / double-Heston; each model's cumulants are those of its characteristic function and size the COS, FRFT and cumulant-sized Carr-Madan grids, with `c4` reported by every model but CGMYSV (the Heston family in closed form); `CosEngine::price_strikes` prices a strike array on one pass over the characteristic function. Monte Carlo (barrier, cliquet, autocallable, basket, rainbow, spread), each seeded through `with_seed`. Finite difference (explicit / implicit / Crank-Nicolson, American); Heston PDE by ADI (Douglas / Craig-Sneyd / MCS / Hundsdorfer-Verwer on sinh meshes, Rannacher damping, down-and-out barrier). Bermudan LSM. Heston SLV (Guyon-Labordère). |
-| **Bonds** | `bonds`, `instruments::bond`, `lattice::short_rate` | Fixed-rate / floating-rate / inflation-linked / amortizing bonds. YTM / Macaulay / modified duration / convexity / Z-spread / OAS. Vasicek / CIR / Hull-White short-rate bond pricing, callable / puttable coupon bonds on the Hull-White trinomial tree. |
-| **Calibration** | `calibration`, `loss` | Heston (Cui analytic Jacobian + NMLE / PMLE / NMLE-CEKF seeds), Heston SLV (leverage on a Dupire or supplied local volatility by the Guyon–Henry-Labordère particle method or the Wyns–Du Toit finite-volume forward Kolmogorov equation, at any mixing fraction), SABR per-expiry caplet smile, Lévy (CGMY, VG, NIG, Merton-jump, Kou, bilateral gamma), SVJ, rough Bergomi, double-Heston, BSM (multi-maturity), HKDE, Hull-White (Jamshidian), G2++ (Brigo–Mercurio's exact European) and Black-Karasinski (trinomial-tree repricing) swaption grids via Basin Nelder-Mead. Optional Tikhonov regularisation toward a parameter anchor on the Heston, SABR and swaption calibrators. |
-| **Vol surface** | `vol_surface` | Implied-vol surface from market quotes (Black vols from the `implied-vol` 2.1 crate's `Hybrid` solver, Jäckel's Let's Be Rational with FlashIV on low prices; NaN where a price has no vol), SVI / SSVI / eSSVI (anchored per-maturity slices with butterfly and calendar bounds), arbitrage-free interpolation, smile and skew analytics, SABR-smile fits with Basin L-BFGS-B. |
-| **Yield curves** | `curves` | One `bootstrap(BootstrapSpec)` entry returning `Result`, from deposit / FRA / future / swap / OIS helper quotes, and against an OIS discount curve (`discounting_with`) for a tenor's forecast curve; Nelson-Siegel / Svensson, multi-curve (OIS discounting, forecast curves keyed by `RateTenor`), discount-curve interpolation (linear / log-linear / natural cubic spline / monotone-convex). |
-| **Instruments** | `instruments`, `market` | Deposits and FRAs; vanilla, basis, cross-currency and total-return swaps; caps, floors and collars; European, Jamshidian and Bermudan swaptions, the Bermudan on any `BermudanTree`; CMS caplets and floorlets; bonds; the equity `EuropeanOption` and `DigitalOption`, which hold a `Maturity`. Deposits, FRAs, vanilla, basis, cross-currency and total-return swaps, caps, floors, collars, European, Jamshidian and Bermudan swaptions and the CMS options answer `valuation`, the value with its parts (legs, rates, annuity), and `npv`, the value alone. The exotic contracts (barrier, lookback, chooser, …) are in `pricing::exotic`. Plus the `Instrument` / `PricingEngine` pair as a cross-engine comparison harness. |
-| **Cashflows** | `cashflows` | Coupon, leg, engine, schedule builder. Day-count + business-day conventions. |
-| **Calendar** | `calendar` | ACT/360, ACT/365, 30/360, ACT/ACT and Business/252 (on a named calendar) day-counts. Following / Modified Following / Preceding business-day adjustments. US, UK, TARGET, Tokyo, HKEX, ASX, SGX, Brazil, B3 holiday calendars; a calendar of your own implements `CalendarExt` and goes wherever the built-in one does as a `SharedCalendar` (`Arc<dyn CalendarExt>`). `ScheduleBuilder` for coupon / payment dates, with the IMM and CDS date rules; a payment frequency is a `Frequency`. |
-| **Inflation** | `inflation` | Zero-coupon and YoY inflation curves, CPI / RPI / HICP indices with linear-interpolated reference ratio, ZC and YoY inflation swaps with par-rate solver. |
-| **FX** | `fx` | ISO 4217 currency definitions, FX quoting / cross-rate / triangulation, FX forward via covered interest parity (continuous and simple compounding). |
-| **Risk** | `risk` | VaR (Gaussian / historical / Monte Carlo), CVaR / ES, drawdown metrics, Sharpe / Sortino / IR / Calmar (no hard-coded annualisation), instrument-level Greeks, bucket DV01, scenario / shock / curve-shift stress framework, XVA (EPE / ENE / PFE exposure profiles, CVA / DVA / bilateral / FCA / FBA / FVA, Hull-White swap exposure engine). The VaR, ES, ratio and drawdown-statistics estimators return `Result`: `InsufficientData` on a short sample, `InvalidInput` on a non-finite one; a ratio with a zero denominator is NaN. |
-| **Credit** | `credit` | Merton structural model (PD, equity / debt, distance-to-default, credit spread, implied recovery), reduced-form survival / hazard curves, CDS pricing (ISDA daily-grid, fair spread, risky PV01), hazard bootstrap from CDS par-spread term structure, CDS index with ISDA standard-model upfront, CDO tranches under the one-factor Gaussian copula (ASB recursion, Vasicek large-pool limit), JLT migration matrices with pure-Rust Padé-13 matrix exponential. |
-| **Portfolio** | `portfolio` | Momentum, the portfolio variance of a sample or Ledoit–Wolf covariance (`factors::shrinkage`), and six optimizers: Markowitz, mean-CVaR, inverse volatility, risk parity, HRP and Black–Litterman. |
-| **Factors** | `factors` | Pca, two-pass Fama-MacBeth, Ledoit-Wolf shrinkage. |
-| **Strategies** | `strategies`, `factors::pairs` | Cointegrated pairs trading (hedge ratio, spread, z-score, signal generator), the `Strategy` trait with its `Backtest` driver (a flat cost per unit traded), delta hedge. |
-| **Microstructure** | `microstructure`, `order_book` | Almgren-Chriss optimal execution, Kyle (1985) strategic-trading equilibria, Bouchaud propagator (power-law / exponential / custom kernels), Roll / Corwin-Schultz spread estimators, full price-time priority order book. |
-| **Traits** | `traits`, the crate root | `ModelPricer` with `VanillaEuropeanCall` and the `Greeks` aggregate, `GreeksExt`, `ShortRatePricer`, `Calibrator` / `CalibrationResult` / `ToModel` / `ToShortRateModel`, the `Instrument` / `PricingEngine` harness and `TimeExt`; `FourierModelExt` lives in `pricing::fourier` and `CalendarExt` in `calendar`. The crate root holds `OptionType`, `OptionStyle`, `Moneyness`, `CallPut`, `OptionQuote`, `LossMetric`, `CalibrationLossScore` and `QuantError`. |
+| Price options | `pricing`, `lattice` | Analytic formulas, Fourier inversion, Monte Carlo, finite differences, binomial and short-rate trees, least-squares Monte Carlo and the Snell envelope. |
+| Estimate sensitivities and volatility | `pricing`, `fourier_malliavin` | Analytic and numerical Greeks, [Malliavin estimates](/docs/tutorials/malliavin-greeks) with sampling errors, Fourier–Malliavin volatility estimation. |
+| Fit model parameters | `calibration`, `loss` | Price and volatility residuals, fit diagnostics and optional [regularization](#regularised-calibration). |
+| Build a volatility surface | `vol_surface`, `pricing::dupire`, `pricing::breeden_litzenberger` | Black implied volatility, [SVI and SSVI](/docs/tutorials/svi-volatility-surface), eSSVI, SABR smiles, arbitrage checks, Dupire local volatility and implied densities. |
+| Build curves | `curves` | Bootstrap deposits, FRAs, futures, swaps and OIS. Combine OIS discounting and tenor-specific forecast curves in `MultiCurve`. Interpolate discount factors or fit Nelson–Siegel or Svensson parameters. |
+| Value bonds | `bonds`, `instruments::bond`, `lattice::short_rate` | Fixed, floating, inflation-linked and amortizing bonds, yields, duration, convexity, Z-spread, OAS, Vasicek, CIR and Hull–White bond prices, callable and puttable bonds. |
+| Value contracts | `instruments`, `market` | Deposits, FRAs, vanilla, basis, cross-currency and total-return swaps, caps, floors, collars, CMS options, European and Bermudan swaptions, equity options. |
+| Schedule cash flows | `cashflows`, `calendar` | Coupons, legs, payment frequencies, day counts including Business/252, business-day adjustments, IMM and CDS rules. Use a built-in holiday calendar or implement `CalendarExt` and pass it as a `SharedCalendar`. |
+| Model inflation and FX | `inflation`, `fx` | Zero-coupon and year-on-year inflation curves and swaps, CPI, RPI and HICP indices, FX cross rates and forwards under covered interest parity. |
+| Measure market and counterparty risk | `risk` | Historical, Gaussian and Monte Carlo VaR, expected shortfall, drawdowns, performance ratios, bucket DV01, scenarios, stress tests, exposure profiles and valuation adjustments. |
+| Measure credit risk | `credit` | Merton default and recovery, survival curves, hazard-rate bootstrap from CDS spreads, single-name and index CDS, Gaussian copula CDO tranches and JLT rating migration. |
+| Construct portfolios | `portfolio`, `factors` | Markowitz, mean-CVaR, inverse volatility, risk parity, HRP and Black–Litterman, momentum, PCA, Fama–MacBeth and Ledoit–Wolf shrinkage. |
+| Test strategies | `strategies`, `factors::pairs` | Pairs trading, delta hedging and a `Backtest` driver with a flat cost per unit traded. |
+| Model execution | `microstructure`, `order_book` | Almgren–Chriss, Kyle equilibria, Bouchaud propagators, Roll and Corwin–Schultz spread estimates and a price-time priority order book. |
+
+For a common interface across models, see the [pricing and calibration traits](#trait-overview). The crate root re-exports `OptionType`, `OptionStyle`, `Moneyness`, `CallPut`, `OptionQuote`, `LossMetric`, `CalibrationLossScore` and `QuantError`.
 
 ## Choosing a pricer
 
-| You have | Reach for | Why |
+| Contract or model | Pricer | What to check |
 |---|---|---|
-| A European vanilla, one flat volatility | `BsmPricer` (`BachelierPricer` for rates / negative underlyings) | closed form, all Greeks to third order |
-| A stochastic-volatility model and a strike–maturity grid | `HestonPricer` (semi-closed form) → `ModelSurface` | one model instance prices the whole grid |
-| A down-and-out barrier under Heston | `HestonAdiPricer` | ADI finite differences, Rannacher-damped |
-| An American vanilla under Black–Scholes | `BjerksundStensland2002Pricer` (analytic approximation), `FiniteDifferencePricer` or `CrrModel` (exact to the grid), `BermudanLsmPricer` for path-dependent early exercise | speed vs. grid-exactness |
-| A path-dependent exotic with a closed form (barrier, double barrier, lookback, chooser, compound, cliquet) | `BarrierPricer`, `DoubleBarrierPricer`, `LookbackPricer`, `ChooserPricer`, `CompoundPricer`, `CliquetPricer`, each with its contract from `pricing::exotic` | the pricer holds the volatility and takes the contract beside the part of the `(s, r, q, tau)` query it reads, so one instance prices a strip of contracts and spots |
-| An exotic by simulation (barrier, cliquet, autocallable) | `McBarrierPricer`, `McCliquetPricer` and `AutocallablePricer` on the same contracts (an `AutocallableNote` for the note), returning `McEstimate` | the estimate carries its standard error; `with_seed(Deterministic::new(..))` replays a run |
-| Multi-asset | the basket pricers (`GeometricBasketPricer`, `ArithmeticBasketLevyPricer`, `McBasketPricer`), the rainbow pricers (`StulzRainbowPricer`, `McRainbowPricer`), `KirkSpreadPricer` (spread), `QuantoPricer` (foreign underlying) | closed forms where they exist, MC otherwise |
-| Jumps or heavy tails | `Merton1976Pricer`, the Lévy / CGMY Fourier pricers (`CarrMadanPricer`, COS) | the characteristic function is the model |
-| Rough volatility | `RBergomiPricer` (mSOE Monte Carlo) | no closed form exists |
-| A curve-driven instrument (swap, cap, swaption, bond, CDS) | the instrument's `.valuation(..)` and `.npv(..)` / the trees under `lattice::short_rate`, on which a `BermudanSwaption` prices through `BermudanTree` | prices off a term structure, not a spot–strike query; a live Black caplet, floorlet or swaption on a negative forward and strike is NaN, so shift the rates or quote a normal vol there |
+| European vanilla, lognormal volatility | `BsmPricer` | Choose the cost of carry for spot, futures (Black–76) or FX (Garman–Kohlhagen). Rust's `greeks` returns nine sensitivities. |
+| European vanilla, normal volatility | `BachelierPricer` | Accepts negative forwards and strikes. Quote volatility in price units per square root of time. The pricer also provides vega. |
+| European vanilla under Heston | `HestonPricer` | Reuse the same parameters for a whole grid with `ModelSurface`. |
+| Down-and-out call under Heston | `HestonAdiPricer` | Set a lower spot barrier. In this mode a put query returns NaN. |
+| American vanilla under Black–Scholes | `BjerksundStensland2002Pricer`, `FiniteDifferencePricer` or `CrrModel::price_american` | Compare the analytic approximation with a refined grid or tree. The `ModelPricer` methods on `CrrModel` price European exercise. |
+| Bermudan exercise | `BermudanLsmPricer` | Supply simulated paths, increasing exercise columns and a payoff function of spot at exercise. |
+| Exotic with an analytic formula | `BarrierPricer`, `DoubleBarrierPricer`, `LookbackPricer`, `ChooserPricer`, `CompoundPricer`, `CliquetPricer` | Pass the terms from `pricing::exotic` alongside the market inputs. |
+| Simulated exotic | `McBarrierPricer`, `McCliquetPricer`, `AutocallablePricer` | Use `with_seed(Deterministic::new(..))` for replay in Rust. `McEstimate` includes a standard error. |
+| Basket, rainbow or spread | `GeometricBasketPricer`, `ArithmeticBasketLevyPricer`, `StulzRainbowPricer`, `KirkSpreadPricer`, `MargrabePricer` | For simulation use `McBasketPricer`, `McRainbowPricer` or `McSpreadPricer`. |
+| Foreign equity with fixed FX conversion | `QuantoPricer` | Supply both volatilities, the asset/FX correlation, the foreign rate and the fixed conversion rate. |
+| Jump diffusion or Lévy model | `Merton1976Pricer` or a Fourier model | Fourier models include Merton, Kou, variance gamma, NIG and CGMY. |
+| Rough volatility | [`RoughHeston`](/docs/tutorials/rough-heston) or `RBergomiPricer` | Choose Padé, Adams or the lifted approximation for rough Heston. Rough Bergomi uses Monte Carlo. |
+| Rates and credit | The instrument's valuation methods or a short-rate tree | Use `valuation` for a breakdown and `npv` for the value where available. `BermudanSwaption` works with `BermudanTree`. A live Black option with a negative forward or strike needs a different quote convention, such as a normal volatility. |
+
+In Rust, `FourierModelExt` supplies the characteristic function of the log price relative to the forward. Its `ModelPricer` implementation uses Lewis inversion. Other engines include Carr–Madan, Gil–Pelaez, COS and the fractional FFT. `CosEngine::price_strikes` shares the characteristic-function evaluations across strikes at one expiry. For a model with a restricted transform domain, check that the contour lies inside it. In particular, the [rough Heston Padé approximation](/docs/tutorials/rough-heston) restricts the imaginary part of the frequency to $[-1,0]$.
 
 ### Heston call sensitivities on an Euler grid
 
-`HestonMalliavinGreeks` uses [full truncation](/docs/processes#euler-variance-boundaries) by default. Set `with_boundary` to match the simulation. The same choice applies to both paths in the initial-variance bump. At zero initial variance `vega_v0()` returns NaN because a symmetric bump would start below zero.
+`HestonMalliavinGreeks` estimates sensitivities of a European call with zero dividend yield. In Python each method takes `(s, k, r, tau)` and returns an `McEstimate`. Rust stores the query on the estimator. Both use [full truncation](/docs/processes#euler-variance-boundaries) by default. Rust's `with_boundary` lets you match another Euler simulation.
 
-`delta()` and `gamma()` condition on Euler shocks. The two estimates share one simulation in `greeks()`. Gamma is undefined at a deterministic terminal price equal to the strike. At perfect correlation, gamma and its standard error are also NaN where the first variance shock produces a jump in the terminal density at the strike. Use `delta_pathwise()` to cross-check delta on the same seed. The separate `delta_el_khatib()` differentiates the variance update, including recovery after a negative step.
+In Rust, `greeks()` shares one simulation between delta and gamma. `vega_v0()` uses a separate pair of paths with the same shocks and boundary rule. This sensitivity is to **initial variance**. At zero initial variance a symmetric bump would start below zero, so the estimate is NaN.
+
+Gamma is undefined when a deterministic terminal price equals the strike. At perfect correlation, gamma and its standard error are also NaN where the first variance shock produces a density jump at the strike. Compare `delta()` with `delta_pathwise()` on the same seed. `delta_el_khatib()` differentiates the variance update, including recovery after a negative step.
 
 ## Choosing a calibrator
 
-| Market data | Calibrator | Fit |
+| Input | Calibrator | Fit |
 |---|---|---|
-| Equity / FX vanilla surface | `HestonCalibrator` (Levenberg–Marquardt on the Cui Jacobian, NMLE / PMLE / CEKF seeds), `DoubleHestonCalibrator`, `SvjCalibrator`, `LevyCalibrator`, `CgmysvCalibrator`, `HkdeCalibrator`, `HscmCalibrator` | least squares on prices or implied vols |
-| One smile at one expiry | `SabrCalibrator` (equity / FX), `SabrCapletCalibrator` (shifted, rates), `SabrSmileCalibrator` (FX quotes: ATM, risk reversal, butterfly) | Hagan expansion |
-| A whole surface, arbitrage-free | `calibrate_essvi` (eSSVI slices) | butterfly and calendar bounds enforced |
-| Swaption grid | `HullWhiteSwaptionCalibrator` (Jamshidian), `G2ppSwaptionCalibrator` (Brigo–Mercurio's exact European), `BlackKarasinskiSwaptionCalibrator` (trinomial tree repricing) | Basin Nelder–Mead |
-| Rough volatility | `RBergomiCalibrator` (Wasserstein loss on mSOE samples) | Monte Carlo |
-| A vanilla surface plus exotics that need the right mix of local and stochastic volatility | `HestonSlvCalibrator` (Heston fit → Dupire local vol → leverage by the Guyon–Henry-Labordère particle method or the finite-volume forward Kolmogorov equation) | reprices the surface at any mixing fraction $\eta$ |
-| A trained surrogate | `HestonSurrogateCalibrator`, `RBergomiSurrogateCalibrator` (`ai` feature) | LM on the network's exact Jacobian |
+| Vanilla option prices across strikes or maturities | `BsmCalibrator`, `HestonCalibrator`, `DoubleHestonCalibrator`, `SvjCalibrator`, `LevyCalibrator`, `CgmysvCalibrator`, `HkdeCalibrator`, `HscmCalibrator` | Least squares on prices. Heston supports the Cui analytic Jacobian and NMLE, PMLE or CEKF starting values. |
+| Option prices for a SABR smile | `SabrCalibrator` | Hagan approximation with fixed beta and bounded alpha, rho and nu. |
+| Caplet volatilities at one expiry | `SabrCapletCalibrator` | Shifted SABR fit by Nelder–Mead. |
+| FX at-the-money volatility, risk reversal and butterfly | `SabrSmileCalibrator` | Solve for smile strikes and SABR parameters using basin hopping and L-BFGS-B. |
+| Total variance by log-moneyness and maturity | `try_calibrate_essvi` | Fit slices under butterfly and calendar-spread constraints. |
+| At-the-money Black swaption volatilities | `HullWhiteSwaptionCalibrator`, `G2ppSwaptionCalibrator`, `BlackKarasinskiSwaptionCalibrator` | Convert the quotes to prices and fit by Nelder–Mead. |
+| Vanilla prices under rough Heston | `RoughHestonCalibrator` | Weighted price residuals by Levenberg–Marquardt. |
+| Samples of terminal prices at each maturity | `RBergomiCalibrator` | Projected Adam minimizes the mean Wasserstein-1 distance to simulated samples. |
+| Call grid with optional local volatility | `HestonSlvCalibrator` | Fit or fix Heston parameters, then estimate leverage by particles or the forward Kolmogorov equation. |
+| Option data and a trained surrogate | `HestonSurrogateCalibrator`, `RBergomiSurrogateCalibrator` (`ai` feature) | Levenberg–Marquardt using the network Jacobian. |
 
-All of them except the `calibrate_essvi` function implement `Calibrator` (`calibrate(initial) -> Result<…>`) and hand their result to a pricer through `ToModel` / `ToShortRateModel`; `CalibrationOptions::with_regularization` adds a Tikhonov pull toward an anchor: residual rows on every Levenberg–Marquardt calibrator, a cost penalty on the Nelder–Mead ones (the swaption calibrators and the SABR caplet), and an `Unsupported` error from HSCM, rBergomi and Heston SLV.
+In Rust, call `Calibrator::calibrate` with `None` for the configured start or `Some(start)` for an explicit one. eSSVI has a separate function. A successful `Result` can contain a fit that stopped before convergence. Check `converged`, the residuals and any solver `message` before using `ToModel` or `ToShortRateModel` on supported fits.
 
-For `SabrCalibrator`, β stays fixed while α, ρ and ν move inside their bounds. Kou can settle the free parameters first when a parameter repeatedly returns to a bound. Variance Gamma takes steps in squared volatility. Supply volatility σ as before and read σ from the result. Inspect `converged` and `message` even when the solver returns a fit. At an iteration cap a held parameter may still have a direction that reduces the error.
+If a Kou parameter repeatedly hits a bound, the solver can optimize the remaining parameters while holding that one fixed. At the iteration limit the held parameter may still have a direction that reduces the error. The variance gamma fit steps in squared volatility internally. Supply and read volatility $\sigma$.
 
 ## Examples
 
@@ -92,7 +114,9 @@ print(pricer.theta(*query), pricer.rho(*query))
 
 ### Quanto option — fixed exchange rate foreign equity
 
-`QuantoPricer` prices an option on a foreign asset whose payoff is converted to the domestic currency at a fixed exchange rate `E_p` (Reiner 1992; Haug §2.13.4). Under the domestic risk-neutral measure the asset drifts at `r_f − q − ρ σ_S σ_E`, the quanto adjustment, so the price is `E_p` times a Black–Scholes–Merton price with that cost of carry, discounted at the domestic rate; `forward()` is `E_p · S · e^{bτ}` and the put overrides parity with the quanto carry. The model holds `(σ_S, σ_E, ρ, r_f, E_p)`; the query `(s, k, r, q, τ)` travels as arguments like every `ModelPricer`.
+A quanto converts the foreign asset's payoff to domestic currency at a fixed exchange rate $E_p$. Quote FX in domestic currency per unit of foreign currency. Under the domestic pricing measure the foreign asset has carry $b=r_f-q-\rho\sigma_S\sigma_E$ (Reiner, 1992).
+
+`QuantoPricer` stores both volatilities, their correlation, the foreign rate and the fixed conversion rate. In the pricing query `r` is the domestic discount rate and `q` is the asset yield. `forward(s, q, tau)` returns $E_p S e^{b\tau}$. Put–call parity becomes $C-P=E_p e^{-r\tau}(S e^{b\tau}-K)$.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -113,7 +137,9 @@ print(pricer.forward(100.0, 0.04, 0.5))
 
 ### Dual-curve bootstrap — OIS discounting, tenor forecasting
 
-Dual-curve building separates discounting from forecasting. `OisRateHelper` turns par OIS quotes into the fixed-leg schedules that pin the **discount** curve (the compounded overnight leg telescopes, so only the fixed dates matter); `bootstrap` with `BootstrapSpec::discounting_with` (`DiscountCurve.bootstrap_forecast` in Python) then builds a tenor's **forecast** curve against that OIS discounting from tenor deposits, FRAs and par swaps, solving each pillar's pseudo-discount factor as a root on the curve that holds it, because the floating leg no longer telescopes (Ametrano & Bianchetti 2013, §4–5). `MultiCurve` holds both and reads projected forwards, fair swap rates and the tenor basis off the pair.
+Build the OIS **discount curve** first. The compounded overnight leg telescopes, so each `OisRateHelper` needs the par quote and the fixed-leg schedule.
+
+Then bootstrap the tenor **forecast curve** from deposits, FRAs and swaps, discounting the cash flows on the OIS curve. Use `BootstrapSpec::discounting_with` in Rust or `DiscountCurve.bootstrap_forecast` in Python. The floating leg now depends on both curves, so the bootstrap solves for the forecast factor at each new pillar. `MultiCurve` combines the curves to compute projected forwards, fair swap rates and tenor basis spreads.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -124,9 +150,9 @@ Dual-curve building separates discounting from forecasting. `OisRateHelper` turn
 import numpy as np
 import stochastic_rs as srs
 
-# OIS discount curve from par OIS quotes (one fixed-leg schedule per quote) …
-ois = srs.DiscountCurve.bootstrap_ois([[1.0], [1.0, 2.0], [1.0, 2.0, 3.0]], [0.0202, 0.0204, 0.0206], interp="log_df")
-# … and a 3M forecast curve bootstrapped against it from tenor quotes.
+ois = srs.DiscountCurve.bootstrap_ois(
+    [[1.0], [1.0, 2.0], [1.0, 2.0, 3.0]], [0.0202, 0.0204, 0.0206], interp="log_df",
+)
 forecast = srs.DiscountCurve.bootstrap_forecast(
     ois,
     deposits=[(0.25, 0.0251)],
@@ -144,7 +170,9 @@ print(multi.fair_swap_rate("3M", [0.0, 0.5, 1.0, 1.5, 2.0]))
 
 ### Callable and puttable bonds on the Hull–White tree
 
-`price_callable_bond` runs the one-factor short-rate trinomial tree backwards with the bond's coupons as intermediate cash flows and the embedded options exercised at their decision nodes: the issuer calls when the ex-coupon continuation value exceeds the call price, the holder puts when it falls below the put price (Hull & White 1994; Hull, OFOD §31.5–31.6). `CallableBondSpec` carries face, coupon rate, coupon dates and the `(time, clean price)` call / put schedules; the result reports the straight price and the values of the two embedded options beside the bond price. Any `OneFactorShortRateModel` tree works, Hull–White and Black–Karasinski included.
+`CallableBondSpec` holds the face amount, coupon rate, coupon dates and optional call and put schedules of `(time, clean price)` pairs. `price_callable_bond` works backward on a one-factor trinomial tree, including Hull–White and Black–Karasinski trees. At each decision date the issuer can cap the ex-coupon continuation value at the call price, and the holder can floor it at the put price.
+
+The result includes the bond price, straight-bond price and embedded option values. With only a call schedule, the issuer's option is worth the straight price minus the callable price.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -166,7 +194,13 @@ print(price, straight, call_value)   # callable < straight; call_value = straigh
 
 ### Bachelier normal model and implied normal volatility
 
-`BachelierPricer` prices vanilla options under the arithmetic Brownian (normal) model, `c = e^{−rτ}[(F − K) Φ(d) + σ_N √τ φ(d)]` with `d = (F − K)/(σ_N √τ)` and `F = S e^{(r−q)τ}`, so negative strikes and forwards are well defined and the smile is flat in normal rather than lognormal volatility. `normal_implied_volatility` inverts an undiscounted forward price with a safeguarded Newton iteration (relative tolerance 1e-14, `NaN` below intrinsic value); the pricer's `implied_volatility` wraps it for spot quotes, and the forward-space entry point serves the caplet / floorlet and swaption code that prices with normal vols.
+The Bachelier model uses normal volatility $\sigma_N$, so negative forwards and strikes are valid. Write $F=S e^{(r-q)\tau}$ and $d=(F-K)/(\sigma_N\sqrt{\tau})$. For positive volatility and time to expiry, the call price is
+
+$$
+C=e^{-r\tau}\left[(F-K)\Phi(d)+\sigma_N\sqrt{\tau}\,\phi(d)\right].
+$$
+
+`BachelierPricer.implied_volatility` accepts the discounted option price with the spot query. Rust's `normal_implied_volatility` accepts an **undiscounted** forward option price. It uses bracketed Newton steps, returns zero at intrinsic value for positive expiry and returns NaN below intrinsic value or at nonpositive expiry.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -187,9 +221,15 @@ assert abs(pricer.implied_volatility(call, *query) - 20.0) < 1e-6
 
 ### Swaption calibration of the tree short-rate models
 
-Black–Karasinski has no closed-form European swaption price, so `BlackKarasinskiSwaptionCalibrator` reprices the quote grid on its trinomial tree: each quote becomes a one-exercise swaption snapped to the tree levels and priced on a tree rebuilt per parameter trial. `G2ppSwaptionCalibrator` prices each quote by Brigo & Mercurio's exact G2++ European (§4.2.4), a one-dimensional integral, or the bond-option closed form for a one-payment swap. Both fit the same Black-76 at-the-money-forward market price the Hull–White calibrator uses, with Nelder–Mead on the squared price residuals. The inputs the fit prices on (Black–Karasinski's initial and long-run rates, the G2++ shift φ) ride in the parameters, so both fits implement `ToShortRateModel` and a calibrated `(a, σ)` or `(a, b, σ, η, ρ)` drops straight into the lattice instruments (Brigo & Mercurio §3.5, §4.2, Ch. 13). All three swaption calibrators answer `Err(InvalidQuote)` for a quote whose fair swap rate is negative, since Black-76 has no price there.
+All three calibrators convert at-the-money forward Black–76 volatilities to prices and fit by Nelder–Mead on squared price residuals. A negative fair swap rate gives `InvalidQuote`. The difference is how each model values a trial set of parameters.
 
-The G2++ tree joins its two factors' branches by Brigo–Mercurio's `ρ/36` joint-probability pattern, scaled at each node to the largest share that keeps every probability non-negative (Auer 2009). The scaling leaves each factor's own branch probabilities as they are, and a symmetric branch realises `ρ` for every `|ρ| ≤ 1`; a skewed branch realises the largest share of it that the node allows, so the tree's correlation is at most the fitted `ρ` in size, and more steps bring it closer: near `ρ = −1` the loss prices a 1y × 2y payer 8–22 % high at `ρ = −0.95` and 54–85 % at `−0.99` on 4 to 64 steps a year.
+- `HullWhiteSwaptionCalibrator` uses Jamshidian's decomposition.
+- `BlackKarasinskiSwaptionCalibrator` rebuilds a trinomial tree, maps exercise and payment dates to its levels and reprices each swaption.
+- `G2ppSwaptionCalibrator` uses Brigo and Mercurio's European formula, a one-dimensional integral, or the bond-option formula for a single payment. The shift $\phi$ stays fixed while $(a,b,\sigma,\eta,\rho)$ vary.
+
+Rust's `ToShortRateModel` converts a calibrated result into a model for the lattice instruments. For G2++, distinguish the European formula used for fitting from subsequent tree prices. The tree scales the joint branch adjustment to keep probabilities nonnegative while preserving the marginals. At asymmetric nodes this can reduce the magnitude of the correlation.
+
+In the 1-year into 2-year payer comparison documented in `lattice::short_rate::g2pp`, trees with 4 to 64 steps per year priced the swaption 8–22% above the European formula at $\rho=-0.95$ and 54–85% above it at $\rho=-0.99$. Those ranges describe that example. Check the grid against the European formula for your own parameters.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -211,12 +251,16 @@ hw = srs.HullWhiteSwaptionCalibrator(quotes, curve)
 g2 = srs.G2ppSwaptionCalibrator(quotes, curve, initial_rate=0.03, max_iters=50)
 for fitter in (bk, hw, g2):
     fit = fitter.calibrate()
-    print(fit.params, fit.rmse, fit.converged)
+    print(type(fitter).__name__, fit.params, fit.rmse, fit.converged, fit.message)
 ```
 </Tab>
 </Tabs>
 
-For these three swaption calibrators and `SabrCapletCalibrator`, `converged` means the sample standard deviation of the simplex objective values fell below the tolerance times the start's cost (`CalibrationOptions::tolerance`, 1e-10 by default) on a simplex that has contracted, with no lower point beside its best vertex; reaching the iteration cap, a `no numerical progress` stop (a stagnated or collapsed simplex), a `flat objective` or nonfinite simplex costs return `false` with the best parameters found. Check both `converged` and `rmse` before using a fit. The SABR caplet Python tuple is `(alpha, beta, nu, rho, rmse, converged)`.
+The Python example deliberately limits the Black–Karasinski and G2++ searches to 30 and 50 iterations. Both can return `converged=False`. Two quotes also cannot identify five G2++ coefficients. For a fit you intend to use, include more expiries and tenors, inspect the residuals and compare different starts.
+
+For the three swaption calibrators and `SabrCapletCalibrator`, convergence requires a contracted simplex, sufficiently small dispersion of objective values relative to the starting cost, and no lower point beside the best vertex. The default tolerance is `1e-10`. An iteration limit, a flat objective, stagnation or nonfinite costs can leave a best candidate without convergence.
+
+Python's `SabrCapletCalibrator.calibrate()` returns a `SabrCapletCalibrationResult`. Read `fit.params` as `(alpha, beta, nu, rho)` and inspect `fit.rmse`, `fit.converged` and `fit.message` separately.
 
 ### European rate options under G2++
 
@@ -247,7 +291,11 @@ assert abs((cap - floor) - (payer - receiver)) < 1e-12
 
 ### eSSVI slices with arbitrage-free interpolation
 
-`calibrate_essvi` fits one SSVI slice per maturity with its own `(θ, ρ, ψ)` — the extended SSVI surface of Hendriks and Martini — using the anchored scheme of Corbetta, Cohort, Laachir and Martini (2019): each slice is pinned to its quote closest to the money, the Gatheral–Jacquier butterfly bounds become an explicit cap on `ψ`, and the calendar-spread conditions against the previous slice become a floor, so the surface is arbitrage-free by construction rather than by a post-hoc projection. `EssviSurface` interpolates `(θ, ψ, ρψ)` linearly between slices, which keeps the surface calendar-spread-free, and reports both admissibility checks.
+Supply strictly increasing positive maturities and at least two finite pairs of log-moneyness and positive total variance per maturity. Rust's `try_calibrate_essvi(&slices, &maturities)` returns a `Result` for invalid quotes or an infeasible fit. `calibrate_essvi` panics in those cases. Python takes the maturities first.
+
+Each eSSVI slice has its own $(\theta,\rho,\psi)$. The anchored fit of Corbetta et al. uses the quote $(k_*,w_*)$ nearest the money to set $\theta=w_*-\rho\psi k_*$. This first-order relation matches the anchor exactly at $k_*=0$. Away from zero, the fitted curve can miss the anchor.
+
+The fit enforces Gatheral–Jacquier butterfly bounds and checks the calendar-spread conditions against the previous slice. `EssviSurface` interpolates $(\theta,\psi,\rho\psi)$ linearly between maturities, scales from zero before the first slice and holds the last slice's parameters flat beyond it. The two checks below inspect the fitted slices and consecutive pairs.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -274,7 +322,13 @@ print(surface.implied_vol(0.1, 0.75))
 
 ### Regularised calibration
 
-The Levenberg–Marquardt calibrators (BSM, Heston, SABR, SVJ, double Heston, HKDE, Lévy, CGMYSV) and the Nelder–Mead ones (Hull–White, Black–Karasinski, G2++, the SABR caplet) all read `CalibrationOptions::regularization`, an optional `Regularization`: a Tikhonov pull `Σ λ_j (θ_j − θ_j⁰)²` toward an anchor, entering the Levenberg–Marquardt problems as extra residual rows `√λ_j (θ_j − θ_j⁰)` with matching Jacobian rows and the Nelder–Mead costs as a penalty, while the HSCM, rBergomi and Heston SLV fits answer it with `Err(Unsupported)`. Weights are in the squared units of each calibrator's residual per parameter²: price² for the Heston, LM SABR and swaption fits, vol² for the SABR caplet; the default `None` leaves the calibrator on its unregularised path, and a weight that is large against the squared price residuals pins its parameter.
+`CalibrationOptions::with_regularization` adds a Tikhonov penalty $\sum_j \lambda_j(\theta_j-\theta_j^0)^2$. Choose weights in squared residual units per squared parameter unit. A zero weight leaves that parameter unpenalized.
+
+- The BSM, Heston, rough Heston, SABR, SVJ, double Heston, HKDE, Lévy and CGMYSV Levenberg–Marquardt fits add residuals $\sqrt{\lambda_j}(\theta_j-\theta_j^0)$ with corresponding Jacobian rows.
+- The swaption and SABR caplet fits add the penalty to the Nelder–Mead objective. Swaptions use price residuals and caplets use volatility residuals.
+- HSCM, rough Bergomi and Heston SLV return `QuantError::Unsupported` for this option.
+
+**SABR parameter order differs by language.** With beta fixed, Rust's `SabrCalibrator` takes anchors and weights in `(alpha, rho, nu)` order. Its Python wrapper takes `(alpha, nu, rho)`. Both examples put the only nonzero weight on nu, pulling it from 0.6 toward 0.9.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -299,7 +353,9 @@ print(plain.nu, pulled.nu)  # The anchor pulls nu toward 0.9.
 
 ### Heston PDE by ADI finite differences
 
-`HestonAdiPricer` solves the two-dimensional Heston PDE with correlation on the sinh-stretched meshes of in 't Hout and Foulon (2010) — points clustered at the strike and at `v = 0`, second-order stencils with upwinding of the variance drift where it points outward — and steps it in time with their four Alternating Direction Implicit schemes (Douglas, Craig–Sneyd, Modified Craig–Sneyd, Hundsdorfer–Verwer) plus Rannacher start-up damping; the default is the paper's recommendation, MCS at `θ = ⅓`. Each step costs a tridiagonal sweep in `s` and a banded sweep in `v`, the mixed derivative staying explicit. A down-and-out barrier moves the lower spot boundary to the barrier. The pricer implements `ModelPricer` (`r = r_d`, `q = r_f`) and, without a barrier, `VanillaEuropeanCall`.
+`HestonAdiPricer` solves the two-dimensional Heston PDE on meshes clustered near the strike and zero variance. It treats the mixed derivative explicitly and solves along spot and variance in turn. The four alternating direction implicit schemes are Douglas, Craig–Sneyd, modified Craig–Sneyd and Hundsdorfer–Verwer. The default is modified Craig–Sneyd with $\theta=1/3$ and Rannacher start-up damping.
+
+The example compares a vanilla call against the semi-analytic price, then moves the lower spot boundary to 90 to price a down-and-out call. The Rust type implements both `ModelPricer` and `VanillaEuropeanCall`. With a barrier, the put price and `vanilla_call_forward` return NaN, so disable the barrier before using the pricer for a vanilla surface.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -314,15 +370,22 @@ query = (100.0, 100.0, 0.025, 0.0, 1.0)
 pde = srs.HestonAdiPricer(**params, m1=100, m2=50, steps=50, scheme="mcs")
 call, put = pde.call_put(*query)
 analytic = srs.HestonPricer(**params).price(*query)
-print(call, analytic)
-print(srs.HestonAdiPricer(**params, barrier=90.0).price(*query))  # down-and-out call
+assert abs(call - analytic) / analytic < 0.01
+barrier = srs.HestonAdiPricer(**params, m1=100, m2=50, steps=50, scheme="mcs", barrier=90.0)
+knocked = barrier.price_call(*query)
+assert 0.0 < knocked < call
+print(call, analytic, knocked)
 ```
 </Tab>
 </Tabs>
 
 ### XVA — exposure profiles and CVA / DVA / FVA
 
-`ExposureProfile` reduces a matrix of simulated mark-to-market values (paths × dates) to expected positive and negative exposure and a PFE quantile; `cva`, `dva`, `bilateral_cva`, `bilateral_dva`, `fca`, `fba` and `fva` integrate those profiles against survival, discount and funding curves on the exposure grid (Gregory 2015, Ch. 7, 14, 15). The core is model-agnostic; `HullWhiteSwapExposure` feeds it from the crate's own stack, simulating the short rate as the Ornstein–Uhlenbeck factor plus the curve-fitting shift and revaluing a payer swap on its payment dates from the Hull–White bond formula.
+Use one row per simulated path and one column per exposure date in the mark-to-market matrix. `ExposureProfile` computes expected positive exposure $E[\max(V,0)]$, the magnitude of expected negative exposure $E[\max(-V,0)]$ and a quantile of $\max(V,0)$ for potential future exposure (PFE). Rust's `try_from_mtm` checks the matrix and requires positive, strictly increasing dates.
+
+`cva` and `dva` weight exposures by discounted default probabilities. `bilateral_cva` and `bilateral_dva` also account for the other party's survival. `fca`, `fba` and `fva` integrate funding costs and benefits. These functions use exposures at the **end** of each time interval.
+
+Here `HullWhiteSwapExposure` revalues a par payer swap at each payment date. Follow the [swap CVA tutorial](/docs/tutorials/swap-cva) for the full calculation, or the [commodity forward CVA tutorial](/docs/tutorials/commodity-forward-cva) to build your own mark-to-market matrix.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -348,7 +411,9 @@ print(srs.ExposureProfile.from_mtm(mtm, [0.5, 1.0, 1.5, 2.0]).epe())
 
 ### CDS index and CDO tranches
 
-`CdsIndex` values an untranched index name by name with the ISDA-style single-name engine and aggregates by notional weight, so the index fair spread is the annuity-weighted average of the names'; `isda_upfront` applies the standard-model convention (a flat hazard solved so a running CDS at the quoted spread is worth zero, then the coupon shortfall on that curve). `CdoTranche` prices a `[A, D]` tranche under the one-factor Gaussian copula: conditional on the market factor the defaults are independent, the loss distribution follows from the Andersen–Sidenius–Basu recursion on a loss grid, the factor is integrated by Gauss–Hermite quadrature, and the protection and premium legs follow O'Kane's mid-period convention; the Vasicek large-pool limit is available as a cross-check.
+`CdsIndex` prices each name with its survival curve and recovery, then aggregates by notional weight. The index fair spread is the average of the constituent spreads weighted by notional and risky annuity. `isda_upfront` fits a flat hazard to the quoted par spread and values the difference between the quote and the contractual running coupon.
+
+`CdoTranche` covers losses between its attachment and detachment points. In the one-factor Gaussian copula, defaults are independent conditional on the common factor. The pricer uses the Andersen–Sidenius–Basu recursion for conditional portfolio losses, integrates over the factor by Gauss–Hermite quadrature and values the legs with a mid-period convention. Compare the finite pool with the Vasicek large-pool limit for a homogeneous portfolio.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -374,7 +439,7 @@ print(equity.expected_tranche_loss(5.0), equity.large_pool_expected_tranche_loss
 
 ### Heston — semi-closed-form pricer
 
-`HestonPricer` evaluates the Heston (1993) semi-closed form with the characteristic function in the "little Heston trap" form of Albrecher et al. (2007), and returns all nine first- and second-order Greeks through `greeks(s, k, r, q, tau, option_type)`.
+`HestonPricer` uses the “little Heston trap” representation of the characteristic function (Albrecher et al., 2007). Rust's `greeks(s, k, r, q, tau, option_type)` returns delta, gamma, vega, theta, rho, vanna, charm, volga and veta. Vega differentiates with respect to the initial volatility $\sqrt{v_0}$. In Python, `HestonPricer` exposes prices. For Monte Carlo call sensitivities, see [Heston on an Euler grid](#heston-call-sensitivities-on-an-euler-grid).
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -391,7 +456,11 @@ print(f"call={call:.4f}, put={put:.4f}")
 </Tab>
 </Tabs>
 
-### Heston calibration to a market vol surface
+<a id="heston-calibration-to-a-market-vol-surface" />
+
+### Heston calibration to option prices
+
+Pass option **prices** at their strikes and expiries. These nine calls all expire in six months. The fit has a price RMSE of about 0.124, with `kappa` and `theta` close to their lower bounds. A single expiry provides little information about the term structure of variance. The [Heston tutorial](/docs/tutorials/heston#calibrate-to-market-data) fits three expiries and checks the recovered parameters.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -401,17 +470,13 @@ print(f"call={call:.4f}, put={put:.4f}")
 ```python
 import stochastic_rs as srs
 
-model = srs.HestonPricer(0.05, 1.8, 0.06, 0.5, -0.6)
-spot, rate = 100.0, 0.02
 strikes = [80.0 + 5.0 * i for i in range(9)]
-slices = []
-for tau in (0.25, 0.5, 1.0):
-    prices = model.price(spot, strikes, rate, 0.0, tau)
-    slices.append(srs.MarketSlice(strikes, prices, [True] * len(strikes), tau))
-
-fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
+prices = [21.5, 17.9, 14.2, 11.0, 8.2, 6.0, 4.3, 3.1, 2.2]
+market = srs.MarketSlice(strikes, prices, [True] * len(strikes), 0.5)
+calibrator = srs.HestonCalibrator([market], s=100.0, r=0.01)
+fit = calibrator.calibrate(initial_guess=(0.04, 1.5, 0.04, 0.5, -0.7))
 print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
-print(fit.rmse, fit.converged)
+print(fit.rmse, fit.converged, fit.message)
 ```
 </Tab>
 </Tabs>
@@ -420,7 +485,16 @@ print(fit.rmse, fit.converged)
 
 ### Heston SLV leverage calibration
 
-A vanilla call surface in, a Heston stochastic-local volatility model out: the Heston parameters are fitted to the quotes (or pinned), the Dupire local volatility is read off the calls (or supplied on the same grid), and the leverage $L(t, S)$ that makes the model reproduce the surface at the chosen mixing fraction $\eta$ is calibrated either by the Guyon–Henry-Labordère particle method — a Gaussian kernel regression of $\mathbb{E}[V_t \mid S_t]$ over an interacting particle cloud — or, with `with_fokker_planck`, by the Wyns–Du Toit finite-volume solution of the forward Kolmogorov equation, marched by the Hundsdorfer–Verwer ADI scheme. The result reprices the input grid from its own density and hands a rate-anchored `HestonSlvPricer` back through `ToModel`; the same surface drives the `HestonSlv` process for exotics, and `heston_slv_density` prices the vanilla grid of a calibrated model without Monte Carlo noise. Both routes were cross-checked against QuantLib's `HestonSLVFDMModel` on the same local volatility: the leverage surfaces agree to a mean of 0.001–0.006, closer than QuantLib's own FDM and MC models agree with each other. Supply a smooth local volatility through `with_local_vol` (an SSVI fit, say) where one exists — otherwise the finite-difference Dupire read of a call grid is the dominant error.
+Start with a grid of vanilla calls. Fit or fix the Heston parameters, then supply a smooth local volatility grid with `with_local_vol` or recover one by Dupire differentiation. Finite differences on a sparse or noisy call grid can dominate the calibration error.
+
+For a given mixing fraction $\eta$, the calibrator estimates the leverage $L(t,S)$ by one of two methods.
+
+- The Guyon–Henry-Labordère particle method estimates $\mathbb{E}[V_t\mid S_t]$ by Gaussian kernel regression on simulated particles.
+- `with_fokker_planck` selects the Wyns–Du Toit finite-volume method for the forward Kolmogorov equation, using Hundsdorfer–Verwer ADI steps.
+
+The result reports the error on the input grid. `ToModel` creates a `HestonSlvPricer` at the fitted rates. The `HestonSlv` process uses the same leverage surface for exotics. `heston_slv_density` reprices the vanilla grid from the model density without Monte Carlo noise.
+
+In the comparison against QuantLib's `HestonSLVFDMModel` with the same supplied local volatility, the two calibration methods gave mean leverage differences of 0.001–0.006. These figures depend on the surface and discretization used in that comparison.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">

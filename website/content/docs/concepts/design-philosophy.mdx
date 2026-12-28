@@ -1,42 +1,43 @@
 ---
 title: Design philosophy
-description: Why the library is shaped the way it is — generic simulation, paper-anchored implementations, one error convention, what is stable, and the non-goals.
+description: Choose a numeric type, handle failed fits and device errors, and see where a trade valuation system needs to supply its own inputs.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-## Generic over float where it simulates
+## Simulation and pricing are separate operations
 
-Processes, distribution samplers and Monte Carlo code are generic over `T: FloatExt`, implemented by `f32` and `f64`: `f32` halves the memory traffic and is the only precision Apple GPUs have. Closed-form analytics — `DistributionExt`, `ModelPricer`, `Greeks` — work in `f64`, and analytic code bounded on `RealExt` also accepts a custom scalar such as an AAD dual number (see [traits](/docs/concepts/traits#realext-simdfloatext-floatext)).
+A simulator generates paths on a time grid. A pricer answers a valuation query using a model and contract terms. You can price a European call under Heston without generating paths, or simulate the variance process without supplying a strike. The [Heston tutorial](/docs/tutorials/heston) shows both operations and compares two pricing methods.
 
-## Paper-anchored implementations
+Check the numerical scheme as well as the model name. For example, `Gbm` advances the price with Euler–Maruyama. `GbmLog` takes exact lognormal steps for constant coefficients and returns price levels. A continuous-time formula can be a useful reference even when a finite grid introduces discretisation error.
 
-Rust module documentation cites the source paper. For example, the Heston model references Heston (1993), DOI `10.1093/rfs/6.2.327`.
+## Precision and arrays
 
-The implementation follows the paper's formulas, without simplifications; where a formula is numerically unstable, it follows a cited correction instead of an unpublished rewrite. Comparison tests check implementations against the papers' numerical examples.
+Simulation code typically takes `T: FloatExt`. An `f32` path uses half the storage of an `f64` path with the same shape. Metal sampling requires `f32`. CPU and CUDA support both precisions for many processes. See the [backend requirements](/docs/concepts/gpu-support) for restrictions.
 
-## `ndarray` in and out
+`ModelPricer` takes `f64` queries. Code generic over `RealExt` can accept other scalar types that implement its bounds. The [trait map](/docs/concepts/traits) lists the operations each bound provides.
 
-Numerical arrays in the API are `ndarray` types (`Array1<T>`, `Array2<T>`, views), re-exported as `stochastic_rs::ndarray`.
+Rust APIs use `ndarray` arrays and views. Import them through `stochastic_rs::ndarray` to match the crate's version. Check the axes before passing an array between APIs. For example, `ExposureProfile::from_mtm` expects one row per scenario and one column per exposure date.
 
 ## Error convention
 
-One rule for every crate, from the distributions up to the calibrators:
+| Situation | What to check |
+|---|---|
+| A constructor rejects a model parameter | Many Rust constructors assert their preconditions. For untrusted inputs, validate first or use a fallible constructor such as a copula's `try_new`. |
+| A distribution has no implementation for a requested statistic | Check the `Option` returned by [`DistributionExt`](/docs/concepts/distribution-ext). An absent formula and a computed non-finite value have different meanings. |
+| A pricing query is outside the model's domain | Check the method's documented limits and test for non-finite results before aggregating prices or sensitivities. |
+| A calibration returns `Ok` | Inspect the [convergence flag](/docs/concepts/traits#interpreting-convergence) and residuals. An optimiser can return its last estimate after exhausting its iteration budget. |
+| A device cannot run a configuration | Check the [runtime libraries](/docs/concepts/backends#probing-a-device-and-handling-its-failures), probe the device and use `try_sample` or `try_sample_par` to handle errors during sampling. The corresponding infallible calls panic on a device error. |
 
-- **Invalid parameter → panic, naming the parameter and its value.** A negative volatility, a Hurst exponent outside `[0, 1]`, a grid with fewer than two points: programmer errors, not runtime states, so constructors, setters and the functions that take model parameters `assert!` them with a message of the form ``sigma must satisfy `sigma > 0.0`, got sigma = -0.2``. Never a silent clamp, a silent zero or a silent `None`. A copula's parameters follow the same rule: `new` and `set_theta` panic on a value outside the family's interval, while `try_new`, `from_tau` and `fit` return `CopulaError::InvalidParameter`, so a constructed copula never holds an invalid `theta`.
-- **Not computable at this point → `NaN`, documented.** A price outside a model's domain, a Greek at an expired option, an implied volatility with no root: legitimate states, returned as `f64::NAN` from methods whose docs say when. A function that must compute a number never returns 0 in its place; a closed form a law does not have is `None` (`DistributionExt`), not a sentinel. A *query* argument outside the domain is this case too: a negative or non-finite maturity, or a non-positive strike before expiry, while an option at `tau = 0` is worth its payoff. Only a broken precondition on a model parameter or an empty input panics.
-- **Data-dependent failure → `Result::Err`.** A calibration produced no result, a correlation matrix estimated from data is not positive-definite, a fit rejected its input, a vine could not be built from the supplied pairs: the caller needs a graceful path, so `Calibrator::calibrate`, the copula `fit` / `try_new` / `from_tau` / vine constructors and the estimators return `Result` (`QuantError` in quant, `CopulaError` in copulas); a calibration that ran but did not converge is `Ok` with `converged() == false`. `Calibrator::Error` is bounded `Debug + Display + Send + Sync + 'static`.
-- **Environmental failure on a device → probe first, then `Result` or a panic that says so.** No GPU behind a marker, a runtime that will not start, a kernel that will not compile, an allocation that fails: `handle.probe()` reports it as a `DeviceError` before any sampling, and the `try_sample` / `try_sample_par` calls return the same error at sampling time. The plain `sample*` calls panic with that error's message, so a device failure is never a silent host fallback.
+## Building and updating models
 
-## What is stable and what may grow
+Use the value returned by a `with_*` method. On models with cached coefficients, the method updates the inputs and dependent state together. When matching a `#[non_exhaustive]` enum such as `OptionStyle`, include a wildcard arm. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching).
 
-Match `#[non_exhaustive]` enums such as `BivariateFamily` and `OptionStyle` with a wildcard arm. Closed sets such as `OptionType` and `Moneyness` support exhaustive matches.
+## Which parts of a pricing system are included?
 
-Use model constructors and keep the values returned by `with_*` methods. On a model with cached state, these methods update the inputs and dependent values together. Include `..` when matching a `#[non_exhaustive]` struct. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching).
+The [quant crate](/docs/quant) includes discount and forecast curves, bonds, swaps, swaptions, credit default swaps, survival curves and exposure-based valuation adjustments. The [swap CVA tutorial](/docs/tutorials/swap-cva) starts with OIS quotes and ends with an estimate of counterparty credit loss.
 
-## Non-goals
+Your application chooses the market inputs, contract conventions, collateral terms and trades that can legally be netted. For a product with a custom payoff, you can supply scenario values to the risk module. The [commodity forward tutorial](/docs/tutorials/commodity-forward-cva) implements that payoff and compares exposure with and without netting.
 
-- **Not a general-purpose SDE / PDE solver.** The Monte Carlo toolkit (antithetic, control variate, stratified, importance sampling, quasi-MC, MLMC) and the PDE pricers serve quant-finance models.
-- **Not a scipy.stats clone.** The distributions and estimators are the ones quant-finance workflows need; a law without such a use case is out of scope.
-- **Not a full production pricing stack.** The vol-surface pipeline, calibrators and risk metrics target liquid equity vanilla and lightly exotic products; fixed-income, credit and OTC-commodity deployments will likely need their own layer on top (see [Comparison](/docs/comparison)).
+See [Comparison](/docs/comparison) for the corresponding interfaces in QuantLib and RustQuant.

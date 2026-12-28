@@ -1,7 +1,4 @@
 // docs: concepts/backends#the-backend-trait
-//! Backs the always-available-marker import example on the backends concept page: every marker is a
-//! [`Backend`] and carries [`FgnBackend`] for its scalar (`f64`/`f32` host, `f32` Apple GPU).
-
 #[cfg(all(feature = "metal", target_os = "macos", target_arch = "aarch64"))]
 use stochastic_rs::stochastic::device::Metal;
 use stochastic_rs::traits::Backend;

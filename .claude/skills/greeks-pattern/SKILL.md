@@ -359,5 +359,5 @@ Malliavin-Greeks estimator (`pricing/malliavin_greeks/tests.rs`).
   requirement that the single-pass `greeks()` override depends on.
 - `calibration-pattern` — calibration results convert to pricers through `to_model()`; only
   `BsmPricer`, `HestonPricer`, `Merton1976Pricer` and the two digitals carry `greeks`.
-- `release-checklist` — `MIGRATION.md` should note any new Greek
+- `release-checklist` — `website/content/docs/migration.mdx` should note any new Greek
   added to the public surface.
