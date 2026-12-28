@@ -27,7 +27,7 @@ jobs:
           - "-p stochastic-rs-stochastic --features cuda"
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.120.0
+      - uses: dtolnay/rust-toolchain@1.89.0
       - name: Cargo check (MSRV, ${{ matrix.check }})
         run: cargo check ${{ matrix.check }} --locked
 
@@ -135,6 +135,20 @@ jobs:
         run: cargo check -p stochastic-rs-py --features metal,accelerate --all-targets --locked
       - name: Device handle environment contract (metal)
         run: cargo test -p stochastic-rs-stochastic --features metal --test device_handle_env --locked
+      - name: Accelerate distribution transforms
+        shell: bash
+        run: |
+          suite=(cargo test -p stochastic-rs-distributions --features unstable-dual-stream-rng --test it --locked)
+          "${suite[@]}" --features accelerate -- bulk_transforms:: stream_snapshots:: --skip ::exact
+
+          # Keep the committed value checks above. Exact hashes need the same system libm
+          # for the portable reference and the Accelerate build.
+          pins=stochastic-rs-distributions/tests/it/stream_snapshots/constants.rs
+          cp "$pins" "$RUNNER_TEMP/stream-pins.rs"
+          trap 'cp "$RUNNER_TEMP/stream-pins.rs" "$pins"' EXIT
+          STREAM_SNAPSHOT_REGEN=1 "${suite[@]}" -- --ignored --exact stream_snapshots::print_constants
+          diff -U0 <(grep -Eo '[0-9]+' "$RUNNER_TEMP/stream-pins.rs") <(grep -Eo '[0-9]+' "$pins") || test $? -eq 1
+          "${suite[@]}" --features accelerate -- stream_snapshots:: --skip ::close
 
   # Off macOS the Apple back-ends are inert: their features compile the crates without them.
   check_apple_features_inert:
@@ -273,9 +287,12 @@ jobs:
         working-directory: website
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
       - uses: oven-sh/setup-bun@v2
-      - name: bun install
-        run: bun install
+      - name: Install website dependencies
+        run: bun install --frozen-lockfile
       - name: ESLint (next/core-web-vitals)
         run: bun run lint
       - name: Frontmatter + RustExample path audit
@@ -316,7 +333,7 @@ jobs:
       - name: Install build and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install 'maturin>=1.9.4,<2' '${{ matrix.numpy }}' pytest scipy
+          python -m pip install 'maturin>=1.12.1,<2' '${{ matrix.numpy }}' pytest scipy
       - name: Build and verify the installed wheel
         run: |
           maturin build --locked --release --out dist -i '${{ steps.interpreter.outputs.python-path }}' ${{ matrix.features }}

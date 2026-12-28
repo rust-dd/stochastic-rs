@@ -162,27 +162,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// Through the Euler engine: a device builds both rows in its kernel from the fGN increments
-  /// written there, the host runs this process's own sampler, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    crate::euler::EulerBackend::system_sample(&self.fgn.backend, self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::system_paths_map(&self.fgn.backend, self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    crate::euler::EulerBackend::system_paths(&self.fgn.backend, self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], DeviceError> {
-    crate::euler::EulerBackend::try_system_sample(&self.fgn.backend, self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, DeviceError> {
-    crate::euler::EulerBackend::try_system_paths(&self.fgn.backend, self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Cfbms`] sampling state: it borrows the process for its fractional pipeline and
@@ -213,12 +193,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> CfbmsSampler<'_, T, S, B> {
     }
     Ok(())
   }
-
-  fn fill_paths(&mut self, fbm1: &mut [T], fbm2: &mut [T]) {
-    self
-      .try_fill_paths(fbm1, fbm2)
-      .unwrap_or_else(crate::device::device_panic)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
@@ -229,7 +203,13 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfbmsSampler<'_, T, S, B> {
   type Output = [Array1<T>; 2];
 
-  fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
+  }
+
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
     let [fbm1, fbm2] = out;
     let (fbm1, fbm2) = (
       fbm1
@@ -239,7 +219,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfbmsSampler<
         .as_slice_mut()
         .expect("Cfbms output must be contiguous"),
     );
-    self.fill_paths(fbm1, fbm2);
+    self.try_fill_paths(fbm1, fbm2)
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -293,12 +273,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
   /// and the step reads its second stream `paths` rows further on.
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {
     Some(self.fgn.fgn_spec(2))
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 

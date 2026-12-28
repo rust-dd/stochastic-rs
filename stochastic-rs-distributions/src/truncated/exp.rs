@@ -6,6 +6,9 @@
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
+use fractions::mean_fraction;
+use fractions::one_minus_exp_over;
+use fractions::variance_fraction;
 use num_complex::Complex64;
 use rand::Rng;
 use rand::distr::Distribution;
@@ -21,9 +24,6 @@ use crate::traits::SimdFloatExt;
 use crate::traits::distribution::Sealed;
 use crate::traits::distribution::SimdDistribution;
 use crate::traits::distribution::SimdKernel;
-use fractions::mean_fraction;
-use fractions::one_minus_exp_over;
-use fractions::variance_fraction;
 
 mod cf;
 mod fractions;
@@ -340,48 +340,36 @@ impl<T: SimdFloatExt> DistributionExt for SimdTruncatedExp<T> {
   }
 
   fn quantile(&self, p: f64) -> Option<f64> {
-    if !(0.0..=1.0).contains(&p) {
-      return Some(f64::NAN);
-    }
-    // The bounds exactly, which the inverse map misses by a few ulps.
-    if p == 0.0 {
-      return self.lower.to_f64();
-    }
-    if p == 1.0 {
-      return self.upper.to_f64();
-    }
-    if p <= 0.5 {
-      return Some(self.inverse_cdf(p));
-    }
-    let (lo, up, lam) = (
-      self.lower.to_f64()?,
-      self.upper.to_f64()?,
-      self.lambda.to_f64()?,
-    );
-    let len = self.length()?;
-    let lam_len = lam * len;
-    // Nearer a finite `upper` its offset `w`, from `e^{λw} − 1 = (1 − p)(e^{λL} − 1)`: a level next
-    // to 1 keeps its digits.
-    if up.is_finite() && lam_len < 700.0 {
-      let w = if lam_len < 1e-8 {
-        (1.0 - p) * len * (1.0 + 0.5 * p * lam_len)
-      } else {
-        ((1.0 - p) * lam_len.exp_m1()).ln_1p() / lam
-      };
-      if w <= 0.5 * len {
-        return Some((up - w).max(lo));
+    super::quantile(p, self.lower, self.upper, |lo, up| {
+      if p <= 0.5 {
+        return Some(self.inverse_cdf(p));
       }
-    }
-    let x = if lam_len <= 1.0 {
-      self.inverse_cdf(p)
-    } else {
-      // `1 − p·m` as `(1 − p) + p·e^{−λL}`: above ½ `1 − p` is exact and both terms positive, where
-      // the map cancels.
-      lo - ((1.0 - p) + p * (-lam_len).exp()).ln() / lam
-    };
-    // Next to level 1 the roundings of `lower + y` and of `λL` can pass `upper`, which bounds the
-    // support exactly.
-    Some(x.min(self.upper.to_f64()?))
+      let lam = self.lambda.to_f64()?;
+      let len = self.length()?;
+      let lam_len = lam * len;
+      // Nearer a finite `upper` its offset `w`, from `e^{λw} − 1 = (1 − p)(e^{λL} − 1)`: a level next
+      // to 1 keeps its digits.
+      if up.is_finite() && lam_len < 700.0 {
+        let w = if lam_len < 1e-8 {
+          (1.0 - p) * len * (1.0 + 0.5 * p * lam_len)
+        } else {
+          ((1.0 - p) * lam_len.exp_m1()).ln_1p() / lam
+        };
+        if w <= 0.5 * len {
+          return Some((up - w).max(lo));
+        }
+      }
+      let x = if lam_len <= 1.0 {
+        self.inverse_cdf(p)
+      } else {
+        // `1 − p·m` as `(1 − p) + p·e^{−λL}`: above ½ `1 − p` is exact and both terms positive, where
+        // the map cancels.
+        lo - ((1.0 - p) + p * (-lam_len).exp()).ln() / lam
+      };
+      // Next to level 1 the roundings of `lower + y` and of `λL` can pass `upper`, which bounds the
+      // support exactly.
+      Some(x.min(up))
+    })
   }
 
   fn mean(&self) -> Option<f64> {

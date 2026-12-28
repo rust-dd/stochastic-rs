@@ -32,19 +32,15 @@
 //! assert_eq!(paths.shape(), [100, 1001, 1]);
 //! ```
 
-mod fractional;
-mod gaussian;
+mod steps;
 #[cfg(test)]
 mod tests;
 
 use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::Array3;
-use ndarray::ArrayView1;
-use ndarray::s;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
-use stochastic_rs_distributions::Seeded;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 
@@ -61,7 +57,7 @@ pub enum NoiseModel {
   /// Standard Brownian motion with i.i.d. Gaussian increments.
   Gaussian,
   /// Fractional Brownian motion. Requires [`Sde::hursts`] to be set with one
-  /// Hurst parameter $H \in (0, 1)$ per state dimension.
+  /// Hurst parameter $H \in [0, 1]$ per state dimension.
   Fractional,
 }
 
@@ -74,10 +70,10 @@ pub enum SdeMethod {
   /// Milstein with the commutative-noise approximation of the double Itô integrals (no Lévy area)
   /// and forward differences at $\varepsilon = 10^{-7}$. Strong order 1.0, weak order 1.0.
   Milstein,
-  /// Stochastic midpoint method (RK2-style). Strong order 0.5.
+  /// Midpoint drift. Brownian diffusion stays at the start of the step (strong order 0.5).
   SRK2,
-  /// Classical RK4 structure on drift and diffusion. Strong order 0.5, not 4: for higher-order
-  /// stochastic schemes see Rößler (2010) or Burrage & Platen (1994).
+  /// RK4 drift with the same Itô diffusion rule as SRK2. Under fractional noise both
+  /// schemes evaluate the diffusion at each stage of the piecewise linear driving path.
   SRK4,
 }
 
@@ -153,10 +149,7 @@ where
     n_paths: usize,
     method: SdeMethod,
     seed: &S,
-  ) -> Array3<T>
-  where
-    B: Default,
-  {
+  ) -> Array3<T> {
     assert!(
       steps >= 1,
       "steps must satisfy `steps >= 1`, got steps = {steps:?}"
@@ -169,50 +162,42 @@ where
     match self.noise {
       NoiseModel::Gaussian => {
         let mut normal = SimdNormal::<T>::new(T::zero(), T::one()).seeded(seed);
-        match method {
-          SdeMethod::Euler => self.solve_euler_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::Milstein => self.solve_milstein_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::SRK2 => self.solve_srk2_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-          SdeMethod::SRK4 => self.solve_srk4_gauss(x0, t0, steps, dt, n_paths, &mut normal),
-        }
-      }
-      NoiseModel::Fractional => {
-        let dim = x0.len();
-        let mut incs = Array3::zeros((n_paths, steps, dim));
-
-        if let Some(h) = &self.hursts {
-          let fgns = (0..dim)
-            .map(|d| Fgn::new(h[d], steps, Some(t1 - t0), seed.derive()).on::<B>())
-            .collect::<Vec<_>>();
-
-          for p in 0..n_paths {
-            for (d, fgn) in fgns.iter().enumerate().take(dim) {
-              let data = fgn.sample();
-              incs.slice_mut(s![p, .., d]).assign(&data);
+        let scale = dt.sqrt();
+        self.integrate(x0, t0, dt, steps, n_paths, &method, |mut increments| {
+          for mut row in increments.rows_mut() {
+            normal.fill_slice(row.as_slice_mut().unwrap());
+            for value in row {
+              *value = *value * scale;
             }
           }
-        }
-
-        match method {
-          SdeMethod::Euler => self.solve_euler_fractional(x0, t0, dt, &incs),
-          SdeMethod::Milstein => self.solve_milstein_fractional(x0, t0, dt, &incs),
-          SdeMethod::SRK2 => self.solve_srk2_fractional(x0, t0, dt, &incs),
-          SdeMethod::SRK4 => self.solve_srk4_fractional(x0, t0, dt, &incs),
-        }
+        })
       }
-    }
-  }
-
-  /// Fills `out` with i.i.d. $\mathcal{N}(0, \Delta t)$ Brownian increments, one per dimension.
-  pub(super) fn fill_gauss_increment(
-    &self,
-    out: &mut [T],
-    sqrt_dt: T,
-    normal: &mut Seeded<SimdNormal<T>>,
-  ) {
-    normal.fill_slice(out);
-    for x in out.iter_mut() {
-      *x = *x * sqrt_dt;
+      NoiseModel::Fractional => {
+        let h = self
+          .hursts
+          .as_ref()
+          .expect("fractional noise requires hursts");
+        assert_eq!(
+          h.len(),
+          x0.len(),
+          "hursts must have one exponent per dimension"
+        );
+        assert!(
+          h.iter().all(|&v| v >= T::zero() && v <= T::one()),
+          "hursts must lie in [0, 1]"
+        );
+        let fgns = h
+          .iter()
+          .map(|&v| {
+            Fgn::new(v, steps, Some(t1 - t0), seed.derive()).with_backend(self.backend.clone())
+          })
+          .collect::<Vec<_>>();
+        self.integrate(x0, t0, dt, steps, n_paths, &method, |mut increments| {
+          for (mut column, fgn) in increments.columns_mut().into_iter().zip(&fgns) {
+            column.assign(&fgn.sample());
+          }
+        })
+      }
     }
   }
 
@@ -223,13 +208,7 @@ where
   ///   \biggl\[\sum_{k=1}^{d} b^{k,j_1} \frac{\partial b^{i,j_2}}{\partial x_k}\biggr\]
   ///   \cdot I_{(j_1, j_2)}
   /// $$
-  pub(super) fn milstein_correction(
-    &self,
-    x: &Array1<T>,
-    time: T,
-    d_w: ArrayView1<'_, T>,
-    dt: T,
-  ) -> Array1<T> {
+  pub(super) fn milstein_correction(&self, x: &Array1<T>, time: T, d_w: &[T], dt: T) -> Array1<T> {
     let dim = x.len();
     let eps = T::from_f64_fast(1e-7);
     let half = T::from_f64_fast(0.5);

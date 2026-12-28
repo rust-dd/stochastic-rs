@@ -18,13 +18,17 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::euler::EulerBackend;
 use crate::precondition::check_n;
 use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::TerminalSampler;
+use crate::traits::process::batched_terminals;
+use crate::traits::process::normal_terminals;
+use crate::traits::process::terminal_estimate;
+use crate::traits::process::terminal_tail;
 
 /// Ornstein–Uhlenbeck process reverting to μ at speed θ.
 #[derive(Debug, Clone, Copy)]
@@ -72,6 +76,20 @@ impl<T: FloatExt, S: SeedExt> Ou<T, S> {
       seed,
       backend: Cpu,
     }
+  }
+
+  /// Terminal Euler values of `m` paths in `sample_map` order, on the same grid and seed stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    batched_terminals(self, m, |path| path[self.n - 1])
+  }
+
+  /// Mean and standard error of `payoff` on [`sample_terminal`](Self::sample_terminal) draws.
+  pub fn estimate_terminal(
+    &self,
+    m: usize,
+    payoff: impl Fn(T) -> T + Sync,
+  ) -> crate::mc::McEstimate<T> {
+    terminal_estimate(self, m, payoff)
   }
 }
 
@@ -180,33 +198,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for Ou<T, S, B> 
     }
   }
 
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Ou`] sampling state: the mean-reversion scales and the owned Gaussian source. Also
@@ -242,6 +234,23 @@ impl<T: FloatExt> OuSampler<T> {
   }
 }
 
+impl<T: FloatExt> TerminalSampler<T> for OuSampler<T> {
+  fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
+    let drift = T::splat(self.drift_scale);
+    let mu = T::splat(self.mu);
+    let sigma = T::splat(self.diff_scale);
+    let tail = normal_terminals(
+      &mut self.normal,
+      self.n - 1,
+      len,
+      self.x0,
+      |x, z| x + drift * (mu - x) + sigma * z,
+      &mut emit,
+    );
+    terminal_tail(self, tail, emit, |path| *path.last().unwrap());
+  }
+}
+
 impl<T: FloatExt> crate::traits::Sealed for OuSampler<T> {}
 
 impl<T: FloatExt> PathSampler<T> for OuSampler<T> {
@@ -261,5 +270,5 @@ impl<T: FloatExt> PathSampler<T> for OuSampler<T> {
 py_process_1d!(PyOu, Ou, "Ou",
   sig: (theta, mu, sigma, n, x0=None, t=None, seed=None, dtype=None),
   params: (theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>),
-  device
+  device, sample_terminal
 );

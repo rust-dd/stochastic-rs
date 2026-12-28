@@ -6,6 +6,29 @@ use crate::garch::GarchKind;
 use crate::garch::GarchSpec;
 use crate::garch::MeanSpec;
 
+fn specification(kind: &str, p: usize, q: usize, mean: &str) -> PyResult<GarchSpec> {
+  let spec = match kind.to_ascii_lowercase().as_str() {
+    "garch" => GarchSpec::garch(p, q),
+    "gjr" | "gjr-garch" | "gjrgarch" => GarchSpec::gjr(p, q),
+    "egarch" => GarchSpec::egarch(p, q),
+    other => {
+      return Err(PyValueError::new_err(format!(
+        "kind must be one of garch/gjr/egarch, got '{other}'"
+      )));
+    }
+  };
+  let mean = match mean.to_ascii_lowercase().as_str() {
+    "constant" => MeanSpec::Constant,
+    "zero" => MeanSpec::Zero,
+    other => {
+      return Err(PyValueError::new_err(format!(
+        "mean must be one of constant/zero, got '{other}'"
+      )));
+    }
+  };
+  Ok(spec.with_mean(mean))
+}
+
 /// Gaussian quasi-maximum likelihood fit of GARCH, GJR-GARCH or EGARCH returns.
 #[pyclass(name = "GarchFit", module = "stochastic_rs", dict)]
 pub struct PyGarchFit {
@@ -14,6 +37,85 @@ pub struct PyGarchFit {
 
 #[pymethods]
 impl PyGarchFit {
+  #[staticmethod]
+  fn _from_snapshot(
+    kind: &str,
+    p: usize,
+    q: usize,
+    mean: &str,
+    mu: f64,
+    omega: f64,
+    alpha: super::Series<'_>,
+    gamma: super::Series<'_>,
+    beta: super::Series<'_>,
+    params: super::Series<'_>,
+    std_errors: super::Series<'_>,
+    robust_std_errors: super::Series<'_>,
+    covariance: super::Matrix<'_>,
+    robust_covariance: super::Matrix<'_>,
+    conditional_variance: super::Series<'_>,
+    residuals: super::Series<'_>,
+    standardized_residuals: super::Series<'_>,
+    log_likelihood: f64,
+    aic: f64,
+    bic: f64,
+    persistence: f64,
+    backcast: f64,
+    iterations: usize,
+    converged: bool,
+    message: String,
+    nobs: usize,
+  ) -> PyResult<Self> {
+    let spec = specification(kind, p, q, mean)?;
+    let width = params.as_array().len();
+    if p == 0
+      || alpha.as_array().len() != p
+      || beta.as_array().len() != q
+      || gamma.as_array().len() != if spec.has_gamma() { p } else { 0 }
+      || width != spec.n_params()
+    {
+      return Err(PyValueError::new_err(
+        "GARCH snapshot parameters do not match the specification",
+      ));
+    }
+    for series in [&conditional_variance, &residuals, &standardized_residuals] {
+      if series.as_array().len() != nobs {
+        return Err(PyValueError::new_err(
+          "GARCH snapshot series must have nobs entries",
+        ));
+      }
+    }
+    super::distfit::check_uncertainty(width, &std_errors, &covariance)?;
+    super::distfit::check_uncertainty(width, &robust_std_errors, &robust_covariance)?;
+    Ok(Self {
+      inner: crate::garch::GarchFit {
+        spec,
+        mu,
+        omega,
+        alpha: alpha.as_array().to_owned(),
+        gamma: gamma.as_array().to_owned(),
+        beta: beta.as_array().to_owned(),
+        params: params.as_array().to_owned(),
+        std_errors: std_errors.as_array().to_owned(),
+        robust_std_errors: robust_std_errors.as_array().to_owned(),
+        covariance: covariance.as_array().to_owned(),
+        robust_covariance: robust_covariance.as_array().to_owned(),
+        conditional_variance: conditional_variance.as_array().to_owned(),
+        residuals: residuals.as_array().to_owned(),
+        standardized_residuals: standardized_residuals.as_array().to_owned(),
+        log_likelihood,
+        aic,
+        bic,
+        persistence,
+        backcast,
+        iterations,
+        converged,
+        message,
+        nobs,
+      },
+    })
+  }
+
   /// Gaussian QMLE; `kind` is "garch", "gjr" or "egarch" (fitted on `alpha >= |gamma|` and
   /// non-increasing `beta >= 0` summing under one); `mean` is "constant" or "zero".
   #[new]
@@ -28,26 +130,7 @@ impl PyGarchFit {
   ) -> PyResult<Self> {
     let returns = returns.as_array().to_owned();
     super::compute(py, || {
-      let spec = match kind.to_ascii_lowercase().as_str() {
-        "garch" => GarchSpec::garch(p, q),
-        "gjr" | "gjr-garch" | "gjrgarch" => GarchSpec::gjr(p, q),
-        "egarch" => GarchSpec::egarch(p, q),
-        other => {
-          return Err(PyValueError::new_err(format!(
-            "kind must be one of garch/gjr/egarch, got '{other}'"
-          )));
-        }
-      };
-      let mean = match mean.to_ascii_lowercase().as_str() {
-        "constant" => MeanSpec::Constant,
-        "zero" => MeanSpec::Zero,
-        other => {
-          return Err(PyValueError::new_err(format!(
-            "mean must be one of constant/zero, got '{other}'"
-          )));
-        }
-      };
-      let spec = spec.with_mean(mean);
+      let spec = specification(kind, p, q, mean)?;
       Ok(Self {
         inner: crate::garch::fit_garch(returns.view(), spec).map_err(stats_error)?,
       })

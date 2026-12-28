@@ -4,10 +4,13 @@
 use ndarray::Array1;
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::Deterministic;
+use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_distributions::DistributionSampler;
 use stochastic_rs_distributions::SimdDistribution;
 use stochastic_rs_distributions::normal::SimdNormal;
 use stochastic_rs_distributions::special::ndtri;
+use stochastic_rs_stochastic::interest::hull_white::HullWhite;
+use stochastic_rs_stochastic::traits::ProcessExt;
 
 use super::irs::HullWhiteSwapExposure;
 use super::*;
@@ -20,6 +23,82 @@ fn flat_discount(r: f64) -> DiscountCurve<f64> {
     Array1::from_vec(vec![r; 4]).view(),
     InterpolationMethod::LogLinearOnDiscountFactors,
   )
+}
+
+#[test]
+fn exposure_matrix_matches_individual_swap_valuations() {
+  let curved = DiscountCurve::from_zero_rates(
+    ndarray::array![0.0, 0.25, 1.0, 3.0].view(),
+    ndarray::array![0.01, 0.013, 0.021, 0.017].view(),
+    InterpolationMethod::LogLinearOnDiscountFactors,
+  );
+  let times = vec![0.00005, 0.25, 0.25 + 5e-13, 0.85, 1.5, 3.0];
+  let swap = HullWhiteSwapExposure::new(0.1, 0.01, 1e6, 0.03, times, 0.5).with_steps_per_year(12);
+  for curve in [&flat_discount(0.03), &curved] {
+    for count in [0, 1, 65, 513] {
+      let seed = Deterministic::new(42);
+      let reference = seed.clone();
+      let paths = HullWhite::new(
+        (|_: f64| 0.0) as fn(f64) -> f64,
+        swap.mean_reversion,
+        swap.sigma,
+        37,
+        Some(0.0),
+        Some(3.0),
+        reference.derive(),
+      )
+      .sample_par(count);
+      let expected = Array2::from_shape_fn((count, swap.payment_times.len()), |(p, j)| {
+        let t = swap.payment_times[j];
+        let h = 1e-4_f64.max(1e-4 * t);
+        let lo = (t - h).max(0.0);
+        let hi = t + h;
+        let f = -(curve.discount_factor(hi).ln() - curve.discount_factor(lo).ln()) / (hi - lo);
+        let a = swap.mean_reversion;
+        let shift = f + swap.sigma * swap.sigma * (1.0 - (-a * t).exp()).powi(2) / (2.0 * a * a);
+        let idx = (t / (3.0 / 36.0)).round() as usize;
+        swap.value_at(curve, t, paths[p][idx] + shift)
+      });
+      assert_eq!(swap.mtm_matrix(curve, count, &seed), expected);
+      if count > 0 {
+        let profile = swap.profile(curve, count, 0.95, &Deterministic::new(42));
+        for (j, col) in expected.columns().into_iter().enumerate() {
+          let mut pos = col.mapv(|v| v.max(0.0)).to_vec();
+          let neg = col.iter().map(|&v| (-v).max(0.0)).sum::<f64>();
+          assert_eq!(profile.epe[j], pos.iter().sum::<f64>() / count as f64);
+          assert_eq!(profile.ene[j], neg / count as f64);
+          pos.sort_by(RealExt::nan_last);
+          let rank = ((count - 1) as f64 * 0.95).round() as usize;
+          assert_eq!(profile.pfe[j], pos[rank]);
+        }
+      }
+      assert_eq!(
+        swap.mtm_matrix(curve, 3, &seed),
+        swap.mtm_matrix(curve, 3, &reference)
+      );
+    }
+  }
+}
+
+#[test]
+fn pfe_uses_the_rounded_rank_including_ties_and_endpoints() {
+  let mtm = ndarray::array![
+    [-3., 1.],
+    [2., 4.],
+    [2., -2.],
+    [5., 3.],
+    [9., -2.],
+    [0., 1.]
+  ];
+  for (q, want) in [
+    (0.0, [0., 0.]),
+    (0.5, [2., 1.]),
+    (0.7, [5., 3.]),
+    (1.0, [9., 4.]),
+  ] {
+    let profile = ExposureProfile::from_mtm(mtm.view(), vec![1.0, 2.0], q);
+    assert_eq!(profile.pfe, want);
+  }
 }
 
 fn flat_hazard(h: f64) -> SurvivalCurve<f64> {

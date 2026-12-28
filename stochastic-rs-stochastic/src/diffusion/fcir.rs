@@ -10,7 +10,6 @@ use ndarray::Array1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
-use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
 use crate::device::DeviceError;
 use crate::device::FgnBackend;
@@ -253,29 +252,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// The same launch as [`sample_par`](Self::sample_par), mapped; the trait's defaults would map
-  /// a batch on the host sampler, a different stream from the device's `sample_par`.
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map(&self.fgn.backend, self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map_view(&self.fgn.backend, self, m, f)
-  }
-
-  /// `m` paths through the Euler engine: a device runs the recursion in its kernel from fGN
-  /// increments, the host runs this process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    crate::euler::EulerBackend::euler_paths(&self.fgn.backend, self, m)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    crate::euler::EulerBackend::try_euler_paths(&self.fgn.backend, self, m)
-  }
+  routed_sampling!(fractional_batch);
 }
 
 /// Reusable [`Fcir`] sampling state: borrows the process for its inner [`Fgn`] and owns a seed
@@ -307,12 +284,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> FcirSampler<'_, T, S, B> {
     }
     Ok(())
   }
-
-  fn fill_path(&mut self, out: &mut [T]) {
-    self
-      .try_fill_path(out)
-      .unwrap_or_else(crate::device::device_panic)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for FcirSampler<'_, T, S, B> {}
@@ -320,21 +291,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for FcirSa
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for FcirSampler<'_, T, S, B> {
   type Output = Array1<T>;
 
-  fn sample_into(&mut self, out: &mut Array1<T>) {
-    let slice = out.as_slice_mut().expect("Fcir output must be contiguous");
-    self.fill_path(slice);
-  }
-
-  fn sample(&mut self) -> Array1<T> {
-    let n = self.fcir.n;
-    array1_from_fill(n, |out| self.fill_path(out))
-  }
-
-  fn try_sample(&mut self) -> Result<Array1<T>, DeviceError> {
-    let mut out = Array1::<T>::zeros(self.fcir.n);
-    self.try_fill_path(out.as_slice_mut().expect("Fcir output must be contiguous"))?;
-    Ok(out)
-  }
+  fractional_path_sampler!(fcir);
 }
 
 /// The Euler engine's view of fractional CIR, in the form its boundary names.
@@ -375,12 +332,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 
   /// The pipeline that produces this process's increments: the device runs it

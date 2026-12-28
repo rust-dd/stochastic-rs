@@ -7,6 +7,7 @@ use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
 use stochastic_rs::quant::calendar::ScheduleBuilder;
+use stochastic_rs::quant::cashflows::Cashflow;
 use stochastic_rs::quant::cashflows::CashflowPricer;
 use stochastic_rs::quant::cashflows::CmsIndex;
 use stochastic_rs::quant::cashflows::FloatingIndex;
@@ -14,6 +15,7 @@ use stochastic_rs::quant::cashflows::IborIndex;
 use stochastic_rs::quant::cashflows::Leg;
 use stochastic_rs::quant::cashflows::NotionalSchedule;
 use stochastic_rs::quant::cashflows::RateTenor;
+use stochastic_rs::quant::cashflows::SimpleCashflow;
 use stochastic_rs::quant::curves::DiscountCurve;
 use stochastic_rs::quant::curves::InterpolationMethod;
 use stochastic_rs::quant::curves::MultiCurve;
@@ -182,4 +184,42 @@ fn accrued_interest_matches_partial_fixed_period() {
   let axis = DayCountConvention::Actual365Fixed;
   let accrued = leg.cashflows()[0].accrued_interest(&flat_curve(0.03, 1.0), as_of, axis, as_of);
   approx(accrued, expected, 1e-10);
+}
+
+#[test]
+fn incremental_payments_match_stable_date_sort_and_present_value() {
+  let mut leg = Leg::from_cashflows(Vec::new());
+  let mut payments = Vec::new();
+  let curve = flat_curve(0.035, 3.0);
+  let pricer = CashflowPricer::new(d(2024, 1, 1), DayCountConvention::Actual365Fixed);
+  for (i, month) in [5, 5, 2, 8, 3, 5, 8, 1, 1, 6, 12, 4]
+    .into_iter()
+    .enumerate()
+  {
+    let date = d(2025, month, 15);
+    let amount = (i + 1) as f64;
+    let flow = Cashflow::Simple(SimpleCashflow::new(date, amount));
+    payments.push(flow.clone());
+    if i % 2 == 0 {
+      leg.push(flow);
+    } else {
+      leg = leg.with_redemption(date, amount);
+    }
+
+    let sorted = Leg::from_cashflows(payments.clone());
+    let keys = |l: &Leg<f64>| {
+      l.cashflows()
+        .iter()
+        .map(|flow| match flow {
+          Cashflow::Simple(c) => (c.payment_date, c.amount.to_bits()),
+          _ => unreachable!(),
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&leg), keys(&sorted));
+    assert_eq!(
+      pricer.leg_npv(&leg, &curve).to_bits(),
+      pricer.leg_npv(&sorted, &curve).to_bits()
+    );
+  }
 }

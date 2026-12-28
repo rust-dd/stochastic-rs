@@ -1,6 +1,6 @@
-use ndarray::Array3;
-
-use super::{Increments, Result, context::run};
+use super::Increments;
+use super::Result;
+use super::context::run;
 use crate::device::DeviceError;
 use crate::device::metal::bindings::EulerArgs;
 use crate::euler::EulerSpec;
@@ -148,56 +148,10 @@ fn validate_curve_extent(steps: u32, curves: usize) -> Result<()> {
   Ok(())
 }
 
-/// Returns an owned `components × m × n` output array.
-pub(super) fn device_paths(
-  ordinal: usize,
-  spec: EulerSpec<f32>,
-  x0: [f32; 4],
-  n: usize,
-  dt: f32,
-  first: usize,
-  m: usize,
-  seed: u64,
-  increments: Increments<'_>,
-  curves: Option<Vec<Vec<f32>>>,
-  jump_lambda: Option<f32>,
-  sizes: Option<crate::euler::JumpSizes<f32>>,
-  step_first: bool,
-  gammas: Option<crate::euler::GammaDraws<f32>>,
-  lift: Option<crate::euler::LiftSpec<'_, f32>>,
-  series: Option<u32>,
-  table: Option<crate::euler::TableSpec<f32>>,
-  program: Option<crate::euler::ProgramSpec<'_>>,
-) -> Result<Array3<f32>> {
-  launch_paths(
-    ordinal,
-    spec,
-    x0,
-    n,
-    dt,
-    first,
-    m,
-    seed,
-    increments,
-    curves,
-    jump_lambda,
-    sizes,
-    step_first,
-    gammas,
-    lift,
-    series,
-    table,
-    program,
-    |data, components| {
-      Array3::from_shape_vec((components, m, n), data.to_vec())
-        .expect("the kernel returns components * m * n values")
-    },
-  )
-}
-
 #[cfg(test)]
 mod tests {
-  use super::{validate_curve_extent, validate_increments};
+  use super::validate_curve_extent;
+  use super::validate_increments;
 
   #[test]
   fn increments_cover_every_stream_row_before_launch() {

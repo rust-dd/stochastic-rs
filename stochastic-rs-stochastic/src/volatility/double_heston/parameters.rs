@@ -4,6 +4,49 @@ use super::DoubleHeston;
 use crate::params::VarianceBoundary;
 use crate::traits::FloatExt;
 
+/// One square-root variance process and its correlation with the corresponding spot shock.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+  clippy::exhaustive_structs,
+  reason = "factor literals label the variance and correlation coefficients"
+)]
+pub struct DoubleHestonFactor<T: FloatExt> {
+  /// Initial variance.
+  pub v0: T,
+  /// Speed of reversion to the long-run variance.
+  pub kappa: T,
+  /// Long-run variance level.
+  pub theta: T,
+  /// Volatility of the variance.
+  pub sigma: T,
+  /// Correlation between this variance shock and its spot shock.
+  pub rho: T,
+}
+
+impl<T: FloatExt> DoubleHestonFactor<T> {
+  /// Panics unless all values are finite, `v0`, `kappa`, `theta`, `sigma` are nonnegative and
+  /// `-1 <= rho <= 1`.
+  pub fn new(v0: T, kappa: T, theta: T, sigma: T, rho: T) -> Self {
+    require!(v0.is_finite(), v0);
+    require!(v0 >= T::zero(), v0);
+    require!(kappa.is_finite(), kappa);
+    require!(kappa >= T::zero(), kappa);
+    require!(theta.is_finite(), theta);
+    require!(theta >= T::zero(), theta);
+    require!(sigma.is_finite(), sigma);
+    require!(sigma >= T::zero(), sigma);
+    require!(rho.is_finite(), rho);
+    require!((-T::one()..=T::one()).contains(&rho), rho);
+    Self {
+      v0,
+      kappa,
+      theta,
+      sigma,
+      rho,
+    }
+  }
+}
+
 impl<T: FloatExt, S: SeedExt, B> DoubleHeston<T, S, B> {
   parameter_getters! {
     /// Initial spot.

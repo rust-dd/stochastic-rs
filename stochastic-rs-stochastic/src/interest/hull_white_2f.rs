@@ -92,12 +92,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] HullWhite2F<T, S> { theta, a, sigma1, sigma2, rho, b, x0, t, n, seed, cgns } via euler);
@@ -133,27 +127,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`HullWhite2F`] sampling state: it borrows the process for `theta(t)` and owns the
@@ -179,7 +153,9 @@ impl<T: FloatExt, S: SeedExt> HullWhite2FSampler<'_, T, S> {
       return;
     }
     let dt = self.dt;
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut x[1..], &mut u[1..]);
 
     x[0] = self.x0;
     u[0] = T::zero();
@@ -187,9 +163,9 @@ impl<T: FloatExt, S: SeedExt> HullWhite2FSampler<'_, T, S> {
     for i in 1..self.n {
       x[i] = x[i - 1]
         + (self.theta.call(T::from_usize_(i) * dt) + u[i - 1] - self.a * x[i - 1]) * dt
-        + self.sigma1 * cgn1[i - 1];
+        + self.sigma1 * x[i];
 
-      u[i] = u[i - 1] - self.b * u[i - 1] * dt + self.sigma2 * cgn2[i - 1];
+      u[i] = u[i - 1] - self.b * u[i - 1] * dt + self.sigma2 * u[i];
     }
   }
 }

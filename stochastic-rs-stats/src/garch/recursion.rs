@@ -1,5 +1,7 @@
 //! Conditional-variance recursions and the Gaussian quasi-log-likelihood of the fit.
 
+use ndarray::Array1;
+
 use super::GarchKind;
 use super::GarchSpec;
 use super::MeanSpec;
@@ -53,23 +55,62 @@ impl GarchSpec {
   }
 }
 
-/// Fills `resid` with $\varepsilon_t = r_t - \mu$ and `sigma2` with the conditional variances; a
-/// pre-sample square or variance is `backcast`, GJR's asymmetry term half of it, EGARCH's shock 0.
-pub(super) fn variance_path(
-  spec: &GarchSpec,
-  natural: &[f64],
-  returns: &[f64],
+/// The fit owns the paths. Each recursion reads only lags it has already overwritten.
+pub(super) struct Likelihood<'a> {
+  spec: GarchSpec,
+  returns: &'a [f64],
   backcast: f64,
-  resid: &mut [f64],
-  sigma2: &mut [f64],
-) {
-  let p = spec.split(natural);
-  for (e, r) in resid.iter_mut().zip(returns) {
-    *e = r - p.mu;
+  pub residuals: Array1<f64>,
+  pub sigma2: Array1<f64>,
+  log_sigma2: Array1<f64>,
+}
+
+impl<'a> Likelihood<'a> {
+  pub fn new(spec: GarchSpec, returns: &'a [f64], backcast: f64) -> Self {
+    let n = returns.len();
+    let logs = spec.kind == GarchKind::Egarch && (spec.p, spec.q) != (2, 1);
+    Self {
+      spec,
+      returns,
+      backcast,
+      residuals: Array1::zeros(n),
+      sigma2: Array1::zeros(n),
+      log_sigma2: Array1::zeros(if logs { n } else { 0 }),
+    }
   }
-  match spec.kind {
-    GarchKind::Garch | GarchKind::GjrGarch => level_recursion(&p, resid, backcast, sigma2),
-    GarchKind::Egarch => log_recursion(&p, resid, backcast, sigma2),
+
+  pub fn total(&mut self, natural: &[f64]) -> f64 {
+    self.sum_terms(natural, |_, _| {})
+  }
+
+  /// A non-positive or non-finite variance ends the sum at `-inf`.
+  pub fn sum_terms(&mut self, natural: &[f64], mut each: impl FnMut(usize, f64)) -> f64 {
+    let p = self.spec.split(natural);
+    let resid = self.residuals.as_slice_mut().unwrap();
+    let sigma2 = self.sigma2.as_slice_mut().unwrap();
+    for (e, r) in resid.iter_mut().zip(self.returns) {
+      *e = r - p.mu;
+    }
+    match self.spec.kind {
+      GarchKind::Garch | GarchKind::GjrGarch => level_recursion(&p, resid, self.backcast, sigma2),
+      GarchKind::Egarch => log_recursion(
+        &p,
+        resid,
+        self.backcast,
+        sigma2,
+        self.log_sigma2.as_slice_mut().unwrap(),
+      ),
+    }
+    let mut total = 0.0;
+    for (t, (&e, &v)) in resid.iter().zip(sigma2.iter()).enumerate() {
+      if !(v > 0.0 && v.is_finite()) {
+        return f64::NEG_INFINITY;
+      }
+      let term = -0.5 * (LN_2PI + v.ln() + e * e / v);
+      each(t, term);
+      total += term;
+    }
+    total
   }
 }
 
@@ -126,7 +167,13 @@ fn level_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64])
   }
 }
 
-fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
+fn log_recursion(
+  p: &Params,
+  resid: &[f64],
+  backcast: f64,
+  sigma2: &mut [f64],
+  log_sigma2: &mut [f64],
+) {
   let n = resid.len();
   let log_backcast = backcast.ln();
   // For two news lags the second contribution uses the same standardized
@@ -148,7 +195,6 @@ fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
     }
     return;
   }
-  let mut log_sigma2 = vec![0.0; n];
   for t in 0..n {
     let mut v = p.omega;
     for i in 0..p.alpha.len() {
@@ -170,51 +216,4 @@ fn log_recursion(p: &Params, resid: &[f64], backcast: f64, sigma2: &mut [f64]) {
     log_sigma2[t] = v;
     sigma2[t] = v.exp();
   }
-}
-
-/// Per-observation $\ell_t = -\tfrac12\[\log 2\pi + \log\sigma_t^2 + \varepsilon_t^2/\sigma_t^2\]$
-/// and their sum, which is `-inf` when some variance is not positive and finite.
-pub(super) fn log_likelihood_terms(
-  spec: &GarchSpec,
-  natural: &[f64],
-  returns: &[f64],
-  backcast: f64,
-) -> (f64, Vec<f64>) {
-  let mut terms = vec![0.0; returns.len()];
-  let total = sum_terms(spec, natural, returns, backcast, |t, term| terms[t] = term);
-  (total, terms)
-}
-
-/// The summed quasi-log-likelihood alone, with no per-observation vector to allocate.
-pub(super) fn total_log_likelihood(
-  spec: &GarchSpec,
-  natural: &[f64],
-  returns: &[f64],
-  backcast: f64,
-) -> f64 {
-  sum_terms(spec, natural, returns, backcast, |_, _| {})
-}
-
-fn sum_terms(
-  spec: &GarchSpec,
-  natural: &[f64],
-  returns: &[f64],
-  backcast: f64,
-  mut each: impl FnMut(usize, f64),
-) -> f64 {
-  let n = returns.len();
-  let mut resid = vec![0.0; n];
-  let mut sigma2 = vec![0.0; n];
-  variance_path(spec, natural, returns, backcast, &mut resid, &mut sigma2);
-  let mut total = 0.0;
-  for t in 0..n {
-    let v = sigma2[t];
-    if !(v > 0.0 && v.is_finite()) {
-      return f64::NEG_INFINITY;
-    }
-    let term = -0.5 * (LN_2PI + v.ln() + resid[t] * resid[t] / v);
-    each(t, term);
-    total += term;
-  }
-  total
 }

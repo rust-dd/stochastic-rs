@@ -35,7 +35,7 @@ pub(crate) fn cuda_language(real: &'static str) -> Language<'static> {
       atan: "atanf",
       index: "unsigned long long",
       wide: "unsigned long long",
-      draws: super::philox::C_DRAWS_F32,
+      draws: super::draws::C_DRAWS_F32,
     }
   } else {
     Language {
@@ -53,20 +53,12 @@ pub(crate) fn cuda_language(real: &'static str) -> Language<'static> {
       atan: "atan",
       index: "unsigned long long",
       wide: "unsigned long long",
-      draws: super::philox::C_DRAWS_F64,
+      draws: super::draws::C_DRAWS_F64,
     }
   }
 }
 
-pub(crate) fn prelude(lang: &Language<'_>) -> String {
-  format!(
-    "{}{}",
-    super::philox::philox_prelude(lang),
-    substitute(crate::euler::families::vocabulary::C_PRELUDE, lang)
-  )
-}
-
-pub(super) fn substitute(text: &str, lang: &Language<'_>) -> String {
+pub(crate) fn substitute(text: &str, lang: &Language<'_>) -> String {
   text
     .replace("INDEX", lang.index)
     .replace("U64", lang.wide)

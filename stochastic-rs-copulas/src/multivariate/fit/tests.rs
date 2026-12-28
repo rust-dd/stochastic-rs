@@ -6,6 +6,12 @@ use super::*;
 use crate::multivariate::gaussian::GaussianMultivariate;
 use crate::traits::MultivariateExt;
 
+fn fitted_pair(family: BivariateFamily, u: &[f64], v: &[f64]) -> Option<PairCopula> {
+  let (pair, ll) = estimate(family, u, v, tau_of(u, v).clamp(-0.99, 0.99))?;
+  assert_eq!(ll.to_bits(), log_likelihood(&pair, u, v).to_bits());
+  Some(pair)
+}
+
 fn first_tree(fit: &VineFit) -> &[PairCopula] {
   match &fit.vine {
     RVine::D(d) => &d.pair_copulas()[0],
@@ -264,7 +270,11 @@ fn estimate_covers_exactly_the_vine_candidates() {
   let (x, y) = (u.column(0).to_vec(), u.column(1).to_vec());
   for &family in BivariateFamily::ALL {
     let candidate = BivariateFamily::VINE_CANDIDATES.contains(&family);
-    assert_eq!(estimate(family, &x, &y).is_some(), candidate, "{family:?}");
+    assert_eq!(
+      fitted_pair(family, &x, &y).is_some(),
+      candidate,
+      "{family:?}"
+    );
   }
 }
 
@@ -383,10 +393,12 @@ fn the_likelihood_searches_follow_the_family_bounds() {
 /// A conditioned column without τ-b stops the C-vine before it picks the next root.
 #[test]
 fn a_constant_conditioned_column_stops_the_cvine() {
-  let rising: Vec<f64> = (1..=20).map(|i| i as f64 / 21.0).collect();
-  let falling: Vec<f64> = rising.iter().rev().copied().collect();
-  let values = vec![(0, rising), (2, vec![0.5; 20]), (3, falling)];
-  let got = next_root(&values, &[1]);
+  let values = Array2::from_shape_fn((4, 20), |(j, i)| match j {
+    0 => (i + 1) as f64 / 21.0,
+    3 => (20 - i) as f64 / 21.0,
+    _ => 0.5,
+  });
+  let got = conditional_tau(&values, &[0, 2, 3], &[1]);
   assert!(
     matches!(&got, Err(CopulaError::InvalidStructure(why)) if why.contains("undefined for column 2 given columns [1]:")),
     "{got:?}"
@@ -424,7 +436,7 @@ fn one_parameter_pairs_maximise_the_likelihood() {
     ),
   ];
   for (family, pair, start) in cases {
-    let theta = match estimate(family, &u, &v).unwrap() {
+    let theta = match fitted_pair(family, &u, &v).unwrap() {
       PairCopula::Gaussian { rho } => rho,
       PairCopula::Clayton { theta } | PairCopula::Frank { theta } => theta,
       other => panic!("{other:?}"),
@@ -453,7 +465,7 @@ fn student_t_pairs_maximise_the_likelihood_and_give_way_past_thirty() {
     .sample(1000, &Deterministic::new(3))
     .unwrap();
   let (u, v) = (sample.column(0).to_vec(), sample.column(1).to_vec());
-  let Some(PairCopula::StudentT { rho, nu }) = estimate(BivariateFamily::TCopula, &u, &v) else {
+  let Some(PairCopula::StudentT { rho, nu }) = fitted_pair(BivariateFamily::TCopula, &u, &v) else {
     panic!("no Student t on t data")
   };
   let ll = |rho: f64, nu: f64| log_likelihood(&PairCopula::StudentT { rho, nu }, &u, &v);
@@ -466,7 +478,7 @@ fn student_t_pairs_maximise_the_likelihood_and_give_way_past_thirty() {
   let gaussian = GaussianCopula::new(0.6)
     .sample(3000, &Deterministic::new(3))
     .unwrap();
-  let fitted = estimate(
+  let fitted = fitted_pair(
     BivariateFamily::TCopula,
     &gaussian.column(0).to_vec(),
     &gaussian.column(1).to_vec(),

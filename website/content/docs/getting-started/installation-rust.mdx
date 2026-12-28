@@ -13,7 +13,7 @@ Use Rust 1.89 or newer. If you build `stochastic-rs-ai` or enable the [`ai` feat
 
 ```toml
 [dependencies]
-stochastic-rs = "3.0.0-rc.5"
+stochastic-rs = "3.0.0-rc.6"
 ```
 
 Then:
@@ -34,12 +34,12 @@ For less compile time and fewer dependencies, depend only on the sub-crates you 
 
 ```toml
 [dependencies]
-stochastic-rs-distributions = "3.0.0-rc.5"   # SIMD distribution sampling
-stochastic-rs-stochastic = "3.0.0-rc.5"   # stochastic processes and samplers
-stochastic-rs-copulas = "3.0.0-rc.5"   # bivariate / multivariate copulas
-stochastic-rs-stats = "3.0.0-rc.5"   # estimators
-stochastic-rs-quant = "3.0.0-rc.5"   # pricing / calibration / vol surface
-stochastic-rs-ai = "3.0.0-rc.5"   # experimental neural surrogates (candle)
+stochastic-rs-distributions = "3.0.0-rc.6"   # SIMD distribution sampling
+stochastic-rs-stochastic = "3.0.0-rc.6"   # stochastic processes and samplers
+stochastic-rs-copulas = "3.0.0-rc.6"   # bivariate / multivariate copulas
+stochastic-rs-stats = "3.0.0-rc.6"   # estimators
+stochastic-rs-quant = "3.0.0-rc.6"   # pricing / calibration / vol surface
+stochastic-rs-ai = "3.0.0-rc.6"   # experimental neural surrogates (candle)
 ```
 
 What each sub-crate pulls in from the workspace:
@@ -112,7 +112,7 @@ The markers only exist when their feature is compiled, so an unavailable backend
 
 ### `cuda` — NVIDIA
 
-[`cudarc`](https://crates.io/crates/cudarc) + cuFFT + NVRTC. **No `.cu` files, no `nvcc` step**: the kernels ship as source strings and are compiled at run time by NVRTC. Requires the NVIDIA CUDA toolkit on the build machine and a compatible GPU.
+The `cuda` feature builds without a GPU or a CUDA toolkit. [`cudarc`](https://crates.io/crates/cudarc) loads the driver and NVRTC at runtime to compile kernel sources on a compatible NVIDIA GPU. FFT-based samplers also load cuFFT.
 
 ```bash
 cargo build --features cuda
@@ -136,9 +136,9 @@ assert fgn.sample().shape == (65_536,)
 </Tab>
 </Tabs>
 
-### `metal` — Apple Silicon (macOS 15+)
+### `metal` — Apple Silicon
 
-Requires Apple Silicon with macOS 15 or newer. The `Metal` backend is `f32` only.
+The `Metal` backend uses `f32`. The bundled kernel library targets macOS 15 and is verified on Apple Silicon running macOS 27. Earlier macOS releases are unverified. Call `probe()` to check that the library loads on your device.
 The fGN, sheet and Euler kernels use [metal-oxide](https://github.com/rust-dd/metal-oxide)
 and ship precompiled, so normal builds need neither nightly Rust nor the Metal compiler.
 

@@ -5,6 +5,7 @@
 //! Reference: Aas et al. (2009), 44(2), 182–198, DOI 10.1016/j.insmatheco.2007.02.001.
 //! Reference: Held, M. & Karp, R. M. (1962), J. SIAM 10(1), 196–210, DOI 10.1137/0110015.
 
+use ndarray::Array1;
 use ndarray::Array2;
 use ndarray::ArrayView1;
 use ndarray::ArrayView2;
@@ -111,25 +112,24 @@ fn log_likelihood(pair: &PairCopula, u: &[f64], v: &[f64]) -> f64 {
 
 /// Maximum-likelihood `family` on `(u, v)`; `None` for a non-candidate family, a Kendall start that
 /// cannot represent the dependence (Clayton at negative τ), no finite likelihood, or ν̂ > 30 (t).
-fn estimate(family: BivariateFamily, u: &[f64], v: &[f64]) -> Option<PairCopula> {
-  let tau = tau_of(u, v).clamp(-0.99, 0.99);
-  match family {
-    BivariateFamily::Independence => Some(PairCopula::Independence),
+fn estimate(family: BivariateFamily, u: &[f64], v: &[f64], tau: f64) -> Option<(PairCopula, f64)> {
+  let pair = match family {
+    BivariateFamily::Independence => return Some((PairCopula::Independence, 0.0)),
     BivariateFamily::Gaussian => {
-      maximise::<GaussianCopula>(tau, u, v, |rho| PairCopula::Gaussian { rho })
+      return maximise::<GaussianCopula>(tau, u, v, |rho| PairCopula::Gaussian { rho });
     }
-    BivariateFamily::TCopula => student_t(u, v),
+    BivariateFamily::TCopula => student_t(u, v)?,
     BivariateFamily::Clayton => {
       if tau <= 0.02 {
         return None;
       }
-      maximise::<Clayton>(tau, u, v, |theta| PairCopula::Clayton { theta })
+      return maximise::<Clayton>(tau, u, v, |theta| PairCopula::Clayton { theta });
     }
     BivariateFamily::Frank => {
       if tau.abs() < 1e-3 {
         return None;
       }
-      maximise::<Frank>(tau, u, v, |theta| PairCopula::Frank { theta })
+      return maximise::<Frank>(tau, u, v, |theta| PairCopula::Frank { theta });
     }
     BivariateFamily::Bb1 | BivariateFamily::Bb7 => {
       if tau < 0.05 {
@@ -139,17 +139,17 @@ fn estimate(family: BivariateFamily, u: &[f64], v: &[f64]) -> Option<PairCopula>
       if family == BivariateFamily::Bb1 {
         let mut c = Bb1::default();
         c.fit_parameters(u, v).ok()?;
-        Some(PairCopula::Bb1 {
+        PairCopula::Bb1 {
           theta: c.theta()?,
           delta: c.delta(),
-        })
+        }
       } else {
         let mut c = Bb7::default();
         c.fit_parameters(u, v).ok()?;
-        Some(PairCopula::Bb7 {
+        PairCopula::Bb7 {
           theta: c.theta()?,
           delta: c.delta(),
-        })
+        }
       }
     }
     BivariateFamily::Amh
@@ -159,8 +159,11 @@ fn estimate(family: BivariateFamily, u: &[f64], v: &[f64]) -> Option<PairCopula>
     | BivariateFamily::HuslerReiss
     | BivariateFamily::Joe
     | BivariateFamily::MarshallOlkin
-    | BivariateFamily::Plackett => None,
-  }
+    | BivariateFamily::Plackett => return None,
+  };
+  // The Student profile uses rounded quantiles. Its final score needs the full tail calculation.
+  let ll = log_likelihood(&pair, u, v);
+  Some((pair, ll))
 }
 
 /// The τ the family reaches inside its θ bounds: `localmin` never evaluates the ends, and a τ past
@@ -190,7 +193,7 @@ fn maximise<C: BivariateExt + Default>(
   u: &[f64],
   v: &[f64],
   pair: impl Fn(f64) -> PairCopula,
-) -> Option<PairCopula> {
+) -> Option<(PairCopula, f64)> {
   let copula = C::default();
   let at = |t: f64| copula.theta_from_tau(t).ok().map(&pair);
   let nll = |t: f64| at(t).map_or(f64::INFINITY, |p| objective(log_likelihood(&p, u, v)));
@@ -199,8 +202,13 @@ fn maximise<C: BivariateExt + Default>(
     return None;
   }
   let (lo, hi) = tau_range(&copula);
-  let (best, value) = localmin(lo, hi, SQRT_MACHEPS, SQRT_MACHEPS, &nll);
-  at(if value <= start { best } else { tau })
+  let optimum = localmin(lo, hi, SQRT_MACHEPS, SQRT_MACHEPS, &nll);
+  let (t, cost) = if optimum.1 <= start {
+    optimum
+  } else {
+    (tau, start)
+  };
+  Some((at(t)?, -cost))
 }
 
 /// Student t by maximum likelihood, ν by `localmin` on `(2, 50)` profiled over ρ; `None` past ν̂ =
@@ -208,14 +216,16 @@ fn maximise<C: BivariateExt + Default>(
 fn student_t(u: &[f64], v: &[f64]) -> Option<PairCopula> {
   let copula = TCopula::default();
   let (lo, hi) = tau_range(&copula);
-  let profile = |nu: f64| {
+  let mut scores = Array1::from_elem(u.len(), (0.0, 0.0));
+  let mut profile = |nu: f64| {
     let law = Law::new(nu);
-    let x: Vec<f64> = u.iter().map(|&a| law.quantile(a).value).collect();
-    let y: Vec<f64> = v.iter().map(|&b| law.quantile(b).value).collect();
+    for (point, (&a, &b)) in scores.iter_mut().zip(u.iter().zip(v)) {
+      *point = (law.quantile(a).value, law.quantile(b).value);
+    }
     let nll = |t: f64| match copula.theta_from_tau(t) {
       Ok(rho) => {
         let density = TDensity::new(rho, nu);
-        objective(x.iter().zip(&y).map(|(&a, &b)| density.ln_c(a, b)).sum())
+        objective(scores.iter().map(|&(a, b)| density.ln_c(a, b)).sum())
       }
       Err(_) => f64::INFINITY,
     };
@@ -233,9 +243,8 @@ fn student_t(u: &[f64], v: &[f64]) -> Option<PairCopula> {
   if nu > 30.0 || !value.is_finite() {
     return None;
   }
-  let tau = inner.0;
   Some(PairCopula::StudentT {
-    rho: copula.theta_from_tau(tau).ok()?,
+    rho: copula.theta_from_tau(inner.0).ok()?,
     nu,
   })
 }
@@ -245,24 +254,28 @@ fn student_t(u: &[f64], v: &[f64]) -> Option<PairCopula> {
 fn select_pair(
   u: &[f64],
   v: &[f64],
+  tau: f64,
   families: &[BivariateFamily],
   criterion: SelectionCriterion,
 ) -> Option<(PairCopula, BivariateFamily, f64, usize)> {
-  let n = u.len() as f64;
+  let tau = tau.clamp(-0.99, 0.99);
+  let penalty = match criterion {
+    SelectionCriterion::Aic => 2.0,
+    SelectionCriterion::Bic => (u.len() as f64).ln(),
+  };
   let mut best: Option<(PairCopula, BivariateFamily, f64, usize, f64)> = None;
-  for &family in families {
-    let Some(pair) = estimate(family, u, v) else {
+  for (i, &family) in families.iter().enumerate() {
+    if families[..i].contains(&family) {
+      continue;
+    }
+    let Some((pair, ll)) = estimate(family, u, v, tau) else {
       continue;
     };
-    let ll = log_likelihood(&pair, u, v);
     if !ll.is_finite() {
       continue;
     }
     let k = family.parameter_count();
-    let score = match criterion {
-      SelectionCriterion::Aic => -2.0 * ll + 2.0 * k as f64,
-      SelectionCriterion::Bic => -2.0 * ll + (k as f64) * n.ln(),
-    };
+    let score = -2.0 * ll + penalty * k as f64;
     if best.as_ref().is_none_or(|b| score < b.4) {
       best = Some((pair, family, ll, k, score));
     }
@@ -376,12 +389,11 @@ fn greedy_path(tau: ArrayView2<f64>) -> Vec<usize> {
   path
 }
 
-/// Columns, rows, range and candidates every structure shares, then the τ-b matrix, defined for
-/// every column.
+/// Keep each marginal contiguous for the pair likelihoods and the τ-b matrix.
 fn check_vine_data(
   u: ArrayView2<f64>,
   families: &[BivariateFamily],
-) -> Result<Array2<f64>, CopulaError> {
+) -> Result<(Array2<f64>, Array2<f64>), CopulaError> {
   let d = u.ncols();
   if d < 2 {
     return Err(CopulaError::InvalidStructure(format!(
@@ -404,9 +416,10 @@ fn check_vine_data(
       "the vine fitter cannot estimate {family:?}; the candidates are BivariateFamily::VINE_CANDIDATES"
     )));
   }
-  let tau = kendall_tau(u)?;
+  let columns = u.t().as_standard_layout().into_owned();
+  let tau = kendall_tau(columns.t())?;
   check_defined(tau.view())?;
-  Ok(tau)
+  Ok((columns, tau))
 }
 
 /// Fits `structure` to `u`: `MarginalOutOfRange` off `[0, 1]`/NaN, `MarginalOnBoundary` at 0/1,
@@ -436,66 +449,56 @@ pub(crate) fn fit_dvine(
   families: &[BivariateFamily],
   criterion: SelectionCriterion,
 ) -> Result<(DVine, FitSummary), CopulaError> {
-  let tau = check_vine_data(u, families)?;
-  let d = u.ncols();
-  let n = u.nrows() as f64;
+  let (mut left, tau) = check_vine_data(u, families)?;
+  let (n, d) = u.dim();
   let order = dvine_order(tau.view());
-  // Edge inputs for the current tree: left[i] = F(x_i | cond), right[i] = F(x_{i+m+1} | cond).
-  let mut left: Vec<Vec<f64>> = (0..d - 1).map(|i| u.column(order[i]).to_vec()).collect();
-  let mut right: Vec<Vec<f64>> = (0..d - 1)
-    .map(|i| u.column(order[i + 1]).to_vec())
-    .collect();
-  let mut trees: Vec<Vec<PairCopula>> = Vec::with_capacity(d - 1);
-  let mut chosen: Vec<Vec<BivariateFamily>> = Vec::with_capacity(d - 1);
+  // Only interior endpoints need a second direction. Tree zero reads both ends from the data.
+  let mut right = Array2::<f64>::zeros((d - 2, n));
+  let mut trees = Vec::with_capacity(d - 1);
+  let mut chosen = Vec::with_capacity(d - 1);
   let (mut ll_total, mut k_total) = (0.0, 0usize);
   for m in 0..d - 1 {
     let edges = d - 1 - m;
     let mut tree = Vec::with_capacity(edges);
     let mut tree_families = Vec::with_capacity(edges);
     for i in 0..edges {
-      let (pair, family, ll, k) = select_pair(&left[i], &right[i], families, criterion)
-        .ok_or_else(|| {
-          unrepresented(
-            order[i],
-            order[i + m + 1],
-            &order[i + 1..i + m + 1],
-            families,
-          )
-        })?;
+      let j = i + m + 1;
+      let (a, b) = (order[i], order[j]);
+      let x = left.row(a).to_slice().unwrap();
+      let y = if m == 0 {
+        left.row(b)
+      } else {
+        right.row(j - 2)
+      };
+      let y = y.to_slice().unwrap();
+      let start = if m == 0 { tau[(a, b)] } else { tau_of(x, y) };
+      let (pair, family, ll, k) = select_pair(x, y, start, families, criterion)
+        .ok_or_else(|| unrepresented(a, b, &order[i + 1..j], families))?;
       ll_total += ll;
       k_total += k;
       tree.push(pair);
       tree_families.push(family);
-    }
-    if m + 1 < d - 1 {
-      let mut next_left = Vec::with_capacity(edges - 1);
-      let mut next_right = Vec::with_capacity(edges - 1);
-      for i in 0..edges - 1 {
-        // Left input: the left variable of edge i conditioned on its right end.
-        next_left.push(
-          left[i]
-            .iter()
-            .zip(&right[i])
-            .map(|(&a, &b)| tree[i].partial_derivative(a, b))
-            .collect(),
-        );
-        // Right input: the right variable of edge i+1 conditioned on its left end.
-        next_right.push(
-          right[i + 1]
-            .iter()
-            .zip(&left[i + 1])
-            .map(|(&a, &b)| tree[i + 1].partial_derivative(a, b))
-            .collect(),
-        );
+      // Traverse left to right so the next edge still sees its original left endpoint.
+      for t in 0..n {
+        let x = left[(a, t)];
+        let y = if m == 0 {
+          left[(b, t)]
+        } else {
+          right[(j - 2, t)]
+        };
+        if i + 1 < edges {
+          left[(a, t)] = pair.partial_derivative(x, y);
+        }
+        if i > 0 {
+          right[(j - 2, t)] = pair.partial_derivative(y, x);
+        }
       }
-      left = next_left;
-      right = next_right;
     }
     trees.push(tree);
     chosen.push(tree_families);
   }
   let vine = DVine::new(d, trees)?.with_order(order);
-  Ok((vine, FitSummary::new(chosen, ll_total, k_total, n)))
+  Ok((vine, FitSummary::new(chosen, ll_total, k_total, n as f64)))
 }
 
 /// The variable with the largest total |τ| to the others.
@@ -512,24 +515,28 @@ fn strongest(tau: ArrayView2<f64>) -> usize {
     .expect("non-empty")
 }
 
-/// The next C-vine root among `values`, the variables conditioned on the roots `given`: the one of
-/// largest Σ|τ̂|; `InvalidStructure` when one of them has no τ-b.
-fn next_root(values: &[(usize, Vec<f64>)], given: &[usize]) -> Result<usize, CopulaError> {
-  let mut pseudo = Array2::<f64>::zeros((values[0].1.len(), values.len()));
-  for (c, (_, col)) in values.iter().enumerate() {
-    pseudo
-      .column_mut(c)
-      .assign(&ArrayView1::from(col.as_slice()));
+/// Keep the original column numbers for a degenerate conditional margin.
+fn conditional_tau(
+  values: &Array2<f64>,
+  active: &[usize],
+  given: &[usize],
+) -> Result<Array2<f64>, CopulaError> {
+  let mut tau = Array2::eye(active.len());
+  for i in 0..active.len() {
+    for j in i + 1..active.len() {
+      let t = kendall_tau_b(values.row(active[i]), values.row(active[j]))?;
+      tau[(i, j)] = t;
+      tau[(j, i)] = t;
+    }
   }
-  let tau = kendall_tau(pseudo.view())?;
   if let Some(culprits) = undefined_columns(tau.view()) {
-    let columns: Vec<usize> = culprits.iter().map(|&c| values[c].0).collect();
+    let columns = culprits.iter().map(|&c| active[c]).collect::<Vec<_>>();
     return Err(undefined_tau_b(
       &columns,
       &format!(" given columns {given:?}"),
     ));
   }
-  Ok(strongest(tau.view()))
+  Ok(tau)
 }
 
 pub(crate) fn fit_cvine(
@@ -537,51 +544,39 @@ pub(crate) fn fit_cvine(
   families: &[BivariateFamily],
   criterion: SelectionCriterion,
 ) -> Result<(CVine, FitSummary), CopulaError> {
-  let tau = check_vine_data(u, families)?;
-  let d = u.ncols();
-  let n = u.nrows() as f64;
-  let root = strongest(tau.view());
-  let mut order = vec![root];
-  let mut root_values = u.column(root).to_vec();
-  let mut values: Vec<(usize, Vec<f64>)> = (0..d)
-    .filter(|&j| j != root)
-    .map(|j| (j, u.column(j).to_vec()))
-    .collect();
-  // Per tree: (variable, fitted pair, family) of every edge to the root.
-  let mut tree_entries: Vec<Vec<(usize, PairCopula, BivariateFamily)>> = Vec::with_capacity(d - 1);
+  let (mut values, mut tau) = check_vine_data(u, families)?;
+  let (n, d) = u.dim();
+  let mut active = (0..d).collect::<Vec<_>>();
+  let mut order = Vec::with_capacity(d);
+  let mut tree_entries = Vec::with_capacity(d - 1);
   let (mut ll_total, mut k_total) = (0.0, 0usize);
-  for _m in 0..d - 1 {
-    let mut entries = Vec::with_capacity(values.len());
-    let mut next_values: Vec<(usize, Vec<f64>)> = Vec::with_capacity(values.len());
-    let (current, given) = order.split_last().expect("the root is in the order");
-    for (j, column) in &values {
-      let (pair, family, ll, k) = select_pair(&root_values, column, families, criterion)
-        .ok_or_else(|| unrepresented(*current, *j, given, families))?;
+  while active.len() > 1 {
+    let root = strongest(tau.view());
+    let current = active[root];
+    let mut entries = Vec::with_capacity(active.len() - 1);
+    for (i, &j) in active.iter().enumerate() {
+      if i == root {
+        continue;
+      }
+      let (x, mut y) = values.multi_slice_mut((ndarray::s![current, ..], ndarray::s![j, ..]));
+      let (a, b) = (x.as_slice().unwrap(), y.as_slice().unwrap());
+      let (pair, family, ll, k) = select_pair(a, b, tau[(root, i)], families, criterion)
+        .ok_or_else(|| unrepresented(current, j, &order, families))?;
       ll_total += ll;
       k_total += k;
-      // Pseudo-observation of variable j given the root: h(x_j | root).
-      let conditioned: Vec<f64> = column
-        .iter()
-        .zip(&root_values)
-        .map(|(&a, &b)| pair.partial_derivative(a, b))
-        .collect();
-      next_values.push((*j, conditioned));
-      entries.push((*j, pair, family));
+      if active.len() > 2 {
+        y.zip_mut_with(&x, |a, &b| *a = pair.partial_derivative(*a, b));
+      }
+      entries.push((j, pair, family));
     }
     tree_entries.push(entries);
-    if next_values.len() <= 1 {
-      if let Some((j, _)) = next_values.first() {
-        order.push(*j);
-      }
-      break;
+    order.push(active.remove(root));
+    if active.len() > 1 {
+      tau = conditional_tau(&values, &active, &order)?;
     }
-    let (new_root, new_root_values) = next_values.remove(next_root(&next_values, &order)?);
-    order.push(new_root);
-    root_values = new_root_values;
-    values = next_values;
   }
-  // `CVine` stores edge i of tree m as (m, m + i + 1) in the vine's variable order (`order` above),
-  // so each tree's edges are laid out by the position of their variable in that order.
+  order.push(active[0]);
+  // CVine stores a tree's edges in the final variable order.
   let mut position = vec![0usize; d];
   for (k, &j) in order.iter().enumerate() {
     position[j] = k;
@@ -594,7 +589,7 @@ pub(crate) fn fit_cvine(
     chosen.push(entries.iter().map(|(.., family)| *family).collect());
   }
   let vine = CVine::new(d, trees)?.with_order(order);
-  Ok((vine, FitSummary::new(chosen, ll_total, k_total, n)))
+  Ok((vine, FitSummary::new(chosen, ll_total, k_total, n as f64)))
 }
 
 #[cfg(test)]

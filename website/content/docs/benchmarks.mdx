@@ -56,6 +56,43 @@ cargo bench --locked --bench market -- 'bootstrap/'
 
 On Apple silicon, `fgn_all_backends` compares CPU, Metal and Accelerate on the same machine. Check [GPU support](/docs/concepts/gpu-support) for device requirements and fallback behaviour.
 
+## CPU path and inference benchmarks
+
+For GBM, OU, CIR and Heston Euler, the Rust `TerminalPaths` group compares taking the last value in `sample_map` with a dedicated terminal method. Both return one value per path. The `sampler_compare` groups also cover partial SIMD groups, Heston QE, terminal payoff estimates and the grid-independent `GbmLog` draw. See [choosing a method](/docs/concepts/process-ext#choosing-a-method) for the differences in output and random streams.
+
+```bash
+RAYON_NUM_THREADS=8 cargo bench --locked --bench process_generation -- 'TerminalPaths/'
+RAYON_NUM_THREADS=8 cargo bench --locked --bench sampler_compare -- 'cmp/terminal|cpu_paths/(terminal|qe)'
+RAYON_NUM_THREADS=8 cargo bench --locked --features ai --bench ai_surrogate -- 'ai_surrogate/(predict_surfaces|calibration)'
+```
+
+With a release wheel installed, run the Python comparison from the repository root. Start a fresh interpreter for each Rayon pool size.
+
+```bash
+RAYON_NUM_THREADS=1 python stochastic-rs-py/scripts/benchmark_batches.py
+RAYON_NUM_THREADS=8 python stochastic-rs-py/scripts/benchmark_batches.py
+```
+
+The Python baseline calls `sample_par(m)` and selects the last value, including the cost of making the full NumPy batch. The direct call returns only the terminal array. A build with `ai` also compares stacking individual predictions with `predict_surfaces` on the same trained model. Training runs outside the timer. The script checks agreement, alternates call order, discards four warm-up pairs and reports the median of 19 elapsed times in microseconds. Add `--cpu-time` to measure the sum of CPU time across threads instead. Use the same clock and thread count for both sides of a comparison.
+
+### Python calls on one CPU worker
+
+We ran the script three times on 27 December 2026 on an Apple M4 Max with one Rayon worker, CPython 3.12.12, NumPy 2.4.2 and a release wheel built with Rust 1.99.0, `ai` and `accelerate`. All calls used the CPU. The table gives median elapsed times in milliseconds with the range of the three run medians in parentheses.
+
+The first four rows use 4,096 `float64` paths of 257 points each. The last three use 1,024 parameter rows and 88 output values per row.
+
+| Python class | Full paths or stacked predictions (ms) | Terminals or batch prediction (ms) |
+|---|---:|---:|
+| `Gbm` | 5.61 (4.34–5.94) | 2.58 (2.05–2.84) |
+| `Ou` | 5.75 (4.53–6.13) | 2.68 (2.10–2.93) |
+| `Cir` | 11.31 (9.56–13.00) | 3.12 (2.65–3.59) |
+| `Heston` (Euler) | 13.83 (12.38–15.53) | 5.33 (4.73–5.93) |
+| `HestonNn` | 4.33 (3.58–5.26) | 0.452 (0.429–0.490) |
+| `OneFactorNn` | 4.31 (3.42–5.10) | 0.464 (0.383–0.474) |
+| `RBergomiNn` | 4.25 (3.39–5.18) | 0.471 (0.290–0.503) |
+
+Try your own batch size and worker count. With 64 paths the time saved by returning just the terminals was small. With eight workers, elapsed time for one `HestonNn` batch of 1,024 rows ranged from 0.584 to 4.569 ms on the shared machine.
+
 ## Apple M4 Max measurements
 
 We ran each of the next three suites three times on 26 December 2026 with Rust 1.99.0, Cargo's bench profile, macOS 27.2.1, 14 CPU cores and 36 GiB of unified memory. Each cell gives the **median of three run medians** followed by their **minimum and maximum** in parentheses. These ranges show how much results moved between runs. They have no confidence level.

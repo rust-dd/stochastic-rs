@@ -77,18 +77,32 @@ multivariate!(
 );
 
 multivariate!(PyTMultivariate, TMultivariate, "TMultivariate", {
+  /// An explicit nu stays fixed during fitting. Omit it to estimate nu on each fit.
   #[new]
-  #[pyo3(signature = (corr=None, nu=4.0))]
-  fn new(py: Python<'_>, corr: Option<Matrix<'_>>, nu: f64) -> PyResult<Self> {
+  #[pyo3(signature = (corr=None, nu=None))]
+  fn new(py: Python<'_>, corr: Option<Matrix<'_>>, nu: Option<f64>) -> PyResult<Self> {
+    Self::_from_snapshot(
+      py,
+      corr,
+      nu.unwrap_or_else(|| TMultivariate::default().nu()),
+      nu.is_some(),
+    )
+  }
+
+  fn _snapshot<'py>(&self, py: Python<'py>) -> (Option<Samples<'py>>, f64, bool) {
+    (self.corr(py), self.nu(), self.inner.fixed_nu())
+  }
+
+  #[staticmethod]
+  #[pyo3(signature = (corr, nu, fixed_nu))]
+  fn _from_snapshot(
+    py: Python<'_>,
+    corr: Option<Matrix<'_>>,
+    nu: f64,
+    fixed_nu: bool,
+  ) -> PyResult<Self> {
     let corr = corr.map(|x| x.as_array().to_owned());
-    let inner = compute(py, || match corr {
-      Some(corr) => TMultivariate::try_new(corr, nu),
-      None => {
-        let mut law = TMultivariate::default();
-        law.set_nu(nu);
-        Ok(law)
-      }
-    })?;
+    let inner = compute(py, || TMultivariate::from_parameters(corr, nu, fixed_nu))?;
     Ok(Self { inner })
   }
 

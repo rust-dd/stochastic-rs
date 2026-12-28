@@ -30,6 +30,7 @@ use crate::calibration::quote::validate_quotes;
 use crate::calibration::reseat::reseat;
 use crate::calibration::reseat::solve_reseated;
 use crate::calibration::scale_columns;
+use crate::calibration::stencil::LewisRules;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 use crate::pricing::cf_quadrature::Rule;
@@ -325,27 +326,20 @@ impl<'a> CgmysvProblem<'a> {
   fn difference_jacobian(&self, scale: f64) -> Array2<f64> {
     let quotes = &self.calibrator.quotes;
     let at = self.values();
-    let rules = quotes.iter().map(|quote| {
-      let mut rules = Vec::new();
-      self.price(&at, quote, &mut Walk::Record(&mut rules));
-      rules
+    let c = self.calibrator;
+    let rules = LewisRules::new(quotes, c.s, c.r, c.q, |quote, walk| {
+      self.price(&at, quote, walk)
     });
-    let rules = rules.collect::<Vec<_>>();
-    let mut jacobian = Array2::zeros((quotes.len(), N_PARAMS));
-    let columns = jacobian.columns_mut().into_iter().zip(param_bounds());
-    for (j, (mut column, bounds)) in columns.enumerate() {
+    let bounds = param_bounds();
+    rules.jacobian(N_PARAMS, |j| {
       let x = self.params[j];
-      column.assign(&derivative(x, scale * step(x), bounds, |value| {
+      derivative(x, scale * step(x), bounds[j], |value| {
         let mut moved = self.params.clone();
         moved[j] = value;
-        let moved = coordinates::values(&moved, self.tau);
-        let replay = quotes.iter().zip(&rules);
-        Array1::from_iter(
-          replay.map(|(quote, rules)| self.price(&moved, quote, &mut Walk::Replay(rules.iter()))),
-        )
-      }));
-    }
-    jacobian
+        let params = coordinates::values(&moved, self.tau);
+        rules.replay(&CgmysvModel { params }, |_, price| price)
+      })
+    })
   }
 
   /// Each saturated coordinate the cost pulls inward restarts inside the feasible box.

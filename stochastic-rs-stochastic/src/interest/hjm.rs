@@ -194,12 +194,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
       grid(&|t| self.sigma.call(t, t_max)),
     ])
   }
-
-  fn host_sample(&self) -> HjmPaths<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Hjm<T, S> { a, b, p, q, v, alpha, sigma, n, r0, p0, f0, t, seed } via euler);
@@ -216,8 +210,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
   where
     Self: 's;
 
-  /// Derives one seed for [`HjmSampler`] to own; deriving, not cloning, decorrelates the chunks.
-  /// `sample_inner`'s three `SimdNormal` streams take three ticks of it, in that order.
+  /// The three Gaussian streams consume the chunk seed in short-rate, bond, forward order.
   fn sampler(&self) -> HjmSampler<'_, T, S, B> {
     HjmSampler {
       hjm: self,
@@ -225,27 +218,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine: a device steps the three rows in its kernel under the tabulated
-  /// coefficients, the host runs this process's own sampler, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> HjmPaths<T> {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&HjmPaths<T>) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<HjmPaths<T>> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<HjmPaths<T>, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<HjmPaths<T>>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Hjm`] sampler: it borrows the process and owns a seed derived once, from which the
@@ -268,58 +241,40 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> PathSampler<T>
   type Output = HjmPaths<T>;
 
   fn sample_into(&mut self, out: &mut HjmPaths<T>) {
-    *out = self.hjm.sample_inner(&self.seed);
+    for row in [&mut out.r, &mut out.p, &mut out.f] {
+      if row.len() != self.hjm.n || !row.is_standard_layout() {
+        *row = Array1::zeros(self.hjm.n);
+      }
+    }
+    self.hjm.fill_paths(&self.seed, out);
   }
 
   fn sample(&mut self) -> HjmPaths<T> {
-    self.hjm.sample_inner(&self.seed)
+    let mut out = HjmPaths::from(std::array::from_fn(|_| Array1::zeros(self.hjm.n)));
+    self.hjm.fill_paths(&self.seed, &mut out);
+    out
   }
 }
 
 impl<T: FloatExt, S: SeedExt, B> Hjm<T, S, B> {
-  fn sample_inner(&self, seed: &S) -> HjmPaths<T> {
-    let mut r = Array1::<T>::zeros(self.n);
-    let mut p = Array1::<T>::zeros(self.n);
-    let mut f_ = Array1::<T>::zeros(self.n);
+  fn fill_paths(&self, seed: &S, HjmPaths { r, p, f: f_ }: &mut HjmPaths<T>) {
     if self.n == 0 {
-      return HjmPaths { r, p, f: f_ };
+      return;
     }
-
     r[0] = self.r0.unwrap_or(T::zero());
     p[0] = self.p0.unwrap_or(T::zero());
     f_[0] = self.f0.unwrap_or(T::zero());
     if self.n == 1 {
-      return HjmPaths { r, p, f: f_ };
+      return;
     }
 
-    let n_increments = self.n - 1;
-    let dt = self.t.unwrap_or(T::one()) / T::from_usize_(n_increments);
-    let sqrt_dt = dt.sqrt();
-    {
-      let r_slice = r
-        .as_slice_mut()
-        .expect("Hjm short-rate path must be contiguous in memory");
-      let r_tail = &mut r_slice[1..];
-      let mut normal_r = SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-      normal_r.fill_slice(r_tail);
+    let dt = self.dt();
+    let law = SimdNormal::new(T::zero(), dt.sqrt());
+    for row in [&mut *r, &mut *p, &mut *f_] {
+      law
+        .seeded(seed)
+        .fill_slice(&mut row.as_slice_mut().unwrap()[1..]);
     }
-    {
-      let p_slice = p
-        .as_slice_mut()
-        .expect("Hjm bond-price path must be contiguous in memory");
-      let p_tail = &mut p_slice[1..];
-      let mut normal_p = SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-      normal_p.fill_slice(p_tail);
-    }
-    {
-      let f_slice = f_
-        .as_slice_mut()
-        .expect("Hjm forward-rate path must be contiguous in memory");
-      let f_tail = &mut f_slice[1..];
-      let mut normal_f = SimdNormal::<T>::new(T::zero(), sqrt_dt).seeded(seed);
-      normal_f.fill_slice(f_tail);
-    }
-
     let t_max = self.t.unwrap_or(T::one());
 
     for i in 1..self.n {
@@ -330,8 +285,6 @@ impl<T: FloatExt, S: SeedExt, B> Hjm<T, S, B> {
         + self.p.call(t, t_max) * (self.q.call(t, t_max) * dt + self.v.call(t, t_max) * p[i]);
       f_[i] = f_[i - 1] + self.alpha.call(t, t_max) * dt + self.sigma.call(t, t_max) * f_[i];
     }
-
-    HjmPaths { r, p, f: f_ }
   }
 }
 

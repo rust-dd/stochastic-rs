@@ -1,3 +1,6 @@
+mod lewis;
+
+pub(crate) use lewis::LewisRules;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 use stochastic_rs_distributions::RealExt;

@@ -518,3 +518,10 @@ fn more_than_four_forwards_keep_lmm_on_the_host() {
   };
   assert_eq!(build().on::<Device>().sample_par(8), build().sample_par(8));
 }
+
+#[test]
+fn factor_maps_preserve_launch_seeds_and_release_the_device_before_callbacks() {
+  let small = Device::default().with_batch_budget(3 * 6 * 17 * size_of::<f32>());
+  crate::factor_maps::check_streams(Device::default(), small.clone());
+  crate::factor_maps::check_nested(small);
+}

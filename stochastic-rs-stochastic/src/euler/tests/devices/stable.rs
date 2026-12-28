@@ -130,7 +130,7 @@ fn reference(words: [u32; 4], alpha: f32, count: f32) -> f64 {
 /// The law's jump for each case, from the kernel entry `stable_kat` at scale 1.
 #[cfg(metal_backend)]
 fn stable_jumps(cases: &[([u32; 4], f32, f32)]) -> Vec<f32> {
-  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation, Pipeline};
+  use metal_oxide::{Argument, DynamicLaunchConfig, Launch, Operation};
 
   let n = cases.len();
   let words = cases.iter().flat_map(|c| c.0).collect::<Vec<_>>();
@@ -142,7 +142,7 @@ fn stable_jumps(cases: &[([u32; 4], f32, f32)]) -> Vec<f32> {
   let words_in = context.device.buffer_from_slice(&words).unwrap();
   let laws_in = context.device.buffer_from_slice(&laws).unwrap();
   let mut jumps = context.device.buffer_zeroed::<f32>(n).unwrap();
-  let pipeline = Pipeline::new(&context.device, &context.module, "stable_kat").unwrap();
+  let pipeline = context.pipeline("stable_kat").unwrap();
   let config = DynamicLaunchConfig::for_elements(n as u32, 64).unwrap();
   // SAFETY: the buffers hold `n` cases of four, three and one values; nothing else holds them.
   unsafe {

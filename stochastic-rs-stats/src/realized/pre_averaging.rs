@@ -48,7 +48,25 @@ pub fn pre_averaged_variance_with_block<T: FloatExt>(returns: ArrayView1<T>, kn:
   }
   let kn_f = T::from_usize_(kn);
   let mut sum_bar2 = T::zero();
-  for i in 0..=(n - kn) {
+  // A block of windows shares weights without subtracting nearly equal running sums.
+  const WIDTH: usize = 16;
+  let mut first = 0;
+  if let Some(x) = returns.as_slice() {
+    while first + WIDTH <= n - kn + 1 {
+      let mut sums = [T::zero(); WIDTH];
+      for (j, window) in x[first..].windows(WIDTH).take(kn - 1).enumerate() {
+        let g = triangular_weight(T::from_usize_(j + 1) / kn_f);
+        for k in 0..WIDTH {
+          sums[k] += g * window[k];
+        }
+      }
+      for bar in sums {
+        sum_bar2 += bar * bar;
+      }
+      first += WIDTH;
+    }
+  }
+  for i in first..=(n - kn) {
     let mut bar = T::zero();
     for j in 1..kn {
       let x = T::from_usize_(j) / kn_f;
@@ -124,5 +142,26 @@ mod tests {
     let rv: f64 = dy.iter().map(|v| v * v).sum();
     let pav = pre_averaged_variance(dy.view(), 1.0 / 3.0);
     assert!((pav - iv).abs() < (rv - iv).abs());
+  }
+
+  #[test]
+  fn alternating_returns_keep_the_same_rounding_at_odd_and_even_blocks() {
+    let x = Array1::from_shape_fn(79, |i| if i % 2 == 0 { 1.0 } else { -1.0 + f64::EPSILON });
+    for kn in [2, 3, 7, 8, 15, 16, 17, 31, 32, 63, 64, 65, 79] {
+      let mut squared = 0.0;
+      for i in 0..=x.len() - kn {
+        let mut bar = 0.0;
+        for j in 1..kn {
+          bar += triangular_weight(j as f64 / kn as f64) * x[i + j - 1];
+        }
+        squared += bar * bar;
+      }
+      let k = kn as f64;
+      let expected = 12.0 / k * squared - 6.0 * realized_variance(x.view()) / (k * k);
+      assert_eq!(
+        pre_averaged_variance_with_block(x.view(), kn).to_bits(),
+        expected.to_bits()
+      );
+    }
   }
 }

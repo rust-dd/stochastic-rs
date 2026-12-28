@@ -2,7 +2,7 @@ use super::error::DeviceError;
 
 /// Paths of `n` `elem`-byte scalars that fit `budget`, at least one.
 pub(crate) fn chunk_rows(budget: usize, n: usize, elem: usize) -> usize {
-  (budget / (n.max(1) * elem.max(1))).max(1)
+  (budget / n.max(1) / elem.max(1)).max(1)
 }
 
 /// Runs `chunk(first, len)` over `m` rows, halving the chunk on each out-of-memory answer down to
@@ -41,20 +41,34 @@ pub(crate) fn launch_len<I: TryFrom<usize>>(len: usize, what: &str) -> Result<I,
     .map_err(|_| DeviceError::Launch(format!("{what}: {len} exceeds the kernel index range")))
 }
 
+#[cfg(all(test, feature = "cuda"))]
+thread_local! {
+  pub(crate) static CACHE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The cached state matching `matches`, moved to the most-recent slot, or a
 /// freshly built one after evicting the least-recent when the cache is full.
 #[cfg_attr(not(device_backend), allow(dead_code))]
-pub(crate) fn lru_slot<C, E>(
+pub(crate) fn lru_slot<C>(
   cache: &mut Vec<C>,
   matches: impl Fn(&C) -> bool,
-  build: impl FnOnce() -> Result<C, E>,
-) -> Result<&mut C, E> {
+  mut build: impl FnMut() -> Result<C, DeviceError>,
+) -> Result<&mut C, DeviceError> {
   if let Some(i) = cache.iter().position(&matches) {
+    #[cfg(all(test, feature = "cuda"))]
+    CACHE_HITS.set(CACHE_HITS.get() + 1);
     let hit = cache.remove(i);
     cache.push(hit);
   } else {
-    // Build first: a failed build must not evict anything.
-    let built = build()?;
+    // A smaller chunk can still fail while idle plans occupy the device. Retry before splitting.
+    let built = loop {
+      match build() {
+        Err(e) if e.is_out_of_memory() && !cache.is_empty() => {
+          cache.remove(0);
+        }
+        result => break result?,
+      }
+    };
     if cache.len() >= super::CACHE_SLOTS {
       cache.remove(0);
     }

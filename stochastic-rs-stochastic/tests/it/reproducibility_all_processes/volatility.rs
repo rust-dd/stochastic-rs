@@ -25,6 +25,7 @@ use stochastic_rs_stochastic::volatility::svcgmy::Svcgmy;
 use super::common::J;
 use super::common::LAMBDA;
 use super::common::N;
+use super::common::check_stream;
 use super::common::guard;
 
 guard!(bergomi, "Bergomi", |s| Bergomi::new(
@@ -264,3 +265,27 @@ guard!(svcgmy, "Svcgmy", |s| Svcgmy::new(
   Some(1.0),
   s
 ));
+
+#[test]
+fn heston_euler_odd_grid_f32_stream() {
+  check_stream::<f32, _>(
+    |s| {
+      Heston::new(
+        100.0,
+        0.04,
+        0.5,
+        0.06,
+        1.3,
+        0.45,
+        0.03,
+        257,
+        Some(1.0),
+        HestonPow::Sqrt,
+        VarianceBoundary::FullTruncation,
+        s,
+      )
+    },
+    |process| process.seed(),
+    |m| m.min(64),
+  );
+}

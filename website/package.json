@@ -8,7 +8,6 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "postinstall": "fumadocs-mdx",
     "lint": "eslint .",
     "lint:mdx": "bun run scripts/lint-mdx.ts",
     "audit": "bun run scripts/docs-audit.ts",
@@ -16,27 +15,29 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "fumadocs-core": "^16.8.9",
-    "fumadocs-mdx": "^15.0.2",
-    "fumadocs-ui": "^16.8.9",
-    "katex": "^0.16.11",
-    "next": "^16.2.6",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "fumadocs-core": "^17.0.5",
+    "fumadocs-mdx": "^16.1.7",
+    "fumadocs-ui": "^17.0.5",
+    "katex": "^0.19.1",
+    "mdast-util-to-markdown": "^2.1.2",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.0.0",
-    "@types/mdx": "^2.0.13",
-    "@types/node": "^22.10.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "eslint": "^9.17.0",
-    "eslint-config-next": "^16.2.6",
-    "postcss": "^8.4.49",
-    "tailwindcss": "^4.0.0",
-    "typescript": "^5.7.0"
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.17.0",
+    "eslint-config-next": "^16.5.3",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.7.0",
+    "vfile": "^6.0.3"
   }
 }

@@ -1,8 +1,7 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-use metal_oxide::{Argument, Buffer, DynamicLaunchConfig, Launch, Operation, Pipeline};
+use metal_oxide::{Argument, Buffer, DynamicLaunchConfig, Launch, Operation};
 
 use super::{Increments, Result};
 use crate::device::metal::{bindings::EulerArgs, device_error};
@@ -11,7 +10,6 @@ use crate::euler::families::Family;
 
 struct Context {
   shared: Rc<metal::Context>,
-  pipelines: HashMap<(u32, bool, bool), Pipeline>,
   output: Option<Buffer<f32>>,
   params: Buffer<f32>,
   curves: Buffer<f32>,
@@ -24,7 +22,7 @@ thread_local! {
   static CONTEXT: RefCell<Option<(usize, Context)>> = const { RefCell::new(None) };
 }
 
-/// Drops the calling thread's Euler pipelines and buffers on `ordinal`.
+/// Drops the calling thread's Euler buffers on `ordinal`.
 pub(crate) fn release(ordinal: usize) {
   metal::release_slot(&CONTEXT, ordinal);
 }
@@ -39,7 +37,6 @@ impl Context {
         .map_err(device_error)
     };
     Ok(Self {
-      pipelines: HashMap::new(),
       output: None,
       params: floats(crate::euler::PARAM_SLOTS)?,
       curves: floats(1)?,
@@ -69,16 +66,7 @@ impl Context {
       args.has_jumps != 0 || args.jump_law != 0,
       args.gamma_law != 0,
     );
-    if let std::collections::hash_map::Entry::Vacant(slot) = self.pipelines.entry(shape) {
-      slot.insert(
-        Pipeline::new(
-          &self.shared.device,
-          &self.shared.module,
-          &kernel_name(shape),
-        )
-        .map_err(device_error)?,
-      );
-    }
+    let pipeline = self.shared.pipeline(&kernel_name(shape))?;
     self.params.write().wait().copy_from_slice(&params);
     update(&self.shared, &mut self.curves, curves)?;
     for (buffer, values) in self.lift.iter_mut().zip(lift) {
@@ -103,14 +91,13 @@ impl Context {
       Increments::Drawn => &self.empty,
       Increments::Device { buffer, .. } => buffer,
     };
-    let pipeline = &self.pipelines[&shape];
     let width = pipeline.max_threads_per_block().min(256) as u32;
     let config = DynamicLaunchConfig::for_elements(args.paths, width).map_err(device_error)?;
     // SAFETY: launch_paths validates shape counts and every input's extent; each guarded thread
     // owns one complete path in every output plane; no CPU view survives the launch.
     unsafe {
       Launch::new(
-        Ok(pipeline),
+        Ok(&pipeline),
         config,
         (
           &mut output,
@@ -218,11 +205,9 @@ mod tests {
 
   #[test]
   fn launch_shapes_name_exactly_the_embedded_euler_kernels() {
-    let manifest = include_str!("../../../metal/src/device/metal.rs/bindings-fast/manifest.json");
-    let embedded = manifest
-      .split("\"name\": \"")
-      .skip(1)
-      .filter_map(|rest| rest.split('"').next())
+    let embedded = crate::device::metal::bindings::KERNELS
+      .iter()
+      .copied()
       .filter(|name| name.starts_with("euler_"))
       .map(str::to_owned)
       .collect::<BTreeSet<_>>();

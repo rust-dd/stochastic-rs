@@ -2,18 +2,24 @@
 
 mod frame;
 
-mod language;
-
-mod philox;
-
 #[cfg(test)]
 mod tests;
 
-use frame::{FRAME_BLOCKS, Need};
-use language::substitute;
-pub(crate) use language::{Language, cuda_language, prelude};
-#[cfg(feature = "cuda")]
-pub(crate) use philox::philox_prelude;
+use frame::FRAME_BLOCKS;
+use frame::Need;
+
+use crate::device::noise::Language;
+pub(crate) use crate::device::noise::cuda_language;
+use crate::device::noise::philox_prelude;
+use crate::device::noise::substitute;
+
+pub(crate) fn prelude(lang: &Language<'_>) -> String {
+  format!(
+    "{}{}",
+    philox_prelude(lang),
+    substitute(crate::euler::families::vocabulary::C_PRELUDE, lang)
+  )
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Shape {

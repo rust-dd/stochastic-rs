@@ -14,7 +14,6 @@ use stochastic_rs_distributions::special::gamma;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::device::FgnBackend;
 use crate::malliavin::Malliavin;
 use crate::noise::fgn::Fgn;
@@ -150,29 +149,7 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// The same launch as [`sample_par`](Self::sample_par), mapped; the trait's defaults would map
-  /// a batch on the host sampler, a different stream from the device's `sample_par`.
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map(&self.fgn.backend, self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    crate::euler::EulerBackend::euler_paths_map_view(&self.fgn.backend, self, m, f)
-  }
-
-  /// One batched fGN call, then a cumulative sum per path. `self.seed` drives the batch on
-  /// every backend, not the embedded `fgn`'s `Unseeded`; [`FgnBackend`] states each guarantee.
-  fn sample_par(&self, m: usize) -> Vec<Self::Output> {
-    crate::euler::EulerBackend::euler_paths(&self.fgn.backend, self, m)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Self::Output>, DeviceError> {
-    crate::euler::EulerBackend::try_euler_paths(&self.fgn.backend, self, m)
-  }
+  routed_sampling!(fractional_batch);
 }
 
 /// Reusable [`Fbm`] sampling state: it borrows the process for its inner [`Fgn`] and owns the
@@ -245,12 +222,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 
   /// The pipeline that produces this process's increments: the device runs it

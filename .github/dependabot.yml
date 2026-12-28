@@ -17,6 +17,9 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    ignore:
+      # The pinned toolchain tests the workspace's minimum supported Rust version.
+      - dependency-name: "dtolnay/rust-toolchain"
     groups:
       actions:
         patterns: ["*"]
@@ -26,5 +29,7 @@ updates:
     schedule:
       interval: weekly
     groups:
+      fumadocs:
+        patterns: ["fumadocs-core", "fumadocs-ui", "fumadocs-mdx"]
       website-minor-and-patch:
         update-types: ["minor", "patch"]

@@ -1,6 +1,7 @@
 //! Euler jump laws of the C frame, including their fixed 64-jump truncation.
 
-use metal_oxide_device::math;
+#[cfg(not(test))]
+use metal_oxide_device::Float;
 
 use super::draws::{cos_accurate, exponential, exponential_accurate, normal, sin_accurate, words};
 use super::philox::{SITE_SIZES, u01_f32};
@@ -22,7 +23,7 @@ pub(crate) fn draw(
 ) -> f32 {
   if law == 1 {
     let z = normal(words(path, step, SITE_SIZES, 0, key));
-    return a * count + b * math::sqrt(count) * z;
+    return a * count + b * count.sqrt() * z;
   }
   if law == 6 {
     let z = normal(words(path, step, SITE_SIZES, 0, key));
@@ -61,9 +62,9 @@ pub(crate) fn stable(pair: [u32; 4], a: f32, b: f32, count: f32) -> f32 {
   if ratio < 1.0e-30 {
     ratio = 1.0e-30;
   }
-  let standard = sin_accurate(a * angle) / math::powf(cos_accurate(angle), inverse)
-    * math::powf(ratio, (1.0 - a) * inverse);
-  b * math::powf(count, inverse) * standard
+  let standard =
+    sin_accurate(a * angle) / cos_accurate(angle).powf(inverse) * ratio.powf((1.0 - a) * inverse);
+  b * count.powf(inverse) * standard
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -87,8 +88,8 @@ fn compound<const LAW: u32>(
       sum += sized(u01_f32(pair[0]), exponential(pair[2], pair[3]), a, b, c);
     }
     if LAW == 3 {
-      let value = a * math::powf(u01_f32(pair[0]), b);
-      if u01_f32(pair[2]) <= math::exp(-c * value) {
+      let value = a * u01_f32(pair[0]).powf(b);
+      if u01_f32(pair[2]) <= (-c * value).exp() {
         sum += value;
       }
     }
