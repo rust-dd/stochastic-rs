@@ -108,7 +108,8 @@ fn the_explicit_step_has_a_stability_bound_and_the_solved_one_none() {
   let total = cf.weights.dot(&mode);
   assert!((total - 1.0).abs() < 1e-14, "{total}");
   let mut psi = mode.mapv(Complex64::from).to_vec();
-  cf.advance(&mut psi, dt, Complex64::from(-mu * total));
+  let decay = cf.reversions.mapv(|x| (1.0 + x * dt).recip());
+  LiftedCf::advance(&mut psi, Complex64::from(-mu * total) * dt, &decay);
   for (after, before) in psi.iter().zip(&mode) {
     assert!(
       (after + before).norm() < 1e-13 * before.abs(),

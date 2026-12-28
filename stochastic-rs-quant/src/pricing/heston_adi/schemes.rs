@@ -39,25 +39,10 @@ fn diff(a: &[f64], b: &[f64]) -> Vec<f64> {
   a.iter().zip(b).map(|(x, y)| x - y).collect()
 }
 
-/// The two implicit unidirectional corrector stages shared by every scheme:
-/// `Y_j = Y_{j−1} + θΔt (F_j(t_n, Y_j) − F_j(t_ref, U_ref))`, `j = 1, 2`.
-fn correct(
-  ops: &Operators,
-  theta_dt: f64,
-  t_new: f64,
-  y0: &[f64],
-  f1_ref: &[f64],
-  f2_ref: &[f64],
-) -> Vec<f64> {
-  let rhs1 = axpy(y0, theta_dt, &diff(&ops.b1_at(t_new), f1_ref));
-  let y1 = ops.solve_a1(theta_dt, &rhs1);
-  let rhs2 = axpy(&y1, theta_dt, &diff(&ops.b2_at(t_new), f2_ref));
-  ops.solve_a2(theta_dt, &rhs2)
-}
-
 /// One step `U_{n−1} → U_n` of the chosen scheme from `t_prev` over `dt`.
-pub(super) fn step(
+fn step(
   ops: &Operators,
+  factors: &super::operators::Factors<'_>,
   scheme: AdiScheme,
   theta: f64,
   t_prev: f64,
@@ -76,23 +61,23 @@ pub(super) fn step(
     .map(|((a, b), c)| a + b + c)
     .collect();
   let y0 = axpy(u, dt, &f_u);
-  let y2 = correct(ops, theta_dt, t_new, &y0, &f1_u, &f2_u);
+  let y2 = factors.correct(t_new, &y0, &f1_u, &f2_u);
   match scheme {
     AdiScheme::Douglas => y2,
     AdiScheme::CraigSneyd => {
       let y0_tilde = axpy(&y0, 0.5 * dt, &diff(&ops.f0(t_new, &y2), &f0_u));
-      correct(ops, theta_dt, t_new, &y0_tilde, &f1_u, &f2_u)
+      factors.correct(t_new, &y0_tilde, &f1_u, &f2_u)
     }
     AdiScheme::ModifiedCraigSneyd => {
       let y0_hat = axpy(&y0, theta_dt, &diff(&ops.f0(t_new, &y2), &f0_u));
       let y0_tilde = axpy(&y0_hat, (0.5 - theta) * dt, &diff(&ops.f(t_new, &y2), &f_u));
-      correct(ops, theta_dt, t_new, &y0_tilde, &f1_u, &f2_u)
+      factors.correct(t_new, &y0_tilde, &f1_u, &f2_u)
     }
     AdiScheme::HundsdorferVerwer => {
       let y0_tilde = axpy(&y0, 0.5 * dt, &diff(&ops.f(t_new, &y2), &f_u));
       let f1_y2 = ops.f1(t_new, &y2);
       let f2_y2 = ops.f2(t_new, &y2);
-      correct(ops, theta_dt, t_new, &y0_tilde, &f1_y2, &f2_y2)
+      factors.correct(t_new, &y0_tilde, &f1_y2, &f2_y2)
     }
   }
 }
@@ -113,14 +98,19 @@ pub(super) fn march(
   let mut t = 0.0;
   let mut remaining = steps;
   if damping && steps > 0 {
-    u = step(ops, AdiScheme::Douglas, 1.0, t, 0.5 * dt, &u);
+    let half = ops.factor(0.5 * dt);
+    u = step(ops, &half, AdiScheme::Douglas, 1.0, t, 0.5 * dt, &u);
     t += 0.5 * dt;
-    u = step(ops, AdiScheme::Douglas, 1.0, t, 0.5 * dt, &u);
+    u = step(ops, &half, AdiScheme::Douglas, 1.0, t, 0.5 * dt, &u);
     t += 0.5 * dt;
     remaining -= 1;
   }
+  if remaining == 0 {
+    return u;
+  }
+  let factors = ops.factor(theta * dt);
   for _ in 0..remaining {
-    u = step(ops, scheme, theta, t, dt, &u);
+    u = step(ops, &factors, scheme, theta, t, dt, &u);
     t += dt;
   }
   u

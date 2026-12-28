@@ -35,7 +35,7 @@ macro_rules! py_process {
   ($shape:ident, $py_name:ident, $inner:ident, $name:literal,
     sig: ($($sig:tt)*),
     params: ($($param:ident : $pty:ty $(=> $map:path)?),* $(,)?),
-    device
+    device $(, $terminal:ident)?
   ) => {
     #[doc = concat!("Sample ", $name, " paths at the requested precision, optionally with a deterministic seed.")]
     #[doc(hidden)]
@@ -49,6 +49,13 @@ macro_rules! py_process {
     }
 
     py_process_methods!($py_name, $shape, py_device_dispatch, {
+      $(
+        /// Last value of each CPU path in sample_par order, as an array of shape (m,).
+        fn $terminal(&self, py: pyo3::Python<'_>, m: usize) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+          py_terminal!(self, py, m, $terminal)
+        }
+      )?
+
       #[new]
       #[pyo3(signature = ($($sig)*, device=None))]
       fn new($($param: $pty,)* seed: Option<u64>, dtype: Option<stochastic_rs_core::python::Dtype>, device: Option<&str>) -> pyo3::PyResult<Self> {

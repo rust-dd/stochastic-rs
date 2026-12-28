@@ -12,6 +12,7 @@ use std::fmt::Display;
 
 use ndarray::ArrayView1;
 
+use crate::acf::lag_products;
 use crate::traits::FloatExt;
 
 /// Kernel weight family.
@@ -131,11 +132,16 @@ pub fn realized_kernel<T: FloatExt>(returns: ArrayView1<T>, kernel: KernelType, 
     return acc;
   }
   let h_t = T::from_usize_(h);
-  for lag in 1..=h {
-    let g = autocovariance(returns, lag);
+  let mut add = |lag: usize, g: T| {
     let arg = T::from_usize_(lag - 1) / h_t;
-    let w = kernel.weight(arg);
-    acc += T::from_f64_fast(2.0) * w * g;
+    acc += T::from_f64_fast(2.0) * kernel.weight(arg) * g;
+  };
+  if let Some(x) = returns.as_slice() {
+    lag_products(x, h.min(n - 1), T::zero(), add);
+  } else {
+    for lag in 1..=h.min(n - 1) {
+      add(lag, autocovariance(returns, lag));
+    }
   }
   acc
 }
@@ -243,5 +249,27 @@ mod tests {
     let h = parzen_default_bandwidth(n, omega / sigma);
     let rk = realized_kernel(dy.view(), KernelType::Parzen, h);
     assert!((rk - iv).abs() < (rv - iv).abs());
+  }
+
+  #[test]
+  fn the_bandwidth_can_exceed_the_length_even_with_tiled_lags() {
+    let x = iid_normal(15, 65, 0.02);
+    for kernel in [
+      KernelType::Bartlett,
+      KernelType::Parzen,
+      KernelType::QuadraticSpectral,
+    ] {
+      for h in [7, 8, 9, 15, 16, 63, 64, 65, 90] {
+        let mut expected = autocovariance(x.view(), 0);
+        for lag in 1..=h {
+          let w = kernel.weight((lag - 1) as f64 / h as f64);
+          expected += 2.0 * w * autocovariance(x.view(), lag);
+        }
+        assert_eq!(
+          realized_kernel(x.view(), kernel, h).to_bits(),
+          expected.to_bits()
+        );
+      }
+    }
   }
 }

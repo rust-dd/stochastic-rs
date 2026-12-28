@@ -208,12 +208,10 @@ impl Spectrum {
     }
   }
 
-  fn signal(&self, lambda: f64, difference: f64) -> f64 {
-    let u2 = (lambda / TAU).powi(2);
-    let sum = self.aliases.iter().rev().fold(0.0, |s, c| s * u2 + c);
+  fn signal(&self, freq: &Frequency) -> f64 {
+    let sum = self.aliases.iter().rev().fold(0.0, |s, c| s * freq.u2 + c);
     // Evaluate the zero alias separately so the pole never meets the fourth-order zero.
-    let sinc = difference / lambda;
-    self.ch * (sinc.powi(4) * lambda.powf(1.0 - 2.0 * self.h) + difference.powi(4) * sum)
+    self.ch * (freq.sinc4 * freq.lambda.powf(1.0 - 2.0 * self.h) + freq.difference4 * sum)
   }
 }
 
@@ -245,16 +243,24 @@ fn periodogram_series(y: &Array1<f64>, psi: f64, j_max: usize) -> Array1<f64> {
 }
 
 /// §3.2's A¹ and A², with the ratio of differenced noise to signal at ψ factored out.
-fn corrections(series: &Array1<f64>, psi: f64, h: f64, v2ch: f64, m: usize) -> (f64, f64) {
+fn corrections(
+  series: &Array1<f64>,
+  psi: f64,
+  h: f64,
+  m: usize,
+) -> impl Fn(f64) -> (f64, f64) + '_ {
   let power = psi.powf(2.0 * h);
-  let ratio = psi * power / (m as f64 * PI * v2ch);
-  let log = v2ch.ln() + (1.0 - 2.0 * h) * (psi.ln() - 1.0);
-  let a1 = psi * (log + ratio / (2.0 + 2.0 * h)) / TAU;
-  let terms = series.iter().enumerate().map(|(j, coefficient)| {
-    let p = 2.0 * (j as f64 + h);
-    coefficient * (p.recip() - ratio / (p + 1.0 + 2.0 * h))
-  });
-  (a1, power * terms.sum::<f64>() / (TAU * v2ch))
+  let shift = (1.0 - 2.0 * h) * (psi.ln() - 1.0);
+  move |v2ch| {
+    let ratio = psi * power / (m as f64 * PI * v2ch);
+    let log = v2ch.ln() + shift;
+    let a1 = psi * (log + ratio / (2.0 + 2.0 * h)) / TAU;
+    let terms = series.iter().enumerate().map(|(j, coefficient)| {
+      let p = 2.0 * (j as f64 + h);
+      coefficient * (p.recip() - ratio / (p + 1.0 + 2.0 * h))
+    });
+    (a1, power * terms.sum::<f64>() / (TAU * v2ch))
+  }
 }
 
 /// Positive half of the 10-point Gauss–Legendre rule on [-1, 1].
@@ -266,9 +272,26 @@ const GAUSS: [(f64, f64); 5] = [
   (0.9739065285171717, 0.06667134430868814),
 ];
 
-struct Node {
+struct Frequency {
   lambda: f64,
-  difference: f64,
+  u2: f64,
+  sinc4: f64,
+  difference4: f64,
+}
+
+impl Frequency {
+  fn new(lambda: f64, difference: f64) -> Self {
+    Self {
+      lambda,
+      u2: (lambda / TAU).powi(2),
+      sinc4: (difference / lambda).powi(4),
+      difference4: difference.powi(4),
+    }
+  }
+}
+
+struct Node {
+  frequency: Frequency,
   noise: f64,
   periodogram: f64,
   weight: f64,
@@ -278,12 +301,11 @@ struct Node {
 fn quadrature(y: &Array1<f64>, m: usize, psi: f64) -> Vec<Node> {
   let size = y.len().next_multiple_of(2);
   let width = TAU / size as f64;
-  let mut nodes = Vec::with_capacity(5 * size);
+  let mut nodes = Vec::with_capacity(5 * size + 10 * (width.log2() - psi.log2()).ceil() as usize);
   let mut add = |lambda: f64, weight: f64, transform: Complex64| {
     let difference = 2.0 * (0.5 * lambda).sin();
     nodes.push(Node {
-      lambda,
-      difference,
+      frequency: Frequency::new(lambda, difference),
       noise: difference.powi(2) / (m as f64 * PI),
       periodogram: transform.norm_sqr() / (TAU * y.len() as f64),
       weight: weight / TAU,
@@ -367,31 +389,23 @@ impl WhittleProblem {
     }
   }
 
-  fn clamp(&self, params: &[f64]) -> Vec<f64> {
-    params
-      .iter()
-      .enumerate()
-      .map(|(i, &value)| value.clamp(self.lower[i], self.upper[i]))
-      .collect()
+  fn clamp(&self, params: &[f64]) -> [f64; 2] {
+    std::array::from_fn(|i| params[i].clamp(self.lower[i], self.upper[i]))
   }
 
   fn eval(&self, params: &[f64]) -> f64 {
-    let params = self.clamp(params);
-    self.at_h(params[0])(params[1])
+    let [h, v] = self.clamp(params);
+    self.at_h(h)(v)
   }
 
   /// The grid reuses one shape across ν, including the same corrections as the refinement.
   fn at_h(&self, h: f64) -> impl Fn(f64) -> f64 + '_ {
     let spectrum = Spectrum::new(h, self.k_trunc);
-    let shape = Array1::from_iter(
-      self
-        .nodes
-        .iter()
-        .map(|p| spectrum.signal(p.lambda, p.difference)),
-    );
+    let shape = Array1::from_iter(self.nodes.iter().map(|p| spectrum.signal(&p.frequency)));
+    let correction = corrections(&self.series, self.psi, h, self.m);
     move |v| {
       let v2 = v * v;
-      let (a1, a2) = corrections(&self.series, self.psi, h, v2 * spectrum.ch, self.m);
+      let (a1, a2) = correction(v2 * spectrum.ch);
       let integral = self.nodes.iter().zip(&shape).map(|(p, signal)| {
         let g = v2 * signal + p.noise;
         p.weight * g.ln() + p.periodogram * (p.weight / g)
@@ -407,15 +421,17 @@ impl WhittleProblem {
 
   fn grid_start(&self) -> Option<[f64; 2]> {
     let (low, high) = (self.lower[1].ln(), self.upper[1].ln());
+    let scales = std::array::from_fn::<_, 61, _>(|j| {
+      (low + (high - low) * (j as f64 / 60.0))
+        .exp()
+        .clamp(self.lower[1], self.upper[1])
+    });
     let mut best = None;
     let mut cost = f64::INFINITY;
     for i in 0..=50 {
       let h = H_MIN + (H_MAX - H_MIN) * (i as f64 / 50.0);
       let objective = self.at_h(h);
-      for j in 0..=60 {
-        let v = (low + (high - low) * (j as f64 / 60.0))
-          .exp()
-          .clamp(self.lower[1], self.upper[1]);
+      for &v in &scales {
         let value = objective(v);
         if value < cost {
           best = Some([h, v]);
@@ -442,21 +458,19 @@ impl Gradient for WhittleProblem {
 
   fn gradient(&self, params: &Self::Param) -> Result<Self::Gradient, Self::Error> {
     let params = self.clamp(params);
-    let mut grad = vec![0.0; 2];
-    for i in 0..2 {
+    let slope = |i: usize, objective: &dyn Fn(f64) -> f64| {
       let step = 1e-7 * (1.0 + params[i].abs());
-      let mut p_plus = params.clone();
-      let mut p_minus = params.clone();
-      p_plus[i] = (params[i] + step).min(self.upper[i]);
-      p_minus[i] = (params[i] - step).max(self.lower[i]);
-      let actual_2h = p_plus[i] - p_minus[i];
-      if actual_2h > 0.0 {
-        let fp = self.eval(&p_plus);
-        let fm = self.eval(&p_minus);
-        grad[i] = (fp - fm) / actual_2h;
+      let plus = (params[i] + step).min(self.upper[i]);
+      let minus = (params[i] - step).max(self.lower[i]);
+      if plus > minus {
+        (objective(plus) - objective(minus)) / (plus - minus)
+      } else {
+        0.0
       }
-    }
-    Ok(grad)
+    };
+    let dh = slope(0, &|h| self.at_h(h)(params[1]));
+    let dv = slope(1, &self.at_h(params[0]));
+    Ok(vec![dh, dv])
   }
 }
 
@@ -481,7 +495,7 @@ fn run_lbfgs(problem: &WhittleProblem, start: &[f64]) -> (Vec<f64>, f64, SolverS
   let start = start.to_vec();
   let best = problem.clamp(result.state.best().map_or(&start, |(best, _)| best));
   let cost = problem.eval(&best);
-  (best, cost, stop)
+  (best.to_vec(), cost, stop)
 }
 
 /// The stop of a search that ended at `at`, an end of the box ahead of any other, and the point of

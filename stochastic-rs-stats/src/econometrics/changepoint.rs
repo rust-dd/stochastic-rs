@@ -1,6 +1,6 @@
 //! Changepoint detection: Page's two-sided CUSUM for a mean shift, and PELT.
 //!
-//! PELT finds the global optimum at a cost at most linear in the sample; a constant has no change.
+//! PELT is quadratic in the worst case and linear in expectation under Killick et al.'s assumptions.
 //!
 //! Reference: Page (1954), Biometrika 41(1/2), 100-115, DOI: 10.2307/2333009
 //! Reference: Killick et al. (2012), JASA 107(500), 1590-1598, DOI: 10.1080/01621459.2012.737745
@@ -112,27 +112,24 @@ pub fn pelt<T: FloatExt>(
     prefix[i + 1] = prefix[i] + v;
     prefix_sq[i + 1] = prefix_sq[i] + v * v;
   }
-  let segment_cost = |a: usize, b: usize| -> f64 {
-    if b <= a {
-      return 0.0;
-    }
-    let len = (b - a) as f64;
-    let s = prefix[b] - prefix[a];
-    let s2 = prefix_sq[b] - prefix_sq[a];
-    s2 - s * s / len
-  };
   let mut f = vec![f64::INFINITY; n + 1];
   let mut prev = vec![0_usize; n + 1];
   f[0] = -penalty;
-  let mut candidates: Vec<usize> = vec![0];
+  let mut candidates = Vec::new();
   for end in min_size..=n {
+    // Admit a start only once its segment is long enough. The first segment starts at zero.
+    let start = end - min_size;
+    if start == 0 || start >= min_size {
+      candidates.push((start, 0.0, usize::MAX));
+    }
     let mut best = f64::INFINITY;
     let mut arg = 0usize;
-    for &start in &candidates {
-      if end < start + min_size {
-        continue;
-      }
-      let cost = f[start] + segment_cost(start, end) + penalty;
+    for (start, unpenalised, _) in &mut candidates {
+      let start = *start;
+      let s = prefix[end] - prefix[start];
+      let s2 = prefix_sq[end] - prefix_sq[start];
+      *unpenalised = f[start] + (s2 - s * s / (end - start) as f64);
+      let cost = *unpenalised + penalty;
       if cost < best {
         best = cost;
         arg = start;
@@ -140,18 +137,13 @@ pub fn pelt<T: FloatExt>(
     }
     f[end] = best;
     prev[end] = arg;
-    let mut next_candidates = Vec::with_capacity(candidates.len() + 1);
-    for &start in &candidates {
-      if end < start + min_size {
-        next_candidates.push(start);
-        continue;
+    // A start dominated at `end` can still win until a segment starting at `end` is legal.
+    candidates.retain_mut(|(_, cost, expires)| {
+      if *cost > best {
+        *expires = (*expires).min(end + min_size);
       }
-      if f[start] + segment_cost(start, end) <= f[end] {
-        next_candidates.push(start);
-      }
-    }
-    next_candidates.push(end);
-    candidates = next_candidates;
+      *expires > end + 1
+    });
   }
   let mut cps = Vec::new();
   let mut current = n;
@@ -281,5 +273,64 @@ mod tests {
       cusum(Array1::<f64>::from_elem(50, 1.5).view(), 0.5, 4.0).unwrap_err(),
       StatsError::DegenerateData("constant series")
     );
+  }
+
+  #[test]
+  fn pelt_preserves_ties_and_the_minimum_segment_length() {
+    let data = ndarray::array![0.0, 0.0, 4.0, 4.0, 0.0, 0.0];
+    let split = pelt(data.view(), 1.0, 2).unwrap();
+    assert_eq!(split.changepoints, [2, 4]);
+    assert!((split.cost - 2.0).abs() < 1e-13);
+    let joined = pelt(data.view(), 1.0, 3).unwrap();
+    assert!(joined.changepoints.is_empty());
+    assert!((joined.cost - 64.0 / 3.0).abs() < 1e-13);
+    let constant = Array1::from_elem(32, 1.0_f64);
+    let tied = pelt(constant.view(), 0.0, 1).unwrap();
+    assert!(tied.changepoints.is_empty());
+    assert_eq!(tied.cost, 0.0);
+    assert_eq!(pelt(constant.view(), 1.0, 33).unwrap().cost, f64::INFINITY);
+  }
+
+  fn optimal_cost(x: &[f64], penalty: f64, min_size: usize) -> f64 {
+    let mut best = Array1::from_elem(x.len() + 1, f64::INFINITY);
+    best[0] = -penalty;
+    for end in min_size..=x.len() {
+      for start in 0..=end - min_size {
+        let segment = &x[start..end];
+        let mean = segment.iter().sum::<f64>() / segment.len() as f64;
+        let sse = segment.iter().map(|x| (x - mean).powi(2)).sum::<f64>();
+        best[end] = best[end].min(best[start] + sse + penalty);
+      }
+    }
+    best[x.len()]
+  }
+
+  #[test]
+  fn pelt_keeps_a_start_until_its_replacement_is_feasible() {
+    let x = ndarray::array![0.0, 1.0, 2.0, 2.0, 0.0];
+    let fit = pelt(x.view(), 1.0, 2).unwrap();
+    assert!(fit.changepoints.is_empty());
+    assert_eq!(fit.cost, 4.0);
+  }
+
+  #[test]
+  fn pelt_matches_unpruned_optimal_partitioning_on_short_series() {
+    for n in 5..=9 {
+      for mut code in 0..3_usize.pow(n) {
+        let x = Array1::from_shape_fn(n as usize, |_| {
+          let digit = code % 3;
+          code /= 3;
+          digit as f64
+        });
+        for min_size in 1..=3 {
+          let expected = optimal_cost(x.as_slice().unwrap(), 1.0, min_size);
+          let fit = pelt(x.view(), 1.0, min_size).unwrap();
+          assert!(
+            (fit.cost - expected).abs() < 1e-10,
+            "{x:?} {min_size}: {fit:?} vs {expected}"
+          );
+        }
+      }
+    }
   }
 }

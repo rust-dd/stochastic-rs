@@ -50,11 +50,9 @@ fn line_stencil(
 impl Direction {
   /// The `x` part at one time level: `D = ½ L_i² v_j`, `μ = r − q − ½ L² v_j`
   /// with `L` at a midpoint the mean of its two nodes.
-  pub(crate) fn along_x(mesh: &Mesh, carry: f64, leverage: &[f64]) -> Self {
+  fn update_x(&mut self, mesh: &Mesh, carry: f64, leverage: &[f64], work: &mut [f64]) {
     let (m1, m2) = (mesh.m1(), mesh.m2());
-    let mut out = Self::empty(m1 * m2);
-    let mut diffusion = vec![0.0; m1];
-    let mut advection = vec![0.0; m1];
+    let (diffusion, advection) = work.split_at_mut(m1);
     for j in 0..m2 {
       let vj = mesh.v[j];
       for i in 0..m1 {
@@ -68,14 +66,13 @@ impl Direction {
       line_stencil(
         &mesh.x,
         &mesh.wx,
-        &diffusion,
-        &advection,
-        &mut out.lower[row.clone()],
-        &mut out.diag[row.clone()],
-        &mut out.upper[row],
+        diffusion,
+        advection,
+        &mut self.lower[row.clone()],
+        &mut self.diag[row.clone()],
+        &mut self.upper[row],
       );
     }
-    out
   }
 
   /// The `v` part: `D = ½ ξ² v_j`, `μ = κ(θ − v)` at the midpoints; constant
@@ -253,23 +250,17 @@ impl Scratch {
 pub(super) struct Mixed<'a> {
   mesh: &'a Mesh,
   rho_xi: f64,
-  leverage: &'a [f64],
+  leverage: Vec<f64>,
   attainable: bool,
   corners: Vec<f64>,
 }
 
 impl<'a> Mixed<'a> {
-  pub(crate) fn new(
-    mesh: &'a Mesh,
-    rho: f64,
-    xi: f64,
-    leverage: &'a [f64],
-    attainable: bool,
-  ) -> Self {
+  pub(crate) fn new(mesh: &'a Mesh, rho: f64, xi: f64, leverage: &[f64], attainable: bool) -> Self {
     Self {
       mesh,
       rho_xi: rho * xi,
-      leverage,
+      leverage: leverage.to_vec(),
       attainable,
       corners: vec![0.0; (mesh.m1() + 1) * (mesh.m2() + 1)],
     }
@@ -335,6 +326,7 @@ impl<'a> Mixed<'a> {
 pub(super) struct Level<'a> {
   pub x: Direction,
   pub mixed: Mixed<'a>,
+  work: Vec<f64>,
 }
 
 impl<'a> Level<'a> {
@@ -343,13 +335,23 @@ impl<'a> Level<'a> {
     carry: f64,
     rho: f64,
     xi: f64,
-    leverage: &'a [f64],
+    leverage: &[f64],
     attainable: bool,
   ) -> Self {
-    Self {
-      x: Direction::along_x(mesh, carry, leverage),
+    let mut level = Self {
+      x: Direction::empty(mesh.len()),
       mixed: Mixed::new(mesh, rho, xi, leverage, attainable),
-    }
+      work: vec![0.0; 2 * mesh.m1()],
+    };
+    level.x.update_x(mesh, carry, leverage, &mut level.work);
+    level
+  }
+
+  pub(super) fn update(&mut self, carry: f64, leverage: &[f64]) {
+    self.mixed.leverage.copy_from_slice(leverage);
+    self
+      .x
+      .update_x(self.mixed.mesh, carry, leverage, &mut self.work);
   }
 }
 

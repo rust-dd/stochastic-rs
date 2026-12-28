@@ -55,11 +55,13 @@ model = sr.Heston(2.0, 0.04, 0.3, -0.5, 0.03, 253, 100.0, 0.04, t=1.0, seed=42)
 spot, variance = model.sample()
 assert spot.shape == variance.shape == (253,)
 assert model.sample_par(0).shape == (0, 2, 253)
-paths = model.sample_par(4096)
-assert paths.shape == (4096, 2, 253)
-payoffs = np.maximum(paths[:, 0, -1] - 100.0, 0.0)
+terminals = model.sample_terminal_spot(4096)
+assert terminals.shape == (4096,)
+payoffs = np.maximum(terminals - 100.0, 0.0)
 print("Monte Carlo call =", np.exp(-0.03) * payoffs.mean())
 ```
+
+For a payoff that depends only on the last value, use `Gbm.sample_terminal(m)`, `Ou.sample_terminal(m)`, `Cir.sample_terminal(m)` or `Heston.sample_terminal_spot(m)`. Each returns a CPU array of shape `(m,)` with the process dtype. For Heston variance, intermediate times or an explicit device, use `sample_par(m)`. See [choosing a method](/docs/concepts/process-ext#choosing-a-method) for a seeded comparison.
 
 | Sampler | Batch result |
 |---|---|

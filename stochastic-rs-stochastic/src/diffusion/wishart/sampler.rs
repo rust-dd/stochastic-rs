@@ -14,6 +14,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 
   fn sampler(&self) -> WishartSampler<T, S> {
     WishartSampler {
+      work: workspace::Workspace::new(self.dim()),
       process: Wishart {
         backend: Cpu,
         alpha: self.alpha,
@@ -28,67 +29,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine in two dimensions at a degree of at least three; anything else
-  /// stays on the host, chunked as [`ProcessExt`] chunks.
-  fn sample(&self) -> Array3<T> {
-    if self.device_ready() {
-      slots_to_matrices(self.backend.system_sample(&WishartLaunch(self)))
-    } else {
-      let out = self.sampler().sample();
-      self.advance_chunk_seed();
-      out
-    }
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array3<T>) -> R + Sync) -> Vec<R> {
-    if self.device_ready() {
-      self
-        .backend
-        .system_paths_map(&WishartLaunch(self), m, |slots| {
-          f(&slots_to_matrices(slots.clone()))
-        })
-    } else {
-      crate::traits::process::sample_map_chunked(self, m, f)
-    }
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array3<T>> {
-    if self.device_ready() {
-      self
-        .backend
-        .system_paths(&WishartLaunch(self), m)
-        .into_iter()
-        .map(slots_to_matrices)
-        .collect()
-    } else {
-      crate::traits::process::sample_par_chunked(self, m)
-    }
-  }
-
-  fn try_sample(&self) -> Result<Array3<T>, crate::device::DeviceError> {
-    if self.device_ready() {
-      Ok(slots_to_matrices(
-        self.backend.try_system_sample(&WishartLaunch(self))?,
-      ))
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample(self))
-    }
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array3<T>>, crate::device::DeviceError> {
-    if self.device_ready() {
-      Ok(
-        self
-          .backend
-          .try_system_paths(&WishartLaunch(self), m)?
-          .into_iter()
-          .map(slots_to_matrices)
-          .collect(),
-      )
-    } else {
-      Ok(<Self as ProcessExt<T>>::sample_par(self, m))
-    }
-  }
+  projected_sampling!(WishartLaunch, |_p, slots| slots_to_matrices(slots));
 
   /// What a device runs: `d = 2`, a noise of rank one or two, and a degree of at least three,
   /// which keeps the path inside the cone and the squared Bessel draw at the kernels' χ² degree.
@@ -104,6 +45,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
 #[derive(Debug)]
 pub struct WishartSampler<T: FloatExt, S: SeedExt> {
   process: Wishart<T, S>,
+  work: workspace::Workspace<T>,
 }
 
 impl<T: FloatExt, S: SeedExt> crate::traits::Sealed for WishartSampler<T, S> {}
@@ -114,7 +56,7 @@ impl<T: FloatExt, S: SeedExt> PathSampler<T> for WishartSampler<T, S> {
   fn sample_into(&mut self, out: &mut Array3<T>) {
     // The derived seed travels by reference: every constructor call advances
     // it, so consecutive paths of one chunk are independent.
-    self.process.fill_path(&self.process.seed, out);
+    self.work.fill_path(&self.process, out);
   }
 
   fn sample(&mut self) -> Array3<T> {

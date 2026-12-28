@@ -1,3 +1,4 @@
+use criterion::BatchSize;
 use criterion::Criterion;
 use criterion::criterion_group;
 use criterion::criterion_main;
@@ -7,12 +8,14 @@ use stochastic_rs::quant::calendar::DateGenerationRule;
 use stochastic_rs::quant::calendar::DayCountConvention;
 use stochastic_rs::quant::calendar::Frequency;
 use stochastic_rs::quant::calendar::ScheduleBuilder;
+use stochastic_rs::quant::cashflows::Cashflow;
 use stochastic_rs::quant::cashflows::CashflowPricer;
 use stochastic_rs::quant::cashflows::FloatingIndex;
 use stochastic_rs::quant::cashflows::IborIndex;
 use stochastic_rs::quant::cashflows::Leg;
 use stochastic_rs::quant::cashflows::NotionalSchedule;
 use stochastic_rs::quant::cashflows::RateTenor;
+use stochastic_rs::quant::cashflows::SimpleCashflow;
 use stochastic_rs::quant::curves::DiscountCurve;
 use stochastic_rs::quant::curves::InterpolationMethod;
 use stochastic_rs::quant::curves::MultiCurve;
@@ -76,5 +79,34 @@ fn bench_floating_leg(c: &mut Criterion) {
   });
 }
 
-criterion_group!(benches, bench_fixed_leg, bench_floating_leg);
+fn bench_leg_push(c: &mut Criterion) {
+  let mut group = c.benchmark_group("cashflows/push");
+  for n in [32, 256] {
+    for (name, stride) in [("ordered", 1), ("mixed", 73)] {
+      let payments = (0..n)
+        .map(|i| {
+          let month = i * stride % n;
+          let date = Date::new(2025 + (month / 12) as i16, (month % 12 + 1) as i8, 15).unwrap();
+          Cashflow::Simple(SimpleCashflow::new(date, f64::from(i)))
+        })
+        .collect::<Vec<_>>();
+      group.bench_function(format!("{name}/{n}"), |b| {
+        b.iter_batched(
+          || payments.clone(),
+          |batch| {
+            let mut leg = Leg::from_cashflows(Vec::new());
+            for payment in batch {
+              leg.push(payment);
+            }
+            leg
+          },
+          BatchSize::SmallInput,
+        )
+      });
+    }
+  }
+  group.finish();
+}
+
+criterion_group!(benches, bench_fixed_leg, bench_floating_leg, bench_leg_push);
 criterion_main!(benches);

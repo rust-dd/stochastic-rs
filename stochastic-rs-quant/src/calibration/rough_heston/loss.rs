@@ -14,6 +14,7 @@ use crate::calibration::least_squares::LeastSquaresProblem;
 use crate::calibration::least_squares::Trail;
 use crate::calibration::periodic_slopes;
 use crate::calibration::scale_columns;
+use crate::calibration::stencil::LewisRules;
 use crate::calibration::stencil::derivative;
 use crate::calibration::stencil::step;
 use crate::pricing::cf_quadrature::Rule;
@@ -89,26 +90,21 @@ impl<'a> RoughHestonProblem<'a> {
     let point = Array1::from(self.params);
     let quotes = &self.calibrator.quotes;
     let at = RoughHeston::new(self.params, self.calibrator.cf);
-    let rules = quotes.iter().map(|quote| {
-      let mut rules = Vec::new();
-      self.price(&at, quote, &mut Walk::Record(&mut rules));
-      rules
+    let c = self.calibrator;
+    let rules = LewisRules::new(quotes, c.s, c.r, c.q, |quote, walk| {
+      self.price(&at, quote, walk)
     });
-    let rules = rules.collect::<Vec<_>>();
-    let mut jacobian = Array2::zeros((quotes.len(), point.len()));
-    for (j, mut column) in jacobian.columns_mut().into_iter().enumerate() {
+    rules.jacobian(point.len(), |j| {
       let x = point[j];
-      column.assign(&derivative(x, scale * step(x), self.bounds[j], |value| {
+      derivative(x, scale * step(x), self.bounds[j], |value| {
         let mut moved = point.clone();
         moved[j] = value;
-        let moved = RoughHeston::new(RoughHestonParams::from(moved), self.calibrator.cf);
-        let replay = quotes.iter().zip(&rules);
-        let model =
-          replay.map(|(quote, rules)| self.price(&moved, quote, &mut Walk::Replay(rules.iter())));
-        self.weighted_residuals_of(&model.collect::<Vec<_>>())
-      }));
-    }
-    jacobian
+        let model = RoughHeston::new(RoughHestonParams::from(moved), self.calibrator.cf);
+        rules.replay(&model, |i, price| {
+          self.sqrt_weights[i] * (price - self.market[i])
+        })
+      })
+    })
   }
 }
 

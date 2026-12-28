@@ -199,12 +199,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Vg<T, S> { mu, sigma, nu, n, x0, t, seed } via euler);
@@ -230,40 +224,13 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
       mu: self.mu,
       sigma: self.sigma,
       x0: self.x0.unwrap_or(T::zero()),
+      gammas: Array1::zeros(0),
       gamma: SimdGamma::<T>::new(dt / self.nu, self.nu).seeded(&self.seed),
       normal: SimdNormal::<T>::new(T::zero(), T::one()).seeded(&self.seed),
     }
   }
 
-  /// Through the Euler engine: a device draws the increment in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Vg`] sampling state: owns the gamma subordinator and the
@@ -275,6 +242,7 @@ pub struct VgSampler<T: FloatExt> {
   mu: T,
   sigma: T,
   x0: T,
+  gammas: Array1<T>,
   gamma: Seeded<SimdGamma<T>>,
   normal: Seeded<SimdNormal<T>>,
 }
@@ -289,13 +257,17 @@ impl<T: FloatExt> VgSampler<T> {
       return;
     }
 
-    let mut gammas = Array1::<T>::zeros(out.len() - 1);
-    self.gamma.fill_slice(gammas.as_slice_mut().unwrap());
-    let mut z = Array1::<T>::zeros(out.len() - 1);
-    self.normal.fill_slice(z.as_slice_mut().unwrap());
+    if self.gammas.len() != out.len() - 1 {
+      self.gammas = Array1::zeros(out.len() - 1);
+    }
+    let gammas = self.gammas.as_slice_mut().unwrap();
+    self.gamma.fill_slice(gammas);
+    self.normal.fill_slice(&mut out[1..]);
 
-    for i in 1..out.len() {
-      out[i] = out[i - 1] + self.mu * gammas[i - 1] + self.sigma * gammas[i - 1].sqrt() * z[i - 1];
+    let mut prev = self.x0;
+    for (x, &g) in out[1..].iter_mut().zip(gammas.iter()) {
+      *x = prev + self.mu * g + self.sigma * g.sqrt() * *x;
+      prev = *x;
     }
   }
 }
@@ -320,3 +292,32 @@ py_process_1d!(PyVg, Vg, "Vg",
   params: (mu: f64, sigma: f64, nu: f64, n: usize, x0: Option<f64>, t: Option<f64>),
   device
 );
+
+#[cfg(test)]
+mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+
+  #[test]
+  fn repeated_increments_use_the_same_two_bulk_streams() {
+    let seed = Deterministic::new(33);
+    let model = Vg::new(-0.2_f64, 0.4, 0.125, 18, Some(1.5), None, seed.clone());
+    let mut sampler = model.sampler();
+    let mut gamma = SimdGamma::new(model.dt() / model.nu, model.nu).seeded(&seed);
+    let mut normal = SimdNormal::new(0.0, 1.0).seeded(&seed);
+    let mut out = Array1::zeros(18);
+    for _ in 0..5 {
+      let clock = gamma.sample_n(17);
+      let z = normal.sample_n(17);
+      sampler.sample_into(&mut out);
+      assert_eq!(out[0], 1.5);
+      for i in 0..17 {
+        assert_eq!(
+          out[i + 1],
+          out[i] + model.mu * clock[i] + model.sigma * clock[i].sqrt() * z[i]
+        );
+      }
+    }
+  }
+}

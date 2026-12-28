@@ -1,9 +1,11 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use super::Fun;
 use super::Stmt;
 use super::mask;
 use super::parse_impls;
+use super::split_top;
 use super::statements;
 
 /// (type, setter, why) pairs the mirror rule does not cover.
@@ -43,7 +45,60 @@ struct News {
   stmts: Vec<Stmt>,
 }
 
+// Use the grouped checks only when packing and destructuring are exact inverses.
+// Every positional argument must arrive under its original name, including the grid.
+fn delegates_all(m: &[u8], new: &Fun, grouped: &Fun) -> bool {
+  let body = |f: &Fun| {
+    m[f.body.0..f.body.1]
+      .iter()
+      .filter(|b| !b.is_ascii_whitespace())
+      .map(|&b| char::from(b))
+      .collect::<String>()
+      .replace(",}", "}")
+  };
+  let call = body(new);
+  let Some(args) = call
+    .strip_prefix("Self::from_factors(")
+    .and_then(|v| v.strip_suffix(')'))
+  else {
+    return false;
+  };
+  let args = split_top(args, false);
+  if args.len() != grouped.params.len() {
+    return false;
+  }
+  let unpack = body(grouped);
+  let mut remaining = unpack.as_str();
+  let mut forwarded = Vec::new();
+  for (arg, (name, _)) in args.iter().zip(&grouped.params) {
+    if arg == name {
+      forwarded.push(name.clone());
+      continue;
+    }
+    let Some(fields) = arg.split_once('{').and_then(|(_, s)| s.strip_suffix('}')) else {
+      return false;
+    };
+    let Some(rest) = remaining.strip_prefix(&format!("let{arg}={name};")) else {
+      return false;
+    };
+    remaining = rest;
+    for field in split_top(fields, false) {
+      let value = field.split_once(':').map_or(field.as_str(), |(_, v)| v);
+      forwarded.push(value.to_owned());
+    }
+  }
+  let mut expected = new
+    .params
+    .iter()
+    .map(|(name, _)| name.clone())
+    .collect::<Vec<_>>();
+  expected.sort_unstable();
+  forwarded.sort_unstable();
+  forwarded == expected
+}
+
 fn check(files: &[(String, String)]) -> (Vec<String>, usize, usize) {
+  let mut errors = vec![];
   let mut news: Vec<(String, News)> = vec![];
   let mut setters: Vec<Setter> = vec![];
   let mut skipped: Vec<(String, String, String)> = vec![];
@@ -51,8 +106,20 @@ fn check(files: &[(String, String)]) -> (Vec<String>, usize, usize) {
     let m = mask(src);
     for im in parse_impls(src, &m) {
       for f in &im.funs {
-        let stmts = statements(src, &m, f.body.0, f.body.1);
         if f.name == "new" {
+          let checked = if let Some(grouped) = im.funs.iter().find(|f| f.name == "from_factors") {
+            if !delegates_all(&m, f, grouped) {
+              errors.push(format!(
+                "{}::new ({path}) must forward each argument unchanged to `from_factors`",
+                im.ty
+              ));
+              continue;
+            }
+            grouped
+          } else {
+            f
+          };
+          let stmts = statements(src, &m, checked.body.0, checked.body.1);
           let params = f.params.iter().map(|p| p.0.clone()).collect();
           news.push((im.ty.clone(), News { params, stmts }));
         } else if f.public && f.name.starts_with("with_") && f.params.len() == 1 {
@@ -60,7 +127,7 @@ fn check(files: &[(String, String)]) -> (Vec<String>, usize, usize) {
             ty: im.ty.clone(),
             name: f.name.clone(),
             arg: f.params[0].0.clone(),
-            have: stmts
+            have: statements(src, &m, f.body.0, f.body.1)
               .into_iter()
               .map(|s| s.text)
               .filter(|t| !t.contains("self."))
@@ -71,7 +138,6 @@ fn check(files: &[(String, String)]) -> (Vec<String>, usize, usize) {
       }
     }
   }
-  let mut errors = vec![];
   let mut asserting = 0;
   for s in &setters {
     if let Some((_, _, why)) = ALLOWED.iter().find(|(t, f, _)| *t == s.ty && *f == s.name) {
@@ -286,4 +352,42 @@ fn a_setter_with_its_own_assert_or_without_the_check_fails() {
     errors.iter().any(|e| e.starts_with("Foo::with_mu")),
     "{errors:?}"
   );
+}
+
+#[test]
+fn the_grouped_constructor_must_receive_and_check_every_forwarded_argument() {
+  let grouped = MIRROR.replacen(
+    "    Self::check_sigma(sigma);",
+    "    Self::from_factors(Factor { sigma }, Grid { points: n })
+  }
+
+  pub fn from_factors(factor: Factor<T>, grid: Grid) -> Self {
+    let Factor { sigma } = factor;
+    let Grid { points: n } = grid;
+    Self::check_sigma(sigma);",
+    1,
+  );
+  let failures = |src: String| {
+    check(&[("grouped.rs".into(), src)])
+      .0
+      .into_iter()
+      .filter(|e| !e.starts_with("allow-list entry"))
+      .collect::<Vec<_>>()
+  };
+  assert!(failures(grouped.clone()).is_empty());
+  for (from, to) in [
+    ("Self::from_factors(", "Self::unchecked("),
+    ("Grid { points: n }", "Grid { points: 2 }"),
+    ("let Factor { sigma }", "let Factor { sigma: other }"),
+    ("Self::check_sigma(sigma);", ""),
+    ("check_n(n);", ""),
+    (
+      "check_n(n);
+    self.n",
+      "self.n",
+    ),
+  ] {
+    let errors = failures(grouped.replacen(from, to, 1));
+    assert!(!errors.is_empty(), "accepted {from:?} -> {to:?}");
+  }
 }

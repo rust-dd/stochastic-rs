@@ -1,10 +1,17 @@
-use crate::noise::fgn::metal::OutputRental;
-use ndarray::{Array2, Array3};
+use ndarray::Array2;
+use ndarray::Array3;
 
-use super::{Increments, Result, device_paths, launch_paths};
+use super::Increments;
+use super::Result;
+use super::launch_paths;
+use crate::device::DeviceError;
+use crate::device::Metal;
 use crate::device::metal::working_set;
-use crate::device::{DeviceError, Metal};
-use crate::euler::{EulerCoefficients, EulerKernel, EulerSpec, FgnSpec};
+use crate::euler::EulerCoefficients;
+use crate::euler::EulerKernel;
+use crate::euler::EulerSpec;
+use crate::euler::FgnSpec;
+use crate::noise::fgn::metal::OutputRental;
 
 impl EulerKernel<f32> for Metal {
   fn euler_kernel<P: EulerCoefficients<f32>>(
@@ -14,28 +21,7 @@ impl EulerKernel<f32> for Metal {
     m: usize,
     seed: u64,
   ) -> Result<Array2<f32>> {
-    let fractional = fgn_buffer(process.fgn_spec(), first, m, seed, self.ordinal)?;
-    let planes = device_paths(
-      self.ordinal,
-      process.euler_spec(),
-      process.initial_state(),
-      process.grid_points(),
-      process.time_step(),
-      first,
-      m,
-      seed,
-      increments(fractional.as_ref()),
-      process.curves(),
-      process.jump_intensity(),
-      process.jump_sizes(),
-      process.step_first(),
-      process.gamma_draws(),
-      process.lift_spec(),
-      process.series_terms(),
-      process.table_spec(),
-      process.program_spec(),
-    )?;
-    Ok(planes.index_axis_move(ndarray::Axis(0), 0))
+    self.euler_kernel_lend(process, first, m, seed, |view| view.to_owned())
   }
 
   fn euler_kernel_lend<P: EulerCoefficients<f32>, O>(
@@ -82,15 +68,27 @@ impl EulerKernel<f32> for Metal {
     m: usize,
     seed: u64,
   ) -> Result<Array3<f32>> {
+    self.euler_system_kernel_lend(process, first, m, seed, |view| view.to_owned())
+  }
+
+  fn euler_system_kernel_lend<const D: usize, P: crate::euler::EulerSystem<f32, D>, O>(
+    &self,
+    process: &P,
+    first: usize,
+    m: usize,
+    seed: u64,
+    f: impl FnOnce(ndarray::ArrayView3<f32>) -> O,
+  ) -> Result<O> {
     let spec = process.euler_spec();
     crate::euler::check_arity(&spec, D);
     let slots = process.initial_state();
     let fractional = fgn_buffer(process.fgn_spec(), first, m, seed, self.ordinal)?;
-    device_paths(
+    let n = process.grid_points();
+    launch_paths(
       self.ordinal,
       spec,
       slots,
-      process.grid_points(),
+      n,
       process.time_step(),
       first,
       m,
@@ -105,6 +103,10 @@ impl EulerKernel<f32> for Metal {
       process.series_terms(),
       process.table_spec(),
       process.program_spec(),
+      |data, planes| {
+        f(ndarray::ArrayView3::from_shape((planes, m, n), data)
+          .expect("the kernel returns components * m * n values"))
+      },
     )
   }
 

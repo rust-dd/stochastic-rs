@@ -163,6 +163,39 @@ fn matches_scipy_geninvgauss() {
   }
 }
 
+// SciPy geninvgauss.ppf([0.01, 0.5, 0.99], p=0, b=0.1). At λ = 0, X and 1/X have the same law.
+fn check_logarithmic_hat<T: SimdFloatExt>() {
+  let f = T::from_f64_fast;
+  for lambda in [0.0, 1e-18, -1e-18, 1e-12] {
+    let law = SimdGig::new(f(lambda), f(0.1), f(0.1));
+    let mut counts = [0usize; 3];
+    let cuts = [f(0.0249421828), T::one(), f(40.092722)];
+    for seed in [11, 73, 2718] {
+      let draws = law.seeded(&Deterministic::new(seed)).sample_n(32_768);
+      for &x in &draws {
+        assert!(x.is_finite() && x > T::zero());
+        for (count, cut) in counts.iter_mut().zip(cuts) {
+          *count += usize::from(x <= cut);
+        }
+      }
+    }
+    for (count, p) in counts.into_iter().zip([0.01, 0.5, 0.99]) {
+      let n = 3.0 * 32_768.0;
+      let tolerance = 7.0 * f64::sqrt(n * p * (1.0 - p));
+      assert!(
+        (count as f64 - n * p).abs() <= tolerance,
+        "λ={lambda}, p={p}, count={count}"
+      );
+    }
+  }
+}
+
+#[test]
+fn logarithmic_hat_matches_both_tails_and_the_median() {
+  check_logarithmic_hat::<f32>();
+  check_logarithmic_hat::<f64>();
+}
+
 /// Each generator regime reproduces the Bessel-ratio mean and variance.
 #[test]
 fn sample_moments_match_closed_forms_in_every_regime() {

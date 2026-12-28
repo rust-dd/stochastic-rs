@@ -70,7 +70,7 @@ fn simulate_log_rv(true_h: f64, m: usize, n_days: usize, delta: f64, seed: u64) 
 fn averaged_brownian_spectrum() {
   for lambda in [0.1_f64, 1.0, PI] {
     let expected = (2.0 + lambda.cos()) / (6.0 * PI);
-    let g = Spectrum::new(0.5, 500).signal(lambda, 2.0 * (lambda / 2.0).sin());
+    let g = Spectrum::new(0.5, 500).signal(&Frequency::new(lambda, 2.0 * (lambda / 2.0).sin()));
     assert!(
       (g - expected).abs() < 1e-12,
       "lambda={lambda}, {g} vs {expected}"
@@ -88,7 +88,7 @@ fn paxson_pair_and_tail_match_the_direct_sum() {
     (0.99, 2.34, 3, 0.0017621744064089034),
     (0.014, 1e-7, 500, 1.08196999493905e-9),
   ] {
-    let signal = Spectrum::new(h, k).signal(lambda, 2.0 * (lambda / 2.0).sin());
+    let signal = Spectrum::new(h, k).signal(&Frequency::new(lambda, 2.0 * (lambda / 2.0).sin()));
     assert!((signal / expected - 1.0).abs() < 5e-14, "{h} {k} {signal}");
   }
 }
@@ -104,7 +104,7 @@ fn both_low_frequency_terms_match_the_lag_sum() {
     (0.01, -0.01688822011021019, 0.1360832402598396),
   ] {
     let series = periodogram_series(&y, psi, 20);
-    let (a1, a2) = corrections(&series, psi, h, 0.91_f64.powi(2) * c_h(h), 72);
+    let (a1, a2) = corrections(&series, psi, h, 72)(0.91_f64.powi(2) * c_h(h));
     assert!((a1 / log - 1.0).abs() < 1e-13, "{a1}");
     assert!((a2 / ratio - 1.0).abs() < 1e-13, "{a2}");
   }
@@ -112,6 +112,26 @@ fn both_low_frequency_terms_match_the_lag_sum() {
 
 fn reference_log_rv(n: usize) -> Array1<f64> {
   Array1::from_shape_fn(n + 1, |i| (17 * i * i % 101) as f64 / 101.0)
+}
+
+#[test]
+fn shifted_fft_nodes_match_direct_sums_for_odd_and_even_lengths() {
+  for n in [31, 32, 127] {
+    let log_rv = reference_log_rv(n);
+    let y = Array1::from_shape_fn(n, |i| log_rv[i + 1] - log_rv[i]);
+    let problem = WhittleProblem::new(&y, Whittle::new(72, 0.004));
+    for p in problem.nodes.iter() {
+      let lambda = p.frequency.lambda;
+      let transform = y
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| Complex64::from_polar(v, i as f64 * lambda))
+        .sum::<Complex64>();
+      let direct = transform.norm_sqr() / (TAU * n as f64);
+      let tolerance = 8.0 * n as f64 * f64::EPSILON * (1.0 + direct);
+      assert!((p.periodogram - direct).abs() <= tolerance, "{n}, {lambda}");
+    }
+  }
 }
 
 /// scipy.integrate.quad on [0, π], using the algebraic weight λ^(2H−1) in I/g, the direct DFT
@@ -158,16 +178,10 @@ fn the_weighted_periodogram_over_the_fitted_density_has_unit_mean() {
   let problem = WhittleProblem::new(&y, config);
   let v = fit.eta * config.delta.powf(fit.hurst);
   let spectrum = Spectrum::new(fit.hurst, config.k_trunc);
-  let (_, a2) = corrections(
-    &problem.series,
-    problem.psi,
-    fit.hurst,
-    v * v * spectrum.ch,
-    config.m,
-  );
+  let (_, a2) = corrections(&problem.series, problem.psi, fit.hurst, config.m)(v * v * spectrum.ch);
   let (mut weighted, mut weight) = (a2, problem.psi / TAU);
   for p in problem.nodes.iter() {
-    let signal = v * v * spectrum.signal(p.lambda, p.difference);
+    let signal = v * v * spectrum.signal(&p.frequency);
     let g = signal + p.noise;
     let w = p.weight * signal / g;
     weight += w;

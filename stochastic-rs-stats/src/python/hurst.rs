@@ -10,6 +10,27 @@ pub struct PyFukasawaHurst {
 
 #[pymethods]
 impl PyFukasawaHurst {
+  #[staticmethod]
+  fn _from_snapshot(
+    hurst: f64,
+    eta: f64,
+    neg_log_lik: f64,
+    n_obs: usize,
+    converged: bool,
+    message: String,
+  ) -> Self {
+    Self {
+      inner: crate::hurst::whittle::FukasawaFit {
+        hurst,
+        eta,
+        neg_log_lik,
+        nobs: n_obs,
+        converged,
+        message,
+      },
+    }
+  }
+
   /// Fit to log realized variance with `m` intraday samples per day of length `delta`.
   #[staticmethod]
   fn from_log_rv<'py>(
@@ -67,6 +88,18 @@ pub struct PyFouEstimate {
 
 #[pymethods]
 impl PyFouEstimate {
+  #[staticmethod]
+  fn _from_snapshot(hurst: f64, sigma: f64, mu: f64, theta: f64) -> Self {
+    Self {
+      inner: crate::fou::FouFit {
+        hurst,
+        sigma,
+        mu,
+        theta,
+      },
+    }
+  }
+
   /// `fit_fou_filtered_variations` with the Daubechies filter.
   #[staticmethod]
   #[pyo3(signature = (path, delta=None, hurst_override=None))]
@@ -130,58 +163,66 @@ impl PyFouEstimate {
 }
 
 /// Estimated Hurst exponent and diagnostics for the fitted scaling law.
-#[pyclass(name = "HurstResult", module = "stochastic_rs", dict)]
+#[pyclass(name = "HurstResult", module = "stochastic_rs", dict, get_all)]
+#[derive(Default)]
 pub struct PyHurstResult {
-  inner: crate::hurst::HurstFit<f64>,
+  hurst: f64,
+  std_err: Option<f64>,
+  n_obs: usize,
+  slope: Option<f64>,
+  intercept: Option<f64>,
+  r_squared: Option<f64>,
+  fractal_dim: Option<f64>,
 }
 
 #[pymethods]
 impl PyHurstResult {
-  #[getter]
-  fn hurst(&self) -> f64 {
-    self.inner.hurst
-  }
-
-  #[getter]
-  fn std_err(&self) -> Option<f64> {
-    self.inner.std_err
-  }
-
-  #[getter]
-  fn n_obs(&self) -> usize {
-    self.inner.nobs
-  }
-
-  #[getter]
-  fn slope(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::hurst::HurstDiagnostic::LogLogRegression { slope, .. } => Some(*slope),
-      _ => None,
+  #[staticmethod]
+  fn _from_snapshot(
+    hurst: f64,
+    std_err: Option<f64>,
+    n_obs: usize,
+    slope: Option<f64>,
+    intercept: Option<f64>,
+    r_squared: Option<f64>,
+    fractal_dim: Option<f64>,
+  ) -> Self {
+    Self {
+      hurst,
+      std_err,
+      n_obs,
+      slope,
+      intercept,
+      r_squared,
+      fractal_dim,
     }
   }
+}
 
-  #[getter]
-  fn intercept(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::hurst::HurstDiagnostic::LogLogRegression { intercept, .. } => Some(*intercept),
-      _ => None,
+impl From<crate::hurst::HurstFit> for PyHurstResult {
+  fn from(fit: crate::hurst::HurstFit) -> Self {
+    use crate::hurst::HurstDiagnostic;
+    let mut result = Self {
+      hurst: fit.hurst,
+      std_err: fit.std_err,
+      n_obs: fit.nobs,
+      ..Self::default()
+    };
+    match fit.diagnostic {
+      HurstDiagnostic::LogLogRegression {
+        slope,
+        intercept,
+        r_squared,
+        ..
+      } => {
+        result.slope = Some(slope);
+        result.intercept = Some(intercept);
+        result.r_squared = Some(r_squared);
+      }
+      HurstDiagnostic::FractalDim { d } => result.fractal_dim = Some(d),
+      _ => {}
     }
-  }
-
-  #[getter]
-  fn r_squared(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::hurst::HurstDiagnostic::LogLogRegression { r_squared, .. } => Some(*r_squared),
-      _ => None,
-    }
-  }
-
-  #[getter]
-  fn fractal_dim(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::hurst::HurstDiagnostic::FractalDim { d } => Some(*d),
-      _ => None,
-    }
+    result
   }
 }
 
@@ -219,7 +260,7 @@ impl PyRescaledRange {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
@@ -260,7 +301,7 @@ impl PyDfa {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
@@ -291,7 +332,7 @@ impl PyGph {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
@@ -324,68 +365,75 @@ impl PyWavelet {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
 }
 
 /// Fractal dimension and diagnostics for the fitted scaling law.
-#[pyclass(name = "FdResult", module = "stochastic_rs", dict)]
+#[pyclass(name = "FdResult", module = "stochastic_rs", dict, get_all)]
+#[derive(Default)]
 pub struct PyFdResult {
-  inner: crate::fractal_dim::FdFit<f64>,
+  d: f64,
+  n_obs: usize,
+  slope: Option<f64>,
+  intercept: Option<f64>,
+  r_squared: Option<f64>,
+  v_short: Option<f64>,
+  v_long: Option<f64>,
 }
 
 #[pymethods]
 impl PyFdResult {
-  #[getter]
-  fn d(&self) -> f64 {
-    self.inner.d
-  }
-
-  #[getter]
-  fn n_obs(&self) -> usize {
-    self.inner.nobs
-  }
-
-  #[getter]
-  fn slope(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::fractal_dim::FdDiagnostic::LogLogRegression { slope, .. } => Some(*slope),
-      _ => None,
+  #[staticmethod]
+  fn _from_snapshot(
+    d: f64,
+    n_obs: usize,
+    slope: Option<f64>,
+    intercept: Option<f64>,
+    r_squared: Option<f64>,
+    v_short: Option<f64>,
+    v_long: Option<f64>,
+  ) -> Self {
+    Self {
+      d,
+      n_obs,
+      slope,
+      intercept,
+      r_squared,
+      v_short,
+      v_long,
     }
   }
+}
 
-  #[getter]
-  fn intercept(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::fractal_dim::FdDiagnostic::LogLogRegression { intercept, .. } => Some(*intercept),
-      _ => None,
+impl From<crate::fractal_dim::FdFit> for PyFdResult {
+  fn from(fit: crate::fractal_dim::FdFit) -> Self {
+    use crate::fractal_dim::FdDiagnostic;
+    let mut result = Self {
+      d: fit.d,
+      n_obs: fit.nobs,
+      ..Self::default()
+    };
+    match fit.diagnostic {
+      FdDiagnostic::LogLogRegression {
+        slope,
+        intercept,
+        r_squared,
+        ..
+      } => {
+        result.slope = Some(slope);
+        result.intercept = Some(intercept);
+        result.r_squared = Some(r_squared);
+      }
+      FdDiagnostic::VariogramRatio { v_short, v_long } => {
+        result.v_short = Some(v_short);
+        result.v_long = Some(v_long);
+      }
+      FdDiagnostic::None => {}
     }
-  }
-
-  #[getter]
-  fn r_squared(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::fractal_dim::FdDiagnostic::LogLogRegression { r_squared, .. } => Some(*r_squared),
-      _ => None,
-    }
-  }
-
-  #[getter]
-  fn v_short(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::fractal_dim::FdDiagnostic::VariogramRatio { v_short, .. } => Some(*v_short),
-      _ => None,
-    }
-  }
-
-  #[getter]
-  fn v_long(&self) -> Option<f64> {
-    match &self.inner.diagnostic {
-      crate::fractal_dim::FdDiagnostic::VariogramRatio { v_long, .. } => Some(*v_long),
-      _ => None,
-    }
+    result
   }
 }
 
@@ -414,7 +462,7 @@ impl PyHiguchi {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyFdResult { inner })
+        .map(PyFdResult::from)
         .map_err(stats_error)
     })
   }
@@ -426,7 +474,7 @@ impl PyHiguchi {
     super::compute(py, || {
       use crate::hurst::HurstEstimator;
       HurstEstimator::<f64>::estimate(&self.inner, x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
@@ -457,7 +505,7 @@ impl PyVariogram {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyFdResult { inner })
+        .map(PyFdResult::from)
         .map_err(stats_error)
     })
   }
@@ -469,7 +517,7 @@ impl PyVariogram {
     super::compute(py, || {
       use crate::hurst::HurstEstimator;
       HurstEstimator::<f64>::estimate(&self.inner, x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }
@@ -544,7 +592,7 @@ impl PyVariations {
       self
         .inner
         .estimate(x.view())
-        .map(|inner| PyHurstResult { inner })
+        .map(PyHurstResult::from)
         .map_err(stats_error)
     })
   }

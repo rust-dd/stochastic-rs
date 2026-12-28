@@ -129,14 +129,24 @@ pub fn convolution_coefficients<T: RealExt>(
   let mut result = Array1::<Complex<T>>::zeros(total_out);
   let scale = period / T::from_usize_(2 * n_freq + 1);
 
-  for (j, k) in (-(m_freq as i64)..=(m_freq as i64)).enumerate() {
-    let mut sum = Complex::<T>::new(T::zero(), T::zero());
-    for s in -(n_freq as i64)..=(n_freq as i64) {
-      let idx_a = (center_a as i64 + s) as usize;
-      let idx_b = (center_b as i64 + (k - s)) as usize;
-      sum = sum + dx_a[idx_a] * dx_b[idx_b];
+  let a = dx_a.slice(ndarray::s![center_a - n_freq..=center_a + n_freq]);
+  let b = dx_b.slice(ndarray::s![center_b - required..=center_b + required]);
+  if let (Some(a), Some(b)) = (a.as_slice(), b.as_slice()) {
+    for (out, window) in result.iter_mut().zip(b.windows(a.len())) {
+      let mut sum = Complex::<T>::new(T::zero(), T::zero());
+      for (&x, &y) in a.iter().zip(window.iter().rev()) {
+        sum = sum + x * y;
+      }
+      *out = sum * scale;
     }
-    result[j] = sum * scale;
+  } else {
+    for (j, out) in result.iter_mut().enumerate() {
+      let mut sum = Complex::<T>::new(T::zero(), T::zero());
+      for (i, &x) in a.iter().enumerate() {
+        sum = sum + x * b[j + 2 * n_freq - i];
+      }
+      *out = sum * scale;
+    }
   }
 
   result
@@ -145,6 +155,43 @@ pub fn convolution_coefficients<T: RealExt>(
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn irregular_cross_covariance_matches_a_padded_fft_and_strided_views() {
+    use ndarray::s;
+    use ndrustfft::ndfft_inplace;
+    use ndrustfft::ndifft_inplace;
+
+    let a = fourier_coefficients_dx(&[1., 2., 4., 3., 1.], &[0., 0.1, 0.3, 0.7, 1.], 1., 2);
+    let b = fourier_coefficients_dx(
+      &[3., 1., 2., 0., 5., 4.],
+      &[0., 0.2, 0.4, 0.5, 0.8, 1.],
+      1.,
+      4,
+    );
+    let direct = convolution_coefficients(a.view(), b.view(), 1., 2, 2);
+    let mut strided = Array1::zeros(2 * b.len());
+    strided.slice_mut(s![..;2]).assign(&b);
+    assert_eq!(
+      direct,
+      convolution_coefficients(a.view(), strided.slice(s![..;2]), 1., 2, 2)
+    );
+
+    let len = (a.len() + b.len() - 1).next_power_of_two();
+    let plan = FftHandler::<f64>::new(len);
+    let transform = |input: &Array1<Complex<f64>>| {
+      let mut padded = Array1::zeros(len);
+      padded.slice_mut(s![..input.len()]).assign(input);
+      ndfft_inplace(&mut padded, &plan, 0);
+      padded
+    };
+    let mut product = transform(&a) * transform(&b);
+    ndifft_inplace(&mut product, &plan, 0);
+    for (i, &value) in direct.iter().enumerate() {
+      assert!((value - product[i + 4] / 5.0).norm() < 1e-12);
+      assert!((value - direct[4 - i].conj()).norm() < 1e-12);
+    }
+  }
 
   #[test]
   #[should_panic(expected = "need at least 2 price observations")]

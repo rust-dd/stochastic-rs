@@ -45,11 +45,10 @@ fn assert_relative(got: f64, want: f64, tol: f64, what: &str) {
 fn check_likelihood_at(spec: GarchSpec, natural: &[f64], loglik: f64, sigma2: [f64; 3]) {
   let r = lcg_garch_returns();
   let returns: Vec<f64> = r.to_vec();
-  let (ll, _) = recursion::log_likelihood_terms(&spec, natural, &returns, BACKCAST);
+  let mut path = recursion::Likelihood::new(spec, &returns, BACKCAST);
+  let ll = path.total(natural);
   assert_close(ll, loglik, 1e-8, "log-likelihood at arch's optimum");
-  let mut resid = vec![0.0; 1_000];
-  let mut var = vec![0.0; 1_000];
-  recursion::variance_path(&spec, natural, &returns, BACKCAST, &mut resid, &mut var);
+  let var = path.sigma2;
   assert_close(var[0], sigma2[0], 1e-12, "sigma2[0]");
   assert_close(var[1], sigma2[1], 1e-12, "sigma2[1]");
   assert_close(var[999], sigma2[2], 1e-12, "sigma2[999]");
@@ -513,16 +512,9 @@ fn one_news_lag_uses_the_previous_shock_and_the_full_backcast() {
       [1.75, 1.9375, 1.453125],
     ),
   ] {
-    let mut variances = [0.0; 3];
-    recursion::variance_path(
-      &spec,
-      natural,
-      &[-1.5, 1.5, 0.5],
-      2.0,
-      &mut [0.0; 3],
-      &mut variances,
-    );
-    assert_eq!(variances, expected);
+    let mut path = recursion::Likelihood::new(spec, &[-1.5, 1.5, 0.5], 2.0);
+    path.total(natural);
+    assert_eq!(path.sigma2.as_slice().unwrap(), expected);
   }
 }
 
@@ -539,14 +531,38 @@ fn two_news_lags_apply_both_slopes_to_each_innovation() {
   let second = omega + (0.125 * (1.0 - centre) + 0.0625) + 0.5 * first;
   let third =
     omega + (0.125 * (2.0 - centre) - 0.125) + (0.25 * (1.0 - centre) - 0.125) + 0.5 * second;
-  let mut variances = [0.0; 3];
-  recursion::variance_path(
-    &spec,
-    &natural,
-    &[-first.exp().sqrt(), 2.0 * second.exp().sqrt(), 0.0],
-    backcast,
-    &mut [0.0; 3],
-    &mut variances,
+  let returns = [-first.exp().sqrt(), 2.0 * second.exp().sqrt(), 0.0];
+  let mut path = recursion::Likelihood::new(spec, &returns, backcast);
+  path.total(&natural);
+  assert_eq!(
+    path.sigma2.as_slice().unwrap(),
+    [first.exp(), second.exp(), third.exp()]
   );
-  assert_eq!(variances, [first.exp(), second.exp(), third.exp()]);
+}
+
+#[test]
+fn failed_likelihoods_leave_no_history_in_the_next_recursion() {
+  let returns = [-1.5, 1.5, 0.5, 0.125, -0.25];
+  for (spec, natural) in [
+    (GarchSpec::garch(2, 1), &[0.2, 0.1, 0.2, 0.15, 0.5][..]),
+    (GarchSpec::gjr(1, 2), &[0.2, 0.1, 0.2, -0.1, 0.4, 0.2][..]),
+    (
+      GarchSpec::egarch(1, 2),
+      &[0.2, 0.1, 0.2, -0.1, 0.4, 0.2][..],
+    ),
+    (
+      GarchSpec::egarch(2, 1),
+      &[0.2, 0.1, 0.2, 0.1, -0.1, 0.0, 0.4][..],
+    ),
+  ] {
+    let mut path = recursion::Likelihood::new(spec, &returns, 1.0);
+    let mut expected = recursion::Likelihood::new(spec, &returns, 1.0);
+    let mut bad = natural.to_vec();
+    bad[0] = -0.5;
+    bad[1] = -1000.0;
+    assert_eq!(path.total(&bad), f64::NEG_INFINITY);
+    assert_eq!(path.total(natural), expected.total(natural));
+    assert_eq!(path.residuals, expected.residuals);
+    assert_eq!(path.sigma2, expected.sigma2);
+  }
 }

@@ -250,12 +250,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Sabr<T, S> { nu, beta, rho, n, f0, alpha0, t, seed, cgns } via euler);
@@ -289,27 +283,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Sabr`] sampling state: owns the correlated-Gaussian generator
@@ -332,7 +306,9 @@ impl<T: FloatExt, S: SeedExt> SabrSampler<T, S> {
     if self.n == 0 {
       return;
     }
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut f_[1..], &mut v[1..]);
 
     f_[0] = self.f0;
     v[0] = self.alpha0;
@@ -340,10 +316,9 @@ impl<T: FloatExt, S: SeedExt> SabrSampler<T, S> {
     for i in 1..self.n {
       let f_prev = f_[i - 1].max(T::zero());
       let v_prev = v[i - 1].max(T::zero());
-      f_[i] = f_[i - 1] + v_prev * f_prev.powf(self.beta) * cgn1[i - 1];
+      f_[i] = f_[i - 1] + v_prev * f_prev.powf(self.beta) * f_[i];
       // Exact step for dα = ν α dW preserves non-negativity.
-      v[i] =
-        v_prev * (self.nu * cgn2[i - 1] - T::from_f64_fast(0.5) * self.nu.powi(2) * self.dt).exp();
+      v[i] = v_prev * (self.nu * v[i] - T::from_f64_fast(0.5) * self.nu.powi(2) * self.dt).exp();
     }
   }
 }

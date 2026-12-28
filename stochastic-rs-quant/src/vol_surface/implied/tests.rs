@@ -2,6 +2,32 @@ use ndarray::array;
 
 use super::*;
 
+#[test]
+fn quote_lookup_picks_the_first_match_at_overlapping_tolerances() {
+  for shift in [0.0, 0.125, 1.0, 100.0] {
+    let mut quotes = (0..150)
+      .map(|i| shift + 0.25e-12 * i as f64)
+      .collect::<Vec<_>>();
+    for boundary in [1.0e-12_f64, 2.0e-12] {
+      quotes.extend([
+        boundary.next_down() + shift,
+        boundary + shift,
+        boundary.next_up() + shift,
+      ]);
+    }
+    quotes.sort_by(RealExt::nan_last);
+    let mut axis = quotes.clone();
+    axis.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    for value in quotes {
+      let first = axis
+        .iter()
+        .position(|&x| (x - value).abs() < 1e-12)
+        .unwrap();
+      assert_eq!(quote_index(&axis, value), first);
+    }
+  }
+}
+
 /// `from_provider` against a mock chain of present-value mids, the OTM put at K = 90: the
 /// recovered vols must equal the σ that priced them.
 #[test]

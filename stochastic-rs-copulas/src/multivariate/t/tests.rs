@@ -368,3 +368,71 @@ fn t_copula_fit_of_perfectly_dependent_columns_stops_at_the_floor() {
   let rho = cop.correlation().unwrap()[[0, 1]];
   assert!((0.999 - 1e-6..=0.999).contains(&rho), "{rho}");
 }
+
+#[test]
+fn sampling_reuses_the_marginal_without_changing_draws() {
+  use stochastic_rs_distributions::normal::SimdNormal;
+
+  let corr = array![[1.0, 0.4, 0.2], [0.4, 1.0, 0.3], [0.2, 0.3, 1.0]];
+  for nu in [0.01, 0.5, 5.0, 30.0] {
+    let copula = TMultivariate::new(corr.clone(), nu);
+    let seed = Deterministic::new(11);
+    let reference = Deterministic::new(11);
+    for n in [0, 1, 21, 22, 257, 1365, 1366, 4096, 1] {
+      let mut normal = SimdNormal::new(0.0, 1.0).seeded(&reference);
+      let g = Array2::from_shape_fn((n, 3), |_| normal.sample());
+      let mut z = g.dot(&copula.fitted().unwrap().chol_lower().t());
+      let mut chi = SimdChiSquared::new(nu).seeded(&reference);
+      for mut row in z.rows_mut() {
+        let scale = 1.0 / (chi.sample() / nu).max(1e-300).sqrt();
+        row.mapv_inplace(|x| inside(student_t::cdf(x * scale, nu)));
+      }
+      assert_eq!(copula.sample(n, &seed).unwrap(), z);
+    }
+  }
+}
+
+#[test]
+fn fit_holds_explicit_degrees_of_freedom_and_reestimates_the_default() {
+  let x = array![[0.1, 0.5], [0.2, 0.15], [0.4, 0.9], [0.7, 0.1], [0.9, 0.8]];
+  let mut estimated = TMultivariate::default();
+  let mut fixed = TMultivariate::default();
+  fixed.set_nu(1.5);
+  let mut supplied = TMultivariate::new(Array2::eye(2), 4.0);
+  for data in [x.view(), x.slice(ndarray::s![..4, ..])] {
+    estimated.fit(data).unwrap();
+    fixed.fit(data).unwrap();
+    supplied.fit(data).unwrap();
+    assert_eq!(fixed.nu(), 1.5);
+    assert_eq!(supplied.nu(), 4.0);
+    assert_eq!(fixed.correlation(), estimated.correlation());
+    assert_eq!(supplied.correlation(), estimated.correlation());
+    let mut fresh = TMultivariate::default();
+    fresh.fit(data).unwrap();
+    assert_eq!(estimated.nu(), fresh.nu());
+    assert!((2.1..=50.0).contains(&estimated.nu()));
+  }
+}
+
+#[test]
+fn sparse_rows_use_their_own_bivariate_marginal() {
+  use crate::traits::BivariateExt;
+  let mut corr = Array2::eye(64);
+  for (i, j, rho) in [(0, 63, 0.3), (2, 12, -0.5)] {
+    corr[[i, j]] = rho;
+    corr[[j, i]] = rho;
+  }
+  let mut q = Array2::ones((5, 64));
+  let mut expected = Array1::ones(5);
+  for (k, i, j) in [(1, 0, 63), (2, 2, 12), (3, 0, 63)] {
+    let u = 0.2 * k as f64;
+    q[[k, i]] = u;
+    q[[k, j]] = 0.7;
+    expected[k] = TCopula::new(corr[[i, j]], 4.0)
+      .cdf(array![[u, 0.7]].view())
+      .unwrap()[0];
+  }
+  let law = TMultivariate::new(corr, 4.0);
+  assert_eq!(law.cdf(q.view()).unwrap(), expected);
+  assert!(law.chi.get().is_none());
+}

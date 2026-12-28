@@ -206,3 +206,26 @@ def test_failed_calls_preserve_domain_errors():
     ]:
         with pytest.raises(ValueError):
             call()
+
+
+@pytest.mark.parametrize("corr", [None, CORR])
+def test_multivariate_t_preserves_the_choice_to_fit_nu_after_pickle(corr):
+    import pickle
+
+    first = sr.TMultivariate(CORR, 2.5).sample(200, seed=7)
+    second = sr.TMultivariate(CORR, 16.0).sample(200, seed=91)
+    estimated = sr.TMultivariate(corr)
+    fixed = sr.TMultivariate(corr, 4.0)
+    assert estimated != fixed
+    for model in (estimated, fixed):
+        model.fit(first)
+    assert fixed.nu == 4.0
+    assert estimated.nu != 4.0
+    reference = sr.TMultivariate()
+    reference.fit(second)
+    assert reference.nu != estimated.nu
+    for model, expected in ((estimated, reference.nu), (fixed, 4.0)):
+        restored = pickle.loads(pickle.dumps(model))
+        assert restored == model
+        restored.fit(second)
+        assert restored.nu == pytest.approx(expected)

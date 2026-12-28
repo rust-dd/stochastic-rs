@@ -33,12 +33,16 @@ All three surrogates predict an implied-volatility surface on one fixed grid: 11
 
 Each surrogate maps model parameters to the implied-vol surface on the grid above. It is a small MLP (three hidden ELU layers of width 30; `hidden_dim` widens them) trained offline on a pricer-generated dataset. The constructor borrows a seed source for weights and biases. For reproducible CPU training on the same data, initialize each model with a fresh `&Deterministic::new(7)` and reuse the same `TrainConfig`. The default configuration uses `Deterministic::new(42)` for the split and shuffling. Use `.with_random_seed(Unseeded)` to draw a fresh split each run.
 
+The training data budget defaults to 64 MiB. Set it with `TrainConfig::with_device_data_budget_bytes` in Rust or the `device_data_budget_bytes` keyword of `train` in Python. If the dataset exceeds the budget, the trainer uploads batches as needed. One batch must fit. Weights, optimizer state and activations require additional memory. The reported training and validation errors include the final partial batch.
+
 ### Inference
 
 1. Scale the parameters to `[-1, 1]` with the training box (`PARAM_LB` / `PARAM_UB`); values outside the box are not clamped.
 2. Forward-pass through the MLP.
 3. De-standardise the output with the training-set mean and standard deviation to a flat IV grid.
 4. `predict_implied_vol_surface` (feature `quant`) hands the grid to `ImpliedVolSurface::from_iv_grid` for downstream pricing or smile / skew analytics.
+
+Use `predict_surfaces(params)` to evaluate many points at once in Rust or a Python build with the `ai` feature. An input of shape `(rows, input_dim)` gives `(rows, output_dim)`, including zero rows. Each row uses the same parameter scaling and maturity-major grid as `predict_surface`. Python returns a C-contiguous `float64` array. The network computes in `f32`, so a batched matrix product can round differently from a single prediction.
 
 ## Example — Heston surrogate inference
 
@@ -65,6 +69,10 @@ basis = np.sin(np.outer(np.arange(1, 6), axis) * 0.11)
 surfaces = 0.2 + 0.02 * (unit - 0.5) @ basis
 model.train(params, surfaces, epochs=3, seed=7)
 
+batch = model.predict_surfaces(params)
+assert batch.shape == (64, model.output_dim)
+np.testing.assert_allclose(batch[0], model.predict_surface(params[0]), atol=1e-6)
+
 point = list(lower + 0.4 * (upper - lower))
 surface = model.predict_surface(point)
 with tempfile.TemporaryDirectory() as directory:
@@ -87,7 +95,11 @@ $$
 \hat\theta = \arg\min_{\theta}\ \sum_{ij} w_{ij}^2\bigl(\tilde F(\theta)_{ij} - \sigma^{\text{mkt}}_{ij}\bigr)^2 ,
 $$
 
-solved with Levenberg–Marquardt on the surrogate's **exact Jacobian** (reverse-mode differentiation through the network, one backward pass per grid point); the pricer never runs during the calibration. `SurrogateCalibrator` works on any `StochVolNn`; `HestonSurrogateCalibrator` and `RBergomiSurrogateCalibrator` add the parameter mapping to quant's `HestonParams` / `RBergomiParams` and implement `Calibrator` + `ToModel`, so the fitted surrogate drops into the vol-surface pipeline. The result reports whether $\hat\theta$ stayed inside the training box: the network is untrained outside it, and a solution on the boundary is a warning, not an answer. The market surface must be given on the surrogate's own grid, so interpolate quotes onto it first; `from_surface(&model, &surface, spot)` takes it as the ascending `ImpliedVolSurface` that `predict_implied_vol_surface` returns, checks both axes against the grid and reorders the columns, while `new` takes the flat vector in the network's column order, which descends in strike for Heston (`heston::STRIKES`).
+solved with Levenberg–Marquardt on the surrogate's **exact Jacobian**. The network shares hidden-layer derivatives across quotes. Residual and Jacobian callbacks borrow the same prediction until the optimiser updates its parameters.
+
+`SurrogateCalibrator` works on any `StochVolNn`. The `HestonSurrogateCalibrator` and `RBergomiSurrogateCalibrator` wrappers map the result to quant's `HestonParams` and `RBergomiParams` and implement `Calibrator` and `ToModel`. Check the reported bounds before using a fit. The network was trained inside a parameter box, so a solution at the boundary can indicate extrapolation.
+
+Interpolate market quotes onto the network's grid first. Pass the ascending `ImpliedVolSurface` from `predict_implied_vol_surface` to `from_surface(&model, &surface, spot)` to check both axes and reorder the columns. For a flat vector, `new` expects the network's own column order. Heston uses descending strikes (`heston::STRIKES`).
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">

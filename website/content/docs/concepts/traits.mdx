@@ -56,16 +56,24 @@ Every stochastic process implements `ProcessExt<T>`, sealed to the crate's own p
 import numpy as np
 import stochastic_rs as srs
 
-gbm = srs.Gbm(0.05, 0.2, 64, 1.0, seed=42)
-assert gbm.sample().shape == (64,)
-paths = gbm.sample_par(1_000)
-mean_payoff = np.maximum(paths[:, -1] - 1.0, 0.0).mean()
-assert mean_payoff >= 0.0
+def process():
+    return srs.Gbm(0.05, 0.2, 64, 1.0, t=1.0, seed=42)
+
+m = 1_024
+terminals = process().sample_terminal(m)
+paths = process().sample_par(m)
+np.testing.assert_array_equal(terminals, paths[:, -1])
+
+payoffs = np.maximum(terminals - 1.0, 0.0)
+mean_payoff = payoffs.mean()
+std_err = payoffs.std(ddof=1) / np.sqrt(m)
+averages = paths.mean(axis=1)
+assert mean_payoff >= 0.0 and std_err > 0.0 and averages.shape == (m,)
 ```
 </Tab>
 </Tabs>
 
-`sample()` produces a single path; `sample_map(m, f)` maps `f` over `m` independent paths in parallel, reusing one buffer per worker (the fast Monte Carlo path); `sample_par(m)` keeps every path. See [ProcessExt](/docs/concepts/process-ext) for the full contract and when to use which.
+`sample()` returns one path. The default CPU implementation of `sample_map(m, f)` reuses a buffer within each chunk and returns one result per path. Use `sample_par(m)` to retain every path. See [ProcessExt](/docs/concepts/process-ext#choosing-a-method) for model-specific terminal methods and payoff estimates.
 
 ## `DistributionExt`
 

@@ -1,12 +1,12 @@
 use ndarray::ArrayView1;
 
 use super::*;
-use crate::traits::process::sample_map_chunked;
-use crate::traits::process::sample_par_chunked;
+use crate::traits::process::try_sample_map_chunked;
+use crate::traits::process::try_sample_par_chunked;
 
 /// How a backend handle produces Euler paths: a CPU handle runs the process's own sampler, a device
 /// handle its [`EulerKernel`]; the `try_*` methods return a [`DeviceError`] where the rest panic.
-pub trait EulerBackend<T: FloatExt>: Backend {
+pub trait EulerBackend<T: FloatExt>: Backend + factors::FactorBackend<T> {
   /// One path.
   fn try_sample<P: EulerCoefficients<T>>(&self, process: &P) -> Result<Array1<T>, DeviceError>;
 
@@ -142,9 +142,11 @@ pub trait EulerBackend<T: FloatExt>: Backend {
 /// `ProcessExt` chunks, so its streams are those of the process.
 macro_rules! host_euler_backend {
   ($handle:ty) => {
+    impl<T: FloatExt> factors::FactorBackend<T> for $handle {}
+
     impl<T: FloatExt> EulerBackend<T> for $handle {
       fn try_sample<P: EulerCoefficients<T>>(&self, process: &P) -> Result<Array1<T>, DeviceError> {
-        Ok(process.host_sample())
+        process.try_host_sample()
       }
 
       fn try_euler_paths<P: EulerCoefficients<T>>(
@@ -152,7 +154,7 @@ macro_rules! host_euler_backend {
         process: &P,
         m: usize,
       ) -> Result<Vec<Array1<T>>, DeviceError> {
-        Ok(sample_par_chunked(process, m))
+        try_sample_par_chunked(process, m)
       }
 
       fn try_euler_paths_map<P: EulerCoefficients<T>, R: Send>(
@@ -161,7 +163,7 @@ macro_rules! host_euler_backend {
         m: usize,
         f: impl Fn(&Array1<T>) -> R + Sync,
       ) -> Result<Vec<R>, DeviceError> {
-        Ok(sample_map_chunked(process, m, f))
+        try_sample_map_chunked(process, m, f)
       }
 
       fn try_euler_paths_map_view<P: EulerCoefficients<T>, R: Send>(
@@ -170,7 +172,7 @@ macro_rules! host_euler_backend {
         m: usize,
         f: impl Fn(ArrayView1<T>) -> R + Sync,
       ) -> Result<Vec<R>, DeviceError> {
-        Ok(sample_map_chunked(process, m, |path| f(path.view())))
+        try_sample_map_chunked(process, m, |path| f(path.view()))
       }
 
       fn try_euler_matrix<P: EulerCoefficients<T>>(
@@ -178,7 +180,7 @@ macro_rules! host_euler_backend {
         process: &P,
         m: usize,
       ) -> Result<Array2<T>, DeviceError> {
-        let rows = sample_par_chunked(process, m);
+        let rows = try_sample_par_chunked(process, m)?;
         let n = rows.first().map_or(process.grid_points(), |r| r.len());
         let mut out = Array2::<T>::zeros((m, n));
         for (i, row) in rows.iter().enumerate() {
@@ -191,7 +193,7 @@ macro_rules! host_euler_backend {
         &self,
         process: &P,
       ) -> Result<P::Output, DeviceError> {
-        Ok(process.host_sample())
+        process.try_host_sample()
       }
 
       fn try_system_paths<const D: usize, P: EulerSystem<T, D>>(
@@ -199,7 +201,7 @@ macro_rules! host_euler_backend {
         process: &P,
         m: usize,
       ) -> Result<Vec<P::Output>, DeviceError> {
-        Ok(sample_par_chunked(process, m))
+        try_sample_par_chunked(process, m)
       }
 
       fn try_system_paths_map<const D: usize, P: EulerSystem<T, D>, R: Send>(
@@ -208,7 +210,7 @@ macro_rules! host_euler_backend {
         m: usize,
         f: impl Fn(&P::Output) -> R + Sync,
       ) -> Result<Vec<R>, DeviceError> {
-        Ok(sample_map_chunked(process, m, f))
+        try_sample_map_chunked(process, m, f)
       }
     }
   };
@@ -218,11 +220,48 @@ host_euler_backend!(Cpu);
 #[cfg(accelerate_backend)]
 host_euler_backend!(crate::device::Accelerate);
 
+#[cfg(device_backend)]
+fn system_chunks<T: FloatExt, const D: usize, P: EulerSystem<T, D>>(
+  device: &impl EulerKernel<T>,
+  process: &P,
+  m: usize,
+  mut consume: impl FnMut(Vec<P::Output>),
+) -> Result<(), DeviceError> {
+  let seed = process.device_seed();
+  check_path_index(m)?;
+  let (_, rows) = system_rows(device, process);
+  crate::device::over_chunks(m, rows, |first, len| {
+    let chunk = device.euler_system_kernel_lend(process, first, len, seed, |planes| {
+      (0..len)
+        .map(|row| P::Output::from(coefficients::system_row_view::<T, D>(&planes, row)))
+        .collect()
+    })?;
+    // Return the device buffer before running user code, which may sample again.
+    consume(chunk);
+    Ok(())
+  })
+}
+
 /// A device kernel is an Euler backend: one seed per call, chunks to the handle's budget, the map
 /// applied per chunk in parallel. One impl per handle: coherence forbids a blanket one here.
 #[cfg(device_backend)]
 macro_rules! kernel_euler_backend {
   ($handle:ty, [$($gen:tt)*] $scalar:ty) => {
+    impl<$($gen)*> factors::FactorBackend<$scalar> for $handle {
+      fn map_factors<const D: usize, P, R: Send>(
+        &self,
+        factors: &[P],
+        n: usize,
+        m: usize,
+        f: impl Fn(&Array2<$scalar>) -> R + Sync,
+      ) -> Result<Vec<R>, DeviceError>
+      where
+        P: EulerSystem<$scalar, D, Output = [Array1<$scalar>; D]>,
+      {
+        factors::device_map(self, factors, n, m, f)
+      }
+    }
+
     impl<$($gen)*> EulerBackend<$scalar> for $handle {
     fn try_sample<P: EulerCoefficients<$scalar>>(&self, process: &P) -> Result<Array1<$scalar>, DeviceError> {
       let seed = process.device_seed();
@@ -362,11 +401,12 @@ macro_rules! kernel_euler_backend {
       process: &P,
     ) -> Result<P::Output, DeviceError> {
       if !process.device_ready() {
-        return Ok(process.host_sample());
+        return process.try_host_sample();
       }
       let seed = process.device_seed();
-      let planes = <Self as EulerKernel<$scalar>>::euler_system_kernel(self, process, 0, 1, seed)?;
-      Ok(P::Output::from(system_row::<$scalar, D>(&planes, 0)))
+      <Self as EulerKernel<$scalar>>::euler_system_kernel_lend(self, process, 0, 1, seed, |planes| {
+        P::Output::from(coefficients::system_row_view::<$scalar, D>(&planes, 0))
+      })
     }
 
     fn try_system_paths<const D: usize, P: EulerSystem<$scalar, D>>(
@@ -375,15 +415,11 @@ macro_rules! kernel_euler_backend {
       m: usize,
     ) -> Result<Vec<P::Output>, DeviceError> {
       if !process.device_ready() {
-        return Ok(sample_par_chunked(process, m));
+        return try_sample_par_chunked(process, m);
       }
-      let seed = process.device_seed();
-      let planes = <Self as EulerKernel<$scalar>>::euler_system_batch(self, process, m, seed)?;
-      Ok(
-        (0..m)
-          .map(|row| P::Output::from(system_row::<$scalar, D>(&planes, row)))
-          .collect(),
-      )
+      let mut out = Vec::new();
+      system_chunks(self, process, m, |chunk| out.extend(chunk))?;
+      Ok(out)
     }
 
     fn try_system_paths_map<const D: usize, P: EulerSystem<$scalar, D>, R: Send>(
@@ -394,22 +430,11 @@ macro_rules! kernel_euler_backend {
     ) -> Result<Vec<R>, DeviceError> {
       use rayon::prelude::*;
       if !process.device_ready() {
-        return Ok(sample_map_chunked(process, m, f));
+        return try_sample_map_chunked(process, m, f);
       }
-      let seed = process.device_seed();
-      check_path_index(m)?;
-      let (_, rows) = system_rows(self, process);
-      let mut out = Vec::with_capacity(m);
-      // `over_chunks`, so a chunk too large for the device is retried at half
-      // the size rather than failing the batch.
-      crate::device::over_chunks(m, rows, |first, len| {
-        let planes =
-          <Self as EulerKernel<$scalar>>::euler_system_kernel(self, process, first, len, seed)?;
-        let chunk: Vec<P::Output> = (0..len)
-          .map(|row| P::Output::from(system_row::<$scalar, D>(&planes, row)))
-          .collect();
-        out.extend(chunk.into_par_iter().map(|o| f(&o)).collect::<Vec<R>>());
-        Ok(())
+      let mut out = Vec::new();
+      system_chunks(self, process, m, |chunk| {
+        out.par_extend(chunk.into_par_iter().map(|o| f(&o)));
       })?;
       Ok(out)
     }
