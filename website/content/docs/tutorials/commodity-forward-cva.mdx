@@ -1,0 +1,103 @@
+---
+title: Net commodity forwards before CVA
+seo_title: Commodity forward netting and CVA in Rust and Python
+description: Turn forward prices into a matrix of trade values. Compare credit losses with and without netting in four scenarios you can check by hand.
+category: tutorial
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant::risk::xva
+status: stable
+references:
+  - author: "Basel Committee on Banking Supervision"
+    year: 2024
+    title: "CRE50 — Counterparty credit risk definitions and terminology"
+    url: "https://www.bis.org/committees/bcbs/basel-framework/standard/cre/50/inforce/2019-12-15/published/2024-07-05"
+---
+
+A desk buys 1,000 barrels forward and sells 600 barrels forward at the same price and maturity. The net position is long 400 barrels. Can the desk use that smaller position to measure counterparty credit risk? Only if the two contracts can be netted on default.
+
+## What you'll build
+
+Convert four price paths into a mark-to-market matrix and pass it to `ExposureProfile`. Compare unilateral credit valuation adjustment (CVA) for two separate contracts with CVA for a single netting set.
+
+![Separate CVAs total USD 45.66. Netting the marks first reduces CVA to USD 11.41.](/tutorials/forward-netting.svg)
+
+## Prerequisites
+
+Use the [default Rust crate](/docs/getting-started/installation-rust) or the [Python wheel](/docs/getting-started/installation-python) with NumPy. The example supplies the commodity prices and payoff. The library computes exposure and CVA from the resulting values.
+
+## Step 1 — Mark both trades on the same scenarios
+
+Both forwards settle in cash in one year at a strike of USD 75 per barrel. The table gives four equally weighted paths for the **same delivery date**, in USD per barrel. The last column is observed just before settlement.
+
+| Path | Six months | One year |
+|---|---:|---:|
+| A | 80 | 84 |
+| B | 80 | 76 |
+| C | 70 | 74 |
+| D | 70 | 66 |
+
+For signed volume $q$ and delivery at $T=1$, the value at time $t$ is
+
+$$
+V_t=q\,[F(t,T)-75]\,\frac{D(T)}{D(t)},\qquad D(t)=e^{-0.04t}.
+$$
+
+The ratio discounts the payment back to the **exposure date**. CVA will separately discount the loss from that date to today. On path A at maturity, the long is worth USD 9,000 and the short is worth −USD 5,400. Netting leaves USD 3,600 at risk on that path.
+
+## Step 2 — Sum signed values before measuring exposure
+
+Rows must refer to the same scenarios in both matrices. Columns must use the same dates, units and settlement convention. The code uses a flat 2% annual default intensity, 60% loss given default, independent defaults and no collateral.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_commodity_forward_cva_netting.rs" />
+</Tab>
+<Tab value="Python">
+```python
+import numpy as np
+import stochastic_rs as srs
+
+times = np.array([0.5, 1.0])
+curve = srs.DiscountCurve.from_zero_rates(times, [0.04, 0.04], interp="log_df")
+prices = np.array([[80., 84.], [80., 76.], [70., 74.], [70., 66.]])
+remaining = np.array([curve.discount_factor(1.0) / curve.discount_factor(t)
+                      for t in times])
+unit = (prices - 75.0) * remaining
+long = unit * 1_000
+short = unit * -600
+
+def loss(marks):
+    profile = srs.ExposureProfile.from_mtm(marks, times, quantile=0.95)
+    return profile.cva(0.02, curve, 0.6)
+
+separate = loss(long) + loss(short)
+netted = loss(long + short)
+assert abs(separate - 45.66) < 0.005
+assert abs(netted - 11.41) < 0.005
+print(f"separate {separate:.2f} USD, netted {netted:.2f} USD")
+```
+</Tab>
+</Tabs>
+
+## Step 3 — Check the positive exposures
+
+At maturity the net marks are USD 3,600, 400, −400 and −3,600. Taking their positive parts and averaging over **all four** paths gives USD 1,000. Averaging the signed marks first would give zero and miss the loss entirely.
+
+| Treatment | Mean positive value at six months | At one year | CVA |
+|---|---:|---:|---:|
+| Long alone | 2,450.50 | 2,500.00 | 28.54 |
+| Short alone | 1,470.30 | 1,500.00 | 17.12 |
+| Separate sets, total | 3,920.79 | 4,000.00 | 45.66 |
+| One netting set | 980.20 | 1,000.00 | 11.41 |
+
+All figures are in USD, rounded after aggregation. The reduction depends on this pair of trades and the symmetric price paths. Try changing the short to 1,000 barrels. The netted exposure vanishes on every path while each standalone contract still has positive exposure.
+
+## Using real contracts
+
+Group trades using the enforceable close-out terms for the counterparty. Keep separate sets separate even if their market risks cancel. Supply the delivery and fixing conventions, market scenarios and any collateral balances from your own system. For exposures after settlement, remove the settled cash flow. A four-path tree with two observation dates is useful for checking the aggregation order but too small to estimate tail risk.
+
+## Where to go next
+
+- [Check the CVA sum on a swap](/docs/tutorials/swap-cva) with simulated interest rates.
+- [Explore credit and risk models](/docs/quant) for survival curves and other adjustments.
+- [Compare the pricing interfaces](/docs/comparison) before porting an existing trade model.

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 264" role="img" aria-labelledby="title desc">
+  <title id="title">Expected positive exposure after each annual swap payment</title>
+  <desc id="desc">Year 1, USD 18,209. Year 2, USD 22,479. Year 3, USD 21,303. Year 4, USD 13,637. Year 5, USD 0.</desc>
+  <rect width="640" height="264" rx="14" fill="#f3f7fa"/>
+  <g font-family="system-ui,sans-serif" fill="#172d40">
+    <text x="30" y="34" font-size="18" font-weight="600">Expected positive exposure (USD)</text>
+    <path d="M30 212H610" stroke="#8296a3"/>
+    <g fill="#096d70">
+      <rect x="55" y="102.75" width="70" height="109.25"/>
+      <rect x="170" y="77.13" width="70" height="134.87"/>
+      <rect x="285" y="84.18" width="70" height="127.82"/>
+      <rect x="400" y="130.18" width="70" height="81.82"/>
+    </g>
+    <g font-size="17" text-anchor="middle" font-weight="600">
+      <text x="90" y="92">18,209</text>
+      <text x="205" y="66">22,479</text>
+      <text x="320" y="73">21,303</text>
+      <text x="435" y="119">13,637</text>
+      <text x="550" y="201">0</text>
+    </g>
+    <g font-size="16" text-anchor="middle">
+      <text x="90" y="239">Year 1</text>
+      <text x="205" y="239">Year 2</text>
+      <text x="320" y="239">Year 3</text>
+      <text x="435" y="239">Year 4</text>
+      <text x="550" y="239">Year 5</text>
+    </g>
+  </g>
+</svg>

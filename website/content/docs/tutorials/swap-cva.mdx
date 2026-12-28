@@ -1,0 +1,99 @@
+---
+title: Estimate CVA on a par swap
+seo_title: Swap exposure and CVA with Hull–White in Rust and Python
+description: Bootstrap an OIS curve, simulate a payer swap and check the credit valuation adjustment by summing discounted losses at two default intensities.
+category: tutorial
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant::risk::xva
+status: stable
+references:
+  - author: "Hull, J. and White, A."
+    year: 1990
+    title: "Pricing Interest-Rate-Derivative Securities"
+    doi: "10.1093/rfs/3.4.573"
+---
+
+A swap struck at par costs zero today. If rates rise, the right to pay the original fixed rate can become valuable. How much of that value could you lose if the counterparty defaults?
+
+## What you'll build
+
+Estimate the unilateral credit valuation adjustment (CVA) on a five-year payer swap, then double the default intensity while keeping the same interest-rate paths. In this example the loss rises from about **USD 825 to USD 1,591**.
+
+![Expected positive exposure rises to about USD 22,479 in year two and falls to zero after the last payment.](/tutorials/swap-exposure.svg)
+
+## Prerequisites
+
+Use the [Rust crate with default features](/docs/getting-started/installation-rust) or the [Python CPU wheel](/docs/getting-started/installation-python). Both examples use synthetic quotes. Times are in years and rates are decimals.
+
+## Step 1 — Recover the five-year quote
+
+Use annual payments with unit accruals. Each overnight indexed swap (OIS) starts today and pays at every integer year through its maturity. Use the same curve to discount and project the floating leg.
+
+| Maturity | 1 year | 2 years | 3 years | 4 years | 5 years |
+|---|---:|---:|---:|---:|---:|
+| Par quote | 2.00% | 2.25% | 2.50% | 2.75% | 3.00% |
+| Bootstrapped discount factor | 0.980392 | 0.956422 | 0.928370 | 0.896552 | 0.861309 |
+
+For a discount factor $D_i$ at year $i$, the par fixed rate is $K=(1-D_5)/\sum_{i=1}^{5}D_i$. The code checks that it recovers 3% before simulating any paths. If this check fails with your inputs, compare the payment schedules and accruals first.
+
+## Step 2 — Simulate once and change the default intensity
+
+The swap pays fixed on USD 1,000,000. Use Hull–White mean reversion 0.1 and volatility 0.01, with 52 simulation steps per year. These are illustrative parameters. The exposure grid has just five dates, one **after** each payment. The 95% quantile controls potential future exposure. CVA uses the mean positive value across paths, $\mathrm{EPE}_i=\mathbb E[\max(V_i,0)]$.
+
+<Tabs items={['Rust', 'Python']}>
+<Tab value="Rust">
+<RustExample path="tests/it/doctest_tutorials_swap_cva_stress.rs" />
+</Tab>
+<Tab value="Python">
+```python
+from math import exp, isclose
+import stochastic_rs as srs
+
+times = [1., 2., 3., 4., 5.]
+rates = [0.02, 0.0225, 0.025, 0.0275, 0.03]
+schedules = [times[:i] for i in range(1, 6)]
+curve = srs.DiscountCurve.bootstrap_ois(schedules, rates, interp="log_df")
+swap = srs.HullWhiteSwapExposure(0.1, 0.01, 1_000_000, times, accrual=1.0)
+assert isclose(swap.par_rate(curve), 0.03, abs_tol=1e-10)
+profile = swap.profile(curve, paths=4_000, quantile=0.95, seed=7)
+assert profile.epe()[-1] == 0.0
+
+for h in (0.02, 0.04):
+    loss = profile.cva(h, curve, 0.6)
+    check = sum(
+        curve.discount_factor(t) * e * (exp(-h * (t - 1)) - exp(-h * t))
+        for t, e in zip(times, profile.epe(), strict=True)
+    )
+    assert isclose(loss, 0.6 * check, abs_tol=1e-8)
+    print(f"hazard {h:.2f}, CVA {loss:.2f} USD")
+```
+</Tab>
+</Tabs>
+
+In Python, omitting `fixed_rate` sets the coupon to par when the profile is built. Rust sets it explicitly with `with_fixed_rate`.
+
+## Step 3 — Check the loss calculation
+
+With a constant annual default intensity $h$, survival to $t$ is $S(t)=e^{-ht}$. The difference between consecutive survival probabilities is the probability of default in that interval. At 60% loss given default the library's end-of-interval approximation is
+
+$$
+\mathrm{CVA} = 0.60 \sum_{i=1}^{5} D_i\,\mathrm{EPE}_i
+\bigl[S(i-1)-S(i)\bigr].
+$$
+
+| Annual intensity | One-year default probability | CVA in USD, example run |
+|---|---:|---:|
+| 2% | 1.9801% | 825.01 |
+| 4% | 3.9211% | 1,590.57 |
+
+Doubling the intensity changes survival nonlinearly. Reusing the profile isolates that effect from Monte Carlo noise. The checks compare each result with the sum on its own paths, so they also work if your [random stream differs](/docs/concepts/seeding).
+
+The last exposure is zero because the swap has settled. On this coarse grid the final year therefore contributes zero, even though a default **before** the last payment can cause a loss. More simulation steps per year alone do not add exposure dates. For a finer calculation, revalue the remaining cash flows between payments, including the floating coupon already fixed for the current period.
+
+This example assumes independent defaults and uses today's discount factors. It omits collateral and the payer's own default. For a market estimate, fit a survival curve to credit default swap quotes and calibrate the model volatility to appropriate rate options.
+
+## Where to go next
+
+- [Build exposure from your own trade values](/docs/tutorials/commodity-forward-cva) and compare separate and netted losses.
+- [Explore the quant APIs](/docs/quant) for dual-curve pricing, credit curves and valuation adjustments.
+- [Choose a seed](/docs/concepts/seeding) to repeat the estimate across independent runs.
