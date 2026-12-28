@@ -1,28 +1,56 @@
 ---
 title: Contributing
-description: How to contribute to stochastic-rs — coding conventions, the SKILL system that automates per-feature recipes, and the per-PR docs/tests/bench rule.
+description: Report a bug, validate a numerical method, run the Rust and Python examples and check the documentation before opening a pull request.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-Contributions are welcome. A PR that adds a public type ships with:
+For a bug report, include the crate or Python version, a minimal example, the expected result and the result you obtained. For a simulation, include the seed, precision, backend, grid and batch size. Report [security vulnerabilities privately](https://github.com/rust-dd/stochastic-rs/security/advisories/new).
 
-1. The implementation, with a paper citation in the source file.
-2. A comparison test against the cited paper's numerical example.
-3. A criterion bench under `benches/`.
-4. A docs section under `website/content/docs/`, following the templates in the [`docs-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/docs-writing/SKILL.md) SKILL.
-5. A Python wrapper if the type is user-facing (per the [`python-bindings`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/python-bindings/SKILL.md) SKILL).
+## Adding a numerical method
 
-## SKILLs — the per-feature recipes
+1. Cite the source paper and the relevant equation or table in the implementation.
+2. Compare the output with a published example or an independent reference implementation. Explain the numerical tolerance or sampling error.
+3. Add a Criterion benchmark under `benches/` and register a new benchmark target in the relevant `Cargo.toml`.
+4. Document inputs, units, output shape and failure modes under `website/content/docs/`. Use an executable example.
+5. For a user-facing type, add the Python binding, type declarations and tests. The [binding guide](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/python-bindings/SKILL.md) lists the files involved.
 
-`.claude/skills/` holds a step-by-step recipe for each kind of addition, with the project conventions and the file-by-file order of operations. Read the relevant one before opening a PR.
+## Check the examples
 
-| SKILL                                                                                                     | Use when                                            |
+The documentation embeds Rust tests from `tests/it/`. Register new top-level test modules in `tests/it/main.rs`. From the repository root, run the affected tests. For example, these commands exercise the quickstart's OU test and the umbrella crate's rustdoc examples.
+
+```bash
+cargo test --locked -p stochastic-rs --test it doctest_quickstart_ou::
+cargo test --locked -p stochastic-rs --doc
+```
+
+For the Python examples, [build the extension](/docs/getting-started/installation-python#build-from-source) in a virtual environment. Include `--features ai` when checking the surrogate examples. The test runner executes Python blocks in page order with a fresh namespace per page.
+
+```bash
+python -m pip install pytest
+python -m pytest stochastic-rs-py/tests/test_website_examples.py
+```
+
+Use Bun to check the site. The audit checks frontmatter, language tabs, sidebar membership and Rust source paths. It does not execute examples.
+
+```bash
+cd website
+bun install --frozen-lockfile
+bun run audit
+bun run build
+bun run audit:build
+```
+
+## Development guides
+
+The repository includes these guides under [`.claude/skills/`](https://github.com/rust-dd/stochastic-rs/tree/main/.claude/skills). Choose the one that matches your change.
+
+| Guide                                                                                                     | Use when                                            |
 |-----------------------------------------------------------------------------------------------------------|-----------------------------------------------------|
 | [`dev-rules`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/dev-rules/SKILL.md)       | Project-wide development conventions                |
 | [`new-module`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/new-module/SKILL.md)     | Creating any new top-level module                   |
-| [`new-process`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/new-process/SKILL.md)   | New process: host, device, bindings and docs        |
+| [`new-process`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/new-process/SKILL.md)   | Adding process simulation, device support, bindings and docs        |
 | [`add-diffusion-process`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/add-diffusion-process/SKILL.md) | New SDE process (GBM / OU / CIR style)              |
 | [`add-jump-process`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/add-jump-process/SKILL.md)           | Jump-diffusion / Lévy / compound-Poisson            |
 | [`add-fractional-process`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/add-fractional-process/SKILL.md) | Hurst-parameterised / rough process                 |
@@ -31,17 +59,17 @@ Contributions are welcome. A PR that adds a public type ships with:
 | [`copula-bivariate`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/copula-bivariate/SKILL.md)           | New bivariate copula                                |
 | [`stats-estimator`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/stats-estimator/SKILL.md)             | New statistical estimator                           |
 | [`calibration-pattern`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/calibration-pattern/SKILL.md)     | New calibrator                                      |
-| [`greeks-pattern`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/greeks-pattern/SKILL.md)               | Expose first- + second-order Greeks                 |
+| [`greeks-pattern`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/greeks-pattern/SKILL.md)               | Exposing first- and second-order Greeks                 |
 | [`add-mc-variance-reduction`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/add-mc-variance-reduction/SKILL.md) | New MC variance-reduction technique                 |
 | [`vol-surrogate-nn`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/vol-surrogate-nn/SKILL.md)           | New NN volatility surrogate                         |
-| [`bench-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/bench-writing/SKILL.md)                 | Writing or refactoring criterion benches            |
+| [`bench-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/bench-writing/SKILL.md)                 | Writing or refactoring Criterion benchmarks            |
 | [`integration-test-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/integration-test-writing/SKILL.md) | Writing integration tests                           |
 | [`feature-flag-management`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/feature-flag-management/SKILL.md) | Adding / propagating Cargo features                 |
 | [`python-bindings`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/python-bindings/SKILL.md)             | Python (PyO3) wrapping                              |
-| [`adding-python-binding`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/adding-python-binding/SKILL.md) | Quickstart Python wrap                              |
-| [`docs-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/docs-writing/SKILL.md)                   | Per-page docs templates + KaTeX gotchas             |
-| [`release-checklist`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/release-checklist/SKILL.md)         | Cutting an rc / stable / patch release              |
+| [`adding-python-binding`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/adding-python-binding/SKILL.md) | Adding one Python class or function                              |
+| [`docs-writing`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/docs-writing/SKILL.md)                   | Writing examples, page templates and equations             |
+| [`release-checklist`](https://github.com/rust-dd/stochastic-rs/blob/main/.claude/skills/release-checklist/SKILL.md)         | Preparing a release candidate or stable release              |
 
 ## License
 
-stochastic-rs is MIT-licensed; contributions are distributed under the same license.
+Contributions are distributed under the project's [MIT license](https://github.com/rust-dd/stochastic-rs/blob/main/LICENSE).
