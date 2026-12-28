@@ -1,8 +1,6 @@
 // docs: processes#quasi-monte-carlo-paths-sobol--brownian-bridge
-//! Backs the quasi-Monte Carlo example on the processes page.
-
-use ndarray::Array2;
 use stochastic_rs::distributions::qmc::SobolSeq;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::mc::brownian_bridge_qmc::BrownianBridgeQmc;
 

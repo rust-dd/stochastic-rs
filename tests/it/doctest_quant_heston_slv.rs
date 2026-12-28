@@ -1,9 +1,6 @@
 // docs: quant#heston-slv-leverage-calibration-by-the-particle-method
-//! Backs the Heston SLV calibration example on the quant catalog page: a vanilla call surface in, a
-//! leverage-calibrated model and its Monte Carlo pricer out.
-
-use ndarray::Array1;
-use ndarray::Array2;
+use stochastic_rs::ndarray::Array1;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::quant::calibration::heston_slv::HestonSlvCalibrator;
 use stochastic_rs::quant::pricing::fourier::HestonFourier;
 use stochastic_rs::quant::pricing::heston::HestonParams;

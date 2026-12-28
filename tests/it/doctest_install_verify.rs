@@ -1,6 +1,4 @@
 // docs: getting-started/installation-rust#verify-the-install
-//! Backs the "verify the install" example on the Rust installation page.
-
 use stochastic_rs::prelude::*;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::diffusion::ou::Ou;

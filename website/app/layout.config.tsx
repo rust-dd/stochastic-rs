@@ -1,3 +1,4 @@
+import { SITE } from '@/lib/site';
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 
 export const baseOptions: BaseLayoutProps = {
@@ -20,19 +21,19 @@ export const baseOptions: BaseLayoutProps = {
     },
     {
       text: 'crates.io',
-      url: 'https://crates.io/crates/stochastic-rs',
+      url: SITE.crates,
       external: true,
     },
     {
       text: 'docs.rs',
-      url: 'https://docs.rs/stochastic-rs',
+      url: SITE.docsRs,
       external: true,
     },
     {
       text: 'GitHub',
-      url: 'https://github.com/rust-dd/stochastic-rs',
+      url: SITE.repository,
       external: true,
     },
   ],
-  githubUrl: 'https://github.com/rust-dd/stochastic-rs',
+  githubUrl: SITE.repository,
 };

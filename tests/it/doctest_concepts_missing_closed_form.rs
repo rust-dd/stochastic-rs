@@ -1,6 +1,4 @@
 // docs: concepts/distribution-ext#a-missing-closed-form-is-none-never-zero
-//! Backs the "a missing closed form is `None`" example on the DistributionExt concept page.
-
 use stochastic_rs::distributions::ged::SimdGed;
 use stochastic_rs::traits::DistributionExt;
 

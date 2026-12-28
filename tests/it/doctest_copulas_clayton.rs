@@ -1,6 +1,4 @@
 // docs: copulas#clayton--lower-tail-dependence
-//! Backs the Clayton example on the copulas catalog page.
-
 use stochastic_rs::copulas::bivariate::clayton::Clayton;
 use stochastic_rs::copulas::correlation::kendall_tau;
 use stochastic_rs::simd_rng::Deterministic;

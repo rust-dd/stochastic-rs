@@ -1,6 +1,4 @@
 // docs: getting-started/quickstart#1-simulate-an-ou-path
-//! Backs vignette 1 (simulate an OU path) on the quickstart page.
-
 use stochastic_rs::prelude::*;
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::diffusion::ou::Ou;

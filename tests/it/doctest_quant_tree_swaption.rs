@@ -1,7 +1,5 @@
 // docs: quant#swaption-calibration-of-the-tree-short-rate-models
-//! Backs the tree swaption calibration example on the quant catalog page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::quant::LossMetric;
 use stochastic_rs::quant::calibration::CalibrationOptions;
 use stochastic_rs::quant::calibration::hw_swaption::SwaptionQuote;

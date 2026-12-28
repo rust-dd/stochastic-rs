@@ -1,6 +1,4 @@
 // docs: quant#regularised-calibration
-//! Backs the regularised calibration example on the quant catalog page.
-
 use stochastic_rs::quant::OptionQuote;
 use stochastic_rs::quant::OptionType;
 use stochastic_rs::quant::calibration::CalibrationOptions;

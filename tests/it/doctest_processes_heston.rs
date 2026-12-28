@@ -1,6 +1,4 @@
 // docs: processes#heston-stochastic-volatility
-//! Backs the Heston example on the processes catalog page.
-
 use stochastic_rs::simd_rng::Unseeded;
 use stochastic_rs::stochastic::params::VarianceBoundary;
 use stochastic_rs::stochastic::volatility::HestonPow;

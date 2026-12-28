@@ -1,10 +1,8 @@
 // docs: stats#johansen-cointegration-and-vecm
-//! Backs the Johansen / VECM example on the stats page.
-
-use ndarray::Array2;
 use stochastic_rs::distributions::DistributionSampler;
 use stochastic_rs::distributions::SimdDistribution;
 use stochastic_rs::distributions::normal::SimdNormal;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::econometrics::fit_vecm;
 use stochastic_rs::stats::econometrics::johansen_test;

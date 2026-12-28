@@ -1,32 +1,31 @@
 ---
 title: Feature flags
-description: Cargo features in stochastic-rs — what each one pulls in, how they propagate across the workspace, and which features your crates need.
+description: Choose features for process sampling, CPU kernels and neural surrogates. Check platform requirements and how the umbrella forwards each feature.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-Cargo features in this workspace are **opt-in**. The default build links no GPU, no BLAS, no Python and no neural surrogates.
+The default `stochastic-rs` build uses the CPU and requires no system BLAS, Python or GPU runtime. Enable features on the [umbrella dependency](/docs/getting-started/installation-rust#cargo-features) or directly on the crate that implements the feature.
 
 ## The matrix
 
-| Feature           | Owner crate                 | Pulls in                             | Use when                                  |
-|-------------------|-----------------------------|--------------------------------------|-------------------------------------------|
-| `ai`              | umbrella                    | `stochastic-rs-ai`, `candle-core`    | Experimental: NN volatility surrogates, outside the stability promise |
-| `cuda`            | `-stochastic`               | `cudarc` + cuFFT + NVRTC             | NVIDIA GPU sampling with the fGN and sheet pipelines or the Euler engine (`Cuda`, `f32` or `f64`) |
-| `metal`           | `-stochastic`               | `metal-oxide`                        | Apple Silicon sampling with the fGN and sheet pipelines or the Euler engine (`Metal`, `f32`). The [bundled library](/docs/concepts/gpu-support) targets macOS 27. |
-| `accelerate`      | `-stochastic`, `-distributions` | Apple Accelerate (vDSP, vForce, BLAS) | macOS FFTs for fGN / fBM, bulk LogNormal, Pareto and Weibull draws, and SME or BLAS for large Wishart matrices |
-| `ai-metal`        | umbrella                    | `candle-core/metal`                  | Experimental: candle's Metal back-end for surrogate training (`ai::device::best_available`); for CUDA, enable `candle-core/cuda` in your own manifest |
-| `ai`, `metal`, `cuda`, `accelerate` | `-py` | the sub-crate features above | Source builds of the Python module (`maturin develop --features …`): the surrogates and `calibrate_surrogate`, and the device back-ends behind the process classes' `device=`; none of them is in the published wheels |
-| `unstable-dual-stream-rng` | `-core`, `-distributions`   | none (additive)                      | ~2–6 % faster bulk Normal fills on Apple Silicon (Exp at parity); outside the stability promise — see [seeding](/docs/concepts/seeding#unstable-dual-stream-rng-feature) |
+| Umbrella feature | Dependency or backend | When to use it |
+|---|---|---|
+| `cuda` | `stochastic-rs-stochastic/cuda` and `cudarc` | Sample on NVIDIA GPUs with `Cuda` in `f32` or `f64`. |
+| `metal` | `stochastic-rs-stochastic/metal` and `metal-oxide` | Sample with `Metal` in `f32` on Apple Silicon. The [bundled library](/docs/concepts/gpu-support) targets macOS 15. Hardware tests run on macOS 27. |
+| `accelerate` | Apple Accelerate in the simulation and distribution crates | Use vDSP for fractional Gaussian noise and optimised distribution kernels on macOS. |
+| `ai` | `stochastic-rs-ai` with `quant` and Candle | Train [experimental volatility surrogates](/docs/ai) and calibrate to implied volatilities. |
+| `ai-metal` | `ai` plus `stochastic-rs-ai/metal` | Enable Candle's Metal backend for the networks on macOS. |
+| `unstable-dual-stream-rng` | `stochastic-rs-core` and `stochastic-rs-distributions` | Opt into [`SimdRngDual`](/docs/concepts/seeding#unstable-dual-stream-rng-feature). This experimental engine produces a different seeded stream. |
 
-The device features select a sampling backend with `.on::<B>()` — see [Backends](/docs/concepts/backends).
+Select a process backend with [`.on::<B>()`](/docs/concepts/backends) or `.with_backend(handle)`. The `cuda` and `metal` sampling features are independent of [Candle's device selection](/docs/ai#training-on-the-gpu).
 
-On macOS, enabling `accelerate` also selects the distribution kernels automatically.
-For Wishart matrices of dimension 64 or larger, supported Apple silicon uses
-SME for full tiles and BLAS for other shapes. On x86-64, Wishart selects
-AVX-512F or AVX2 with FMA automatically, independently of this feature.
-These kernels consume the same random draws. Floating-point rounding can differ.
+On macOS, `accelerate` also enables bulk transforms for LogNormal, Pareto and Weibull draws. For large Wishart matrices, supported Apple Silicon can use SME for full tiles and BLAS for other shapes. On x86-64, eligible shapes can use AVX-512F or AVX2 with FMA independently of this feature. These kernels consume the same random draws, but rounding can differ.
+
+## Python builds
+
+Published wheels use the CPU. The `stochastic-rs-py` crate exposes `cuda`, `metal`, `accelerate` and `ai` for [source builds](/docs/getting-started/installation-python#build-from-source). For example, `maturin develop --release --features metal,ai` enables Metal sampling and the surrogate bindings. The Python crate has no `ai-metal` feature.
 
 ## Propagation
 
@@ -46,7 +45,7 @@ unstable-dual-stream-rng = [
 ]
 ```
 
-The `stochastic-rs-stochastic` crate enables `cudarc` and its cuFFT bindings. If you depend on that crate directly, enable `cuda` there.
+For example, to use CUDA with just the simulation crate, add this entry to `[dependencies]`.
 
 ```toml
 stochastic-rs-stochastic = { version = "=3.0.0-rc.7", features = ["cuda"] }
@@ -60,8 +59,8 @@ to write HTML charts under `target/`. Both examples run with the default feature
 
 ## Common gotchas
 
-- **Linear algebra needs no feature.** Cholesky, SVD, eigen and least squares run on the pure-Rust `faer` and are always compiled in.
-- **`metal` requires Apple Silicon; `accelerate` requires macOS.** Metal is gated on both `target_os = "macos"` and `target_arch = "aarch64"`. Accelerate is gated on `target_os = "macos"`. Enabling either feature on other targets compiles without that backend.
-- **Diagnostics go through `log`.** A constructor given a parameter regime it accepts but handles with a boundary rule (a sub-Feller CIR, say) emits a `log::warn!`; install any `log` subscriber to see it.
-- **A CUDA build needs neither a GPU nor the CUDA toolkit.** At runtime, CUDA sampling loads the NVIDIA driver and NVRTC to compile kernels. FFT-based sampling also needs cuFFT.
-- **`ai` is heavy and experimental.** It pulls in `candle-core`, a substantial ML stack, and `stochastic-rs-ai` is outside the stability promise. On x86-64, Candle's CPU feature detection requires [Rust 1.94 or newer](/docs/stability#7-rust-toolchain).
+- **Linear algebra** uses `faer` in the default build. Cholesky, SVD, eigendecompositions and least squares need no feature.
+- **Apple targets** determine whether Rust exposes the sampling backends. `Metal` requires macOS on Apple Silicon. `Accelerate` requires macOS. Elsewhere, the `metal` and `accelerate` sampling features compile without those backends.
+- **Diagnostics** use the `log` crate. For example, `Cir::new` warns when the Feller condition fails and the boundary rule differs from full truncation. Install a logger to see the warning.
+- **CUDA sampling** builds without a GPU or toolkit. At runtime it loads the NVIDIA driver and NVRTC to compile kernels. FFT-based sampling also requires cuFFT.
+- **Surrogates** are outside the [stability policy](/docs/stability#3-experimental-and-internal-interfaces). On x86-64, Candle's CPU feature detection requires [Rust 1.94 or newer](/docs/stability#7-rust-toolchain).

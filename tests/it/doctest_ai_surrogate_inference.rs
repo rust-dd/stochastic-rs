@@ -1,19 +1,18 @@
 // docs: ai#example--heston-surrogate-inference
-//! Backs the surrogate-inference example on the AI page.
+//! In a separate project, enable `ai` on `stochastic-rs` and omit the crate-level feature check.
 #![cfg(feature = "ai")]
 
-use ndarray::Array2;
 use stochastic_rs::ai::Device;
 use stochastic_rs::ai::volatility::common::TrainConfig;
 use stochastic_rs::ai::volatility::grid::MATURITIES;
 use stochastic_rs::ai::volatility::heston;
 use stochastic_rs::ai::volatility::heston::HestonNn;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::simd_rng::Deterministic;
 
 #[test]
 fn predict_a_heston_surface_on_the_training_grid() {
-  // A throwaway network on a smooth synthetic target: no pretrained weights ship, and
-  // the repository's training sets are too large for an example.
+  // Train on a small synthetic grid so the example needs no external data.
   let rows = 64;
   let params = Array2::<f32>::from_shape_fn((rows, heston::INPUT_DIM), |(i, j)| {
     let u = ((i * 7 + j * 13) % 97) as f32 / 96.0;
@@ -27,7 +26,7 @@ fn predict_a_heston_surface_on_the_training_grid() {
   let cfg = TrainConfig::default().with_epochs(2);
   model.train(&params, &surfaces, &cfg).unwrap();
 
-  // Save and reload the way a trained model travels: a directory, a device.
+  // Restore the weights and scaling data before making predictions.
   let dir = std::env::temp_dir().join(format!(
     "stochastic_rs_heston_nn_doc_{}",
     std::process::id()
@@ -44,8 +43,8 @@ fn predict_a_heston_surface_on_the_training_grid() {
     assert!((actual - expected).abs() < 1e-6);
   }
 
-  // The surface is flat, maturity-major, on the grid the model carries: give the spot
-  // and the forward at every maturity (equal to the spot at zero rates).
+  // Convert the flat prediction to an ascending strike grid. With zero rates and
+  // dividends, the forward at every maturity equals the spot.
   let spot = 100.0;
   let forwards = vec![spot; MATURITIES.len()];
   let theta = [0.03_f32, -0.5, 0.3, 0.04, 2.0];

@@ -1,5 +1,5 @@
 // docs: tutorials/heston
-//! Prices a Heston European call in semi-closed form and by Gil-Pelaez Fourier inversion.
+//! Prices a Heston European call in semi-closed form and by Lewis Fourier inversion.
 
 use stochastic_rs::quant::CallPut;
 use stochastic_rs::quant::OptionType;

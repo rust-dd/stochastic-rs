@@ -1,6 +1,4 @@
 // docs: processes#heston-hull-white-2f-hybrid
-//! Backs the Heston Hull-White 2F hybrid example on the processes catalog page.
-
 use stochastic_rs::ndarray::array;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::volatility::heston_hull_white_2f::HestonHullWhite2F;

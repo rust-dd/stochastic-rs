@@ -22,7 +22,7 @@ export function GET(): Response {
     '',
     `> ${SITE.definition}`,
     '',
-    `Version ${FACTS.version}. ${FACTS.processes} stochastic processes behind one \`ProcessExt\` trait, ${FACTS.distributions} SIMD distribution samplers, ${FACTS.copulas} copulas, ${FACTS.calibrators} calibrators, and ${FACTS.pythonEntries} Python entries (\`${INSTALL.python}\`, NumPy in and out). For Rust, use \`${INSTALL.rust}\`.`,
+    `Version ${FACTS.version}. ${FACTS.processes} stochastic processes behind one \`ProcessExt\` trait, ${FACTS.distributions} SIMD distribution samplers, ${FACTS.copulas} copulas, ${FACTS.calibrators} calibrators, and ${FACTS.pythonEntries} classes and functions in the default Python wheel (\`${INSTALL.python}\`). For Rust, use \`${INSTALL.rust}\`.`,
     '',
     `Source: ${SITE.repository} · Rust API: ${SITE.docsRs} · Python: ${SITE.pypi} · Cite: https://doi.org/${SITE.doi}`,
     `Full documentation as one file: ${SITE.url}/llms-full.txt`,

@@ -33,16 +33,16 @@ references:
     arxiv: "1905.04852"
 ---
 
-The Hurst exponent $H \in (0, 1)$ measures the long memory of a series. Fractional Brownian motion $B^H$ has increments that are positively correlated for $H > \tfrac12$, negatively for $H < \tfrac12$, and independent at $H = \tfrac12$, where it is Brownian motion. This tutorial simulates fractional Brownian motion with a known $H$, reads $H$ back with four of the library's estimators, and says which estimator to trust for which data.
-
 ## What you'll build
 
-Estimate $H$ four ways on a path with $H = 0.7$. Two methods also report a standard error. The guide below compares the seven Hurst estimators and explains when to use a separate Whittle fit for volatility roughness.
+Simulate fractional Brownian motion with a known self-similarity exponent $H=0.7$ and estimate it four ways. Compare the estimates and their reported standard errors. Then choose a method for level paths, increments or daily realized variance.
+
+For fractional Brownian motion, $H$ determines how increments over disjoint intervals are related. They are positively correlated for $H>\tfrac12$, negatively correlated for $H<\tfrac12$ and independent for $H=\tfrac12$. On other processes, local roughness and long-range dependence can differ.
 
 ## Prerequisites
 
 - Use `stochastic-rs` with its default features in Rust. For Python, [install the CPU wheel](/docs/getting-started/installation-python).
-- The estimators live in `stochastic_rs::stats::hurst` (`Higuchi` and `Variogram` in `stats::fractal_dim`) and share one trait, `HurstEstimator`, whose `estimate(path)` returns a `HurstFit` with the point estimate, an optional standard error and the regression diagnostics.
+- The estimators live in `stochastic_rs::stats::hurst` (`Higuchi` and `Variogram` in `stats::fractal_dim`) and share one trait, `HurstEstimator`, whose `estimate(path.view())` returns `Result<HurstFit<_>, StatsError>`. A successful fit contains the estimate, an optional standard error and method-specific diagnostics. Python returns a `HurstResult`.
 
 ## Step 1 — simulate a path with a known H
 
@@ -52,7 +52,7 @@ $$
 \mathbb{E}\big[B^H_t B^H_s\big] = \tfrac12\left(t^{2H} + s^{2H} - |t - s|^{2H}\right).
 $$
 
-`Fbm` builds the path from fractional Gaussian noise (`Fgn`), which it samples exactly by circulant embedding (Davies–Harte), so the path has this covariance up to floating-point rounding, not up to a discretisation error.
+`Fbm` starts at zero and sums fractional Gaussian noise (`Fgn`) sampled by circulant embedding. The 4,096 levels in the example contain 4,095 increments over one year.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -95,34 +95,34 @@ Higuchi  H = 0.690
 </Tab>
 </Tabs>
 
-Every default here takes the level path — the fBm itself — and differences or integrates it internally. Two things to know before feeding it your own data:
+All four estimators accept the simulated levels. The preprocessing depends on the method.
 
-- **Increments instead of levels.** For a noise series such as fractional Gaussian noise or returns, pass `take_differences=False` to `RescaledRange`, `Gph` and `Wavelet`, and `assume_integrated=True` to `Dfa` only if you have already cumulated the noise into a walk.
-- **Higuchi returns a fractal dimension.** `Higuchi` and `Variogram` estimate the fractal dimension $D$ of the curve; `estimate_hurst` (Python) or the `HurstEstimator` impl (Rust) converts it as $H = 2 - D$, unclamped, so a fit with $D$ outside $[1, 2]$ shows as an $H$ outside $[0, 1]$. Call `estimate` for $D$ itself.
+- **GPH, wavelet and rescaled range** difference a walk by default. For fractional Gaussian noise or returns, pass `take_differences=False` in Python or `.with_take_differences(false)` in Rust.
+- **DFA** forms a cumulative profile by default. It reports the fitted slope $\alpha$ when $\alpha \leq 1$ and $\alpha-1$ otherwise. To skip integration for a walk you already formed and use the slope directly, set `assume_integrated=True`.
+- **Higuchi and variogram** work on the curve itself. In Python, `estimate` returns its fractal dimension $D$ and `estimate_hurst` reports $2-D$. In Rust, choose `FractalDimEstimator::estimate` or `HurstEstimator::estimate`. The conversion uses the fractional Brownian motion identity and leaves estimates outside $[0,1]$ visible.
 
 ## Step 3 — choose an estimator
 
-The seven `HurstEstimator` implementors measure the same thing, the self-similarity exponent of the series you hand them, by different routes; `Whittle::fit` measures something else.
+The seven implementations of `HurstEstimator` use different features of a series. Which feature identifies $H$ depends on the model.
 
-| Estimator | Reach for it when |
+| Estimator | When to use it |
 |---|---|
-| `Dfa` | the data may carry smooth trends: it detrends every window with a polynomial of degree `order` |
-| `Gph`, `Wavelet` | you need a confidence interval: they are the two that report a closed-form asymptotic standard error |
-| `Variations` | the generating model is mean-reverting and rough (a fractional Ornstein–Uhlenbeck type) rather than a pure fractional walk |
-| `Higuchi`, `Variogram` | you want the fractal dimension of the curve |
-| `RescaledRange` | you want the classic statistic: cheap and historical, but the least reliable of the group in finite samples |
-| `Whittle::fit` | you are estimating the **roughness of volatility** from a realised-variance series |
+| `Dfa` | Fit scaling after removing local polynomial trends of degree `order` from the profile. |
+| `Gph`, `Wavelet` | Estimate scaling from the low-frequency spectrum or wavelet coefficients. Both report an approximate standard error. |
+| `Variations` | Estimate roughness from variation at two resolutions, for example on a fractional Ornstein–Uhlenbeck path. |
+| `Higuchi`, `Variogram` | Estimate fractal dimension and convert it to $H$ when the model supports that relation. |
+| `RescaledRange` | Reproduce the classical rescaled-range estimate with optional Anis–Lloyd bias correction. |
 
-`Whittle::fit` (and `FukasawaHurst` in Python) implements the adapted Whittle estimator of Fukasawa, Takabatake and Westphal (2019) and is not a `HurstEstimator`: it estimates the Hurst exponent of a *latent volatility* process from log realised variance aggregated from intraday returns (`Whittle(...).estimate(log_rv)` or `FukasawaHurst.from_log_rv(log_rv, m, delta)` in Python). Handed a directly sampled path it does not fail — it returns a number unrelated to that path's exponent — so build its input from intraday returns, not from a simulated `Fgn`.
+For **latent volatility**, use the separate adapted Whittle estimator of Fukasawa, Takabatake and Westphal (2019). For each day, sum squared intraday returns and take the logarithm of that sum. Pass the resulting daily series to `Whittle::new(m, delta).fit(log_rv.view())` or Python's `FukasawaHurst.from_log_rv(log_rv, m, delta)`. Here `m` counts returns per day and `delta` is the length of one day in years. Check `converged` and `message` before using the fitted exponent.
 
-The estimators also have hard minimum lengths with their defaults: 68 observations for `RescaledRange`, 36 for `Dfa`, 64 for `Gph` and `Wavelet`, 30 for `Whittle::fit`. Those are validation floors, not sample sizes to aim for — a log-log regression wants thousands of points.
+The default minimum lengths are 68 observations for `RescaledRange`, 36 for `Dfa`, 64 for `Gph` and `Wavelet`, and 30 daily values for `Whittle::fit`. Use longer series when possible so that the scaling regressions cover several window sizes.
 
 ## Result
 
-On this path the four estimates land within 0.07 of the true 0.7, and the two standard errors (0.053 for GPH, 0.032 for the wavelet estimator) say how far apart to expect estimates on paths of this length. Rerun with other seeds and lengths and the spread of each estimator is the thing to watch: that spread, more than any one estimate, is what the choice of estimator changes.
+On this path the estimates range from 0.634 to 0.720, all within 0.07 of the true 0.7. GPH reports a standard error of 0.053 and the wavelet method reports 0.032. Each describes uncertainty in its own estimate. To compare bias and variability, repeat the experiment across independent seeds and compare each method’s mean and standard deviation.
 
 ## Where to go next
 
 - [Choosing a Hurst estimator](/docs/stats#choosing-a-hurst-estimator) on the statistics page, with the per-estimator notes and their references
-- [Fractional Brownian motion](/docs/processes#fractional-brownian-motion) and the other fractional processes, which all take `hurst` as a parameter
+- [Fractional Brownian motion](/docs/processes#fractional-brownian-motion) and related fractional processes
 - [GPU paths on Google Colab](/docs/tutorials/gpu-paths-on-colab) — fractional Gaussian noise has its own device pipeline

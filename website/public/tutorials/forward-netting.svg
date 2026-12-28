@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 178" role="img" aria-labelledby="title desc">
+  <title id="title">Credit valuation adjustment for the two forwards</title>
+  <desc id="desc">Two separate sets cost USD 45.66. A single netting set costs USD 11.41.</desc>
+  <rect width="640" height="178" rx="14" fill="#f3f7fa"/>
+  <g font-family="system-ui,sans-serif" fill="#172d40" font-size="17">
+    <text x="26" y="35" font-size="18" font-weight="600">Credit valuation adjustment (USD)</text>
+    <text x="26" y="81">Separate sets</text>
+    <text x="26" y="136">One netting set</text>
+    <rect x="180" y="57" width="360" height="36" fill="#385989"/>
+    <rect x="180" y="112" width="90" height="36" fill="#096d70"/>
+    <text x="552" y="81" font-weight="600">45.66</text>
+    <text x="282" y="136" font-weight="600">11.41</text>
+  </g>
+</svg>

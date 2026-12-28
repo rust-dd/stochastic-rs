@@ -1,4 +1,4 @@
-// docs: index#one-thread-end-to-end
+// docs: index#simulation-pricing-and-estimation
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::diffusion::gbm::Gbm;
 use stochastic_rs::traits::ProcessExt;

@@ -1,33 +1,35 @@
 ---
 title: API reference
-description: The exhaustive API surface lives on docs.rs. This page summarises the trait surface and links to docs.rs per sub-crate.
+description: Find generated Rust API documentation by crate, look up sampling and pricing traits, and check the Python names in your installation.
 category: reference
 since: 2.0.0
 status: stable
 ---
 
-The full, generated API documentation is on [**docs.rs**](https://docs.rs/stochastic-rs).
+Use the links below for the Rust API of the release shown in the [installation guide](/docs/getting-started/installation-rust). If you depend on another version, select it in the docs.rs version menu. For Python, see [bindings and NumPy shapes](/docs/python) and inspect `stochastic_rs.__all__` for the names in your installed build.
 
-## Per sub-crate
+## Rust crates
 
-| Crate                          | docs.rs                                                                  |
-|--------------------------------|--------------------------------------------------------------------------|
-| `stochastic-rs` (umbrella)     | https://docs.rs/stochastic-rs                                            |
-| `stochastic-rs-core`           | https://docs.rs/stochastic-rs-core                                       |
-| `stochastic-rs-distributions`  | https://docs.rs/stochastic-rs-distributions                              |
-| `stochastic-rs-stochastic`     | https://docs.rs/stochastic-rs-stochastic                                 |
-| `stochastic-rs-copulas`        | https://docs.rs/stochastic-rs-copulas                                    |
-| `stochastic-rs-stats`          | https://docs.rs/stochastic-rs-stats                                      |
-| `stochastic-rs-quant`          | https://docs.rs/stochastic-rs-quant                                      |
-| `stochastic-rs-ai`             | https://docs.rs/stochastic-rs-ai                                         |
+| Generated API reference | Use it to look up |
+|---|---|
+| [`stochastic-rs`](https://docs.rs/stochastic-rs/3.0.0-rc.7/) | Umbrella modules, prelude and shared dependencies |
+| [`stochastic-rs-core`](https://docs.rs/stochastic-rs-core/3.0.0-rc.7/) | Seed sources and random number generators |
+| [`stochastic-rs-distributions`](https://docs.rs/stochastic-rs-distributions/3.0.0-rc.7/) | Distributions, numerical traits and special functions |
+| [`stochastic-rs-stochastic`](https://docs.rs/stochastic-rs-stochastic/3.0.0-rc.7/) | Process constructors, sampling methods and device handles |
+| [`stochastic-rs-copulas`](https://docs.rs/stochastic-rs-copulas/3.0.0-rc.7/) | Copulas, vines and goodness-of-fit tests |
+| [`stochastic-rs-stats`](https://docs.rs/stochastic-rs-stats/3.0.0-rc.7/) | Estimators, test statistics and diagnostics |
+| [`stochastic-rs-quant`](https://docs.rs/stochastic-rs-quant/3.0.0-rc.7/) | Pricers, calibrators, instruments, curves and risk |
+| [`stochastic-rs-ai`](https://docs.rs/stochastic-rs-ai/3.0.0-rc.7/) | Experimental volatility networks and surrogate calibration |
+
+The umbrella's docs.rs build enables `ai`. To use those items locally, enable the [corresponding feature](/docs/concepts/feature-flags).
 
 ## Trait index
 
-The traits are explained in [Concepts → Traits overview](/docs/concepts/traits):
+The [traits overview](/docs/concepts/traits) groups interfaces by task. The [prelude](/docs/concepts/prelude) brings the common ones into scope.
 
-- [`FloatExt`](/docs/concepts/traits#realext-simdfloatext-floatext) — the simulation float bound
-- [`ProcessExt<T>`](/docs/concepts/process-ext)
-- [`DistributionExt`](/docs/concepts/distribution-ext)
-- [`ModelPricer`](/docs/concepts/model-pricer)
-- [`Calibrator` / `CalibrationResult`](/docs/concepts/traits#calibrator-and-calibrationresult)
-- [`Greeks` and `GreeksExt`](/docs/concepts/traits#greeksext-and-the-greeks-aggregator)
+- [`RealExt`, `SimdFloatExt` and `FloatExt`](/docs/concepts/traits#realext-simdfloatext-floatext) define scalar and simulation bounds.
+- [`ProcessExt<T>`](/docs/concepts/process-ext) samples one path, a batch or a function of each path.
+- [`DistributionExt`](/docs/concepts/distribution-ext) exposes the available distribution functions and moments.
+- [`ModelPricer`](/docs/concepts/model-pricer) prices calls and puts for a given contract.
+- [`Calibrator` and `CalibrationResult`](/docs/concepts/traits#calibrator-and-calibrationresult) describe how to run a fit and check its outcome.
+- [`Greeks` and `GreeksExt`](/docs/concepts/traits#greeksext-and-the-greeks-aggregator) document the aggregate and the individual Monte Carlo estimates. `HestonMalliavinGreeks` shares one simulation for delta and gamma. It computes vega separately by bumping the initial variance.

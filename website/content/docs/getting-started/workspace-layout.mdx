@@ -1,49 +1,30 @@
 ---
 title: Workspace layout
-description: How the stochastic-rs Cargo workspace is organised — the sub-crates, their dependency topology, and the umbrella crate that re-exports them.
+description: Choose a Rust crate by its public module, direct dependencies and optional features. Locate the Python extension and Metal kernel sources.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-`stochastic-rs` is a Cargo workspace with **8 sub-crates** as siblings under the workspace root. The `stochastic-rs` umbrella crate re-exports six of them as modules — `stochastic_rs::distributions`, `stochastic`, `copulas`, `stats`, `quant`, and `ai` with the `ai` feature — and `stochastic-rs-core`'s RNG module as `stochastic_rs::simd_rng`. `stochastic-rs-py` builds the Python module and is not re-exported.
+The workspace contains the `stochastic-rs` umbrella crate and nine member crates. Seven members are published as Rust libraries. The other two build the Python extension and the Metal kernels.
 
-```
-stochastic-rs/                        (workspace root + umbrella crate)
-├── stochastic-rs-core/               simd_rng (foundation)
-├── stochastic-rs-distributions/      FloatExt, SimdFloatExt, 35 SIMD distributions
-├── stochastic-rs-stochastic/         ProcessExt, 131 processes
-├── stochastic-rs-copulas/            BivariateExt, MultivariateExt, 21 copulas (15 + 6)
-├── stochastic-rs-stats/              MLE, Hurst, realised, stationarity, …
-├── stochastic-rs-quant/              ModelPricer, calibration, vol surface
-├── stochastic-rs-ai/                 Experimental neural surrogates (feature-gated)
-└── stochastic-rs-py/                 Python package and PyO3 bindings
-```
+## Published crates
 
-## Dependency topology
+The umbrella exposes the following modules under `stochastic_rs::`. The last column lists direct dependencies within this workspace, excluding development dependencies. Each short name stands for a crate with the `stochastic-rs-` prefix.
 
-```
-stochastic-rs-core (simd_rng)
-          │
-          ▼
-stochastic-rs-distributions (FloatExt, SimdFloatExt)
-          ├──────────────────────────────┐
-          ▼                              ▼
-stochastic-rs-stochastic        stochastic-rs-copulas
-          │                              │
-          ▼                              │
-stochastic-rs-stats                      │
-          │                              │
-          ▼                              │
-stochastic-rs-quant ◄────────────────────┘
-          │
-          ▼  (optional)
-stochastic-rs-ai
-```
+| Crate | Umbrella module | Contents | Direct dependencies |
+|---|---|---|---|
+| `stochastic-rs-core` | `simd_rng` | Random streams and seed sources | None |
+| `stochastic-rs-distributions` | `distributions` | Numeric traits, distributions and special functions | `core` |
+| `stochastic-rs-stochastic` | `stochastic` | `ProcessExt`, simulation and sampling backends | `core`, `distributions` |
+| `stochastic-rs-copulas` | `copulas` | Bivariate and multivariate copulas | `core`, `distributions` |
+| `stochastic-rs-stats` | `stats` | Estimators, hypothesis tests and filters | `core`, `distributions`, `stochastic` |
+| `stochastic-rs-quant` | `quant` | Pricing, calibration, surfaces, curves and risk | `core`, `distributions`, `stochastic`, `stats` |
+| `stochastic-rs-ai` | `ai` with the `ai` feature | Experimental neural volatility surrogates | `core`, `distributions`, optionally `quant` |
 
-An arrow points to a crate that depends on the one above it. Every crate also depends directly on `stochastic-rs-core`; `stochastic-rs-stats` also on `-distributions`, and `stochastic-rs-quant` on `-distributions` and `-stochastic`. `stochastic-rs-ai` reaches `-quant` through its optional `quant` feature, which the umbrella's `ai` feature turns on. The umbrella and `stochastic-rs-py` depend on all of them, `-ai` optionally.
+The umbrella's `ai` feature enables `stochastic-rs-ai/quant` for calibration and conversion to `ImpliedVolSurface`. If you need only distribution sampling, a direct dependency on `stochastic-rs-distributions` avoids compiling the pricing and simulation crates. See [Rust installation](/docs/getting-started/installation-rust) and [feature flags](/docs/concepts/feature-flags).
 
-## Why depend on a sub-crate
+## Build-only members
 
-1. **Compile time.** Pulling only `stochastic-rs-distributions` for a distribution-sampling job avoids compiling the quant and AI surface.
-2. **Feature gating.** `ai`, `cuda` and `metal` live on the crates that own the optional dependency, so a default `cargo build` never tries to link CUDA on a machine without it.
+- `stochastic-rs-py` builds the `stochastic_rs._native` extension. It enables the Rust libraries' `python` features and includes the surrogate bindings only with `ai`. Run maturin from the [workspace root](/docs/getting-started/installation-python#build-from-source).
+- `stochastic-rs-metal-kernels` contains the device code for Apple Silicon. The simulation crate packages the compiled library, so a downstream `metal` build needs no Metal compiler.

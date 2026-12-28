@@ -1,39 +1,45 @@
 ---
 title: Traits overview
-description: The trait surface that organises the library — RealExt, FloatExt, ProcessExt, DistributionExt, ModelPricer, Calibrator, and friends.
+description: Choose Rust traits for simulation, distribution queries, pricing and calibration. Learn how to read estimates and fit diagnostics.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-The library is organised around a small set of traits, each capturing one abstraction.
+In Rust, import the trait that provides the method you need. For example, `ProcessExt` supplies `sample()` and `ModelPricer` supplies `price_call()`. The [prelude](/docs/concepts/prelude) brings both into scope. In Python, call the methods directly on the model.
 
 ## The trait map
 
 | Trait                     | Crate                          | Purpose                                                |
 |---------------------------|--------------------------------|--------------------------------------------------------|
-| `RealExt`                 | `stochastic-rs-distributions`  | Scalar real bound — open to custom scalars (AAD)       |
-| `FloatExt`                | `stochastic-rs-distributions`  | Full simulation-grade float bound (`f32` / `f64` only) |
-| `SimdFloatExt`            | `stochastic-rs-distributions`  | Uniform fills over `RealExt`; SIMD lanes hidden        |
+| `RealExt`                 | `stochastic-rs-distributions`  | Scalar arithmetic, conversions and constants       |
+| `FloatExt`                | `stochastic-rs-distributions`  | Simulation with `f32` or `f64` |
+| `SimdFloatExt`            | `stochastic-rs-distributions`  | Uniform random fills for SIMD sampling        |
 | `ProcessExt<T>`           | `stochastic-rs-stochastic`     | Stochastic process simulation (`sample`, `sample_map`, `sample_par`) |
-| `DistributionExt`         | `stochastic-rs-distributions`  | Closed-form pdf / cdf / cf / moments (`f64`-only)      |
+| `DistributionExt`         | `stochastic-rs-distributions`  | Optional distribution functions and moments      |
 | `BivariateExt`            | `stochastic-rs-copulas`        | Bivariate copulas                                      |
 | `MultivariateExt`         | `stochastic-rs-copulas`        | Multivariate copulas (Gaussian, t, vines, NAC)         |
-| `ModelPricer`             | `stochastic-rs-quant`          | Concrete-typed strike/tau-grid pricer (no `&dyn`)      |
+| `ModelPricer`             | `stochastic-rs-quant`          | Call and put pricing with `f64` inputs and outputs      |
 | `ShortRatePricer`         | `stochastic-rs-quant`          | Short-rate bond pricing (`Vasicek`, `Cir`, `HullWhite`)|
-| `ToModel`, `ToShortRateModel` | `stochastic-rs-quant`      | Calibrator → concrete pricer bridge                    |
+| `ToModel`, `ToShortRateModel` | `stochastic-rs-quant`      | Build a pricer or short-rate model from a fit                    |
 | `FourierModelExt`         | `stochastic-rs-quant`          | Characteristic function models                         |
-| `Calibrator`              | `stochastic-rs-quant`          | Result-based calibration (`type Params`, `type Error`) |
-| `Instrument`, `PricingEngine` | `stochastic-rs-quant`      | Cross-engine comparison harness (not in the prelude)   |
-| `GreeksExt`               | `stochastic-rs-quant`          | No-argument Greeks for the MC Malliavin estimators     |
+| `Calibrator`              | `stochastic-rs-quant`          | Fit from a starting point (`Params`, `Output`, `Error`) |
+| `Instrument`, `PricingEngine` | `stochastic-rs-quant`      | Compare engines on the same instrument   |
+| `GreeksExt`               | `stochastic-rs-quant`          | Monte Carlo sensitivities and standard errors     |
 | `CalendarExt`             | `stochastic-rs-quant`          | Pluggable holiday calendars                            |
+| `HurstEstimator`, `FractalDimEstimator` | `stochastic-rs-stats` | Estimate persistence and fractal dimension from a series |
+| `HypothesisTest` | `stochastic-rs-distributions` | Read a test statistic and optional rejection decision |
 | `TimeExt`                 | `stochastic-rs-quant`          | Day-count-aware maturity, on instruments (`tau_with_dcc`)|
 
 ## `RealExt`, `SimdFloatExt`, `FloatExt`
 
-The numeric bound is a three-layer hierarchy. `RealExt` is the scalar floor — arithmetic, conversions and constants (`Float` for transcendentals, `FloatConst` for `PI`/`TAU`, `ScalarOperand` so `ndarray` ops work elementwise, `AddAssign`/`SubAssign` for in-place accumulation, …):
+Choose a bound by the operations the function needs. Rust checks these bounds at compile time. Python process constructors select precision with `dtype`.
 
-Rust checks these bounds at compile time. Python chooses `dtype` at construction.
+| Bound | What it adds | Implementors |
+|---|---|---|
+| `RealExt` | Scalar maths, conversions, constants and operations with `ndarray` | `f32`, `f64` and user types that satisfy its bounds |
+| `SimdFloatExt` | Uniform random fills and SIMD operations | `f32` and `f64` only |
+| `FloatExt` | Batched normal draws and scratch space for fractional Gaussian noise | `f32` and `f64` only |
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -41,11 +47,11 @@ Rust checks these bounds at compile time. Python chooses `dtype` at construction
 </Tab>
 </Tabs>
 
-`f32` and `f64` implement all three. `RealExt` asks for scalar math only, so a custom scalar — an AAD dual number, a higher-precision float — can implement it and flow through everything bounded on it. `SimdFloatExt` adds the uniform fills the SIMD samplers draw from and is sealed to `f32`/`f64` (its lane kernels are hidden, outside the stability promise); `FloatExt` adds the batched normal fill and the fGN scratch on top. Analytic pricing code is bounded on `RealExt`; path generation and Monte Carlo on `FloatExt`.
+Use `T: FloatExt` for generic path simulation. Some calculations, such as curve interpolation, use the more general `RealExt`. The [`ModelPricer` interface](/docs/concepts/model-pricer) takes `f64` directly.
 
 ## `ProcessExt<T>`
 
-Every stochastic process implements `ProcessExt<T>`, sealed to the crate's own processes:
+The simulation crate implements this sealed trait for its processes. The following example compares the terminal GBM draw with the last point of a full path. Each side starts from a fresh instance with the same seed.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -77,7 +83,7 @@ assert mean_payoff >= 0.0 and std_err > 0.0 and averages.shape == (m,)
 
 ## `DistributionExt`
 
-Closed-form moments, pdf, cdf and characteristic function, implemented by **32 of the 36** distribution types; a method without a closed form for the law returns `None` (see [coverage](/docs/concepts/distribution-ext#coverage)). The trait is `f64`-only (not generic over `T`):
+The distribution crate implements this trait for [32 of its 36 distribution types](/docs/concepts/distribution-ext#coverage), counting `ComplexDistribution` alongside the 35 `Simd*` laws. Queries use `f64`, even when a sampler generates single-precision draws. The characteristic function returns a complex value.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -94,11 +100,11 @@ assert law.variance() == 1.0
 </Tab>
 </Tabs>
 
-Rust returns `None` for an unavailable closed form. Python raises `NotImplementedError`.
+A missing implementation gives `None` in Rust and `NotImplementedError` in Python. An implemented but undefined quantity, such as the Cauchy mean, gives `Some(NaN)` in Rust and `nan` in Python.
 
 ## `Calibrator` and `CalibrationResult`
 
-Calibration is `Result`-based, with associated types for the parameter struct, the output and the error. Market data (prices, strikes, spots, …) goes to the calibrator's own constructor, not to `calibrate`:
+Give the calibrator its market data when you construct it. The example creates synthetic option quotes at three maturities and fits a Heston model. In Rust, `calibrate(None)` uses the model's default starting point. Pass `Some(initial)` to supply a value of the same parameter type the fit returns.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -123,13 +129,30 @@ print(fit.rmse, fit.converged)
 </Tab>
 </Tabs>
 
-`calibrate(None)` lets the calibrator pick its own start, and `calibrate(Some(p))` starts from a value of the type the fit returns. Every quant calibrator returns a `Calibrated<P, D>`: the parameters (`params`), the loss breakdown, whether the fit converged and, where the optimiser reports them, its iterations, stop message and worst error and, under `CalibrationOptions::with_record_history(true)`, the start and each accepted iterate (`history()`). Its error type is `QuantError`, a fit that does not converge is `Ok` with `converged` false, and a fit answers an option it cannot read with `Unsupported`. For a Levenberg–Marquardt fit `converged` is read at the point it returns, whatever stopped the solve: a fit that reprices its quotes within `1e-8` of their root mean square, at a cap or a budget too, or else a first-order check there. A Heston, CGMYSV, rough Heston, SVI or SSVI fit that does not reprice its quotes and ends on a bound its own reading names is not converged and says `stopped at the bound of <name>`. HSCM uses bounded Levenberg–Marquardt on relative price errors, with a floor of one hundred-millionth of spot in the denominator. The returned loss and the exact-fit check use observed price units. For a Nelder–Mead fit it is a first-order check at the point it returns, and a cap is not a convergence. `SabrSmileCalibrator`'s is its residual test, `diagnostics.objective < success_tol`, and `RBergomiCalibrator`'s is its own stop, never a cap. The [Quant catalog](/docs/quant) lists the calibrators.
+In `stochastic-rs-quant`, the 17 implementations of `Calibrator` return `Result<Calibrated<P, D>, QuantError>`. Here `P` is the parameter type and `D` holds any model-specific diagnostics.
+
+- `Err` means no fit was returned. For example, an unsupported calibration option can produce `QuantError::Unsupported`.
+- `Ok(fit)` can contain a non-converged fit. Check `fit.converged()`, `fit.rmse()` and `fit.message()` before using `fit.params()`. Inspect `fit.max_error()` to catch a single poorly fitted quote.
+- `CalibrationResult` also exposes `loss_score()`, `iterations()` and `history()`. The last is empty unless the fit records a history. Where supported, enable it with `CalibrationOptions::with_record_history(true)`.
+
+### Interpreting convergence
+
+Levenberg–Marquardt fits check the returned point for stationarity or accurate repricing. A non-flat fit can pass the repricing test even at an evaluation limit when its RMSE is at most `1e-8` times the root mean square of the market quotes. A fit stopped at a parameter bound can name that parameter in `message()`. The Heston stochastic-correlation fit minimises relative price errors with a denominator floor of `1e-8` times spot. It reports RMSE in price units.
+
+Other solvers have their own acceptance rules. A Nelder–Mead iteration limit does not establish convergence. `SabrSmileCalibrator` compares `diagnostics.objective` with `success_tol`, and `RBergomiCalibrator` reports its stopping criterion. See [pricing and calibration](/docs/quant) for model-specific options.
 
 ## `GreeksExt` and the `Greeks` aggregator
 
-`Greeks` is a plain `f64` struct with nine named fields, not generic over `T`. It is what a pricer's inherent `greeks(s, k, r, q, tau, option_type)` returns; `BsmPricer`, `HestonPricer`, `Merton1976Pricer`, `CashOrNothingPricer` and `AssetOrNothingPricer` share that one signature.
+`Greeks` contains nine `f64` fields. `BsmPricer`, `HestonPricer`, `Merton1976Pricer`, `CashOrNothingPricer` and `AssetOrNothingPricer` return this struct from their inherent `greeks(s, k, r, q, tau, option_type)` methods.
 
-`GreeksExt` is a separate, narrower trait: nine accessors that return `Option<McEstimate<f64>>`, each estimate with its standard error (`delta` required, the other eight `None` unless the estimator exposes them), and an aggregating `greeks()` that writes each mean, NaN for a `None`, all taking `&self` and nothing else. Only the Monte Carlo Malliavin estimators (`GbmMalliavinGreeks`, `HestonMalliavinGreeks`) implement it; their `greeks()` runs one simulation, so the nine numbers come from the same paths. It is not in the prelude — import `stochastic_rs::traits::GreeksExt`.
+For Monte Carlo estimates, import `stochastic_rs::traits::GreeksExt` explicitly. Its accessors take only `&self` and return `Option<McEstimate<f64>>`. An estimate includes its standard error. For example, `GreeksExt::delta(&estimator)` returns an option, while the inherent `estimator.delta()` on either estimator below returns `McEstimate<f64>` directly.
+
+`GreeksExt::greeks()` returns the means in a `Greeks` struct and uses `NaN` for missing sensitivities. The estimators compute different sets.
+
+| Estimator | Calculations in `greeks()` |
+|---|---|
+| `GbmMalliavinGreeks` | Delta, gamma, vega and rho share one simulation. |
+| `HestonMalliavinGreeks` | Delta and gamma share one simulation. Vega estimates the derivative with respect to **initial variance** `v0` in a separate central difference. The up and down paths use common random numbers. At `v0 = 0` the two-sided bump is unavailable and vega is `NaN`. |
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -146,6 +169,8 @@ print(model.delta(*query), model.gamma(*query), model.vega(*query))
 </Tab>
 </Tabs>
 
+For comparison with the Heston Monte Carlo estimate, use `HestonPricer::initial_variance_vega`. The analytic pricer's `vega` differentiates with respect to the initial **volatility** $\sqrt{v_0}$, so for $v_0 > 0$ it multiplies the variance sensitivity by $2\sqrt{v_0}$.
+
 Use `Greeks::new(delta, gamma, vega, theta, rho, vanna, charm, volga, veta)` to return a full set. For a partial result, start with `let mut g = Greeks::nan();` and assign the available fields. `g.components()` yields each `(name, value)` in declaration order, including unavailable values.
 
-See [Quant](/docs/quant) for the pricers that expose Greeks.
+See the [Monte Carlo Greeks tutorial](/docs/tutorials/malliavin-greeks) for estimator examples.

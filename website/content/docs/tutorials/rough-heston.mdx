@@ -27,7 +27,7 @@ references:
 
 ## What you'll build
 
-Price a one-year call struck at 100 on a spot of 100. Use three numerical methods to see how much the price moves, then fit ten synthetic calls from a different starting point. The fitted model should reproduce the original call to within one hundred-thousandth of a price unit.
+Price a one-year call struck at 100 on a spot of 100. Use three numerical methods to see how much the price moves, then fit ten synthetic calls from a different starting point. The final check allows a price error of $10^{-5}$ on the original call.
 
 ## Prerequisites
 
@@ -49,7 +49,7 @@ Use initial and long-run variance $V_0=\theta=0.04$, reversion speed $\kappa=1$,
 
 ## 1. Simulate a joint path
 
-`RlHeston` uses a hybrid Markov lift to retain the effect of past shocks and a quadratic-exponential variance step. The 65 grid points include the initial values. `Fheston` is a separate process driven by fractional Gaussian noise.
+`RlHeston` uses a hybrid Markov lift to retain past shocks and a quadratic-exponential variance step. Its 65 grid points include time zero. `LiftedHeston` simulates the finite-factor model used by the `lifted` pricer below. `Fheston` uses fractional Gaussian noise and has different dynamics.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -76,7 +76,7 @@ The seeded CPU run ended at 90.6202. That one path has a zero call payoff. The c
 
 ## 2. Compare the three characteristic functions
 
-`RoughHeston` prices options by Fourier inversion. El Euch and Rosenbaum express the characteristic function using a fractional Riccati equation. The three selectors approximate that equation in different ways.
+`RoughHeston` prices options by Fourier inversion. El Euch and Rosenbaum express the characteristic function using a fractional Riccati equation. Padé approximates the solution directly and Adams discretizes the fractional equation. The lifted model replaces the kernel with a finite sum of exponentials and solves an ordinary Riccati system.
 
 | Selector | Numerical method | One-year call |
 | --- | --- | ---: |
@@ -110,11 +110,11 @@ for settings in methods:
 
 Put–call parity checks the rates and payoff signs. All three methods pass it. At these settings the lifted price is about 0.0224 above the Adams price. To assess numerical accuracy, refine the Adams time grid and compare again. For the lift, vary the number and spacing of factors as well as the time step.
 
-The default Padé order is 4. The implementation was checked for $\nu\leq 0.4$ and $-0.85\leq\rho\leq0.75$ at this order. The approximation can fail outside its tested range. A nonfinite price calls for a check with another method before fitting.
+The default Padé order is 4. The validated range is $\nu\leq0.4$ and $-0.85\leq\rho\leq0.75$ at this order. At order 3 the correlation range is $[-0.99,0.85]$. The calibrator restricts its search to the corresponding range. A solution on a Padé validity limit reports `converged=False`. Check `message` and try Adams to determine whether the approximation constrained the fit.
 
 ## 3. Recover a synthetic surface
 
-Generate calls with the default Padé model at five strikes and two maturities. Start the optimizer away from the generating parameters. Each market slice holds the prices and call flags at a single time to expiry.
+Generate calls with the default Padé model at five strikes and two maturities. Start the optimizer away from the generating parameters. Each market slice holds the prices and call flags at a single time to expiry. `RoughHestonCalibrator` uses bounded Levenberg–Marquardt and scales each price residual by the square root of the inverse Black vega. The reported RMSE is in price units. The start below follows the order `(v0, kappa, theta, nu, rho, hurst)`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">

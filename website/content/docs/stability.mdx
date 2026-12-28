@@ -7,11 +7,11 @@ crate: stochastic-rs
 
 These compatibility rules apply to stable 3.x releases. Release candidates can still change.
 
-To replay a simulation, record the exact build and target, backend, floating-point type, model inputs, initial seed state, call order and path count. To upgrade an application, check the [migration guide](/docs/migration) for API changes and the release notes for numerical changes.
+For an upgrade, check the [migration guide](/docs/migration) for API changes and the [release notes](https://github.com/rust-dd/stochastic-rs/releases) for numerical changes. For an exact replay, keep the original binary and record the [simulation inputs and environment](#8-replaying-a-simulation).
 
 ## 1. Release versions
 
-The umbrella crate, its seven published Rust subcrates and the Python package share one release series. A major release can introduce breaking changes. Minor releases add compatible functionality, and patch releases correct defects.
+The umbrella crate, its [seven published Rust libraries](/docs/getting-started/workspace-layout#published-crates) and the Python package share one release series. For example, `3.0.0-rc.7` on crates.io corresponds to `3.0.0rc7` on PyPI. A major release can introduce breaking changes. Minor releases add compatible functionality, and patch releases correct defects.
 
 ## 2. Public Rust API
 
@@ -25,7 +25,7 @@ Items marked `#[doc(hidden)]`, private modules, internal SIMD representations an
 
 ## 4. Device backends
 
-The public interface covers the documented handles, bounds such as `EulerBackend<T>`, backend selection with `on` and `with_backend`, capability checks and device errors. Use `probe()` to check the device and `device_ready()` to check whether the process configuration can run there. Handle launch failures through `try_sample` or `try_sample_par`. A process can gain a device implementation in a minor release.
+The public interface covers the documented handles, bounds such as `EulerBackend<T>`, backend selection with `on` and `with_backend`, capability checks and device errors. Use `probe()` to check the selected device. `device_ready()` checks whether a kernel can run the process configuration, even when the process uses `Cpu`. If this check returns false, `device_fallback()` explains why sampling uses the host. Handle launch failures through `try_sample`, `try_sample_par` or the corresponding `try_sample_map` methods. A process can gain a device implementation in a minor release.
 
 Kernel names, launch geometry, internal buffers, cache layout and private backend traits can change. See [backend selection](/docs/concepts/backends) and [device support](/docs/concepts/gpu-support).
 
@@ -39,7 +39,7 @@ For a `#[non_exhaustive]` struct, construct it through its public API and use `.
 
 ## 6. Public dependencies
 
-Use the umbrella's re-exports when passing values across the API boundary, for example `stochastic_rs::ndarray::Array1`. A semver-incompatible upgrade of a dependency whose types callers exchange with the library requires a new major release. This includes a change from one incompatible 0.x series to another. The [README](https://github.com/rust-dd/stochastic-rs#public-dependencies) lists the public dependencies.
+The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff`. Use these paths for types shared with the library, for example `stochastic_rs::ndarray::Array1`. An incompatible upgrade of a public dependency requires a new major release. This includes a change from one incompatible 0.x series to another.
 
 ## 7. Rust toolchain
 
@@ -47,17 +47,17 @@ The minimum supported Rust version is 1.89. On x86-64, the experimental `stochas
 
 ## 8. Replaying a simulation
 
-For built-in processes with `Deterministic` on `Cpu`, changing the Rayon pool size preserves the bits of each path in `sample_par(m)` and `sample_map(m, f)`. Keep the build, target, floating-point type, parameters, initial seed state, call order and path count `m` fixed. Callbacks must also be deterministic. A Python jump-size callback that uses its own RNG must seed that generator separately.
+For built-in processes with `Deterministic` on `Cpu`, changing the Rayon pool size preserves the bits of each path in `sample_par(m)` and `sample_map(m, f)`. Keep the build, target, floating-point type, parameters, initial seed state, call order and path count `m` fixed. Callbacks must also give the same result independently of worker scheduling. A Python jump-size callback that uses a separate random generator needs its own seed. If workers share that generator, their call order can still affect which path receives each draw.
 
-Drawing again advances the stream. Cloning a seeded process snapshots its current position. To reproduce the first call, start from the original seed. Changing the sampler, RNG engine, build or architecture can change the bits. In particular, switching a distribution from `SimdRng` to `SimdRngDual` selects a different stream.
+Drawing another nonempty batch advances a process's stream. Cloning a Rust process with a `Deterministic` seed snapshots its current position. To reproduce the first call in either language, create a fresh instance with the original seed. Changing the sampler, RNG engine, build or architecture can change the bits. In particular, switching a distribution from `SimdRng` to `SimdRngDual` selects a different stream.
 
-CUDA and Metal derive their draws from the process seed. For a replay, also pin the device, driver and runtime. Even then, bitwise identity is outside the GPU guarantee. Compare results across devices or against CPU by distribution. Accelerate keeps seed consumption deterministic, but the floating-point FFT can vary even on one machine. See [seeding](/docs/concepts/seeding) and [backend reproducibility](/docs/concepts/backends#reproducibility-per-backend).
+CUDA and Metal derive their draws from the process seed. For a replay, also pin the device, driver and runtime. Even with these fixed, GPU results have no bitwise guarantee. Compare distributions and sampling errors across backends. Accelerate keeps seed consumption deterministic, but the floating-point FFT can vary even on one machine. See [seeding](/docs/concepts/seeding) and [backend reproducibility](/docs/concepts/backends#reproducibility-per-backend).
 
 ## 9. Numerical changes
 
 A patch can correct a faulty formula or improve rounding. A minor release can add a solver or sampler. Both can change last digits, iteration counts, convergence decisions or seeded paths. A change to a documented model convention, unit or parameter meaning is breaking.
 
-The release notes describe material changes under **Numerical changes**. When upgrading, check fit quality and stopping reasons as well as the final parameters. Keep the original binary if an audit requires an exact replay.
+The release notes describe material changes under **Numerical changes**. When upgrading, compare fit quality and stopping reasons as well as the final parameters.
 
 ## 10. Failure modes
 

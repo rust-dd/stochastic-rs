@@ -1,7 +1,7 @@
 ---
 title: Installation (Rust)
 seo_title: Install stochastic-rs for Rust (cargo)
-description: Add stochastic-rs to your Rust project — umbrella crate or per-sub-crate, with the right Cargo features and CPU / SIMD / GPU options.
+description: Install the Rust crate, choose CPU or GPU features, and run a test that simulates an Ornstein–Uhlenbeck path.
 category: concept
 since: 2.0.0
 status: stable
@@ -9,16 +9,18 @@ status: stable
 
 Use Rust 1.89 or newer. If you build `stochastic-rs-ai` or enable the [`ai` feature](/docs/concepts/feature-flags#common-gotchas) on x86-64, use Rust 1.94 or newer.
 
-## Umbrella crate (everything)
+For NumPy bindings, follow [Python installation](/docs/getting-started/installation-python).
+
+## Umbrella crate
+
+Add this dependency to your project's `Cargo.toml`.
 
 ```toml
 [dependencies]
 stochastic-rs = "=3.0.0-rc.7"
 ```
 
-Then:
-
-This page checks Cargo features and imports in a Rust crate. For a wheel, follow [Python installation](/docs/getting-started/installation-python).
+The following test imports a process and a pricer from the same crate. The prelude brings `ProcessExt` into scope for `sample()`.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -26,98 +28,83 @@ This page checks Cargo features and imports in a Rust crate. For a wheel, follow
 </Tab>
 </Tabs>
 
-The umbrella re-exports the sub-crates as modules (`stochastic_rs::stochastic`, `stochastic_rs::quant`, …; `ai` with its feature) and `stochastic-rs-core`'s RNG module as `stochastic_rs::simd_rng`.
+The umbrella re-exports the library crates as [modules](/docs/getting-started/workspace-layout). For example, use `stochastic_rs::quant` for pricing and `stochastic_rs::simd_rng` for seed sources.
 
-## Per-sub-crate (lean)
+## Installing individual crates
 
-For less compile time and fewer dependencies, depend only on the sub-crates you need:
+Choose the entries you need. A Cargo dependency uses hyphens, while the corresponding Rust import uses underscores. For example, a direct dependency on `stochastic-rs-stochastic` gives you `stochastic_rs_stochastic::diffusion::gbm::Gbm`.
 
 ```toml
 [dependencies]
-stochastic-rs-distributions = "=3.0.0-rc.7"   # SIMD distribution sampling
-stochastic-rs-stochastic = "=3.0.0-rc.7"   # stochastic processes and samplers
-stochastic-rs-copulas = "=3.0.0-rc.7"   # bivariate / multivariate copulas
-stochastic-rs-stats = "=3.0.0-rc.7"   # estimators
-stochastic-rs-quant = "=3.0.0-rc.7"   # pricing / calibration / vol surface
-stochastic-rs-ai = "=3.0.0-rc.7"   # experimental neural surrogates (candle)
-```
-
-What each sub-crate pulls in from the workspace:
-
-```
-stochastic-rs-core            (simd_rng; no workspace dependency)
-stochastic-rs-distributions   core
-stochastic-rs-stochastic      core, distributions
-stochastic-rs-copulas         core, distributions
-stochastic-rs-stats           core, distributions, stochastic
-stochastic-rs-quant           core, distributions, stochastic, copulas, stats
-stochastic-rs-ai              core; quant with its `quant` feature
+stochastic-rs-core = "=3.0.0-rc.7"           # Random streams and seed sources
+stochastic-rs-distributions = "=3.0.0-rc.7"  # Distribution sampling
+stochastic-rs-stochastic = "=3.0.0-rc.7"     # Process simulation
+stochastic-rs-copulas = "=3.0.0-rc.7"        # Bivariate and multivariate copulas
+stochastic-rs-stats = "=3.0.0-rc.7"          # Estimators and tests
+stochastic-rs-quant = "=3.0.0-rc.7"          # Pricing and calibration
+stochastic-rs-ai = "=3.0.0-rc.7"             # Experimental neural surrogates
 ```
 
 ## Cargo features
 
-The default build links no GPU, no BLAS and no Python. The optional features are `cuda`, `metal` and `accelerate` (device back-ends), `ai` and `ai-metal` (neural surrogates) and `unstable-dual-stream-rng`. The [feature flags](/docs/concepts/feature-flags) page lists what each pulls in.
+The default build uses the CPU and requires no system BLAS, GPU runtime or Python installation. Enable a backend on the dependency in `Cargo.toml`. For example, to sample with CUDA, replace the umbrella dependency above with the following entry.
+
+```toml
+[dependencies]
+stochastic-rs = { version = "=3.0.0-rc.7", features = ["cuda"] }
+```
+
+See [feature flags](/docs/concepts/feature-flags) for `metal`, `accelerate`, `ai`, `ai-metal` and `unstable-dual-stream-rng`.
 
 ## Public dependencies
 
-The umbrella re-exports `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` (as `stochastic_rs::ndarray` and so on) because callers build and pass their types; use these paths or depend on the same versions. A semver-incompatible release of any of these five crates (for a 0.x crate, a minor bump such as ndarray 0.17 → 0.18) is a major release of `stochastic-rs`. The `wide` vectors behind the SIMD kernels are an implementation detail: the trait items that name them are hidden and outside the stability promise.
+Use the umbrella's re-exports of `ndarray`, `num_complex`, `num_traits`, `rand` and `jiff` to match the types in public signatures. For example, import `stochastic_rs::ndarray::Array1` when working with paths. The [stability policy](/docs/stability#6-public-dependencies) explains how upgrades to these dependencies affect callers.
 
 ## SIMD support
 
-Numerical hot paths (FGN Davies-Harte, all `Simd*` distributions, `fill_slice` on a seeded stream, `fill_with` from any rng) use the [`wide`](https://crates.io/crates/wide) crate for portable SIMD, with **8-lane** types throughout:
-
-- `f32x8` — 8 × `f32` = 256 bits
-- `f64x8` — 8 × `f64` = 512 bits
-- `i32x8` — for the integer Box-Muller / ziggurat tables
-
-`wide` picks the instructions at **build time** from the enabled target features. Where the target has no register of the full width, it splits the vector into halves of the widest one it has:
-
-| Target                     | Default ISA | What `wide` emits without extra flags                  |
-|----------------------------|-------------|--------------------------------------------------------|
-| `x86_64-…` (Linux, MSVC)   | SSE2        | 128-bit SSE2: `f32x8` as two halves, `f64x8` as four   |
-| `x86_64-…` with `+avx2`    | AVX2        | Full 256-bit SIMD on `f32x8`                           |
-| `x86_64-…` with `+avx512f` | AVX-512     | Full 512-bit SIMD on `f64x8`                           |
-| `aarch64-apple-darwin`     | NEON        | 128-bit NEON, two halves for `f32x8`                   |
+The random number generator and many distribution kernels use [`wide`](https://crates.io/crates/wide) vectors such as `f32x8` and `f64x8`. Each holds eight values. The enabled target features determine how the compiler implements those operations. For example, an AVX2 register holds eight `f32` values or four `f64` values. A wider vector can span multiple registers.
 
 ## Native CPU optimization
 
-Default builds target the plain `x86-64` / `aarch64` baseline so the binary or wheel runs on any CPU of the same architecture. For SIMD-heavy paths (`fill_slice` on a seeded `SimdNormal` stream, `Fgn` Davies-Harte, `sample_par`, …) a higher baseline pays off:
+For a local benchmark, compile for the CPU running the build. Compare the same workload with and without the flag to see whether it helps.
 
 ```bash
-# Local dev / benchmarks: every feature the build host supports.
-# The resulting binary only runs on this exact CPU family.
 RUSTFLAGS="-C target-cpu=native" cargo build --release
 RUSTFLAGS="-C target-cpu=native" cargo bench
+```
 
-# x86-64-vN runs on any CPU of its level: v2 SSE4.2 + POPCNT (~2009), v3 AVX2 + BMI2 + FMA (~2013),
-# v4 AVX-512 (most server CPUs; not AMD Zen 1–3 or Intel's client CPUs since the 12th generation).
+For an x86-64 fleet where every host supports the v3 instruction set, you can select a common baseline.
+
+```bash
 RUSTFLAGS="-C target-cpu=x86-64-v3" cargo build --release
 ```
 
 <Callout type="warn">
-**Public distribution (PyPI wheels, openly shared Docker images): keep the default `x86-64` baseline.** `pip` wheel tags don't dispatch by CPU feature level, so a `v3` wheel will `SIGILL` on pre-2013 hardware (AMD Bulldozer/Piledriver, Sandy/Ivy Bridge, Atom variants). Use `v2`/`v3`/`v4` only where every target host clears the level (an internal Docker fleet, a homogeneous HPC cluster, a CI runner pinned to a known SKU), and `target-cpu=native` only for local dev and benchmarks.
+Keep the default target CPU when distributing general-purpose binaries or wheels. Wheel tags do not distinguish x86-64 instruction levels. A binary built for v3 or the build host's native CPU can fail with an illegal instruction on another machine.
 </Callout>
 
 ## GPU support
 
-Every process can sample on a GPU through `cuda` (NVIDIA) or `metal` (Apple GPUs); `accelerate` routes the fGN FFT through Apple's vDSP on the CPU. See [GPU support](/docs/concepts/gpu-support) for what runs where.
+CUDA and Metal accelerate process sampling for [supported configurations](/docs/concepts/gpu-support). Accelerate uses Apple's CPU libraries. Compiling a feature makes its backend available for selection. The default process backend remains `Cpu`.
 
 ### The `.on::<B>()` selector
 
-Select a backend with `.on::<B>()`, then call `sample()` / `sample_par()` as usual:
+Use `.on::<B>()` for the backend's default handle or `.with_backend(handle)` to choose a GPU or a batch budget. The backend type must be available for your build target and features.
 
-The examples below select a backend on a single-precision fGn process. Each Rust example checks that the requested device is available before sampling. The Python examples default to CPU until you set `SRS_EXAMPLE_DEVICE`.
-
-The markers only exist when their feature is compiled, so an unavailable backend is a compile error. `with_backend(handle)` takes an explicit handle (a second GPU, a batch budget); see [Backends](/docs/concepts/backends).
+The examples sample four paths of fractional Gaussian noise (fGn). The Rust tests check `probe()` before sampling. The Python examples default to CPU. Set `SRS_EXAMPLE_DEVICE` to the backend you built to try it. The build and benchmark commands below run from a repository checkout. In a downstream project, enable the feature on the dependency as shown [above](#cargo-features).
 
 ### `cuda` — NVIDIA
 
-The `cuda` feature builds without a GPU or a CUDA toolkit. [`cudarc`](https://crates.io/crates/cudarc) loads the driver and NVRTC at runtime to compile kernel sources on a compatible NVIDIA GPU. FFT-based samplers also load cuFFT.
+The `cuda` feature builds without a GPU or a CUDA toolkit. On the machine running the code, [check the driver installation before probing](/docs/concepts/backends#probing-a-device-and-handling-its-failures). [`cudarc`](https://crates.io/crates/cudarc) loads the driver and NVRTC at runtime to compile kernel sources on a compatible NVIDIA GPU. FFT-based samplers also load cuFFT.
 
 ```bash
 cargo build --features cuda
 cargo bench --features cuda --bench fgn_cuda
 ```
+
+The commands above use a repository checkout. For your own project, enable `cuda` on the `stochastic-rs` dependency. The `#![cfg(feature = "cuda")]` line in the Rust example checks a feature of the **calling crate**. Omit that line if only your dependency declares the feature.
+
+The examples below sample on the CPU by default. Set `SRS_EXAMPLE_DEVICE=cuda` to run the four paths on an NVIDIA GPU. A failure on the requested device fails the example.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -131,7 +118,7 @@ import stochastic_rs as srs
 # Set SRS_EXAMPLE_DEVICE=cuda with a matching wheel and device.
 device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
 fgn = srs.Fgn(0.7, 65_536, dtype="f32", device=device)
-assert fgn.sample().shape == (65_536,)
+assert fgn.sample_par(4).shape == (4, 65_536)
 ```
 </Tab>
 </Tabs>
@@ -139,7 +126,7 @@ assert fgn.sample().shape == (65_536,)
 ### `metal` — Apple Silicon
 
 The `Metal` backend uses `f32`. The bundled kernel library targets macOS 15 and is verified on Apple Silicon running macOS 27. Earlier macOS releases are unverified. Call `probe()` to check that the library loads on your device.
-The fGN, sheet and Euler kernels use [metal-oxide](https://github.com/rust-dd/metal-oxide)
+The fGn, sheet and Euler kernels use [metal-oxide](https://github.com/rust-dd/metal-oxide)
 and ship precompiled, so normal builds need neither nightly Rust nor the Metal compiler.
 
 ```bash
@@ -159,14 +146,14 @@ import stochastic_rs as srs
 # Set SRS_EXAMPLE_DEVICE=metal with a matching wheel and device.
 device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
 fgn = srs.Fgn(0.7, 65_536, dtype="f32", device=device)
-assert fgn.sample().shape == (65_536,)
+assert fgn.sample_par(4).shape == (4, 65_536)
 ```
 </Tab>
 </Tabs>
 
 ### `accelerate` — Apple Accelerate (macOS, no GPU)
 
-Routes the fGN FFT through Apple's vDSP (part of macOS, no extra install); a process that draws no fGN samples exactly as on `Cpu`. Lower latency than the GPU paths for medium-`n` workloads where launch overhead dominates.
+The `Accelerate` backend runs the fGn FFT through vDSP on the CPU. The feature also enables [distribution kernels](/docs/concepts/feature-flags) that use Apple's Accelerate framework.
 
 ```bash
 cargo build --features accelerate
@@ -185,20 +172,20 @@ import stochastic_rs as srs
 # Set SRS_EXAMPLE_DEVICE=accelerate with a matching wheel and device.
 device = os.getenv("SRS_EXAMPLE_DEVICE", "cpu")
 fgn = srs.Fgn(0.7, 65_536, dtype="f32", device=device)
-assert fgn.sample().shape == (65_536,)
+assert fgn.sample_par(4).shape == (4, 65_536)
 ```
 </Tab>
 </Tabs>
 
-The cross-over points between the CPU and each backend are on the [Benchmarks](/docs/benchmarks) page.
+Compare [measured workloads](/docs/benchmarks) with your own grid and batch size. GPU launch and transfer costs matter most for small batches.
 
 ## Linear algebra
 
-Cholesky, SVD, eigendecompositions and least squares run on the pure-Rust [`faer`](https://github.com/sarah-quinones/faer-rs) and are always compiled in; there is no BLAS/LAPACK system dependency on any platform.
+The default build uses [`faer`](https://github.com/sarah-quinones/faer-rs) for Cholesky factorisation, SVD, eigendecompositions and least squares. No external BLAS or LAPACK installation is required.
 
 ## Verify the install
 
-This test verifies that Cargo resolves the umbrella crate.
+In a project that depends on `stochastic-rs`, save the following code as `tests/smoke.rs`.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -206,6 +193,4 @@ This test verifies that Cargo resolves the umbrella crate.
 </Tab>
 </Tabs>
 
-To run the same check as an application, put the test body in `fn main()` and print `path.len()`.
-
-`cargo run --release` prints `1000`. Continue with the [Quickstart](/docs/getting-started/quickstart).
+Run `cargo test --test smoke`. The assertion checks that the sampled OU path contains 1,000 points. Continue with the [quickstart](/docs/getting-started/quickstart).

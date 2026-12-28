@@ -1,10 +1,8 @@
 // docs: processes#euler-engine
-//! Backs the Euler-engine example on the processes page.
-
+use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::device::Cpu;
 use stochastic_rs::stochastic::diffusion::gbm::Gbm;
 use stochastic_rs::traits::ProcessExt;
-use stochastic_rs_core::simd_rng::Deterministic;
 
 #[test]
 fn euler_engine_prices_a_forward() {

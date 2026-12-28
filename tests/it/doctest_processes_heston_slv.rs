@@ -1,8 +1,6 @@
 // docs: processes#heston-stochastic-local-volatility
-//! Backs the Heston SLV example on the processes catalog page.
-
-use ndarray::Array1;
-use ndarray::Array2;
+use stochastic_rs::ndarray::Array1;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::volatility::heston_slv::HestonSlv;
 use stochastic_rs::traits::Expr;

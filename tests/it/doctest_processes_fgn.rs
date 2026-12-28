@@ -1,6 +1,4 @@
 // docs: processes#fractional-brownian-motion
-//! Backs the fGN example on the processes catalog page.
-
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::noise::fgn::Fgn;
 use stochastic_rs::traits::ProcessExt;

@@ -1,7 +1,4 @@
 // docs: concepts/traits#greeksext-and-the-greeks-aggregator
-//! Backs the `Greeks` field list on the traits-overview concept page; `Greeks` is a plain `f64`
-//! struct (not generic over `T`), with named fields available to callers.
-
 use stochastic_rs::traits::Greeks;
 
 #[test]

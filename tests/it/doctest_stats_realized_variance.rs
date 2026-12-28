@@ -1,7 +1,5 @@
 // docs: stats#realized-variance-from-intraday-returns
-//! Backs the realized-variance example on the statistics catalog page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::stats::realized::variance::realized_variance;
 
 #[test]

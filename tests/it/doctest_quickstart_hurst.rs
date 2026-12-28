@@ -1,6 +1,5 @@
-// docs: getting-started/quickstart#3-estimate-hurst-from-a-fractional-brownian-path
-//! Backs vignette 3 (estimate Hurst) on the quickstart page with the rescaled-range estimator; see
-//! `doctest_stats_hurst.rs` for why the Fukasawa/Whittle one is wrong for a raw sampled path.
+// docs: getting-started/quickstart#3-estimate-the-hurst-exponent-from-noise
+//! The input is already a series of increments, so skip the differencing step.
 
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::hurst::HurstEstimator;
@@ -9,7 +8,7 @@ use stochastic_rs::stochastic::noise::fgn::Fgn;
 use stochastic_rs::traits::ProcessExt;
 
 #[test]
-fn estimate_hurst_from_a_fractional_brownian_path() {
+fn estimate_hurst_from_fractional_gaussian_noise() {
   let fgn = Fgn::<f64, _>::new(0.3, 4096, Some(1.0), Deterministic::new(7));
   let path = fgn.sample();
 

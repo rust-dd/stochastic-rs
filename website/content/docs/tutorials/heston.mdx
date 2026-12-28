@@ -32,7 +32,9 @@ references:
     doi: "10.1007/s11432-017-9215-8"
 ---
 
-The Heston model is a stochastic volatility model in which the variance of an asset follows a mean-reverting square-root (CIR) process driven by a Brownian motion correlated with the asset's own. stochastic-rs simulates it under an Euler or Andersen's quadratic-exponential scheme on the CPU or a GPU, prices European options in semi-closed form, by Fourier inversion and by ADI finite differences, calibrates it to option prices and estimates it from time series, from Rust and from Python.
+Heston models an asset price and its variance jointly. The variance follows a mean-reverting square-root process, and the two Brownian shocks can be correlated. This tutorial simulates the pair, prices a European option, fits synthetic option quotes and compares parameter estimates with and without observed variance.
+
+Use the default Rust features or [install the Python CPU wheel](/docs/getting-started/installation-python). The examples run independently. [GPU sampling](#gpu-sampling) requires a source build.
 
 ## Model
 
@@ -47,19 +49,19 @@ with $p = \tfrac12$ for the Heston model. `HestonPow::ThreeHalves` sets $p = \tf
 
 | Symbol | Argument | Meaning |
 |---|---|---|
-| $S_0$ | `s0` | Initial price. Pass it: `None` starts an Euler path at 0 |
-| $v_0$ | `v0` | Initial variance (a variance, not a volatility), $\ge 0$; `None` is 0 |
+| $S_0$ | `s0` | Required initial price, strictly positive for QE |
+| $v_0$ | `v0` | Required initial variance, $\ge 0$. A volatility of 20% gives `v0=0.04` |
 | $\kappa$ | `kappa` | Speed of mean reversion, $\ge 0$ ($> 0$ for the QE scheme) |
 | $\theta$ | `theta` | Long-run variance, $\ge 0$ |
-| $\sigma$ | `sigma` | Volatility of the variance, $\ge 0$ |
+| $\sigma$ | `sigma` | Volatility of variance, $\ge 0$ for Euler and $>0$ for QE |
 | $\rho$ | `rho` | Correlation of $W^S$ and $W^v$, in $[-1, 1]$ |
-| $\mu$ | `mu` | Drift of the price; use $r - q$ for risk-neutral paths |
-| $p$ | `pow` | `HestonPow::Sqrt` ($p = \tfrac12$) or `HestonPow::ThreeHalves` ($p = \tfrac32$); Python `pow="sqrt"` or `"3/2"` |
-| | `n`, `t` | Grid points including $t = 0$, and the horizon (default 1); the step is $t/(n-1)$ |
-| | `boundary` | What a variance step below zero becomes: `VarianceBoundary::FullTruncation` (the default), `Absorption` or `Reflect`; Python `boundary="full_truncation"`, `"absorption"` or `"reflect"` |
-| | `seed` | `Unseeded` or `Deterministic::new(seed)`; Python `seed=` |
+| $\mu$ | `mu` | Price drift. Use $r - q$ for risk-neutral paths |
+| $p$ | `pow` | `HestonPow::Sqrt` ($p = \tfrac12$) or `HestonPow::ThreeHalves` ($p = \tfrac32$). Python `pow="sqrt"` or `"3/2"` |
+| | `n`, `t` | At least two points including time zero and a positive horizon (default 1). The step is $t/(n-1)$ |
+| | `boundary` | Euler variance rule. Choose `VarianceBoundary::FullTruncation` (default), `Absorption` or `Reflect`. Python accepts `boundary="full_truncation"`, `"absorption"` or `"reflect"` |
+| | `seed` | `Unseeded` or `Deterministic::new(seed)` in Rust. Python takes an integer or `None` |
 
-The constructor asserts the signs above and the range of `rho`. It does not check the Feller condition $2\kappa\theta \ge \sigma^2$: every boundary and QE report a non-negative variance whether it holds or not.
+The simulation constructor checks that the inputs are finite and satisfy the ranges above. All three Euler boundary rules and QE report non-negative variance even when the Feller condition $2\kappa\theta \ge \sigma^2$ fails. QE requires the square-root model. Omit `boundary` when using `scheme="qe"` in Python.
 
 ## What the library has for it
 
@@ -67,10 +69,10 @@ The constructor asserts the signs above and the range of `rho`. It does not chec
 |---|---|---|
 | Simulate price and variance paths | `stochastic::volatility::heston::Heston` | `Heston` |
 | Simulate on the log-price | `stochastic::volatility::heston_log::HestonLog` | `HestonLog` |
-| Price European options, with Greeks | `quant::pricing::heston::HestonPricer` | `HestonPricer` |
+| Price European options, with Greeks in Rust | `quant::pricing::heston::HestonPricer` | `HestonPricer` |
 | Price by Fourier inversion | `quant::pricing::fourier::HestonFourier` | `HestonFourier` |
 | Price vanilla and down-and-out calls by ADI | `quant::pricing::heston_adi::HestonAdiPricer` | `HestonAdiPricer` |
-| Monte Carlo Malliavin Greeks | `quant::pricing::malliavin_greeks::HestonMalliavinGreeks` | — |
+| Monte Carlo Malliavin Greeks | `quant::pricing::malliavin_greeks::HestonMalliavinGreeks` | [`HestonMalliavinGreeks`](/docs/tutorials/malliavin-greeks) |
 | Calibrate to option prices | `quant::calibration::heston::HestonCalibrator` | `HestonCalibrator` |
 | Estimate from price and variance series | `stats::heston_mle::fit_heston_nmle`, `fit_heston_pmle` | `HestonMle` |
 | Estimate from prices alone | `stats::heston_nmle_cekf::fit_heston_nmle_cekf` | `HestonNmleCekf` |
@@ -78,7 +80,7 @@ The constructor asserts the signs above and the range of `rho`. It does not chec
 
 ## Simulate paths
 
-`sample()` returns `[s, v]`, two arrays of `n` points; `sample_par(m)` returns `m` of them. The default variance step is Euler under full truncation; `.qe()` switches the same model to Andersen's quadratic-exponential scheme.
+In Rust, `sample()` returns `[s, v]` and `sample_par(m)` returns a vector of those pairs. Python returns a tuple for one path and an array of shape `(m, 2, n)` for a batch. Both examples simulate one Euler path and then a batch under Andersen's quadratic-exponential scheme.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -86,17 +88,22 @@ The constructor asserts the signs above and the range of `rho`. It does not chec
 </Tab>
 <Tab value="Python">
 ```python
+import numpy as np
 import stochastic_rs as srs
 
-p = srs.Heston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
-                 n=252, s0=100.0, v0=0.04, t=1.0, seed=42)
-s, v = p.sample()                      # two arrays of shape (252,)
-S, V = p.sample_par(10_000).swapaxes(0, 1)   # two (10_000, 252) views
-print(round(S[:, -1].mean(), 2))       # 103.11
+inputs = dict(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
+              n=252, s0=100.0, v0=0.04, t=1.0, seed=42)
+s, v = srs.Heston(**inputs).sample()
+assert s.shape == v.shape == (252,) and (v >= 0).all()
 
-# Log-price variant: the price is exp of an Euler step on ln S, so it stays positive.
+paths = srs.Heston(**inputs, scheme="qe").sample_par(2_000)
+spot, variance = paths.swapaxes(0, 1)
+assert spot.shape == variance.shape == (2_000, 252)
+assert abs(spot[:, -1].mean() - 100 * np.exp(0.03)) < 2.0
+
+# HestonLog evolves log spot. Its volatility-of-variance argument is xi.
 log_p = srs.HestonLog(mu=0.03, kappa=2.0, theta=0.04, xi=0.3, rho=-0.7,
-                        n=252, s0=100.0, v0=0.04, t=1.0, seed=42)
+                      n=252, s0=100.0, v0=0.04, t=1.0, seed=42)
 s_log, v_log = log_p.sample()
 ```
 </Tab>
@@ -111,7 +118,9 @@ C = S e^{-q\tau} P_1 - K e^{-r\tau} P_2,\qquad
 P_j = \frac12 + \frac1\pi \int_0^\infty \operatorname{Re}\!\left[\frac{e^{-i\phi \ln K} f_j(\phi)}{i\phi}\right] d\phi,
 $$
 
-with the characteristic functions $f_j$ in the "little Heston trap" form of Albrecher et al. (2007), which keeps the complex logarithm on its principal branch at long maturities. The struct holds the model only, so one instance prices a whole strike and maturity grid; `greeks(s, k, r, q, tau, option_type)` returns all nine first- and second-order Greeks by central differences, with vega, vanna, volga and veta built on the analytic derivative in $v_0$ and reported per unit of $\sqrt{v_0}$. `HestonFourier` prices the same model through the crate's Fourier pricers (Lewis (2001) less a Gaussian control by default, and Carr-Madan, Gil–Pelaez and COS), and `HestonAdiPricer` solves the Heston PDE on the sinh-stretched meshes of in 't Hout and Foulon, with an optional down-and-out barrier.
+where $f_j$ use the “little Heston trap” formulation of Albrecher et al. (2007) to avoid jumps in the complex logarithm. `HestonFourier` uses Lewis inversion with a Gaussian control variate by default. Rust also provides Carr–Madan, Gil–Pelaez and COS. `HestonAdiPricer` solves the Heston PDE on a non-uniform grid and can price down-and-out calls.
+
+Rust's `greeks(s, k, r, q, tau, option_type)` combines central differences with the analytic derivative in $v_0$. Vega, vanna, volga and veta refer to the initial volatility $\sqrt{v_0}$ and return NaN at `v0 = 0`. For sensitivity to variance itself, use `initial_variance_vega`. Python's `HestonPricer` exposes prices. For Monte Carlo sensitivities, see [Malliavin Greeks](/docs/tutorials/malliavin-greeks).
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -125,19 +134,29 @@ parameters = dict(v0=0.04, kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7)
 query = (100.0, 100.0, 0.03, 0.01, 1.0)
 pricer = srs.HestonPricer(**parameters)
 call, put = pricer.call_put(*query)
-print(f"{call:.4f} {put:.4f}")
+print(f"{call:.4f} {put:.4f}")  # 8.5996 6.6392
 
 fourier = srs.HestonFourier(**parameters)
 assert abs(fourier.price_call(*query) - call) < 1e-6
 adi = srs.HestonAdiPricer(**parameters, barrier=90.0)
-print(f"{adi.price(*query):.4f}")  # down-and-out call
+print(f"{adi.price(*query):.4f}")  # 6.9153 for the down-and-out call
 ```
 </Tab>
 </Tabs>
 
 ## Calibrate to market data
 
-`HestonCalibrator` fits $(v_0, \kappa, \theta, \sigma, \rho)$ to option prices by Levenberg-Marquardt on the price residuals, jointly over every maturity slice, with the analytic Jacobian of Cui et al. (2017) by default (`HestonJacobianMethod::NumericFiniteDiff`, Python `jacobian_method="fd"`, switches to finite differences). The optimiser moves in logistic coordinates, which keeps the parameters inside fixed boxes: $v_0 \in (0.005, 0.25)$, $\kappa \in (0.1, 20)$, $\theta \in (0.001, 0.4)$, $\sigma \in (0.01, 3)$ and $\lvert\rho\rvert \lt 0.9999$. In Rust it is built from a spot, the two rates and a `Vec<OptionQuote>`, `HestonCalibrator::new(s, r, q, quotes)`, each quote with its own maturity and call/put type. Without a start it begins from an NMLE, PMLE or NMLE-CEKF fit when price and variance series are attached (`with_mle_seed(HestonMleSeed::new(s, v))`, an `Err` when the series give no fit), and from fixed defaults otherwise. A Tikhonov pull toward an anchor is available through `CalibrationOptions::with_regularization` (Python `regularization=(anchor, weights)`), positive residual weights through `with_residual_weights` (Python `residual_weights=`), and a Feller projection through `with_feller_projection(true)` (Python `feller_projection=True`), which lowers σ to $\sqrt{2\kappa\theta}$ wherever the fit would cross it, so a surface that violates Feller's condition is fitted on the boundary. The reported `rmse` is the price error of the pricer that was fitted, and `message()` is `"converged"` where the returned point passes its check and else says why the optimiser stopped (`"evaluation budget exhausted"`, …).
+`HestonCalibrator` fits $(v_0,\kappa,\theta,\sigma,\rho)$ jointly to option **prices** across maturities. In Rust, pass a `Vec<OptionQuote>` to `HestonCalibrator::new(s, r, q, quotes)`. Python takes one `MarketSlice` per maturity. Here the same model generates all 27 call prices, so the fitted parameters can be compared with the inputs.
+
+The Levenberg–Marquardt solver uses Cui et al.'s analytic Jacobian by default. To use finite differences, select `HestonJacobianMethod::NumericFiniteDiff` or Python's `jacobian_method="fd"`. A logistic transformation keeps the trial parameters within these bounds.
+
+| Parameter | Lower | Upper |
+|---|---:|---:|
+| `v0` | 0.005 | 0.25 |
+| `kappa` | 0.1 | 20 |
+| `theta` | 0.001 | 0.4 |
+| `sigma` | 0.01 | 3 |
+| `rho` | −0.9999 | 0.9999 |
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -157,16 +176,26 @@ for tau in (0.25, 0.5, 1.0):
 
 fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
 print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
-print(fit.rmse, fit.converged)
+print(fit.rmse, fit.converged, fit.message)
+assert fit.converged and fit.rmse < 1e-3
+assert abs(fit.v0 - 0.05) < 1e-3 and abs(fit.rho + 0.6) < 1e-2
 ```
 </Tab>
 </Tabs>
 
-In Python every quote is priced as the calibrator's `option_type` (`"call"` by default) and the slices' `is_call` flags are not read; in Rust each `OptionQuote` carries its own. The Rust result converts to a `HestonFourier` pricer through `to_model()`. In Python, build a `HestonPricer` from the named fields of the result.
+The Python wrapper prices every quote as `option_type` (`"call"` by default), overriding the slices' `is_call` flags. Use Rust to fit calls and puts jointly. A Rust result converts to `HestonFourier` via `to_model()`. In Python use `srs.HestonPricer(*fit.params)`.
+
+Check both `converged` and the price `rmse`. A fit that stopped at its evaluation budget can still return parameters. Use `message` to identify the stop reason.
+
+- **Starting values.** An explicit start takes priority. In Rust, `with_mle_seed(HestonMleSeed::new(s, v))` uses historical prices and variances for an NMLE or PMLE start. The CEKF option needs prices alone and can use an unconverged estimate. If the requested estimator fails, calibration returns an error. Without a start or seed the calibrator uses fixed defaults.
+- **Weights.** Supply one finite positive weight per quote through `with_residual_weights` or `residual_weights=`. The calibrator scales the weights to unit root mean square. For a parameter anchor, use `CalibrationOptions::with_regularization` or `regularization=(anchor, weights)`.
+- **Feller condition.** `with_feller_projection(true)` or `feller_projection=True` caps $\sigma$ at $\sqrt{2\kappa\theta}$ for each trial. The default leaves this constraint off.
 
 ## Estimate from data
 
-`HestonMle.nmle(s, v, r)` and `HestonMle.pmle(s, v, r)` estimate the parameters from observed price and variance series with the closed-form estimators of Wang et al. (2018). They take the sampling step as $1/(\text{len} - 1)$, a series spanning one unit of time; in Rust, `fit_heston_nmle_with_delta` and `fit_heston_pmle_with_delta` take the step explicitly. For prices without a variance series there is `HestonNmleCekf(s, r, delta, max_iters)`, described [below](#estimate-from-prices-alone).
+The closed-form NMLE and PMLE of Wang et al. (2018) use paired observations of price and variance. Supply at least four observations in each series, with equal lengths and finite, positive values. Zero variance is possible in the simulation but invalid for these estimators.
+
+Python's `HestonMle.nmle(s, v, r)` and `HestonMle.pmle(s, v, r)` assume a time span of one unit, so the step is $1/(n-1)$. In Rust, `fit_heston_nmle_with_delta` and `fit_heston_pmle_with_delta` accept the sampling interval explicitly. For prices alone, see the [filtered estimate](#estimate-from-prices-alone).
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -177,7 +206,7 @@ In Python every quote is priced as the calibrator's `option_type` (`"call"` by d
 import stochastic_rs as srs
 
 p = srs.Heston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
-                 n=10_001, s0=100.0, v0=0.04, t=1.0, seed=7)
+               n=10_001, s0=100.0, v0=0.04, t=1.0, seed=7)
 s, v = p.sample()                              # one year in 10,000 steps
 est = srs.HestonMle.nmle(s, v, 0.03)
 print(round(est.sigma, 3), round(est.rho, 3))  # 0.304 -0.708
@@ -185,11 +214,13 @@ print(round(est.sigma, 3), round(est.rho, 3))  # 0.304 -0.708
 </Tab>
 </Tabs>
 
-A year of data pins down $\sigma$ and $\rho$; the mean reversion is identified by the length of the sample rather than its frequency, and the same run returns $\kappa \approx 5.5$ against a true 2.
+On this path the estimates of $\sigma$ and $\rho$ are close to the inputs, but $\hat\kappa \approx 5.5$ for a true value of 2. More frequent observations help resolve the shocks. Estimating the drift also requires a sufficiently long time span.
 
 ## Estimate from prices alone
 
-`fit_heston_nmle_cekf` (Python `HestonNmleCekf`) takes a price series and no variance. It follows the NMLE-CEKF scheme of Wang et al. (2018): a consistent extended Kalman filter (CEKF) builds a variance path from the returns, the NMLE of the section above is refitted on that path, and the two alternate. On simulated prices it does not recover the parameters that drew them. `converged` is `false` on every fit of the table below; where a fit does read `converged`, the passes have settled, not found the data's parameters. This section says how the estimator works, what its verdict means and what its numbers are. Where a variance series is observed, the NMLE or the PMLE on it is the tool.
+`fit_heston_nmle_cekf` (Python `HestonNmleCekf`) alternates two steps. A consistent extended Kalman filter (CEKF) infers variance from returns. The NMLE then estimates the parameters using that filtered path. This is a batch adaptation of Wang et al. (2018).
+
+**A converged fit can be far from the generating parameters.** The filter shapes the variance increments that the next fit uses. In the 100-path experiment below, none of the default fits converged. If you have observed variances, compare with the direct NMLE or PMLE.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -200,7 +231,7 @@ A year of data pins down $\sigma$ and $\rho$; the mean reversion is identified b
 import stochastic_rs as srs
 
 p = srs.Heston(kappa=2.0, theta=0.04, sigma=0.3, rho=-0.7, mu=0.03,
-                 n=253, s0=100.0, v0=0.04, t=1.0, seed=7)
+               n=253, s0=100.0, v0=0.04, t=1.0, seed=7)
 s, v = p.sample()                                    # one year of daily prices
 
 fit = srs.HestonNmleCekf(s, r=0.03, delta=1 / 252)   # the prices alone
@@ -215,13 +246,13 @@ print(round(est.kappa, 2), round(est.theta, 3), round(est.sigma, 3), round(est.r
 </Tab>
 </Tabs>
 
-Both run on one year of daily prices drawn at $\kappa = 2$, $\theta = 0.04$, $\sigma = 0.3$ and $\rho = -0.7$. From the prices alone the fit returns $\sigma = 1.78$ with $\rho$ on its bound, and says so; with the variance beside them the NMLE returns $\sigma = 0.294$ and $\rho = -0.696$.
+Both estimates use the same year of daily prices simulated with $\kappa = 2$, $\theta = 0.04$, $\sigma = 0.3$ and $\rho = -0.7$. The prices-only fit stops at the correlation bound and returns $\hat\sigma=1.78$. With the simulated variance available, the NMLE returns $\hat\sigma=0.294$ and $\hat\rho=-0.696$.
 
 ### The algorithm
 
 Write $\Delta$ for the sampling step (`delta`, in years), $z_k = \ln S_k - \ln S_{k-1}$ for the returns, and $(\kappa, \theta, \sigma, \rho)$ for the current iterate, which starts at `initial_params`. One pass has three parts.
 
-**The filter** runs over the whole series at the iterate. The model is the paper's discrete system (its eq. 24), with $w_1$, $w_2$ independent standard normals:
+**Filtering.** Hold the current parameters fixed while processing the full series. Equation (24) of Wang et al. describes the following discrete system with independent standard normals $w_1$ and $w_2$.
 
 $$
 \begin{aligned}
@@ -230,7 +261,7 @@ z_k &= \bigl(r - \tfrac12 V_k\bigr)\Delta + \sqrt{V_k\Delta}\,\bigl(\sqrt{1-\rho
 \end{aligned}
 $$
 
-The variance is the state and the return the measurement. Only the mean of the return is linearised in the variance, with slope $H = -\tfrac12\Delta$; the same $w_2$ drives both lines, so the two noises have the covariance $C_k$. From $\hat V_0$ = `initial_v0` and $P_0$ = `initial_p0`, each step predicts, weighs and updates (the paper's eq. 26 and Table 1, here with the default unit noise covariance):
+The state is variance and the observation is the log return. The conditional mean of the return has slope $H=-\tfrac12\Delta$ in variance. The shared shock $w_2$ induces the covariance $C_k$. Starting from `initial_v0` and `initial_p0`, the filter applies the following updates with the default identity noise covariance.
 
 $$
 \begin{aligned}
@@ -244,84 +275,103 @@ P_k &= \bar P_k - K_k\bigl(H\bar P_k + C_k\bigr) + \Delta R_k
 \end{aligned}
 $$
 
-$\Delta Q_k$ and $\Delta R_k$ are the paper's consistent terms, built to keep $P_k$ an upper bound of the error variance where the bounds they are given hold; `correction: Traditional` sets both to zero, the default `IterateBounds` builds them from the iterate's own $\lvert 1-\kappa\Delta\rvert$, $\lvert\kappa\theta\rvert$ and $\lvert\sigma\rvert$, and `PriorBounds` from bounds the caller gives. A variance, a covariance bound or an innovation variance at or below $10^{-12}$ is lifted to $10^{-12}$, and so is each product $V\Delta$ under a square root.
+The covariance corrections $\Delta Q_k$ and $\Delta R_k$ depend on the Rust `HestonNmleCekfCorrection` setting.
 
-**The refit** is the NMLE (the paper's eqs. 19 to 21) on the prices and the filtered path $\hat V$, with its moment estimate of $\rho$ (eq. 23), held in $[-0.9999, 0.9999]$.
+- `Traditional` sets both terms to zero.
+- `IterateBounds`, the default, uses the current values of $\lvert1-\kappa\Delta\rvert$, $\lvert\kappa\theta\rvert$ and $\lvert\sigma\rvert$. These bounds apply only to the current parameters.
+- `PriorBounds` takes bounds supplied by the caller over the admissible parameter set.
 
-**The damped move** takes the iterate a share `param_damping` (0.7 by default) of the way to the refit, parameter by parameter.
+The batch estimator floors the variance, covariance bound, innovation variance and products $V\Delta$ under square roots at $10^{-12}$.
 
-The passes repeat until the verdict below, or `max_iters` (12 by default). The fit returns the last iterate, with the `vol_path` and `cov_path` of the pass at it. The Python class sets `r`, `delta` (1/252 when omitted) and `max_iters`, keeps every other setting at its default, and returns the parameters with `iterations`, `converged` and `message`.
+**Refitting.** Apply the NMLE in equations (19)–(21) to prices and filtered variances. The moment estimate of $\rho$ in equation (23) is clipped to $[-1,1]$ by the NMLE and then to $[-0.9999,0.9999]$ by the batch estimator.
 
-Where this differs from the paper:
+**Damping.** Move each parameter a fraction `param_damping` (0.7 by default) toward its refitted value. Stop on convergence, failure or after `max_iters` updates (12 by default).
 
-- **Whole passes, not one.** The paper's algorithm (its Table 1) goes through the series once and refits the parameters at every step, "synchronously in each step". The passes over the whole series, the damping, the cap and the verdict are this implementation's.
-- **$\rho$ is refitted.** Table 1 estimates $\rho$ by eq. (23) as the code does. In its own simulations with unknown volatility (its section 6.3) the paper does not: it holds $\rho$ at a prior value, because "the accumulated errors of both the states and parameters will lead to larger estimation bias for $\rho$", and holds the other three at their start over the first 1,000 of 2,000 steps.
-- **The return's index.** Under eq. (24) the paper writes $z_k = \ln S_{k+1} - \ln S_k$, the return that follows $k$. The code updates $\hat V_k$ with the return that ends at $k$, the pairing of the paper's own discretisation of eq. (22).
-- **The residual.** Table 1 prints the update as $\hat V = \bar V + K[z - \tfrac12\bar V]$. The code uses the residual of the paper's eqs. (24) and (26), $e_k$ above; with the printed line every fit from the default start below fails its first refit.
-- **The innovation variance.** Eq. (26) and Table 1 print the predicted bound of the step before, $\bar P_{k-1}$, in $H^2\bar P$; the code uses this step's $\bar P_k$, as the gain's numerator does.
-- **The consistent terms.** The paper prints the last sign of $\Delta Q_k$ as a plus where the code subtracts, so that $\bar P_k$ is the stated bound, and prints $\bar V_{k-1}$ in $\Delta R_k$ where the code uses $\bar V_k$. Both are floored at zero in the code. The paper does not say over what the maxima in $\Delta Q_k$ are taken; `IterateBounds` takes the iterate's own values, which bound the iterate alone.
-- **Floors and bounds.** The $10^{-12}$ floor and the bound $\pm 0.9999$ on $\rho$ are the code's; the paper prints neither.
+Rust returns the last parameters and the variance and covariance paths (`vol_path` and `cov_path`) filtered at those parameters. Python accepts `r`, `delta` (1/252 by default) and `max_iters`. It returns the parameters and the diagnostics `iterations`, `converged` and `message`.
 
-Each of the first six was measured in place of the code's form on the paths below, one at a time. The one pass with a refit at every step, the printed return index, the printed consistent terms and the printed bound each leave at least one median error larger than the code's. So does $\rho$ held in the passes, from the far start. The printed residual returns no fit from the default start, and the consistent terms without their floor move no fit from it. With the printed consistent terms (their sign, $\bar V_{k-1}$ and no floor) and the printed bound together, 77 of 100 fits from the default start are an `Err`.
+#### Differences from Wang et al.
+
+- **Update frequency.** Table 1 refits at every observation in one pass. The library repeats whole-series passes and applies damping and a stopping rule.
+- **Correlation.** The library refits $\rho$ as in Table 1. In the paper's simulation with unknown volatility (section 6.3), the authors fix $\rho$ at a prior value to limit accumulated estimation bias. They also hold the other three parameters fixed for the first 1,000 of 2,000 steps.
+- **Return index.** The definition under equation (24) uses $z_k=\ln S_{k+1}-\ln S_k$. The library updates $\hat V_k$ with the return ending at $k$, consistent with the discretization in equation (22).
+- **Residual.** Table 1 prints $\hat V=\bar V+K[z-\tfrac12\bar V]$. The library uses $e_k$ from equations (24) and (26).
+- **Innovation variance.** Equation (26) and Table 1 use $\bar P_{k-1}$ in the denominator's $H^2\bar P$ term. The library uses $\bar P_k$ in both numerator and denominator.
+- **Covariance corrections.** The implementation subtracts the last term of $\Delta Q_k$ where the paper adds it, and uses $\bar V_k$ in $\Delta R_k$ where the paper gives $\bar V_{k-1}$. It floors both corrections at zero. The paper does not specify the domain of the maxima in $\Delta Q_k$.
+- **Numerical limits.** The variance floor and the batch correlation bound are implementation choices.
+
+In the 100-path experiment below, the first six differences were tested individually. Updating at each observation, changing the return index, using the printed covariance corrections or using the previous predicted bound each increased at least one median parameter error. Fixing $\rho$ did the same from the distant starting point. With the printed residual, every fit from the default start failed on the first refit. Removing the floor on the corrections prevented progress from that start. Combining the printed corrections, no floor and the previous predicted bound produced errors on 77 of 100 paths.
 
 ### `converged` and `message`
 
-Each pass reads how far the refit would move each parameter: as a share of the parameter for $\kappa$, $\theta$ and $\sigma$, and in absolute terms for $\rho$. With $m'$ the damped move the last pass applied and $m$ the one the refit at the returned parameters would apply, a map contracting at the rate $m/m'$ had $\lvert m'\rvert/(1 - m/m')$ left before its last move. That estimate, the largest over the four parameters, is what `tol` bounds.
+The stopping rule measures relative changes in $\kappa$, $\theta$ and $\sigma$ and absolute changes in $\rho$. For one parameter, let $u$ be the previous undamped change, $v$ the proposed change at the returned parameters, and $d$ the damping factor. If $-1<v/u<1$, the estimated distance to the fixed point before the last move is $d\lvert u\rvert/(1-v/u)$. Two zero changes count as zero distance. The largest of the four distances must be below `tol`, which defaults to $10^{-6}$. The estimate assumes a steady contraction rate.
 
 | `message` | `converged` | Meaning |
 |---|---|---|
-| `converged` | `true` | The distance left is under `tol` for every parameter, each rate inside $(-1, 1)$, and the refit does not hold $\rho$ on $\pm 0.9999$ |
+| `converged` | `true` | The distance left is under `tol` for every parameter, each parameter either unchanged on both passes or contracting with a rate in $(-1, 1)$, and the refit does not hold $\rho$ on $\pm 0.9999$ |
 | `stopped at the bound of rho` | `false` | The refit at the returned parameters holds $\rho$ on $\pm 0.9999$, whether the other three have settled or the passes ran out |
 | `iteration cap reached` | `false` | `max_iters` damped moves were applied and the distance left is not under `tol`, or the refit at the cap fails |
 | `solver failed` | `false` | A refit returned a parameter that is not a number |
 
-`iterations` counts the damped moves applied. The estimate is exact for a map that contracts at one steady rate and is no bound otherwise. A fit is an `Err` on fewer than four prices, on a price that is not finite and positive, on a filter quantity that is not finite, on a refit that fails before the cap (a filtered path without mean reversion, for instance) and on an iterate that leaves `PriorBounds`.
+`iterations` counts applied updates. Rust returns an error for fewer than four prices, a nonpositive or nonfinite price, nonfinite filter values, a failed refit before the cap, or an updated iterate outside `PriorBounds`. Invalid initial parameters or an initial point outside the prior bounds cause a panic.
 
-`converged` is a verdict on the passes, not on whether the returned parameters are the data's. In the paper's setting below, 2 of 50 fits with `max_iters = 480` read `converged`: at $\sigma$ 0.06 and 0.07 for 0.5, $\kappa$ 0.07 and 0.31 for 1, and $\rho$ $-0.46$ and $-0.58$ for $-0.8$.
+In the separate experiment based on the paper's settings, 2 of 50 fits converged with `max_iters = 480`. The two fits gave 0.06 and 0.07 for $\sigma$ (true value 0.5), 0.07 and 0.31 for $\kappa$ (true value 1), and $-0.46$ and $-0.58$ for $\rho$ (true value $-0.8$).
 
-### What the fit reads
+<a id="what-the-fit-reads" />
 
-The filter's update is $\hat V_k - \bar V_k = K_k e_k$: the filtered variance moves on the return's own surprise, scaled by the gain. With a small $\bar P_k$ the gain is $K_k \approx \sigma\rho - \bar P_k/(2\bar V_k)$. The refit then reads the filter back, not the data:
+### How the filter affects the estimates
 
-- **$\hat\rho$ reads the sign of the gain.** Eq. (23) averages the product of the standardised return and the standardised variance increment, and on a filtered path both are the same $e_k$. Up to the variation of $K_k$ along the path, the estimate is the gain's sign times $\sqrt{m}$, with $m$ the mean of $e_k^2/(\hat V_{k-1}\Delta)$: the returns' realised variance over the filtered level. At a steady gain, where the filtered level is at or below the returns' variance, $m \ge 1$ and the refit holds the estimate at $\pm 0.9999$; where the filtered path lies above the returns' variance it is inside the bound, and still no reading of the path's correlation.
-- **$\hat\sigma$ reads the size of the gain.** The NMLE's $\hat\sigma^2$ is the mean square of the filtered increments, which are $K_k e_k$, so $\hat\sigma \approx \lvert K\rvert\sqrt{m}$. It follows the iterate's own $\sigma$ and $\rho$ and the filter's $P$, not how much the variance moved.
-- **$\hat\kappa$ and $\hat\theta$ read the iterate back.** The filtered path is $\hat V_k = \hat V_{k-1} + \kappa(\theta - \hat V_{k-1})\Delta + K_k e_k$, an Euler path with the iterate's own drift, and where no step is floored the refit estimates that drift.
-- **The true parameters are not a fixed point.** One pass at them holds $\hat\rho$ at $-0.9999$ on 70 of the 100 paths below, and the damped move leaves.
+The update $\hat V_k-\bar V_k=K_k e_k$ makes the filtered variance respond directly to the return surprise. When $\bar P_k$ is small and the predicted variance stays close to the previous level, the gain is approximately $K_k \approx \sigma\rho-\bar P_k/(2\bar V_k)$. This dependence feeds the current parameters back into the next fit.
 
-The linearised measurement carries almost nothing else: the variance enters the mean of a daily return through $-\tfrac12 V\Delta$, which at $V = 0.06$ is 0.8 % of the return's standard deviation. The squared return, where the information on the variance is, is not part of the filter.
+- **Correlation.** The moment estimate compares a standardized return with a standardized variance innovation. After filtering, both depend on the same return surprise. For a nearly constant gain and small drift corrections, $\hat\rho$ is approximately $\operatorname{sign}(K)\sqrt{m}$, where $m$ is the mean of $e_k^2/(\hat V_{k-1}\Delta)$. Values of $m$ above one can drive the estimate to a bound.
+- **Volatility of variance.** NMLE estimates $\sigma^2$ from squared, drift-adjusted changes in the square root of variance. A first-order expansion gives $\hat\sigma\approx\lvert K\rvert\sqrt{m}$ under the same assumptions. The result can largely reflect the chosen gain.
+- **Drift.** Without flooring, each update adds $\kappa(\theta-\hat V_{k-1})\Delta+K_k e_k$ to the previous filtered variance. The refit can therefore recover the drift assumed by the filter.
+- **Starting at the truth.** On 70 of the 100 simulated paths below, a single pass starting at the generating parameters pushed the refitted correlation to $-0.9999$.
 
-Measured on 100 simulated paths ($\kappa = 1.4$, $\theta = 0.06$, $\sigma = 0.28$, $\rho = -0.45$, a drift of 0.01, $\Delta = 1/252$, Euler steps; 50 seeds each of 250 and of 2,000 prices) with the default configuration:
+At $V=0.06$ and $\Delta=1/252$, the variance contribution $-\tfrac12 V\Delta$ to the conditional mean is only about 0.8% of the return standard deviation. The filter uses the return as its observation. A squared return would carry more direct information about variance.
 
-| What | Result |
+The experiment used Euler paths with $\kappa=1.4$, $\theta=0.06$, $\sigma=0.28$, $\rho=-0.45$, drift 0.01 and $\Delta=1/252$. There were 50 seeds for each sample length, 250 and 2,000 prices. The following results use the default configuration unless stated otherwise.
+
+| Experiment | Result |
 |---|---|
-| Fits at the default 12 passes | 78 read `stopped at the bound of rho` with $\rho = -0.9999$, 18 `iteration cap reached`, 4 are `Err`; none converges |
-| Medians of the 96 returned fits | $\kappa$ 5.4, $\theta$ 0.25, $\sigma$ 2.2 |
-| With `max_iters = 480` | 58 settle on the bound of $\rho$, with $\sigma$ between 0.43 and 4.7; 21 are on it at the cap, 16 read `iteration cap reached` with $\rho$ inside and 5 are `Err`; none converges |
-| $\hat\rho$ within 0.1 of $-0.45$: the NMLE on the true variance, and on one filter pass at the true parameters | 96 of 100, and 1 of 100 (70 on the NMLE's own hold, $-1$) |
-| $\hat\sigma$ on one filter pass at the true parameters | 0.38 on 250 prices and 0.20 on 2,000 at the median, where the start-up gain adds to it; 0.14 and 0.155 with `initial_p0 = 4e-4` |
-| One filter pass at a far start ($\kappa_0 = 10$, $\theta_0 = 0.3$, $\sigma_0 = 1.5$, $\rho_0 = 0.6$) | $\hat\rho$ is $+0.45$ at the median and inside the bound on all 100; $\hat\kappa$ 9.5, $\hat\theta$ 0.31, $\hat\sigma$ 0.36 |
-| Fits from that start at the default 12 passes | 86 read `iteration cap reached` with $\rho$ inside, 14 are `Err`; medians $\kappa$ 11, $\theta$ 0.31, $\sigma$ 0.040, $\rho$ $-0.22$ |
-| The damped map started at the true parameters, after 1,100 passes | 47 rest on the bound of $\rho$, 23 are on it without settling, 25 move on with $\rho$ inside and 5 fail a refit |
-| `vol_path` of the 96 returned fits against the simulated variance | Further from it, in root mean square, than a flat line at its mean on all 96 |
+| Default limit of 12 updates | 78 stopped at the correlation bound of $-0.9999$, 18 reached the iteration cap and 4 returned errors. None converged. |
+| Medians of the 96 returned fits | $\kappa=5.4$, $\theta=0.25$, $\sigma=2.2$ |
+| `max_iters = 480` | 58 settled at the correlation bound with $\sigma$ between 0.43 and 4.7. Another 21 were at the bound when the budget expired, 16 reached the cap inside the bound and 5 returned errors. None converged. |
+| $\hat\rho$ within 0.1 of $-0.45$ | 96 of 100 with observed variance, versus 1 of 100 after one filter pass at the true parameters. In 70 cases the raw NMLE reached its own bound of $-1$. |
+| Median $\hat\sigma$ after one filter pass at the true parameters | 0.38 at 250 prices and 0.20 at 2,000. Reducing `initial_p0` to `4e-4` gave 0.14 and 0.155. |
+| One pass from a distant start $(\kappa_0,\theta_0,\sigma_0,\rho_0)=(10,0.3,1.5,0.6)$ | All 100 correlations were inside the bound. The medians were $\hat\rho=+0.45$, $\hat\kappa=9.5$, $\hat\theta=0.31$ and $\hat\sigma=0.36$. |
+| 12 updates from that distant start | 86 reached the cap inside the correlation bound and 14 returned errors. The medians were $\kappa=11$, $\theta=0.31$, $\sigma=0.040$ and $\rho=-0.22$. |
+| 1,100 updates starting at the true parameters | 47 settled at the correlation bound, 23 remained there without settling, 25 were still moving inside the bound and 5 failed a refit. |
+| `vol_path` against the simulated variance | For all 96 returned fits the filtered path had a larger RMSE than a constant equal to the mean simulated variance. |
 
-The same holds in the setting of the paper's section 6 ($\kappa = 1$, $\theta = 0.25$, $\sigma = 0.5$, $\Delta = 0.01$, $V_0 = 0.2$, $r = 0.005$; 2,000 steps of its Euler scheme (28)–(29), 50 seeds). The paper gives its runs with unknown volatility no $\rho$, $P_0$ or noise covariance: $\rho = -0.8$ here is the true line of its Fig. 4, a run with known volatility, and `initial_p0` and the noise covariance are the defaults. From the paper's start ($\kappa_0 = 3$, $\theta_0 = 0.15$, $\sigma_0 = 0.35$, with $\rho_0 = -0.8$ and `initial_v0` $= 0.2$) the 12 default passes return medians of $\kappa$ 7.4, $\theta$ 0.91 and $\sigma$ 5.3. The paper's step-by-step algorithm was run as a probe on the code's filter step, with $\rho$ held, the parameters held at their start over the first half of the steps (the paper's 1,000 of 2,000) and each later refit on the whole filtered path. It returns medians of $\kappa$ 2.6 for a start of 3, $\sigma$ 0.35 at its start, and $\theta$ 0.20, halfway to the truth; from a far start on the first set of paths ($\kappa_0 = 10$, $\theta_0 = 0.3$) it returns $\kappa$ 9.8 and $\theta$ 0.31. The probe does not reproduce the paper's Fig. 8, whose one path ends near the true $\kappa$ and $\sigma$: none of its 50 paths does.
+A second experiment used 50 seeds and the 2,000 Euler steps in equations (28)–(29) of Wang et al., with $\kappa=1$, $\theta=0.25$, $\sigma=0.5$, $\Delta=0.01$, $V_0=0.2$ and $r=0.005$. Section 6 does not specify $\rho$, $P_0$ or the noise covariance for the unknown-volatility runs. This comparison used $\rho=-0.8$ from Figure 4 and the library defaults for `initial_p0` and the noise covariance.
+
+Starting from $(\kappa_0,\theta_0,\sigma_0,\rho_0)=(3,0.15,0.35,-0.8)$ and `initial_v0 = 0.2`, the default 12 updates gave medians of 7.4 for $\kappa$, 0.91 for $\theta$ and 5.3 for $\sigma$.
+
+A separate check used the library's filter step with the paper's update schedule. It fixed $\rho$, held the remaining parameters constant for 1,000 steps and then refitted on all filtered observations at each step. The medians were $\kappa=2.6$, $\sigma=0.35$ and $\theta=0.20$. None of the 50 paths ended close to both the true $\kappa$ and $\sigma$ as the path in Figure 8 did. On the first experiment's paths, the same schedule with the distant start gave medians of $\kappa=9.8$ and $\theta=0.31$.
 
 ### When the variance is observed
 
-With a variance series beside the prices, an implied or a realised one, `fit_heston_nmle` and `fit_heston_pmle` (Python `HestonMle.nmle`, `HestonMle.pmle`) estimate from it directly. On the 100 paths above, the NMLE on the simulated variance itself reads $\sigma$ within 1.7 % and $\rho$ within 0.021 at the median, and $\kappa$ within 82 % (38 % at 2,000 prices): the mean reversion needs a long sample, as in the section above. A realised or an implied series adds its own error to $\hat\sigma$. The [`realized` estimators](/docs/stats) build a daily variance from intraday returns.
+With the simulated variance available, the NMLE's median relative errors on the 100 paths were 1.7% for $\sigma$ and 82% for $\kappa$. The median absolute error for $\rho$ was 0.021. At 2,000 prices the median relative error for $\kappa$ fell to 38%.
+
+For real data, [realized variance estimators](/docs/stats#realized-variance-from-intraday-returns) aggregate intraday returns. A realized or implied variance series is a proxy for the unobserved instantaneous variance. Align the time units and account for measurement error before interpreting the estimates.
 
 ## GPU sampling
 
-`Heston`, under both variance schemes, and `HestonLog` run on the [Euler engine](/docs/concepts/gpu-support): a whole path per kernel thread, `sample_par(m)` as one launch. In Rust, re-type the process with `.on::<Metal>()` (`f32` only) or `.on::<Cuda>()` (`f32` or `f64`), calling `.qe()` first for the QE scheme; in Python, pass `device="metal"` together with `dtype="f32"`, or `device="cuda"`, and `scheme="qe"` for the QE scheme. The device draws its own random stream, so its paths agree with the CPU's in distribution, not bit for bit. The published wheels are CPU-only; the device backends need a source build with the `metal` or `cuda` feature.
+Both `Heston` schemes and `HestonLog` use the [GPU Euler engine](/docs/concepts/gpu-support). Each kernel thread simulates one path. In Rust, use `.on::<Metal>()` for `f32` or `.on::<Cuda>()` for `f32` or `f64`. Call `.qe()` first when selecting Andersen's scheme.
+
+The published Python wheels are CPU-only. Build from source with the `metal` or `cuda` feature and set `device="metal", dtype="f32"` or `device="cuda"`. On `Heston` add `scheme="qe"` to select QE. The device uses its own random stream, so compare distributions across devices.
 
 ## Notes
 
-- **Euler scheme.** The price takes an Euler step on $S$ itself, $S_{i} = S_{i-1}(1 + \mu\Delta t + \sqrt{v^+_{i-1}}\,\Delta W^S)$, and the variance follows the unified scheme of Lord, Koekkoek & van Dijk (2010), $\tilde v_{i} = f_1(\tilde v_{i-1}) + \kappa(\theta - f_2(\tilde v_{i-1}))\Delta t + \sigma\sqrt{f_3(\tilde v_{i-1})}\,\Delta W^v$, reporting $f_3(\tilde v)$. `FullTruncation` is $f_1 = x$, $f_2 = f_3 = x^+$: the carried state keeps its sign. `Absorption` is $f_1 = f_2 = f_3 = x^+$ and `Reflect` is $f_1 = f_2 = f_3 = \lvert x \rvert$. Full truncation has the smallest bias of the three: at $\kappa = 0.4$, $\theta = 0.2$, $\sigma = 0.6$, $v_0 = 0.05$, $T = 5$ on a monthly grid, $E[v_T]$ is about 0.5 % above the exact mean, against 10 % under absorption and 22 % under reflection. `HestonLog` steps $\ln S$ instead, so its price stays positive; its drift is one `Drift` (`Mu`, `CostOfCarry` or `Rates { r, r_f }`, read as $r - r_f$), in Python exactly one of `mu=`, `b=` or the pair `r=`, `r_f=`, and its vol-of-vol argument is named `xi`.
+- **Euler price.** `Heston` updates spot directly, $S_i=S_{i-1}(1+\mu\Delta t+\sqrt{v_{i-1}}\,\Delta W^S)$, with the observed nonnegative variance $v_{i-1}$. An Euler step can cross zero.
+- **Euler variance.** For the square-root model the scheme of Lord, Koekkoek & van Dijk (2010) updates the internal state as $\tilde v_i=f_1(x)+\kappa(\theta-f_2(x))\Delta t+\sigma\sqrt{f_3(x)}\,\Delta W^v$, where $x=\tilde v_{i-1}$. It reports $v_i=f_3(\tilde v_i)$. Full truncation uses $f_1(x)=x$ and $f_2(x)=f_3(x)=x^+$. Absorption uses $x^+$ in all three functions and reflection uses $\lvert x\rvert$.
+- **Boundary bias.** In a monthly-grid comparison with $\kappa=0.4$, $\theta=0.2$, $\sigma=0.6$, $v_0=0.05$ and $T=5$, mean terminal variance under full truncation was about 0.5% above the exact mean. The excess was 10% under absorption and 22% under reflection.
+- **Log price.** `HestonLog` steps $\ln S$. In Rust, select `Drift::Mu`, `Drift::CostOfCarry` or `Drift::Rates { r, r_f }` for drift $r-r_f$. In Python, supply exactly one of `mu=`, `b=` or the pair `r=` and `r_f=`. The volatility-of-variance parameter is `xi`.
 - **QE scheme.** `.qe()` is Andersen's (2008) quadratic-exponential step with $\psi_c = 1.5$ and the central discretisation $\gamma_1 = \gamma_2 = \tfrac12$ of the integrated variance, on the log-price. It needs `HestonPow::Sqrt`, $\kappa > 0$, $\sigma > 0$ and $S_0 > 0$, which `.qe()` asserts. In Python, `Heston(..., scheme="qe")` selects it.
-- **One parameter set.** `HestonPricer::new`, `HestonAdiPricer::new`, `HestonFourier::new` and `AnalyticHestonEngine` all take one `HestonParams::new(v0, kappa, theta, sigma, rho)` and panic, naming the field, on a value outside its domain; the process keeps its own order, `Heston::new(s0, v0, kappa, theta, sigma, rho, mu, …)`. `HestonPricer::with_vol_risk_premium(lambda)` sets the market price of volatility risk, 0 by default.
-- **`HestonFourier` holds no rates.** Its characteristic function is drift-free; `price_call(s, k, r, q, tau)` takes the carry and the discounting from its arguments.
-- **Deep out of the money.** `HestonPricer`'s price is not floored at zero: at short maturities far out of the money its quadrature can land a few $10^{-9}$ below zero. The Lewis pricer behind `HestonFourier::price_call`, Lewis (2001) less a Gaussian control, floors at zero.
-- **Precision.** The processes are generic over `f32` and `f64` (`Heston::<f32>`); the pricers, calibrators and estimators work in `f64`.
+- **Pricing parameters.** `HestonPricer::new`, `HestonAdiPricer::new` and `HestonFourier::new` take `HestonParams::new(v0, kappa, theta, sigma, rho)`. Pricing requires `sigma > 0`. ADI also requires positive `kappa` and `theta`. The simulation order is `Heston::new(s0, v0, kappa, theta, sigma, rho, mu, …)`. `HestonPricer::with_vol_risk_premium(lambda)` sets the market price of volatility risk, 0 by default.
+- **`HestonFourier` holds no rates.** Its characteristic function is drift-free. `price_call(s, k, r, q, tau)` takes the carry and discounting from its arguments.
+- **Deep out of the money.** At short maturities the quadrature in `HestonPricer` can give a price a few $10^{-9}$ below zero for a far out-of-the-money option. The Lewis inversion behind `HestonFourier::price_call` uses a Gaussian control variate and floors the price at zero.
+- **Precision.** The processes support `f32` and `f64`. The Heston pricers, calibrators and estimators here work in `f64`.
 
 ## FAQ
 
@@ -331,7 +381,7 @@ Build `srs.Heston(kappa, theta, sigma, rho, mu, n, s0=..., v0=..., t=..., seed=.
 
 ### Does stochastic-rs enforce the Feller condition?
 
-No. Neither the process, the pricers nor `HestonCalibrator` imposes $2\kappa\theta \ge \sigma^2$, since market fits often violate it. `HestonParams::satisfies_feller_condition()` reports it, `projected_with_feller_condition()` returns a parameter set that satisfies it, and `with_feller_projection(true)` (Python `feller_projection=True`) projects every point the calibration evaluates onto it.
+The process, pricers and calibrator accept parameters that violate $2\kappa\theta \ge \sigma^2$ by default. `HestonParams::satisfies_feller_condition()` reports it, `projected_with_feller_condition()` returns a parameter set that satisfies it, and `with_feller_projection(true)` (Python `feller_projection=True`) projects every point the calibration evaluates onto it.
 
 ### How do I calibrate the Heston model to option prices?
 
@@ -339,12 +389,12 @@ Collect one `MarketSlice(strikes, prices, is_call, tau)` per expiry and pass the
 
 ### Which discretisation should I use for Monte Carlo?
 
-Euler is the default and the cheapest. The QE scheme (`.qe()` in Rust, `scheme="qe"` in Python) has a markedly lower bias when the vol-of-vol is large or the Feller condition is violated, at about the same cost per step.
+Euler is the default. Try QE (`.qe()` in Rust, `scheme="qe"` in Python) when variance often approaches zero. Compare prices at successively finer grids and keep the path count high enough to distinguish time-step bias from sampling error.
 
 ## Where to go next
 
 - [Heston stochastic-local volatility](/docs/processes#heston-stochastic-local-volatility) — the same model under a calibrated leverage function, and its [leverage calibration](/docs/quant#heston-slv-leverage-calibration)
-- [Heston calibration to a market vol surface](/docs/quant#heston-calibration-to-a-market-vol-surface) and [the ADI pricer](/docs/quant#heston-pde-by-adi-finite-differences) on the quant page
+- [Heston calibration to option prices](/docs/quant#heston-calibration-to-option-prices) and [the ADI pricer](/docs/quant#heston-pde-by-adi-finite-differences) on the quant page
 - [Heston on the processes page](/docs/processes#heston-stochastic-volatility), next to its double, multifactor and rough relatives
 - [Calibrating with a neural surrogate](/docs/ai#calibrating-with-a-surrogate)
 - [Fit an SVI volatility surface](/docs/tutorials/svi-volatility-surface) to the smile a calibrated model produces

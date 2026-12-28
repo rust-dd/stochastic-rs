@@ -1,12 +1,12 @@
 ---
 title: Prelude
-description: stochastic_rs::prelude — 27 items in six groups for day-to-day use. What is in the prelude and what is kept out.
+description: See the 27 names exported by stochastic_rs::prelude and where to import concrete processes, pricers, calibrators and device types.
 category: concept
 since: 2.0.0
 status: stable
 ---
 
-The Rust prelude puts traits and common types in scope. Python imports names directly from `stochastic_rs`.
+Use `stochastic_rs::prelude::*` to bring common Rust traits and types into scope. For instance, `ProcessExt` provides `sample()` and `ModelPricer` provides `price_call()`. Python imports public names directly from `stochastic_rs`.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -14,7 +14,7 @@ The Rust prelude puts traits and common types in scope. Python imports names dir
 </Tab>
 </Tabs>
 
-Brings **27 items in 6 groups**. The lists below are name groupings; [Importing concrete types](#importing-concrete-types) has a runnable example.
+The prelude exports **27 names in six groups** on every supported feature combination. See [importing concrete types](#importing-concrete-types) for a process example.
 
 ## Trait core (9)
 
@@ -25,7 +25,7 @@ DistributionExt, DistributionSampler,
 TimeExt
 ```
 
-These are the bounds you write on generic functions. Code that simulates carries `T: FloatExt` (the full SIMD + RNG surface, so `f32`/`f64` only); analytic pricing code carries the looser `T: RealExt` (scalar arithmetic only), which a custom scalar such as an AAD dual number can implement.
+For generic simulation code, `T: FloatExt` selects `f32` or `f64` and provides the SIMD and random-number operations. For scalar calculations, `T: RealExt` also allows custom types. See the [numeric bounds](/docs/concepts/traits#realext-simdfloatext-floatext).
 
 ## Pricing (1)
 
@@ -33,7 +33,7 @@ These are the bounds you write on generic functions. Code that simulates carries
 ModelPricer
 ```
 
-[`ModelPricer`](/docs/concepts/model-pricer) is the concrete-typed pricing surface (no `&dyn`). A pricer's Greeks are an inherent `greeks(s, k, r, q, tau, option_type)` method, not a prelude trait.
+[`ModelPricer`](/docs/concepts/model-pricer) provides `price_call`, `price_put` and `price_option` for `f64` contract inputs. Pricers such as `HestonPricer` expose `greeks(s, k, r, q, tau, option_type)` directly.
 
 ## Calibration (3)
 
@@ -41,7 +41,7 @@ ModelPricer
 Calibrator, CalibrationResult, ToModel
 ```
 
-`ToModel` turns a calibration result into a concrete pricer through an associated type.
+`Calibrator` runs a fit and `CalibrationResult` exposes its parameters and diagnostics. Results that implement `ToModel` can construct the corresponding concrete pricer.
 
 ## Option types (3)
 
@@ -49,7 +49,7 @@ Calibrator, CalibrationResult, ToModel
 Moneyness, OptionStyle, OptionType
 ```
 
-`Moneyness` (deep ITM / ITM / ATM / OTM / deep OTM), `OptionStyle` (European / American), `OptionType` (Call / Put).
+`Moneyness` groups contracts into five buckets from `DeepInTheMoney` to `DeepOutOfTheMoney`. `OptionStyle` distinguishes European from American exercise. `OptionType` selects a `Call` or a `Put`.
 
 ## Backend / sampling (6)
 
@@ -59,7 +59,9 @@ VolterraKernel,
 Seeded, SimdDistribution, SimdKernel
 ```
 
-`Backend` is the device marker behind every process's `.on::<B>()`; `Cpu` is its default (zero-sized) implementor, and the other backends (`Cuda`, `Metal`, `Accelerate`) are feature-gated and live in `stochastic_rs::stochastic::device`. `VolterraKernel` is the nodes/weights/evaluate trait behind the Markovian-lift rough processes (`RlKernel`, `ExponentialKernel`, `GammaKernel`, `SumOfExponentials`). `SimdDistribution` makes `.seeded(&seed)` resolve on a stateless law such as `SimdNormal`, binding it to a `Seeded` stream whose draws take `&mut self`; `SimdKernel` adds `fill_with(&mut rng, out)`, a bulk fill driven by any `rand` rng.
+- `Backend` identifies a process's sampling backend. `Cpu` is the default. Import the feature-gated `Cuda`, `Metal` and `Accelerate` types from `stochastic_rs::stochastic::device`.
+- `VolterraKernel` defines nodes, weights and evaluation for kernels such as `RlKernel` and `SumOfExponentials`.
+- `SimdDistribution` supplies `.seeded(&seed)` on a law such as `SimdNormal`. Drawing from the resulting `Seeded` stream takes a mutable reference. `SimdKernel::fill_with` uses a caller-supplied `rand` generator to seed a private stream for a bulk draw.
 
 ## Estimation (5)
 
@@ -69,23 +71,24 @@ HypothesisTest, DiffusionModel,
 TailDependence
 ```
 
-Without these in scope an `.estimate()` call does not compile. `HurstEstimator` covers the [seven Hurst estimators](/docs/stats#hurst-exponent-estimation), `FractalDimEstimator` the fractal-dimension family, `HypothesisTest` the sixteen test-result types (stationarity, structural break, random walk, functional form, normality, goodness of fit — Kolmogorov-Smirnov, chi-square, the copula `GofResult` — and autocorrelation), `DiffusionModel` the parametric-SDE estimators, and `TailDependence` the upper/lower tail coefficients of bivariate copulas.
+- `HurstEstimator` and `FractalDimEstimator` provide `estimate` for the [Hurst](/docs/stats#hurst-exponent-estimation) and fractal-dimension estimators.
+- `HypothesisTest` exposes `statistic()` and `null_rejected()` on 18 statistical test results and the copula `GofResult`. The rejection decision is optional.
+- `DiffusionModel` describes the drift and diffusion coefficients used in parameter estimation.
+- `TailDependence` holds the lower and upper tail coefficients of a bivariate copula.
 
 ## What is *not* in the prelude
 
-All of these are reachable through `stochastic_rs::traits::*`:
+Import the following traits from `stochastic_rs::traits` when you need them.
 
-- `ShortRatePricer` / `ToShortRateModel` — the short-rate family. Its query is a yield curve and a drift offset rather than a spot and a strike, so it answers a different question from `ModelPricer`. `ToShortRateModel` builds the lattice model from a short-rate calibration result alone.
-- `VanillaEuropeanCall` — a marker you implement: it asserts a `ModelPricer` really is a European vanilla call so `vol_surface` can invert it.
-- `GreeksExt` — implemented only by the two Monte Carlo Malliavin estimators; the analytic pricers expose Greeks through an inherent method.
-- `FgnBackend`, `SheetBackend`, `EulerBackend`, `HostBackend` — the capability subtraits of `Backend`, named only in generic code over backends.
-- `Instrument` / `InstrumentExt` / `PricingEngine` / `PricingResult` — a cross-engine comparison harness: two instruments and two engines for validating models against each other on the same contract. The crate's two pricing layers are `ModelPricer` (spot/strike query) and the instruments' `.valuation(curve)`.
-
-The prelude needs no feature flag: `use stochastic_rs::prelude::*;` works on every supported feature combination.
+- `ShortRatePricer` prices a zero-coupon bond from a short rate `r0` and time to maturity `tau`. `ToShortRateModel` builds a lattice model from a short-rate calibration result.
+- `VanillaEuropeanCall` marks calls suitable for Black implied-volatility inversion and supplies the forward used in that inversion.
+- `GreeksExt` exposes sensitivities and standard errors from the two Monte Carlo Malliavin estimators.
+- `FgnBackend`, `SheetBackend`, `EulerBackend` and `HostBackend` express backend capabilities in generic code.
+- `Instrument`, `InstrumentExt`, `PricingEngine` and `PricingResult` let you compare pricing engines on a common instrument.
 
 ## Importing concrete types
 
-The prelude ships traits, the option-type enums and one zero-sized backend marker (`Cpu`, to name the default backend in generic code). Concrete types — processes, pricers, calibrators — you import yourself:
+Import individual processes, pricers, calibrators and seed sources from their modules. The following example imports an OU process and the Heston pricer and calibrator.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">

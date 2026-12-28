@@ -1,7 +1,5 @@
 // docs: stats#adf-stationarity-test
-//! Backs the ADF example on the statistics catalog page.
-
-use ndarray::ArrayView1;
+use stochastic_rs::ndarray::ArrayView1;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stats::stationarity::adf::AdfConfig;
 use stochastic_rs::stats::stationarity::adf::adf_test;

@@ -1,6 +1,4 @@
 // docs: processes#geometric-brownian-motion
-//! Backs the GBM example on the processes catalog page.
-
 use stochastic_rs::prelude::*;
 use stochastic_rs::simd_rng::Deterministic;
 use stochastic_rs::stochastic::diffusion::gbm::Gbm;

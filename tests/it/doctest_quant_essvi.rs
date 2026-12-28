@@ -1,6 +1,4 @@
 // docs: quant#essvi-slices-with-arbitrage-free-interpolation
-//! Backs the eSSVI example on the quant catalog page.
-
 use stochastic_rs::quant::vol_surface::SsviParams;
 use stochastic_rs::quant::vol_surface::essvi::calibrate_essvi;
 use stochastic_rs::quant::vol_surface::ssvi::SsviSlice;

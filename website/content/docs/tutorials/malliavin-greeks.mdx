@@ -22,7 +22,7 @@ references:
   - author: "Kohatsu-Higa, A. and Yasuda, K."
     year: 2008
     title: "Estimating Multi-dimensional Density Functions through the Malliavin-Thalmaier Formula and Its Application to Finance"
-    url: "https://www.kurims.kyoto-u.ac.jp/`kyodo/kokyuroku/contents/pdf/1580-11.pdf"
+    url: "https://www.kurims.kyoto-u.ac.jp/~kyodo/kokyuroku/contents/pdf/1580-11.pdf"
   - author: "Malliavin, P. and Mancino, M. E."
     year: 2009
     title: "A Fourier transform method for nonparametric estimation of multivariate volatility"
@@ -53,7 +53,7 @@ $$
 \Delta=\mathbb E\left[e^{-rT}g(S_T)\frac{W_T}{S_0\sigma T}\right].
 $$
 
-Set spot and strike to 100, annual volatility to 20%, the risk-free rate to 3%, dividend yield to 1% and maturity to one year. The grid has 17 points, including time zero.
+Set spot and strike to 100, annual volatility to 20%, the risk-free rate to 3%, dividend yield to 1% and maturity to one year. The implementation reconstructs the Brownian increments from Euler steps. This grid has 17 points including time zero, so the estimate can have discretization error as well as Monte Carlo error.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -73,11 +73,11 @@ assert abs(delta.mean - exact) < 6 * delta.std_err
 </Tab>
 </Tabs>
 
-The CPU run gave **0.55956 ± 0.01490** for one standard error. The analytic value, **0.57350**, is 0.94 standard errors from the estimate. Rust's `GreeksExt` accessors return `Option<McEstimate>` for supported Greeks. In Python the methods return `McEstimate` directly. The GBM model also exposes `gamma`, `vega` and `rho`. Vega and rho measure the effect of a unit change, so multiply by 0.01 for a one percentage point change.
+The CPU run gave **0.55956 ± 0.01490** for one standard error. The analytic value, **0.57350**, is 0.94 standard errors from the estimate. In Rust, `GreeksExt::delta(&model)` returns `Option<McEstimate<f64>>`. The inherent `model.delta()` and Python's `model.delta(*query)` return an estimate directly. GBM also exposes gamma, vega and rate sensitivity (`rho_greek()` in Rust, `rho(...)` in Python). Vega and rho measure the effect of a unit change, so multiply by 0.01 for a one percentage point change.
 
 ### How to interpret a price error of 0.5
 
-The separate `GbmMalliavinPricer` estimates a conditional **price** at an intermediate date. It divides by an estimated local density. A small denominator can move the result substantially. In a 512-path check across nine volatility and strike combinations and 64 seeds, the median absolute error was **0.498635 price units**. The median relative error was **4.95%**, and 112 of 576 errors exceeded 10%.
+The Rust `GbmMalliavinPricer` estimates a conditional **price** at an intermediate date. Its pricing error is measured in currency units, whereas the delta error above is a change in price per unit of spot. It divides by an estimated local density. A small denominator can move the result substantially. In a 512-path check across nine volatility and strike combinations and 64 seeds, the median absolute error was **0.498635 price units**. The median relative error was **4.95%**, and 112 of 576 errors exceeded 10%.
 
 For the one-year at-the-money call above, raising volatility to 60% gives a Black–Scholes price of 24.10915. The next check conditioned at six months and used the same 65-point Euler paths for the localized estimator and a direct discounted-payoff average. Each row summarizes 256 paired seeds.
 
@@ -90,7 +90,7 @@ At 512 paths the direct Euler price exceeded a matched exact-terminal estimate b
 
 ## 2. Compare Heston estimators with a spot bump
 
-Use a zero dividend yield here. `delta` conditions on the Euler simulation, `delta_pathwise` differentiates a call along each path, and `delta_el_khatib` applies the integration-by-parts identity in El-Khatib (2009, Propositions 4–5). The implementation localizes the weight and retains a pathwise remainder when the directional derivative is small.
+`HestonMalliavinGreeks` assumes zero dividend yield and uses full truncation by default. Rust also exposes `with_boundary` to match a different [Euler variance rule](/docs/processes#euler-variance-boundaries). The estimator `delta` conditions on the Euler shocks, `delta_pathwise` differentiates a call along each path, and `delta_el_khatib` applies the integration-by-parts identity in El-Khatib (2009, Propositions 4–5). The implementation localizes the weight and retains a pathwise remainder when the directional derivative is small.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -118,7 +118,7 @@ for method in (sampler.delta, sampler.delta_pathwise, sampler.delta_el_khatib):
 | Pathwise | 0.63767 | 0.00899 |
 | Localized El-Khatib | 0.63438 | 0.01653 |
 
-A standard error measures sampling uncertainty on the chosen grid. Refine the time grid separately to check Euler bias. The example uses a loose regression tolerance to allow for both sources of error. `vega_v0` is the sensitivity to initial **variance**. Multiply it by $2\sqrt{V_0}$ to convert to an initial volatility sensitivity.
+A standard error measures sampling uncertainty on the chosen grid. Refine the time grid separately to check Euler bias. The example uses a loose regression tolerance to allow for both sources of error. `vega_v0` estimates sensitivity to initial **variance** with two paths driven by the same random draws. For $V_0>0$, multiply it by $2\sqrt{V_0}$ to convert to an initial volatility sensitivity. At zero initial variance a symmetric bump is impossible and the estimator returns NaN.
 
 ## 3. Price a joint digital with Malliavin–Thalmaier weights
 
@@ -161,7 +161,7 @@ With independent assets at constant volatility 0.2 and zero rates, the exact pri
 | Cross-gamma | 0.0003979 | 0.0003939 |
 | First volatility vega | 0.06104 | 0.10714 |
 
-The vega gap is informative. The central bump uses volatilities 0.198 and 0.202. A single path switching payoff changes the estimate by $1/(4096 \times 0.004)=0.06104$. This run captured one net switch. Increase the path count before interpreting that sensitivity.
+The central vega bump uses volatilities 0.198 and 0.202. A single path switching payoff changes the estimate by $1/(4096 \times 0.004)=0.06104$. This run captured one net switch. Increase the path count before interpreting that sensitivity.
 
 ## 4. Check Fourier–Malliavin variance on a known grid
 

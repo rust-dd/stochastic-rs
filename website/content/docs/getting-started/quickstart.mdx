@@ -1,21 +1,21 @@
 ---
 title: Quickstart
 seo_title: "Quickstart: stochastic-rs in Rust and Python"
-description: A 5-minute end-to-end tour — simulate an OU path, price a Heston call, and run a Hurst estimator. Same code shown in Rust and Python side by side.
+description: In Rust or Python, simulate an Ornstein–Uhlenbeck path, price a Heston call and estimate the Hurst exponent of fractional Gaussian noise.
 category: tutorial
 since: 2.0.0
 status: stable
 ---
 
-Three short examples, each in Rust and Python.
+Install the [Rust crate](/docs/getting-started/installation-rust) or [Python package](/docs/getting-started/installation-python). Each example runs independently. The Rust tabs are tests you can save in your project's `tests/` directory and run with `cargo test`.
 
 ## 1. Simulate an OU path
 
-The Ornstein-Uhlenbeck process
+The Ornstein–Uhlenbeck process reverts toward the level $\mu$ at speed $\theta$.
 
 $$ dX_t = \theta(\mu - X_t)\,dt + \sigma\,dW_t,\quad X_0 = x_0 $$
 
-with $\theta = 2$, $\mu = 0$, $\sigma = 1$, $X_0 = 0$, on $t \in [0, 1]$ with 1000 grid points:
+Use $\theta = 2$, $\mu = 0$, $\sigma = 1$ and $X_0 = 0$ on $[0, 1]$. The 1,000 grid points include the initial value, so there are 999 time steps.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -32,11 +32,11 @@ print("len =", path.shape[0], "mean =", path.mean())
 </Tab>
 </Tabs>
 
-The [Processes catalog](/docs/processes) lists the rest.
+This example draws a fresh path on each run. See [seeding](/docs/concepts/seeding) to replay a path, or [processes](/docs/processes) to choose another model.
 
 ## 2. Price a Heston European call
 
-`HestonPricer` evaluates the semi-closed form of Heston (1993). The struct holds the model; the query `(s, k, r, q, tau)` goes to each call.
+`HestonPricer` stores the model parameters. Each query supplies spot `s`, strike `k`, annual interest rate `r`, dividend yield `q` and time to expiry `tau` in years. Here spot and strike are both 100, the rate is 3%, the yield is zero and expiry is one year away. The call price rounds to 9.2450 and the put to 6.2896.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -53,9 +53,11 @@ print(f"call={call:.4f}, put={put:.4f}")
 </Tab>
 </Tabs>
 
-## 3. Estimate Hurst from a fractional-Brownian path
+## 3. Estimate the Hurst exponent from noise
 
-The rescaled-range estimator (Hurst 1951, with the Anis-Lloyd 1976 bias correction) estimates the Hurst exponent of a sampled path. It is one of seven implementors of the `HurstEstimator` trait. Do not use `Whittle::fit` for this: it estimates the roughness of latent volatility from a realized-variance series, not the Hurst exponent of a path (see [the statistics page](/docs/stats#hurst-exponent-estimation)).
+Fractional Gaussian noise (fGn) consists of increments of fractional Brownian motion. The example uses 4,096 increments generated with $H=0.3$. Set `take_differences` to false to avoid differencing them again. For a path of levels, leave it at the default of true.
+
+`RescaledRange` uses the Anis–Lloyd bias correction by default. Its estimate varies from sample to sample. See [Hurst estimators](/docs/stats#hurst-exponent-estimation) for other choices, including the separate Whittle fit for latent volatility roughness.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -74,6 +76,6 @@ print(f"H = {estimate.hurst:.3f} (true 0.3)")
 
 ## Where next
 
-- [Traits overview](/docs/concepts/traits) — the traits every type implements.
-- [Quant catalog](/docs/quant) — pricing, calibration, vol surface, risk.
-- [Python bindings](/docs/python) — `device=`, NumPy interop and the rest of the Python surface.
+- [Traits overview](/docs/concepts/traits) explains which traits to import for sampling, pricing and calibration.
+- [Heston tutorial](/docs/tutorials/heston) shows how to simulate, price and calibrate the same model.
+- [Python bindings](/docs/python) covers `device=`, NumPy array shapes and precision.

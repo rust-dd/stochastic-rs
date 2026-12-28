@@ -1,8 +1,8 @@
 // docs: tutorials/malliavin-greeks
 //! Price a joint digital and compare its delta and cross-gamma with a product of normal CDFs.
 
-use ndarray::Array2;
 use stochastic_rs::distributions::special::norm_cdf;
+use stochastic_rs::ndarray::Array2;
 use stochastic_rs::quant::pricing::malliavin_thalmaier::AssetParams;
 use stochastic_rs::quant::pricing::malliavin_thalmaier::MtGreeks;
 use stochastic_rs::quant::pricing::malliavin_thalmaier::MtPayoff;

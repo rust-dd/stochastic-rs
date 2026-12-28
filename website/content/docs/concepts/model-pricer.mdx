@@ -2,11 +2,13 @@
 title: ModelPricer
 description: The pricing trait — the struct holds model parameters and each call carries its own (s, k, r, q, tau) query, so one model prices a whole grid.
 category: concept
+crate: stochastic-rs-quant
+module_path: stochastic_rs::quant::traits::ModelPricer
 since: 2.0.0
 status: stable
 ---
 
-The single-underlying pricing trait. A plain `f64` trait, not generic over `T: FloatExt`.
+Import `stochastic_rs::traits::ModelPricer` to price calls and puts on a single underlying. The trait takes `f64` inputs and returns a price in the same precision. In Python the corresponding methods are on each pricer.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -25,29 +27,42 @@ print(f"call={call:.4f}, put={put:.4f}")
 
 ## Model, then query
 
-The struct holds **model parameters only** — `BsmPricer` holds a volatility and a cost-of-carry convention, `HestonPricer` holds $(v_0,\kappa,\theta,\sigma,\rho)$. The contract (spot, strike, rate, dividend yield, maturity) is not baked in; every price query passes its own `(s, k, r, q, tau)`. One model instance therefore prices a whole strike/maturity grid — vol-surface construction, calibration — with no `&dyn` and no `Box<dyn>`.
+Construct a model once and pass `(s, k, r, q, tau)` to each query. Here `s` is spot, `k` is strike, `r` is the risk-free rate, `q` is the continuous dividend yield and `tau` is the time to expiry in years. Some conventions change how the inputs are interpreted. For Black–76, `s` is the forward. A pricer can also store settings such as the exercise style or a barrier.
 
-A pricer whose one computation yields both legs (`HestonPricer`, `Merton1976Pricer`, `HestonStochCorrPricer`, `GbmMalliavinPricer`) also has an inherent `price_call_put(s, k, r, q, tau) -> CallPut`. Read `pair.call` and `pair.put`, or unpack the result with `let CallPut { call, put, .. } = pair;`.
+| Task | Rust | Python |
+|---|---|---|
+| Price one side | `price_call(...)` or `price_put(...)` | `price_call(...)` or `price_put(...)` |
+| Choose the side at runtime | `price_option(..., OptionType::Put)` | `price(..., option_type="put")` |
+| Obtain both prices on Heston | `price_call_put(...)` returns `CallPut` | `call_put(...)` returns a pair |
+| Price several strikes | Iterate over strikes with the same model | Pass the strike array to `price(...)` |
+
+`HestonPricer`, `Merton1976Pricer`, `HestonStochCorrPricer` and `GbmMalliavinPricer` provide `price_call_put` as an inherent Rust method. Read `pair.call` and `pair.put`, or destructure the result with `let CallPut { call, put, .. } = pair;`.
 
 ## Override `price_put` unless parity holds
 
-The default `price_put` recomposes the put from the call by **European** put-call parity with a carry factor of exactly $e^{-q\tau}$. Two kinds of pricer must override it, or the default misprices silently:
+The default implementation uses European vanilla put–call parity,
 
-- **Non-standard cost of carry** — `BsmPricer`, `AsianPricer` and `Merton1976Pricer` carry at $e^{(b-r)\tau}$, which equals $e^{-q\tau}$ only when $b = r - q$.
-- **American exercise** — `BjerksundStensland2002Pricer`, `SnellEnvelopePricer` and `FiniteDifferencePricer` price a put with an early-exercise premium the call does not carry, so European parity is the wrong model.
+$$
+P = C - S e^{-q\tau} + K e^{-r\tau}.
+$$
 
-`ModelPricer` fixes the *query* shape, not the exercise right; exercise style is the implementor's choice.
+Override it whenever this identity fails. A wrong default can still return a finite price.
+
+- **Carry and conversion.** `BsmPricer` and `Merton1976Pricer` allow other carry conventions. `AsianPricer` uses the forward of the geometric average. `QuantoPricer` also converts both legs at a fixed exchange rate.
+- **Exercise.** `BjerksundStensland2002Pricer`, `SnellEnvelopePricer` and the American configuration of `FiniteDifferencePricer` account for early exercise when pricing a put.
+- **Payoff.** Digital options need their own payoff relation. `HestonAdiPricer` with a down-and-out barrier implements calls only and returns NaN for puts.
 
 ## Blanket implementations
 
-- `impl<T: FourierModelExt> ModelPricer for T` — any model with a characteristic function is priced by `LewisPricer`, Lewis (2001), less a Gaussian control; `GilPelaezPricer` prices the same model by Gil–Pelaez's inversion.
-- `impl<T: VanillaEuropeanCall + ?Sized> ModelSurface for T` — any model that asserts it is a European vanilla call gets `vol_surface(s, r, q, strikes, maturities)`. A `ModelPricer` that is not one (a digital, an American put) has no such method.
+Implement `FourierModelExt` with the characteristic function and cumulants of $\log(S_T/F_T)$. The blanket `ModelPricer` implementation uses `LewisPricer` with a Gaussian control variate. `GilPelaezPricer` provides another inversion method for the same model.
 
-`ToModel` turns a calibration result into the concrete `ModelPricer` it determines:
+`VanillaEuropeanCall` marks pricers suitable for Black implied-volatility inversion. They automatically implement `ModelSurface`, which provides `vol_surface(s, r, q, strikes, maturities)`. A type that can also price other contracts can reject an individual configuration. For example, `FiniteDifferencePricer` in American mode and `HestonAdiPricer` with a barrier return NaN from `vanilla_call_forward`, so the resulting surface contains NaNs. A digital pricer has no such surface method.
+
+For a Heston fit, Rust's `ToModel::to_model()` builds a `HestonFourier`. In Python, the fitted fields can initialise either `HestonFourier` or `HestonPricer`.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
-<RustExample path="tests/it/doctest_quant_heston_calibration.rs" />
+<RustExample path="tests/it/doctest_tutorials_heston_calibrate.rs" />
 </Tab>
 <Tab value="Python">
 ```python
@@ -64,6 +79,7 @@ for tau in (0.25, 0.5, 1.0):
 fit = srs.HestonCalibrator(slices, s=spot, r=rate).calibrate()
 print(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
 print(fit.rmse, fit.converged)
+assert fit.converged and fit.rmse < 1e-3, fit.message
 
 # A Python result exposes the parameters by name.
 pricer = srs.HestonPricer(fit.v0, fit.kappa, fit.theta, fit.sigma, fit.rho)
@@ -74,24 +90,29 @@ print(pricer.price_call(spot, 100.0, rate, 0.0, 1.0))
 
 ## Bonds and multi-asset payoffs
 
-`ModelPricer`'s query has one underlying and one strike, so two families sit outside it:
+These Rust methods accept more than one underlying, a schedule or a payoff function. Monte Carlo results report `mean`, `std_err`, `n_samples` and a 95% confidence interval through `ci_95()`.
 
-- **Short-rate bonds** (`Vasicek`, `Cir`, `HullWhite`) implement `ShortRatePricer` instead — they price off a short rate and a tenor, not a spot and a strike.
-- **Multi-asset payoffs** (`MargrabePricer`, `KirkSpreadPricer`, `McSpreadPricer`, the basket and rainbow pricers) carry **no** pricing trait: `MargrabePricer` has no strike, `KirkSpreadPricer` strikes against a spread of two forwards, and the basket and rainbow pricers take N legs. Each holds its volatilities and correlation and takes the spots, strike, rate, yields and maturity per call through inherent methods; every Monte Carlo member returns an `McEstimate` — the mean, its standard error and `ci_95()`. `KirkSpreadPricer`'s methods are `spread_call_put` / `spread_call` / `spread_put` with the query `(f1, f2, x, r, tau)`.
-
-The path-dependent family (barriers, lookbacks, cliquets, autocallables, Bermudans, chooser, compound, variance/volatility swaps) has no pricing trait either: the closed forms hold the model and take a contract from `pricing::exotic` beside the part of the `(s, r, q, tau)` query they read (the cliquet reads no spot, and the complex chooser's contract holds its maturities), the variance and volatility swaps' functions take what they read, and the Monte Carlo pricers take the same contracts: `McBarrierPricer` a `BarrierOption` at `(s, r, q, tau)`, `McCliquetPricer` a `CliquetOption` at `(r, q, tau)` and `AutocallablePricer` an `AutocallableNote` at `(s, r, q)`, the note's last observation date being its maturity.
+| Contract | Pricing interface |
+|---|---|
+| Zero-coupon bond under `Vasicek`, `Cir` or `HullWhite` | `ShortRatePricer::zero_coupon_price(r0, tau)` or `zero_yield(r0, tau)` |
+| Exchange option | `MargrabePricer::price(s1, s2, q1, q2, tau)` |
+| Spread on two forwards | `KirkSpreadPricer` exposes `spread_call`, `spread_put` and `spread_call_put` with `(f1, f2, x, r, tau)` |
+| Simulated basket | `McBasketPricer::try_price(s, k, r, q, tau, option_type)` takes one spot and yield per asset. |
+| Simulated rainbow | `McRainbowPricer::try_price(s, k, r, q, tau)` takes the same array inputs and stores the payoff on the pricer. |
+| Simulated spread | `McSpreadPricer::price_option(s1, s2, k, r, q1, q2, tau, option_type)` |
+| Barrier, lookback, chooser, compound or cliquet | Pass the contract from `pricing::exotic` to its pricer. `McBarrierPricer` also takes `(s, r, q, tau)`, while `McCliquetPricer` needs only `(r, q, tau)`. |
+| Autocallable | `AutocallablePricer` takes an `AutocallableNote` and `(s, r, q)`. The last observation date determines maturity. |
+| Bermudan | `BermudanLsmPricer::price` takes a matrix of paths, exercise columns and a payoff function. |
 
 ## Greeks
 
-A pricer's Greeks follow the same model/query split as its prices: **inherent methods** taking the query. `BsmPricer`, `HestonPricer`, `Merton1976Pricer`, `CashOrNothingPricer` and `AssetOrNothingPricer` each expose `greeks(s, k, r, q, tau, option_type) -> Greeks`, one signature across all five, alongside per-Greek accessors of the same shape. `Greeks` is a plain `f64` struct of nine named fields (`delta`, `gamma`, `vega`, `theta`, `rho`, `vanna`, `charm`, `volga`, `veta`), NaN where the pricer exposes nothing. At `tau = 0` these five price the payoff and every field of `Greeks` is NaN: an expired option has a value and no sensitivity.
+In Rust, `BsmPricer`, `HestonPricer`, `Merton1976Pricer`, `CashOrNothingPricer` and `AssetOrNothingPricer` expose `greeks(s, k, r, q, tau, option_type) -> Greeks`. Its nine fields are `delta`, `gamma`, `vega`, `theta`, `rho`, `vanna`, `charm`, `volga` and `veta`. At expiry the price is the payoff and these sensitivities return NaN. Individual accessors can omit `option_type` when the value is the same for calls and puts, as in `HestonPricer::gamma`.
 
-`GreeksExt` is not that interface. Its accessors take `&self` and nothing else and return `Option<McEstimate<f64>>`, the estimate with its standard error, so only an estimator that owns its query can implement it: the Monte Carlo Malliavin pair `GbmMalliavinGreeks` and `HestonMalliavinGreeks`, whose `greeks()` runs one simulation so the estimates share their paths. Import it from `stochastic_rs::traits::GreeksExt`; it is not in the prelude.
+For the Monte Carlo estimators `GbmMalliavinGreeks` and `HestonMalliavinGreeks`, import `stochastic_rs::traits::GreeksExt` explicitly. The Rust estimator stores the query. `GreeksExt::delta(&model)` returns `Option<McEstimate<f64>>`, while the inherent `model.delta()` returns `McEstimate<f64>` directly. Use the individual estimates for standard errors. The aggregate `greeks()` returns means in a `Greeks` record and uses NaN for unavailable sensitivities. Heston computes delta and gamma together, then bumps initial variance separately for its `vega` field. In Python, pass the query to the [individual estimators](/docs/tutorials/malliavin-greeks).
 
 ## `TimeExt` — dates to `tau`
 
-`ModelPricer` takes `tau` in years. An instrument holds a `Maturity`, either `Tau(years)` or `Dates { eval, expiry }`; `TimeExt::tau()` resolves it to $\tau$ under the instrument's day count (Actual/365 Fixed by default), and `tau_with_dcc(dcc)` overrides the convention. Convert at the call site, then price.
-
-The instruments `EuropeanOption` and `DigitalOption` implement it; pricers do not, since they hold model state and receive $\tau$ as a query argument.
+`EuropeanOption` and `DigitalOption` store a `Maturity`, either `Tau(years)` or `Dates { eval, expiry }`. For dates, `TimeExt::tau()` converts the interval to years using the instrument's day count (Actual/365 Fixed by default). Use `tau_with_dcc(dcc)` for a different convention. Pass the resulting `tau` to the pricer.
 
 ## See also
 

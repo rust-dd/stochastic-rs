@@ -7,6 +7,8 @@
     "malliavin-greeks",
     "hurst-exponent",
     "svi-volatility-surface",
+    "swap-cva",
+    "commodity-forward-cva",
     "gpu-paths-on-colab"
   ]
 }

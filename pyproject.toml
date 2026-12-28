@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "stochastic-rs"
-description = "Quantitative finance for Python, powered by Rust: 130+ stochastic processes, option pricing, model calibration, volatility surfaces, fixed income, risk and copulas — numpy-in / numpy-out."
+description = "Quantitative finance in Python with Rust and NumPy. Simulate paths, fit models, price derivatives and measure credit exposure."
 requires-python = ">=3.11"
 dynamic = ["version"]
 dependencies = ["numpy>=1.26.4"]

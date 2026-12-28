@@ -123,7 +123,7 @@ The one folder of per-topic pages outside `getting-started/` and
 Each section below is a copy-paste-ready skeleton. Replace the angle-bracketed
 fields, keep the section ordering, do not invent extra top-level headers.
 
-### 3.1 Process section (one `processes.mdx`, ~127 types documented in it)
+### 3.1 Process section (`processes.mdx`)
 
 ```mdx
 ---
@@ -342,7 +342,7 @@ $O(\text{steps} \times \text{paths})$ for MC, $O(N \log N)$ for FFT, etc.
 ## References
 ```
 
-### 3.4 Calibrator section (inside `quant.mdx`; 12 in-tree calibrators)
+### 3.4 Calibrator section (inside `quant.mdx`)
 
 ```mdx
 ---
@@ -525,7 +525,7 @@ Per `vol-surrogate-nn` SKILL. Required sections:
 9. References
 ```
 
-### 3.8 Concept page (`concepts/`, 10 pages)
+### 3.8 Concept page (`concepts/`)
 
 Free-form. Required ingredients:
 
@@ -565,14 +565,12 @@ A tutorial states numbers, so the rules are stricter than elsewhere:
 
 ## 4. Cross-linking conventions
 
-- **Internal links**: always relative, no leading `/docs/` prefix duplication.
-  With the current flat tree that means an in-page anchor —
-  `[OU](/docs/processes#ornstein-uhlenbeck)` — not
-  `/docs/processes/diffusion/ou`, which resolves to nothing.
-  Fumadocs MDX validates these at
-  build time — broken links fail CI.
-- **docs.rs links**: don't hand-write them. Frontmatter `module_path` is
-  rendered by `<DocsRsLink />` automatically in the page header.
+- Use the published path and heading ID for internal links. For example,
+  `[Exposure](/docs/tutorials/swap-cva)` links to the swap tutorial.
+  Verify heading anchors in rendered HTML with `bun run audit:build`.
+- Link to `/docs/api` for the versioned Rust reference. The `module_path`
+  field records the module name. It does not insert a docs.rs link.
+
 - **Issue / PR links**: use full URL once, then `(see #123)` for repeats
   in the same page.
 - **Paper links**: prefer DOI. Fall back to arXiv. Avoid raw publisher URLs
@@ -580,14 +578,13 @@ A tutorial states numbers, so the rules are stricter than elsewhere:
 
 ## 5. KaTeX gotchas
 
-Fumadocs uses `remark-math` + `rehype-katex`. The two recurring traps:
+Fumadocs uses `remark-math` + `rehype-katex`. Check the following when editing formulas.
 
 1. **Inline vs block**. Inline `$E[X]$`, block `$$ \dots $$` on its own line
    with blank lines either side. Otherwise MDX may treat the `$` as
    prose punctuation.
 2. **Underscores in `$$ ... $$`**. KaTeX treats `_` correctly inside math
-   blocks, but **MDX** can mistake `_x_` for italics. Fix: wrap the block
-   with the `<Math>` component, or escape (`\_`).
+   blocks, but **MDX** can mistake `_x_` for italics. Use `\_` for a literal underscore inside `\text{...}`. Keep `_` for subscripts.
 3. **Multi-line aligned environments** need `&` for column separators and
    `\\` for row breaks — `align*` works:
 
@@ -600,9 +597,8 @@ X_0  &= x_0
 $$
 ```
 
-4. **No `\mathbb{...}` collisions**. KaTeX ships `\mathbb{R, N, Z, Q, C}`
-   only; `\mathbb{P}` works post-v0.16. If using older KaTeX, fall back
-   to `\Pr`.
+4. The build can succeed with a KaTeX error in the HTML. Check the rendered
+   output with `bun run audit:build` and inspect any reported expression.
 
 ## 6. `meta.json` (sidebar)
 
@@ -673,8 +669,8 @@ shell commands can stay in their own language.
   a registered `tests/it/doctest_*.rs` module, a child of such a module or a
   compiled example. If using a fenced block, add a test that builds that block.
   Start each source with `// docs: <slug>`. Register new top-level doctest modules
-  in `tests/it/main.rs`. `website/lib/remark-rust-example.ts` inlines the source
-  at build time for the HTML, Markdown and language-model exports.
+  in `tests/it/main.rs`. `website/lib/remark-rust-example.ts` omits the source
+  link comment when inlining the test for the HTML and Markdown exports.
 - Use the public names and signatures in
   `stochastic-rs-py/python/stochastic_rs/__init__.pyi`. Each Python tab contains
   a fenced `python` block with executable inputs. Define data before use. A
@@ -717,7 +713,7 @@ in the audit script's stdout (§10 — nothing is written to disk).
 [ ] Add the slug to the parent meta.json (§6)
 [ ] Compile the Rust examples and execute the Python tabs against the wheel (§7)
 [ ] Run `bun run lint:mdx` (frontmatter and language tabs)
-[ ] Run `bun build` (Fumadocs link check)
+[ ] Run `bun run build` and `bun run audit:build` to check rendered links and formulas
 [ ] If new doctest: `cargo test --test it 'doctest_<slug>::'`
 ```
 
@@ -739,7 +735,8 @@ cd website
 
 bun install                    # install / update deps
 bun run dev                    # local dev server (http://localhost:3000)
-bun run build                  # production build (validates internal links)
+bun run build                  # production build
+bun run audit:build            # rendered page paths, anchors and KaTeX errors
 bun run lint                   # ESLint for the site
 bun run lint:mdx               # frontmatter and example tabs (scripts/lint-mdx.ts)
 bun run typecheck              # tsc

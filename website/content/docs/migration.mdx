@@ -1,6 +1,8 @@
 ---
 title: Migrating to v3
 description: Update Rust and Python callers, check arguments whose meaning changed and decide which prices, fits and seeded samples to regenerate.
+category: reference
+crate: stochastic-rs
 ---
 
 This guide covers the move from v2.6 and earlier v3 release candidates. The examples use the Rust umbrella crate and the Python package, both named `stochastic_rs`. If you have already updated the imports, check these calls before rerunning a calibration or replacing saved results.
@@ -9,7 +11,7 @@ This guide covers the move from v2.6 and earlier v3 release candidates. The exam
 
 | Check | What changed |
 | --- | --- |
-| SABR parameter order | Rust uses `(alpha, beta, rho, nu)` for `SabrParams`, its array conversion, and `SabrVolatility::new`. Append `shift` to that order for `ShiftedSabrVolatility`. Python's `SabrPricer` takes `(alpha, beta, nu, rho)`. Prefer keywords in Python. |
+| SABR parameter order | Rust uses `(alpha, beta, rho, nu)` for `SabrParams`, its array conversion, and `SabrVolatility::new`. Append `shift` to that order for `ShiftedSabrVolatility`. Python's `SabrPricer` takes `(alpha, beta, nu, rho)`. Prefer keywords in Python. Also check the [order of regularization weights](/docs/quant#regularised-calibration). |
 | OU and CIR fits | On `QmleFit`, `GmmCirFit` and `BayesianDiffusionFit`, `theta` is now the speed and `mu` the long-run level. Use `to_ou` or `to_cir` when constructing a process from a fit. |
 | Event counts | `Horizon::Events(n)` and Python's `n=` count arrivals. The origin makes `n + 1` points. Request 49 arrivals to retain a 50-point path. |
 | Square-root variance | Euler paths can diverge after the first crossing of zero. Select the [boundary rule](#processes-and-backends) explicitly when replaying a simulation. |
@@ -39,7 +41,7 @@ Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cp
 - For `Fbs`, use `0 < hurst < 1` and a finite positive `r`. Above `0.75`, the cutoff must exceed one and `3r(r² − 1)` must be finite. Raise `r` first with `with_r(2.0).with_hurst(0.9)`. To return to a smaller grid, use `with_hurst(0.7).with_r(0.5)`.
 - In `Gbm::new`, replace `Some(x0)` with the positive initial value `x0`. Replace `None` with `1.0` to keep the previous default. Supply `s0` and `v0` explicitly in `Heston::new`.
 - For CIR and Euler Heston, replace `use_sym` with `VarianceBoundary`. Map `true` to `Reflect` and `false` or an omitted value to `Absorption` to keep the previous boundary rule. The new default, `FullTruncation`, can carry a negative state internally while reporting zero. Paths can change after a step crosses zero.
-- The [Euler variance boundary models](/docs/processes#euler-variance-boundaries) `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and Euler `HestonHullWhite2F` keep full truncation by default. `HestonMalliavinGreeks` now uses that rule too. Its constructor checks the Euler requirement `kappa >= 0` even when θ is zero. Use `.with_boundary(VarianceBoundary::Absorption)` to retain its previous boundary rule. Regenerate saved Greeks even with that setting. Delta and gamma now condition on Euler shocks, and the El-Khatib estimate follows the selected variance rule.
+- The [Euler variance boundary models](/docs/processes#euler-variance-boundaries) `HestonSlv`, `MultifactorHeston`, `HestonStochCorr`, `WuZhang` and Euler `HestonHullWhite2F` keep full truncation by default. `HestonMalliavinGreeks` now uses that rule too. Its constructor checks the Euler requirement `kappa >= 0` even when θ is zero. In Rust, use `.with_boundary(VarianceBoundary::Absorption)` to retain its previous boundary rule. Python’s `HestonMalliavinGreeks` always uses full truncation. Regenerate saved Greeks even with that setting. Delta and gamma now condition on Euler shocks, and the El-Khatib estimate follows the selected variance rule.
 
 | Task | Migration |
 | --- | --- |
@@ -57,7 +59,6 @@ The bundled Metal library is verified on macOS 27. Call `probe()` to confirm tha
 - Use `try_sample_map` or `try_sample_map_view` for reductions that must report device errors. A later chunk can fail after earlier callbacks have run.
 - For `Sde` with Gaussian noise, see the [Itô step changes](#numerical-changes). Fractional noise requires one finite Hurst exponent in `[0, 1]` per dimension and uses the selected backend handle.
 - `DoubleHeston`, `DuffieKan` and `DuffieKanJumpExp` accept named coefficient groups and a `TimeGrid` through `from_factors`. Existing `new` calls still work.
-
 - Rename `ARp` to `Ar`, `MAq` to `Ma`, `FVasicek` to `Fvasicek`, `HawkesJD` to `HawkesJd` and `IGSubordinator` to `IgSubordinator`. For the old `Ig` parameterisation, pass a second parameter of `1.0` to `IgSubordinator::new`. Use `seasonal_d` on `Sarima`.
 - Replace `Tgarch` with `stochastic_rs::stochastic::autoregressive::gjr_garch::GjrGarch`.
 - Import `MarkovLift` from `stochastic_rs::stochastic::rough` and construct it with `MarkovLift::new(kernel, dt)`. For a Gaussian Volterra process, pass a `volterra::VolterraKernelSpec<T>` to `Volterra::new(kernel, n, t, seed)`. The name `VolterraKernel` now refers to a trait.
@@ -145,7 +146,7 @@ Keep the parameters on the pricer. Pass spot, strike, rate, dividend yield and t
 | `SabrModel` and `HscmModel` | `SabrPricer` and `HestonStochCorrPricer` respectively. |
 | Kirk spread pricing | Use `spread_call`, `spread_put` or `spread_call_put` with `(f1, f2, x, r, tau)`. The last returns `CallPut`. |
 
-The builder removal also affects `FiniteDifferencePricer`, `SnellEnvelopePricer` and `BjerksundStensland2002Pricer`. Include the dividend yield in the finite-difference drift. For Heston, `greeks` now differentiates the requested option type, including puts.
+The builder removal also affects `FiniteDifferencePricer`, `SnellEnvelopePricer` and `BjerksundStensland2002Pricer`. Include the dividend yield in the finite-difference drift. In Rust, `HestonPricer::greeks` now differentiates the requested option type, including puts. Its vega is the sensitivity to initial volatility, `sqrt(v0)`. The Python `HestonPricer` exposes prices only.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -168,7 +169,9 @@ assert abs(sr.HestonFourier(*params).price_call(*query) - call) < 1e-4
 
 A custom `FourierModelExt::chf` now represents the log return relative to the forward, `ln(S_T / F_T)`. Remove the carry from `cumulants(t).c1` and pass `r` and `q` at pricing time. For a model with a finite first exponential moment, check that `chf(t, −i)` is one. `Cumulants.c4` is optional. The COS term count is now optional. Set `Some(n)` or call `CosEngine::new(n, l)` to reproduce a fixed grid. The default adapts to characteristic-function decay.
 
-Read scalar Monte Carlo Greeks through `GreeksExt` as `Option<McEstimate<f64>>`. `None` indicates that the estimator does not expose that Greek. A populated `McEstimate` gives `mean`, `std_err` and `n_samples`. See [estimating Greeks](/docs/tutorials/malliavin-greeks) for a comparison against spot bumps and the uncertainty of a single run.
+In generic Rust code, `GreeksExt::delta(&estimator)` and the other scalar trait methods return `Option<McEstimate<f64>>`. An unsupported Greek gives `None`. On a concrete GBM or Heston Malliavin estimator, `estimator.delta()` calls the inherent method and returns an `McEstimate` directly. Use `mean`, `std_err` and `n_samples` for uncertainty comparisons. The aggregate `greeks()` contains only means and uses NaN for missing components.
+
+For `HestonMalliavinGreeks` the trait's vega is `vega_v0`, a sensitivity to initial **variance**. For positive initial variance, multiply it by `2 * sqrt(v0)` to compare with the volatility sensitivity of `HestonPricer`. Allow for Monte Carlo uncertainty and Euler discretization error. See the [Malliavin examples](/docs/tutorials/malliavin-greeks).
 
 Malliavin vanilla payoffs now propagate a NaN spot or strike. The two-asset digital put also returns NaN if either spot or strike is NaN. A finite out-of-the-money option still pays zero.
 
@@ -177,7 +180,7 @@ Malliavin vanilla payoffs now propagate a NaN spot or strike. The two-asset digi
 - `GbmMalliavinPricer` scales paths and weights with spot. Its localized estimator now uses the reciprocal of each Laplace rate as the kernel width. Update saved conditional estimates and prices. For example, with seed 7, 400 paths, 64 grid points, volatility 20%, evaluation time 0.25, spot 100, strike 105, risk-free rate 5%, yield 2% and maturity 0.75, the localized call changed from 6.40574 to 5.63942. The plain call stayed at 5.74713.
 - With `HestonMalliavinGreeks`, expect NaN for `vega_v0` when the initial variance is zero. A two-sided bump is unavailable there. Gamma and its standard error can be undefined at a deterministic strike tie or a density jump under perfect correlation.
 - `HestonPricer` and `GilPelaezPricer` require closer agreement before accepting the first eligible refinement of a probability integral. Prices and sensitivities can change in their last digits, and some panels need more evaluations. Lewis pricing and the Lévy calibration that uses it keep the previous rule.
-- At expiry, check the contract's payoff. A negative maturity produces NaN for vanilla options. Before expiry, lognormal pricers require positive spot and strike. Bachelier can price negative levels. Its vega is NaN at expiry, and `normal_implied_volatility` returns NaN for a non-finite expiry even at intrinsic value.
+- At expiry, check the contract's payoff. A negative maturity produces NaN for vanilla options. Before expiry, lognormal pricers require positive spot and strike. Bachelier can price negative levels. Its vega is NaN at expiry, and `normal_implied_volatility` returns NaN for a nonpositive or nonfinite expiry even at intrinsic value.
 - `BsmPricer::gamma_percent` is `S × Γ / 100`. Recompute reports that use the old scaling. `AsianPricer` uses the geometric-average formula. Redo barrier checks for initial hits, zero volatility and rebates, especially when comparing analytic and Monte Carlo prices.
 - `CgmyFourier` evaluates the limits at `Y = 0` and `Y = 1`. The CGMYSV symbol also handles `α = 1`. Check price continuity across those values. `HestonStochCorrPricer` scales the integral with spot and changes contour for deep in-the-money calls. Refit prices quoted in different currency units.
 - Use `VarianceSwapPricer::realized_variance(prices, dt)?` and handle invalid data. Supply a finite positive `dt` and at least two finite positive prices. `bid_ask_tolerance` needs paired quotes and returns NaN for an empty set.
@@ -224,7 +227,7 @@ Copy the relevant plotting code into your application and add `plotly` there, or
 
 ## Calibrators
 
-Replace parallel vectors of market prices and strikes with a `Vec<OptionQuote>`. A quote contains the strike, maturity in years, present value and option type. A single list can mix maturities, calls and puts. Pass spot and rates once to `HestonCalibrator::new(s, r, q, quotes)`.
+In Rust, replace parallel vectors of market prices and strikes with a `Vec<OptionQuote>`. A quote contains the strike, maturity in years, present value and option type. A single Rust list can mix maturities, calls and puts. Pass spot and rates once to `HestonCalibrator::new(s, r, q, quotes)`. In Python, `HestonCalibrator` applies its `option_type` to the entire list, even when individual `MarketSlice` flags differ.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -254,9 +257,10 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 
 ### Construction and results
 
-- `BsmCalibrator`, `SabrCalibrator`, `SvjCalibrator`, `DoubleHestonCalibrator`, `HkdeCalibrator`, `CgmysvCalibrator` and `HscmCalibrator` take the same four arguments as Heston. `LevyCalibrator` takes `model_type` first. `OptionQuote::new(strike, tau, price, option_type)` replaces the Rust `MarketSlice` and `MarketOption` inputs. Python retains `MarketSlice`.
+- `BsmCalibrator`, `SabrCalibrator`, `SvjCalibrator`, `DoubleHestonCalibrator`, `HkdeCalibrator`, `CgmysvCalibrator`, `HscmCalibrator` and `RoughHestonCalibrator` take the same four arguments as Heston. `LevyCalibrator` takes `model_type` first. `OptionQuote::new(strike, tau, price, option_type)` replaces the Rust `MarketSlice` and `MarketOption` inputs. Python retains `MarketSlice`.
 - Supply a finite positive spot and finite rates. An empty quote list fails calibration with `InsufficientData`. `InvalidQuote { index, .. }` identifies an unusable strike, maturity or price.
 - Use `let fit = calibrate_ssvi(&slices, initial)?;` to handle `QuantError::DimensionMismatch`. At each maturity, supply one total variance per log-moneyness value. Python’s `SsviCalibrator` raises `ValueError` for a mismatch. `ImpliedVolSurface::fit_ssvi` keeps its existing return type.
+- For eSSVI, use `try_calibrate_essvi(&slices, &maturities)?` to handle invalid data or an infeasible anchored fit. The convenience function `calibrate_essvi` panics in those cases. Supply finite, positive maturities in strictly increasing order.
 - Replace `Calibrator::InitialGuess` with the fitted parameter type. Where available, use `with_start(params)` or pass the start to `new`. Move Heston's `mle_s`, `mle_v` and `mle_r` inputs to `with_mle_seed(HestonMleSeed::new(spots, variances).with_r(rate))`.
 - Construct `HestonMleSeed` through `new`. The default is NMLE with the calibrator's rate and a unit horizon. For price observations without a variance series, select `with_method(HestonMleSeedMethod::NmleCekf)` and pass an empty variance series. Set the observation interval with `with_delta`. `with_nmle_cekf_config` only configures the filter.
 - Replace individual solver setters with `with_options(CalibrationOptions::default().with_max_iterations(200))`. The options also cover tolerance, patience, history, loss metrics and regularization. A nondefault option unsupported by a fit returns `QuantError::Unsupported`. `SabrSmileCalibrator` keeps its basin-hopping settings.
@@ -270,8 +274,8 @@ Import `Calibrator` for `calibrate(None)` or pass `Some(params)` for a typed sta
 - For a CGMYSV start, use `lambda_plus > 1` and check that the first exponential moment exists through the last quote. `with_start` panics on a violation. Use `calibrate(Some(start))` to receive `QuantError::InvalidInput` instead. The optimizer keeps `lambda_plus` at or above 1.01 and adjusts the ranges of κ and ζ to the longest expiry. Refit saved calibrations before comparing results. A Variance Gamma start with an undefined first moment is also rejected.
 - Replace `set_feller_projection(true)` with `with_feller_projection(true)`. When σ² exceeds 2κθ, the projection lowers σ alone until the Feller condition holds. The boundary check in `projected_with_feller_condition()` also accounts for rounding.
 - To build a short-rate model after fitting, call `to_short_rate_model()` without arguments. `HullWhiteParams` carries `initial_rate` and `theta`.
-- Build `SabrCapletParams::new(SabrParams::new(alpha, beta, rho, nu), shift)`. Pass it as `start` to `SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start)`. The fit holds β and the shift fixed.
-- Check the convergence flag on `BlackKarasinskiSwaptionCalibrator`, `HullWhiteSwaptionCalibrator`, `G2ppSwaptionCalibrator` and `SabrCapletCalibrator`. A simplex that merely reached the iteration cap can still return parameters. Read `fit.converged` on Python's `SabrCapletCalibrationResult`.
+- Build `SabrCapletParams::new(SabrParams::new(alpha, beta, rho, nu), shift)`. Pass it as `start` to `SabrCapletCalibrator::new(forward, tau, strikes, market_vols, start)`. The fit holds β and the shift fixed. Use `fit.to_shifted_volatility()` to preserve the shift. With `fit.to_model()`, shift the forward and strike yourself.
+- Check the convergence flag on `BlackKarasinskiSwaptionCalibrator`, `HullWhiteSwaptionCalibrator`, `G2ppSwaptionCalibrator` and `SabrCapletCalibrator`. A simplex that merely reached the iteration cap can still return parameters. Python's `SabrCapletCalibrationResult` exposes `fit.params` in `(alpha, beta, nu, rho)` order. Read `fit.rmse`, `fit.converged` and `fit.message` separately.
 - `HscmCalibrator` uses bounded Levenberg–Marquardt. The default relative tolerance is `1e-10`. Revisit absolute tolerances tuned for SLSQP. `max_iterations` in Rust and `max_iter` in Python cap iterations. The solver scales residuals by quote size with a small floor and reports the final loss in the original units.
 - Use the returned `message` to distinguish a failed SABR smile root from a successful fit. Its objective moved to `diagnostics`. A stalled rBergomi search can report `no numerical progress`. Reject non-finite volatility starts and trials. A NaN can now survive projection where a parameter floor previously concealed it.
 - Recheck `is_arbitrage_free()` when a smile is missing. Without a known violation, the answer can be `None`. Pass both wings to `check_lee_bounds`. For the modified SSVI power law, the analytic no-butterfly check requires `γ ≤ 0.5`. A grid test covers only the queried points.
@@ -307,19 +311,21 @@ On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolcha
 
 Recompute PELT partitions with minimum segment lengths above one, UKF measurement updates with process noise, and periodograms. For density, the sum of bins times the frequency spacing gives window-normalized power. Sum power bins directly. An explicit `TMultivariate` degree of freedom now stays fixed during fitting. Omit `nu` in Python or start with `TMultivariate::default()` in Rust to estimate it.
 
-These mappings apply to Rust. Python keeps its own result attributes, including `AdfTest.reject_unit_root`.
+These mappings apply to Rust. Python keeps `AdfTest.reject_unit_root` and the result types `HurstResult` and `FdResult`, both with `n_obs`. Python's `FouEstimate` holds the four fitted parameters.
+
+For generic test code, import `stochastic_rs::traits::HypothesisTest`. It exposes `statistic()` and `null_rejected() -> Option<bool>`. Treat `None` as an unavailable decision. For example, Phillips–Perron's `Rho` statistic has no rejection rule here.
 
 | Previous API | Replacement under `stochastic_rs::stats` |
 | --- | --- |
-| `MleResult` and `sample_size` | Use `mle::MleFit` and `nobs`. Check `converged` and `message` before using `params`. The fit keeps the best point even when it fails to converge. |
+| `MleResult` and `sample_size` | Use `mle::MleFit`. Its `nobs` counts transitions, one less than the number of path observations. Check `converged` and `message` before using `params`. The fit keeps the best point even when it fails to converge. |
 | `econometrics::changepoint::CusumResult` | Use `ChangepointCusumResult` for the control chart and its alarms. |
 | `stationarity::cusum::CusumResult` | Use `CusumTest` for the hypothesis test. Read `rejects_null` in place of `null_rejected`. |
 | `garch_fit`, `gev_fit` and `gpd_fit` | Use `fit_garch`, `fit_gev` and `fit_gpd` and handle `Result`. Invalid data can return `StatsError`. |
 | `gaussian_kde::GaussianKDE` | Import `kde::GaussianKde`. Pass a sample view to the estimator. |
-| `HurstResult`, `FdResult`, `FouEstimateResult` | Use `HurstFit`, `FdFit`, `FouFit` and `nobs`. Use `Whittle::fit` for the Whittle likelihood fit. |
+| `HurstResult`, `FdResult`, `FouEstimateResult` | Use `HurstFit` and `FdFit` with `nobs`. `FouFit` holds `hurst`, `sigma`, `mu` and `theta`. Use `Whittle::fit` on log realized variance for the adapted Whittle estimate. |
 | `qmle` or manual reconstruction of an estimated process | Call `fit_diffusion_qmle` or `fit_cir_gmm` on a view. Supply at least four observations for diffusion QMLE and five for CIR GMM. Keep the time interval in the same units as the model. |
 | `HurstError`, `FdError`, `HestonCekfError` or `LogRealizedVarianceQmlError` | Match the shared `StatsError`, including `InsufficientData { needed, got }` and `Numerical { stage }`. Include a wildcard. |
-| `reject_unit_root`, `reject_stationarity` and similar Rust fields | Read `statistic`, `rejects_null` and the optional `critical_values` on a `*Test` result. Query `value_at(0.05)` for a 5% critical value. Use `Trend` for deterministic terms. |
+| `reject_unit_root`, `reject_stationarity` and similar Rust fields | Check the concrete result for `rejects_null` and `critical_values`. On a critical-value table, `at(0.05)` requests exactly 5%. `value_at(0.05)` uses the highest available level up to 5% and panics if there is none. Use `Trend` for deterministic terms. |
 | Positional test options | Use `LjungBoxConfig` or `EngleGrangerConfig`. The Engle–Granger intercept is now `intercept` in Rust and `alpha` is the test level. |
 
 ### Interpreting a fit
@@ -369,6 +375,8 @@ Read cached models through methods such as `gbm.sigma()`. A setter returns the u
 ### Checked pricing inputs
 
 Read checked inputs with getters and keep the result of a `with_*` update. For example, `let model = model.with_sigma(0.25)` applies the constructor checks again. Vector getters borrow the underlying values. Use the constructor to change related dimensions together. `HestonParams::from_array` still accepts raw calibration coordinates, which pricing constructors validate before use.
+
+`HestonParams::new` requires finite parameters, nonnegative `v0`, `theta` and `kappa * theta`, positive `sigma` and `rho` in `[-1, 1]`. It does not impose the Feller condition. `HestonAdiPricer::new` additionally requires positive `kappa` and `theta`. With a barrier it prices down-and-out calls only. A put query or a vanilla forward query returns NaN.
 
 | Previous use | Replacement |
 | --- | --- |
@@ -483,12 +491,12 @@ Remove the `Py` prefix and check acronym casing. The old names have no aliases. 
 - Distribution queries such as `pdf`, `cdf` and `quantile` accept scalars and arrays without advancing the random stream. Catch `NotImplementedError` for a missing formula. A mathematically undefined moment can return NaN.
 - Rename `mean=` and `std_dev=` on `Normal` to `mu=` and `sigma=`. Use `nu=` and `alpha0=` on `Sabr` for volatility of volatility and initial volatility, `seasonal_d=` on `Sarima` and `lambda_=` on `Cfou`.
 - Supply `x0` to `Gbm` and `s0` and `v0` to `Heston`. For CIR and Euler Heston, `boundary="reflect"` and `boundary="absorption"` reproduce the old boundary rules. Omitting it selects `"full_truncation"`. Heston accepts `pow="sqrt"` by default, `"3/2"` or `"three_halves"`. Select `scheme="qe"` for Andersen's method and omit the Euler boundary.
-- Processes accept `seed=` and `dtype=`. Double precision is the default. Choose `"f32"` or `"f64"`, or pass the corresponding NumPy dtype. Selecting single precision runs the calculation in that precision. Casting a double-precision path afterwards can give different values.
+- For process constructors with `seed=` and `dtype=`, double precision is the default. Choose `"f32"` or `"f64"`, or pass the corresponding NumPy dtype. Selecting single precision runs the calculation in that precision. Casting a double-precision path afterwards can give different values.
 - Keep `spot, variance = heston.sample()` for a single path. With `paths = heston.sample_par(m)`, use `paths[:, 0, :]` and `paths[:, 1, :]` for spot and variance. The same convention applies to `HestonSlv`. A zero-sized batch keeps the other dimensions and consumes no draws.
 
 | Call | Output |
 | --- | --- |
-| `law.sample_par(m, n)` | `m` rows of `n` draws |
+| `Normal(mu, sigma).sample_par(m, n)` | `m` rows of `n` draws |
 | `gbm.sample_par(m)` | `(m, n)` |
 | `heston.sample_par(m)` | `(m, 2, n)` |
 | `wishart.sample_par(m)` | `(m, n, d, d)` |
@@ -503,7 +511,7 @@ Remove the `Py` prefix and check acronym casing. The old names have no aliases. 
 - Pass `MarketSlice(strikes, prices, is_call, tau)` to a slice-based calibrator. For `BsmCalibrator` and `HestonCalibrator`, `option_type` overrides every quote's `is_call` flag. Split mixed lists before fitting with those two wrappers or use Rust for a joint fit.
 - Pass `regularization`, `jacobian_method`, `residual_weights` and `feller_projection` by keyword on `HestonCalibrator`. Replace `calibrator.calibrate(initial=..., full_output=True)` with `fit = calibrator.calibrate(initial_guess=...)`. Use `fit.v0`, `fit.rho` or `fit.params` for parameters and `fit.rmse`, `fit.iterations`, `fit.converged` and `fit.message` for diagnostics. See the [calibration example](#calibrators).
 - Use `HullWhiteSwaptionCalibrator(quotes, curve, notional=1.0)`. Remove the unused `initial_rate` and `theta` keywords. For an SLV result use `fit.heston()`, `fit.leverage()` or `fit.to_model()`. For `RoughHeston` and `RoughHestonCalibrator` choose `method="pade"`, `"adams"` or `"lifted"` and use the same method for repricing.
-- For sensitivity estimates use `GbmMalliavinGreeks`, `HestonMalliavinGreeks`, `MtGreeks`, `MtPayoff` and `FmVol` as shown in the [Malliavin examples](/docs/tutorials/malliavin-greeks).
+- For European call sensitivities, `GbmMalliavinGreeks` takes `(s, k, r, q, tau)` per method and `HestonMalliavinGreeks` takes `(s, k, r, tau)` with zero dividend yield. See the [Malliavin examples](/docs/tutorials/malliavin-greeks) for multi-asset payoffs with `MtGreeks` and `MtPayoff` and Fourier volatility estimation with `FmVol`.
 
 ### Runtime behaviour
 

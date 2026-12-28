@@ -1,13 +1,13 @@
 ---
 title: Tutorials
 seo_title: "Tutorials: quant finance in Rust and Python"
-description: End-to-end walkthroughs in Rust and Python — the Heston model, Hurst estimation, SVI and SSVI surfaces, and GPU paths on Google Colab.
+description: Simulate paths, fit volatility models, estimate a Hurst exponent and measure counterparty exposure in worked Rust and Python examples.
 category: tutorial
 since: 2.0.0
 status: stable
 ---
 
-End-to-end walkthroughs, each building one result — a calibrated model, an estimate, a vol surface, a device run — with code in Rust and Python.
+Each tutorial includes code for both languages and a check on the result. For a first example, start with the [quickstart](/docs/getting-started/quickstart).
 
 | Tutorial | What you build |
 |---|---|
@@ -16,6 +16,8 @@ End-to-end walkthroughs, each building one result — a calibrated model, an est
 | [Estimate Malliavin Greeks and check their error](/docs/tutorials/malliavin-greeks) | GBM and Heston deltas, a joint digital with Malliavin–Thalmaier weights, and a Fourier variance check |
 | [Estimate the Hurst exponent](/docs/tutorials/hurst-exponent) | A fractional Brownian path with a known $H$, four estimates of it, and a guide to the seven Hurst estimators and the separate Whittle fit |
 | [Fit an SVI volatility surface](/docs/tutorials/svi-volatility-surface) | A raw SVI fit checked for butterfly arbitrage, and an SSVI surface calibrated across maturities |
+| [Estimate CVA on a par swap](/docs/tutorials/swap-cva) | Recover a five-year OIS quote, simulate exposure under Hull–White and stress the default intensity |
+| [Net commodity forwards before CVA](/docs/tutorials/commodity-forward-cva) | Mark two cash-settled forwards and check how netting affects expected credit losses |
 | [GPU paths on Google Colab](/docs/tutorials/gpu-paths-on-colab) | A CUDA wheel, CPU and GPU terminal prices for geometric Brownian motion, and a batch timing comparison |
 
-For shorter examples, see the [Quickstart](/docs/getting-started/quickstart) and the example blocks under [Processes](/docs/processes), [Distributions](/docs/distributions), [Stats](/docs/stats) and [Quant](/docs/quant).
+Find shorter examples in [Processes](/docs/processes), [Distributions](/docs/distributions), [Stats](/docs/stats) and [Quant](/docs/quant).

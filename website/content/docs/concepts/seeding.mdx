@@ -1,14 +1,14 @@
 ---
 title: Seeding & RNG
-description: How processes and distributions take a seed, the `SeedExt` strategies (`Unseeded` / `Deterministic`), in-place reseeding, and the dual-stream RNG.
+description: Replay stochastic processes, clone or reset a seed source, and choose a random number generator for a Rust distribution stream.
 category: concept
 since: 2.2.0
 status: stable
 ---
 
-Every stochastic source takes a [`SeedExt`](#seedext) strategy. Processes own the last argument to `new(args…, seed)`. A [distribution](/docs/distributions#construction) binds its law to a stream with `.seeded(&seed)`.
+A Rust process owns its [`SeedExt`](#seedext) source. Sampling advances the source, so repeated calls usually draw different paths. A [distribution](/docs/distributions#construction) borrows the source when you call `law.seeded(&seed)`. The resulting stream then owns its generator.
 
-Monte Carlo pricers in `quant` default to `Unseeded`. After `.with_seed(Deterministic::new(s))`, each call draws from a snapshot of the same stream. Path generators such as `generate_gbm_paths`, `MultiHestonParams::sample`, `HullWhiteSwapExposure::profile` and `mtm_matrix`, and `simulate_rbergomi_terminal_samples` borrow `&seed` and advance it. To replay their first result, pass a fresh `&Deterministic::new(s)`.
+The API determines when a seed advances. For example, `McBasketPricer` takes a snapshot of its configured source for each price, so `.with_seed(Deterministic::new(s))` lets repeated calls reuse the draws. Path generators such as `generate_gbm_paths` and `MultiHestonParams::sample` advance a borrowed source. Pass a fresh `&Deterministic::new(s)` to replay the first batch.
 
 ## The two seed strategies
 
@@ -16,7 +16,7 @@ Rust imports the seed types from `stochastic_rs::simd_rng`. In Python, omit `see
 
 | Strategy                  | Behaviour                                       | When to use                              |
 |---------------------------|-------------------------------------------------|------------------------------------------|
-| **`Unseeded`**            | Auto-seeded from a globally unique sequence.    | Production sampling that need not be reproducible. |
+| **`Unseeded`**            | Draws seeds from a process-wide sequence.    | Runs that do not need to be replayed. |
 | **`Deterministic::new(u64)`** | Reproducible stream rooted at the seed.     | Unit tests, regression baselines, calibration sweeps. |
 
 <Tabs items={['Rust', 'Python']}>
@@ -51,13 +51,11 @@ The bootstrap tests take their configuration by value. Pass `config.clone()` to 
 
 ## Auto-seeding and contention
 
-`Unseeded` draws each RNG's seed from one global golden-ratio sequence (`base, base+γ, base+2γ, …`, each mixed through SplitMix64). Each thread reserves a **block** of $2^{18}$ consecutive steps from the global counter and walks it locally, so parallel construction touches the shared atomic once per $2^{18}$ seeds instead of once per seed. The blocks are disjoint and γ is odd, so every seed is still distinct. `Deterministic` never touches this counter.
+`Unseeded` allocates a block of $2^{18}$ seed positions to each thread from a shared counter. Within a block the thread advances locally by an odd stride and mixes each position with SplitMix64. This avoids an atomic operation for every seed. `Deterministic` uses its own counter.
 
 ## SeedExt
 
-`SeedExt` lets a process or distribution accept either strategy:
-
-The `SeedExt` trait is a Rust interface. Python constructs the seed source internally.
+Use a `SeedExt` bound when a Rust function should accept either strategy. Python creates the seed source internally.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -65,21 +63,19 @@ The `SeedExt` trait is a Rust interface. Python constructs the seed source inter
 </Tab>
 </Tabs>
 
-`Unseeded` and `Deterministic` are its public implementations; the trait is sealed by a hidden supertrait, outside the stability promise. A `Deterministic` clone is a snapshot of its state, not a shared handle.
+`SeedExt::rng()` creates a `SimdRng` and advances the source. `next_seed()` draws the corresponding integer seed. Calling both in succession consumes two positions.
 
 ## Cloning a process
 
-Every process derives `Clone` over its `seed` field, so cloning a process with a `Deterministic` seed copies the seed's *current* counter into a fresh, independent one: the clone **snapshots** the seed and does not fork it. Sampled before either side draws anything else, the two agree bit for bit. `Unseeded` carries no state, so a clone of an unseeded process still draws fresh randomness on every call.
+Cloning a Rust process with a `Deterministic` source copies its **current** counter. Each copy advances independently. If both run the same calls with unchanged parameters, their next CPU paths match. A cloned `Seeded` distribution stream also copies its buffered values. A clone of `Unseeded` continues to request fresh seeds.
 
-The snapshot is deliberate, and a seeded distribution stream (`Seeded`) makes the same choice. A process is usually cloned to answer "same model, one parameter changed" (`let mut bumped = base.clone(); bumped.kappa += h;`), which isolates the effect of `h` only if both share their noise. That is the common-random-numbers technique behind finite-difference Greeks and bump-and-reprice sensitivities; a fork on clone would replace every such comparison with uncorrelated Monte Carlo noise.
+This is useful for common random numbers. For example, `let bumped = base.clone().with_kappa(base.kappa() + h)` compares a Heston model with a change in mean-reversion speed. Sample both from the same starting state and keep the grid and sampling method fixed. This reduces noise in the difference when the two payoffs are positively correlated.
 
-The trade-off: a caller who clones only to get a second, *independent* stream gets identical paths instead. For an independent stream build a fresh seed (`Deterministic::new(other)` or `Unseeded`), or call `reseed` on the clone's `seed` field before sampling it.
-
-This is the whole-struct `Clone` a caller invokes from outside. It is unrelated to the rule that a process's own `sampler()` derives its basis and never clones the seed ([ProcessExt](/docs/concepts/process-ext#how-the-parallel-methods-stay-deterministic)), and it holds however a sampler is implemented.
+For independent simulations, use different seed values. For independent child streams of a distribution, use `stream.fork(i)`. A process’s own parallel sampler assigns random streams in [chunk order](/docs/concepts/process-ext#how-the-parallel-methods-stay-deterministic).
 
 ## Reseeding in place
 
-`SeedExt::reseed(seed)` resets a `Deterministic` source without rebuilding the process — for example a calibration loop that sweeps many seeds for one parameterised process:
+In Rust, `fbm.seed().reseed(s)` resets the source before the next draw. In Python, create a new `Fbm` object for each seed.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -90,7 +86,6 @@ This is the whole-struct `Clone` a caller invokes from outside. It is unrelated 
 import numpy as np
 import stochastic_rs as srs
 
-# Start a fresh Python process for each seed.
 paths = [srs.Fbm(0.7, 256, t=1.0, seed=i).sample() for i in range(1, 6)]
 replay = srs.Fbm(0.7, 256, t=1.0, seed=5).sample()
 np.testing.assert_array_equal(paths[-1], replay)
@@ -103,30 +98,19 @@ np.testing.assert_array_equal(paths[-1], replay)
 | `Unseeded`       | No-op (auto-seeded streams have nothing to reset).            |
 | `Deterministic`  | The next stream advance starts from `s`.                      |
 
-After `reseed(s)` the process draws bit-for-bit what `Deterministic::new(s)` would, which lets a calibration replay specific paths.
+Resetting a source affects future draws from that source. It leaves an existing `Seeded` distribution stream unchanged. Bind the law again to restart that stream.
 
 ## Reproducibility invariants
 
-1. **`Unseeded` × 2** — two instances produce different paths.
-2. **`Deterministic(seed)` × 2** — bit-for-bit identical paths.
-3. **Different seeds** — different paths.
-4. **Same instance, repeated `sample()`** — each call advances the state, so successive paths differ.
-5. **`reseed(s)` + sample** — reproduces what `Deterministic::new(s)` would produce.
-6. **`Unseeded.reseed(s)`** — no-op, no panic, sampling still works.
+For bitwise replay on `Cpu`, keep the build, target, floating-point type, parameters, method, batch size and call order fixed. Start from the same seed state and control any extra randomness from user callbacks. The built-in CPU samplers preserve path order across Rayon thread counts.
 
-Parallel sampling is bit-reproducible too: `sample_par` / `sample_map` return bit-identical output for the same seed and the same `m` under any Rayon thread-pool size. See [ProcessExt → parallel sampling and determinism](/docs/concepts/process-ext#parallel-sampling-and-determinism).
+Changing seeds changes the random stream, but individual results can coincide. A path with zero diffusion can be deterministic, and a discrete law can return the same value repeatedly. See [parallel sampling and determinism](/docs/concepts/process-ext#parallel-sampling-and-determinism) and [backend-specific guarantees](/docs/concepts/backends#reproducibility-per-backend).
 
 ## SimdRngExt — generic backing RNG
 
-`SimdRngExt` lets a seeded stream be generic over its backing SIMD RNG. The default is the single-stream [`SimdRng`](https://docs.rs/stochastic-rs-core/latest/stochastic_rs_core/simd_rng/struct.SimdRng.html); the experimental dual-stream [`SimdRngDual`](https://docs.rs/stochastic-rs-core/latest/stochastic_rs_core/simd_rng_dual/struct.SimdRngDual.html) comes with the [`unstable-dual-stream-rng`](#unstable-dual-stream-rng-feature) cargo feature.
+In Rust, `Seeded<D, R>` defaults to `SimdRng`. The sealed `SimdRngExt` trait lets you choose `SimdRngDual` explicitly when the [experimental feature](#unstable-dual-stream-rng-feature) is enabled. Both engines implement `rand::Rng` and provide scalar draws and bulk uniform fills.
 
-The engine supplies `new()` and `from_seed(seed)` constructors, the scalar draws `next_i32()`, `next_f32()` and `next_f64()`, and the bulk fills `fill_uniform_f32(out)` and `fill_uniform_f64(out)`.
-
-Through the `rand::Rng` supertrait, any `SimdRngExt` (including `SimdRng`) works wherever a `rand::Rng` is expected — e.g. `rand::distr::Distribution::sample`. The trait is sealed: `SimdRng` and `SimdRngDual` are its only implementations. The lane-level items the ziggurat kernels call (`next_i32x8`, `next_i32x8_pair`, `HAS_PAIR_ILP`) are hidden and outside the stability promise.
-
-A seeded stream names its engine, `Seeded<D, R: SimdRngExt = SimdRng>`, so one stateless law serves both:
-
-The choice of RNG engine is a Rust type parameter and a Cargo feature.
+The example imports `SimdRngDual` directly from `stochastic_rs_core`. Include that crate in your dependencies as shown below.
 
 <Tabs items={['Rust']}>
 <Tab value="Rust">
@@ -139,20 +123,14 @@ The choice of RNG engine is a Rust type parameter and a Cargo feature.
 ```toml
 [dependencies]
 stochastic-rs = { version = "=3.0.0-rc.7", features = ["unstable-dual-stream-rng"] }
+stochastic-rs-core = "=3.0.0-rc.7"
 ```
 
-Unlocks `SimdRngDual`, the engine of a `Seeded::<SimdNormal<f64>, SimdRngDual>` or `Seeded::<SimdExp<f64>, SimdRngDual>` stream.
+Enabling the feature makes the engine available. Existing calls to `law.seeded(&seed)` still use `SimdRng`. Select the dual stream with `Seeded::<_, SimdRngDual>::new(law, &seed)`.
 
-`SimdRngDual` carries two independent xoshiro engines. The ziggurat fills in `SimdNormal` and `SimdExp` draw one batch from each per iteration, so a CPU can overlap their table lookups. The [measured effect on normal fills](/docs/benchmarks#dual-stream-rng) varies with buffer length and hardware.
+`SimdRngDual` keeps two xoshiro engines for each precision. The normal and exponential ziggurat kernels can overlap work on the two streams. This changes the seeded sequence and uses more generator state. [Normal fill benchmarks](/docs/benchmarks#dual-stream-rng) show that the effect on throughput depends on buffer length. Measure the sizes you use before switching.
 
-Trade-offs:
-
-- **Deterministic streams differ.** `SimdRngDual::from_seed(s)` does not reproduce `SimdRng::from_seed(s)`'s output. The statistical properties are the same (KS-tested for Normal / Exp / LogNormal), but a test that pins specific numbers fails after switching.
-- **Doubled RNG state**, roughly 768 bits per `SimdRngDual` against ~384 for `SimdRng`.
-- **Architecture-dependent gain.** Measured on Apple Silicon; on CPUs with smaller reorder buffers the gain is likely smaller or zero.
-- **Non-ziggurat distributions are unaffected.** Cauchy, Pareto, Beta, Gamma and NIG are bound by SIMD transcendentals (`ln`, `exp`, `cos`, `sin`, `powf`), not by the RNG.
-
-The feature is off by default and outside the stability promise. Enable it only for ziggurat-dominated workloads (Normal, Exp, LogNormal) that can accept the changed streams.
+The feature is off by default and outside the stability guarantee.
 
 ## End-to-end example
 

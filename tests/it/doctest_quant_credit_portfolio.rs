@@ -1,8 +1,6 @@
 // docs: quant#cds-index-and-cdo-tranches
-//! Backs the CDS index and tranche example on the quant catalog page.
-
-use ndarray::Array1;
 use stochastic_rs::jiff::civil::date;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::quant::credit::index::CdsIndex;
 use stochastic_rs::quant::credit::index::flat_survival;
 use stochastic_rs::quant::credit::tranche::CdoTranche;

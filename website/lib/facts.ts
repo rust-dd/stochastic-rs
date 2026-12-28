@@ -18,10 +18,6 @@ export const FACTS = {
   version: workspaceVersion(),
   /** One guard per process in `stochastic-rs-stochastic/tests/it/reproducibility_all_processes`. */
   processes: 131,
-  /** `EulerSpec` has 94 direct families, plus 30 in `HestonSpec` and 11 in `VolatilitySpec`. */
-  deviceFamilies: 135,
-  /** `Fgn` and `Fbs` use dedicated pipelines. */
-  processesOnEngine: 129,
   /** Public `Simd*` types implementing `SimdDistribution`, excluding the sealing doctest. */
   distributions: 35,
   /** 15 bivariate + 6 multivariate `BivariateExt` / `MultivariateExt` implementors. */

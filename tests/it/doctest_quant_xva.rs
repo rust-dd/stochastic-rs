@@ -1,7 +1,5 @@
 // docs: quant#xva--exposure-profiles-and-cva--dva--fva
-//! Backs the XVA example on the quant catalog page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::quant::credit::survival_curve::HazardInterpolation;
 use stochastic_rs::quant::credit::survival_curve::SurvivalCurve;
 use stochastic_rs::quant::curves::DiscountCurve;

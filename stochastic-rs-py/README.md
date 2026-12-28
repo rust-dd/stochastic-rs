@@ -5,7 +5,7 @@
 
 # stochastic-rs for Python
 
-Simulate stochastic processes, price and calibrate option models, build
+Simulate stochastic processes, price options, calibrate models, build
 volatility surfaces and estimate parameters from data. The Python package
 runs the [Rust implementations](https://crates.io/crates/stochastic-rs)
 and accepts and returns NumPy arrays.
@@ -17,7 +17,8 @@ python -m pip install stochastic-rs==3.0.0rc7
 ```
 
 Use Python 3.11 or newer. NumPy 1.26.4 or newer is the only required
-runtime dependency. CPU wheels target Linux, macOS and Windows. Standard
+runtime dependency. CPU wheels target Linux x86-64 and ARM64, macOS on
+Apple Silicon and Windows x86-64. Standard
 CPython uses the `cp311-abi3` wheel. Free-threaded CPython 3.14 uses
 a separate `cp314t` binary.
 
@@ -53,9 +54,16 @@ arrays because the event counts may differ. For `CompoundCustom` and
 `CompoundPoisson`, each path has three arrays. A batch with a fixed
 number of jumps has shape `(m, 3, n + 1)`.
 
-Process samplers default to double precision. To replay a sequence of
-draws, create a new sampler with the same parameters, seed, precision and
-backend. For bivariate copulas pass the seed to `sample(n, seed=...)`.
+For a terminal payoff on the CPU, `Gbm`, `Ou` and `Cir` expose
+`sample_terminal(m)`. For Heston use `sample_terminal_spot(m)`. Each returns
+a vector of length `m`. On other backends, use `sample_par(m)` and select
+the last observation.
+
+Process samplers default to double precision. To replay a CPU process on
+the same build and target, create a fresh sampler with the same parameters,
+seed and precision. Repeat the same calls with the same batch sizes.
+[Reproducibility](https://stochastic.rust-dd.com/docs/stability#8-replaying-a-simulation)
+depends on the backend. Bivariate copulas take a seed on `sample(n, seed=...)`.
 
 ## What's available
 
@@ -79,22 +87,29 @@ or [fitting SVI and SSVI surfaces](https://stochastic.rust-dd.com/docs/tutorials
 ## Optional backends
 
 For CUDA, Metal, Accelerate or neural surrogates, build from source in a
-virtual environment at the repository root. For example, on a machine
-with a CUDA toolkit and compatible GPU, run
+virtual environment at the repository root. Use Rust 1.89 or newer, or
+1.94 or newer for `ai` on x86-64. To build the CUDA sampling backend, run
 
 ```bash
 python -m pip install "maturin>=1.12.1,<2" "numpy>=1.26.4"
 maturin develop --release --features cuda
 ```
 
+The CUDA sampling backend builds without the toolkit. At runtime it
+requires an NVIDIA driver and NVRTC, plus cuFFT for FFT-based models.
 Use `sr.probe_device("cuda")` to open the GPU and inspect its precisions,
-then pass `device="cuda"` to a supported process. Other feature names are
-`metal`, `accelerate` and `ai`. See the
+then pass `device="cuda"` to a supported process. Check `device_fallback()`
+before timing a batch. Some configurations sample on the host.
+
+Other feature names are `metal`, `accelerate` and `ai`. Metal sampling
+requires Apple Silicon and `dtype="f32"`. See the
 [source build instructions](https://stochastic.rust-dd.com/docs/getting-started/installation-python)
 or the [Colab GPU tutorial](https://stochastic.rust-dd.com/docs/tutorials/gpu-paths-on-colab).
 
-Wheels include type declarations for the features they provide. In an
-`ai` build, the surrogate models' `train` method accepts
+Wheels include type declarations for their enabled features. The `ai`
+feature adds experimental [volatility surrogates](https://stochastic.rust-dd.com/docs/ai).
+The sampling features `cuda` and `metal` do not enable GPU training.
+The surrogate models' `train` method accepts
 `device_data_budget_bytes` (64 MiB by default). Training streams batches
 when the full dataset exceeds this budget. Allow space for at least one
 batch of inputs and targets, plus separate space for the network, optimizer
@@ -102,11 +117,11 @@ and activations.
 
 ## Links
 
-- Documentation: [stochastic.rust-dd.com](https://stochastic.rust-dd.com)
-- Comparison with QuantLib and RustQuant: [stochastic.rust-dd.com/docs/comparison](https://stochastic.rust-dd.com/docs/comparison)
-- Source: [github.com/rust-dd/stochastic-rs](https://github.com/rust-dd/stochastic-rs)
-- Rust crate: [crates.io/crates/stochastic-rs](https://crates.io/crates/stochastic-rs)
-- Cite: [doi.org/10.5281/zenodo.21553307](https://doi.org/10.5281/zenodo.21553307)
+- [Documentation](https://stochastic.rust-dd.com/docs/python)
+- [Comparison with QuantLib and RustQuant](https://stochastic.rust-dd.com/docs/comparison)
+- [Source code](https://github.com/rust-dd/stochastic-rs)
+- [Rust crate](https://crates.io/crates/stochastic-rs)
+- [Project DOI](https://doi.org/10.5281/zenodo.21553307)
 
 ## License
 

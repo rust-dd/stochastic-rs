@@ -2,14 +2,14 @@
 
 ## Supported versions
 
-Security fixes go to the latest release on crates.io and PyPI. While the 3.0 line is in release-candidate form, that is the newest `3.0.0-rc.N`; once 3.0.0 is out, the latest 3.x.
+Security fixes go to the latest release on crates.io and PyPI. During the 3.0 release-candidate series, use the newest `3.0.0-rc.N` release in Rust or `3.0.0rcN` in Python. After 3.0.0, fixes go to the latest 3.x release.
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub: [Security advisories, "Report a vulnerability"](https://github.com/rust-dd/stochastic-rs/security/advisories/new). Please do not open a public issue for it.
+[Report a vulnerability privately through GitHub](https://github.com/rust-dd/stochastic-rs/security/advisories/new). Please keep the details out of public issues.
 
-Include the affected crate and version, a minimal reproduction, and the impact you see. You get an acknowledgement within a week; a fix and a coordinated disclosure follow, and the advisory credits you unless you ask otherwise.
+Include the affected crate or Python package, version, a minimal reproduction and the impact you observed. We acknowledge reports within a week, coordinate the fix and disclosure, and credit you in the advisory unless you ask otherwise.
 
 ## Scope
 
-The library crates, the Python wheels and the build and release workflows are in scope. Numerical accuracy of a model is a bug, not a vulnerability, and goes in the public issue tracker. The experimental `stochastic-rs-ai` crate and the GPU back-ends are in scope for memory-safety and supply-chain issues.
+The library crates, Python wheels and build and release workflows are in scope. This includes memory-safety and supply-chain issues in the experimental `stochastic-rs-ai` crate and GPU backends. For numerical accuracy issues with no security impact, use the [public issue tracker](https://github.com/rust-dd/stochastic-rs/issues).

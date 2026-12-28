@@ -1,6 +1,4 @@
 // docs: quant#callable-and-puttable-bonds-on-the-hullwhite-tree
-//! Backs the callable bond example on the quant catalog page.
-
 use stochastic_rs::quant::calibration::HullWhiteParams;
 use stochastic_rs::quant::lattice::CallableBondSpec;
 use stochastic_rs::quant::lattice::HullWhiteTree;

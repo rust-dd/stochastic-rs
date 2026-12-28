@@ -1,7 +1,5 @@
 // docs: stats#ewma--riskmetrics-variance
-//! Backs the EWMA / RiskMetrics example on the stats page.
-
-use ndarray::Array1;
+use stochastic_rs::ndarray::Array1;
 use stochastic_rs::stats::realized::ewma::RISKMETRICS_DAILY_LAMBDA;
 use stochastic_rs::stats::realized::ewma::ewma_variance;
 use stochastic_rs::stats::realized::ewma::riskmetrics_variance;
