@@ -19,7 +19,7 @@
     "fumadocs-mdx": "^16.1.7",
     "fumadocs-ui": "^17.0.5",
     "katex": "^0.19.1",
-    "mdast-util-to-markdown": "^2.1.2",
+    "mdast-util-to-markdown": "^2.2.6",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
