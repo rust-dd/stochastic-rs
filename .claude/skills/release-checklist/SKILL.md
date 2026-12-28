@@ -9,19 +9,14 @@ This SKILL formalises the release workflow used to ship rc.0 → rc.1 →
 rc.2 → stable. Follow it whenever the user asks to "cut a release", "bump
 to vX.Y.Z", "tag stable", "publish wheels", or similar.
 
-The workflow has **8 stages**. Stages 1-5 are local and reversible;
-stages 5.5-8 publish to public registries and are not. Stop and confirm
-with the user before stage 5.5.
-
-**Note the real ordering.** Stage 7 (PyPI wheels) is not a step you
-run — it is a GitHub Action that fires on `release: published`, i.e. the
-moment stage 5.5 creates the release. So the irreversible sequence is
-5.5 (GitHub release → Zenodo DOI *and* PyPI wheels) then 6 (crates.io),
-not 6 then 7. Confirm before 5.5, not before 6.
+Prepare the release in a branch. Confirm publication before pushing the signed
+tag and creating the GitHub release. Publishing a release, including a prerelease,
+triggers the Zenodo archive, PyPI workflow and billed CUDA job. The Rust packages
+are published separately in stage 6.
 
 ## Stage 1 — pre-flight checks
 
-Run from the workspace root (`/Users/danixx/Desktop/stochastic-rs`):
+Run from the workspace root of the candidate checkout.
 
 ```bash
 # 1.1 Working tree clean?
@@ -33,9 +28,6 @@ cargo test --workspace --exclude stochastic-rs-py --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --all-targets --all-features -- -D warnings   # the §4.1 feature-flag traps; the Metal artifact must be fresh
 cargo check --workspace --no-default-features                # baseline build still works
-
-# 1.3 CUDA tests on the T4 runner (billed), by dispatch, never by toggling the `cuda` label
-gh workflow run cuda.yml --ref <branch>
 ```
 
 If any of those fail, **stop**. Do not bump versions on a broken HEAD —
@@ -68,7 +60,7 @@ Check that the first command ran one test. Compare the iteration and evaluation
 counts, convergence flags and RMSEs. For changed stats solvers, also compare
 the fitted likelihoods and stopping reasons on the same inputs. If a trajectory
 moves, explain the cause, record both results under `Numerical changes` in
-`MIGRATION.md` and review the new expectation before changing a pin.
+`website/content/docs/migration.mdx` and review the new expectation before changing a pin.
 
 Time the two built `calibration` executables in parent, candidate, candidate,
 parent order. Run each with `--bench --noplot` and a distinct `CRITERION_HOME`.
@@ -108,6 +100,7 @@ Cross-checks after editing:
 # 2.1 No leftover old-version literals: the READMEs, the website and CITATION.cff carry them too;
 #     every hit left must be history
 git grep -n -F "<previous version>" -- . ':!Cargo.lock'
+# Also check the Python spelling, e.g. 3.0.0rc7, in installation examples.
 
 # 2.2 Workspace re-resolves
 cargo metadata --no-deps --format-version=1 | jq '.packages[] | {name, version}' | grep stochastic-rs
@@ -117,44 +110,36 @@ cargo metadata --no-deps --format-version=1 | jq '.packages[] | {name, version}'
 cargo update --workspace
 git add Cargo.lock
 
-# 2.4 Any root Cargo.toml edit (this bump, 8.1's too) stales the Metal artifact (dev-rules §15);
-#     regenerate per .superpowers/sdd/rc5-lanes/metal-oxide-compiler.md, then the locked check
-PATH=<tools>/metal-shim:$PATH METAL_OXIDE_COMPILER=<compiler> \
-  cargo check -p stochastic-rs-stochastic --features metal --locked
-METAL_OXIDE_ARTIFACTS=locked cargo check -p stochastic-rs-stochastic --features metal --locked
+# 2.4 Follow stochastic-rs-metal-kernels/README.md to set up the pinned compiler.
+# Every root manifest edit invalidates the Metal inputs.
+env -u METAL_OXIDE_ARTIFACTS cargo build --locked -p stochastic-rs-stochastic --features metal
+METAL_OXIDE_ARTIFACTS=locked cargo check --locked -p stochastic-rs-stochastic --features metal,accelerate
 git add stochastic-rs-stochastic/metal/src/device/metal.rs/bindings-fast
 ```
 
-## Stage 3 — `MIGRATION.md` and `CITATION.cff`
+Run the hardware checks on the final candidate. Confirm actual GPU execution
+and compare the saved Euler and FFT references on the same hardware.
+A separate pre-release T4 check uses `gh workflow run cuda.yml --ref <branch>`
+and requires approval for the billed run. Check the commit SHA before dispatch.
 
-**There is no `CHANGELOG.md` in this repo, for any release, and there
-never has been.** Do not create one as part of a release; do not cite
-one. The release-notes surface is:
+## Stage 3 — Migration notes and metadata
 
-- **`MIGRATION.md`** (repo root) — the breaking-changes record, written
-  *as changes land*, not at cut time. Entries accumulate under
-  `## Unreleased`; at release, retitle that section to the version and
-  open a fresh `## Unreleased`. Each entry is a `###` heading naming the
-  crate and the change, a before/after code block, and prose on what
-  replaces what. Read the top of the file for the shape.
-- **`git log`** — the per-change sequence.
-- **`docs/V*_UPDATE.md`** (e.g. `docs/V2_3_0_UPDATE.md`,
-  `docs/V2_4_0_UPDATE.md`) — occasional release-scope planning
-  documents, written when a release has a theme worth narrating. Not
-  required, and not written for every release.
-- **The GitHub release body** — group changes by crate and then by kind.
-  Include additions as well as breaking changes and fixes. Give changes to
-  fitted values, sample paths or stopping rules a `Numerical changes`
-  section with the old and new results. Link to the migration guide for
-  changes that require edits downstream.
+Update `website/content/docs/migration.mdx` with breaking changes, replacement
+calls and any references users must regenerate. Link to it from the GitHub
+release notes. Include a `Numerical changes` section with concrete before/after
+results for significant changes to fitted values, sample paths or stopping rules.
 
-There is no `docs/V1_TO_V2.md`; `MIGRATION.md` absorbed that role.
+Review the new types reported by `.github/scripts/public_structs.py`. Classify them
+in `.github/scripts/struct_roles.txt` and record any commitments to public fields
+in `website/content/docs/stability.mdx`.
 
-Bump `CITATION.cff` alongside the crate version — `version` and
-`date-released`. Leave the two `identifiers:` DOIs alone for now; the
-version DOI is only known after stage 5.5.
+Set `version` and `date-released` in `CITATION.cff` to the release version and
+actual release date. Keep the concept DOI and remove the previous version DOI.
+Add the new version DOI only once Zenodo has minted it.
 
-At the 3.0.0 cut, set `pyproject.toml`'s classifier back to `Development Status :: 5 - Production/Stable`.
+Use `Development Status :: 4 - Beta` for release candidates and
+`Development Status :: 5 - Production/Stable` for stable releases in `pyproject.toml`.
+Use the Cargo spelling in Rust examples and the PyPI spelling in Python examples.
 
 ## Stage 4 — local publish dry run
 
@@ -187,18 +172,31 @@ If a dry-run fails, fix and restart from stage 1. Common causes:
 - A `[features]` block accidentally references a stripped-by-publish
   member.
 
-## Stage 5 — sign and push the tag
+Before pushing the tag, run `gh workflow run pypi.yml --ref <branch> -f publish=false`.
+Verify eight installed wheels, the QuantLib comparisons and the build from the
+unpacked source archive. The upload job must be skipped.
+
+Build the source archive with Python 3.12 and the project's Maturin requirement.
 
 ```bash
-git add -A
-git commit -m "release vX.Y.Z"
-git tag -s "vX.Y.Z" -m "stochastic-rs vX.Y.Z"
-git push origin main
-git push origin "vX.Y.Z"
+python stochastic-rs-py/scripts/build_sdist.py dist
 ```
 
-If GPG signing isn't configured, drop `-s` and use the unsigned `-a`
-form. Confirm the tag rendered correctly on GitHub before stage 6.
+The script prunes the lockfile for the smaller Python workspace and rejects new
+dependency pins. Build with `--locked` from a fresh extraction outside the checkout.
+Only the original eight wheels and the verified source archive go to PyPI.
+
+## Stage 5 — sign and push the tag
+
+Confirm publication and verify that the tested commit is on main. The tag must
+match the workspace version, including any prerelease suffix.
+
+```bash
+git status --porcelain
+tag="v$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "stochastic-rs") | .version')"
+git tag -s "$tag" -m "stochastic-rs $tag"
+git push origin "$tag"
+```
 
 ## Stage 5.5 — GitHub release and Zenodo DOI
 
@@ -213,17 +211,21 @@ keywords and ORCID. Without it Zenodo names the record
 tree at tag time.
 
 ```bash
-gh release create "vX.Y.Z" --title "vX.Y.Z" --notes-file notes.md
+case "$tag" in
+  *-*) kind=--prerelease ;;
+  *) kind=--latest ;;
+esac
+gh release create "$tag" --verify-tag "$kind" --title "$tag" --notes-file notes.md
 
-# The record appears within ~30 s. Two DOIs come back:
-curl -s 'https://zenodo.org/api/records?q=title:%22stochastic-rs%22&all_versions=true' \
-  | python3 -c "import sys,json; [print(h.get('conceptdoi'), h.get('doi'), h['metadata'].get('version')) for h in json.load(sys.stdin)['hits']['hits']]"
+# Allow time for DataCite to index the new Zenodo record.
+curl -fsS 'https://api.datacite.org/dois?query=relatedIdentifiers.relatedIdentifier:10.5281%2Fzenodo.21553307&page%5Bsize%5D=70' \
+  | jq -r --arg tag "$tag" '.data[] | select(.attributes.version == $tag) | .id'
 ```
 
 - **Concept DOI** (`10.5281/zenodo.21553307`) always resolves to the newest
   version. The README badge uses it, so it never needs touching.
-- **Version DOI** changes every release. Update the second `identifiers:`
-  entry in `CITATION.cff` with it, then commit.
+- **Version DOI** changes every release. After verifying the tag in the Zenodo record, add
+  its DOI as a second `identifiers:` entry in `CITATION.cff`.
 
 ## Stage 6 — publish to crates.io
 
@@ -260,9 +262,9 @@ Windows and sdist legs and then publishes them itself:
 ```
 
 So there is no `twine`, no TestPyPI hop, and nothing to run locally.
-Each platform builds a stable ABI wheel with `pyo3/abi3-py311` and a separate native CPython 3.14t wheel. The Linux jobs use native x86-64 and ARM runners. Each artifact is installed and imported on both Python variants before publication. The linear algebra stack uses pure Rust through `faer`. Note that
+Each platform builds a stable ABI wheel with `pyo3/abi3-py311` and a separate native CPython 3.14t wheel. The Linux jobs use native x86-64 and ARM runners. Each wheel is installed and imported on its matching interpreter before publication. The linear algebra stack uses pure Rust through `faer`. Note that
 `stochastic-rs-py` has no `python` feature: it enables the library crates'
-internal `python` features itself, and maturin (>= 1.9.4) sets
+internal `python` features itself, and maturin (>= 1.12.1) sets
 `PYO3_BUILD_EXTENSION_MODULE` for its cargo call.
 
 A local wheel for debugging one platform, from the repo root as CI does

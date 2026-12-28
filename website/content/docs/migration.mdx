@@ -19,6 +19,18 @@ This guide covers the move from v2.6 and earlier v3 release candidates. The exam
 
 For a Python upgrade, start with the [name and array changes](#python). For a numerical comparison, keep the previous quotes, input data, seed, device and precision available. Check [fit diagnostics](#calibrators) separately from [seeded paths](#sampling-results-that-change-for-a-given-seed).
 
+## Numerical changes
+
+When upgrading from `3.0.0-rc.6`, rerun these checks before updating a stored reference.
+
+| Calculation | What changes | How to check it |
+|---|---|---|
+| Binomial draws with very small probabilities | For 80 trials, `p = 1e-20` and seed 73, the first `SimdBinomial::<u32>` draw was 81 and is now 0. | Check that both single and bulk draws stay in the range from 0 to the number of trials. |
+| Multidimensional stratification | Reusing the same stratum order across dimensions couples the coordinates. Each column after the first now has its own permutation. | Check each marginal and a joint statistic. For two independent uniforms on the unit interval, the mean of their product should approach 0.25. |
+| Gaussian `Sde` with `SRK2` or `SRK4` | Both methods now evaluate the diffusion at the start of the Itô step. State- or time-dependent diffusion can change individual paths. | Compare moments at the same horizon and refine the time grid before replacing path fixtures. |
+
+For a comparison across devices, check the target variance and lag covariances of fractional Gaussian noise. A change of FFT library can affect rounding. See [reproducibility](/docs/stability#8-replaying-a-simulation) and [sampling changes](#sampling-results-that-change-for-a-given-seed).
+
 ## Processes and backends
 
 Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cpu` through `Gbm<T, S, B = Cpu>`. Use `Ou::new(theta, mu, sigma, n, x0, t, seed)` or `Gbm::new(mu, sigma, n, x0, t, seed)` and select another device with `with_backend`. See [construction and pattern matching](/docs/stability#5-construction-and-pattern-matching) before relying on struct literals.
@@ -43,7 +55,7 @@ The bundled Metal library is verified on macOS 27. Call `probe()` to confirm tha
 ### Process names and inputs
 
 - Use `try_sample_map` or `try_sample_map_view` for reductions that must report device errors. A later chunk can fail after earlier callbacks have run.
-- For `Sde` with Gaussian noise, `SRK2` and `SRK4` now hold the diffusion fixed at the start of each Itô step. Regenerate references for state- or time-dependent diffusion. Fractional noise requires one finite Hurst exponent in `[0, 1]` per dimension and uses the selected backend handle.
+- For `Sde` with Gaussian noise, see the [Itô step changes](#numerical-changes). Fractional noise requires one finite Hurst exponent in `[0, 1]` per dimension and uses the selected backend handle.
 - `DoubleHeston`, `DuffieKan` and `DuffieKanJumpExp` accept named coefficient groups and a `TimeGrid` through `from_factors`. Existing `new` calls still work.
 
 - Rename `ARp` to `Ar`, `MAq` to `Ma`, `FVasicek` to `Fvasicek`, `HawkesJD` to `HawkesJd` and `IGSubordinator` to `IgSubordinator`. For the old `Ig` parameterisation, pass a second parameter of `1.0` to `IgSubordinator::new`. Use `seasonal_d` on `Sarima`.
@@ -79,7 +91,7 @@ assert abs(paths[:, 0, -1].mean() - 100 * np.exp(0.03)) < 2.0
 
 ## Distributions and seeded streams
 
-Regenerate multidimensional stratified Monte Carlo samples. The first column keeps stratum order and each additional column uses a separate permutation. One-dimensional samples are unchanged. Halton and Sobol points that would round to one now use the largest representable value below one.
+Regenerate [multidimensional stratified samples](#numerical-changes). One-dimensional samples are unchanged. Halton and Sobol points that would round to one now use the largest representable value below one.
 
 Move the seed out of the distribution constructor. For a normal law, replace `SimdNormal::new(mu, sigma, &seed)` with `SimdNormal::new(mu, sigma)`. Import `SimdDistribution` to call `.seeded(&seed)`, then use `DistributionSampler::fill_slice` on the mutable stream. The stream owns its RNG, so `fill_slice` takes just the output buffer.
 

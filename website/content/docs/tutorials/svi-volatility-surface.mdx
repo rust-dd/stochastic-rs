@@ -25,7 +25,7 @@ A raw SVI slice fitted to a smile, a check that its implied density is non-negat
 
 ## Prerequisites
 
-- Rust: `stochastic-rs`, no features; the types live in `stochastic_rs::quant::vol_surface`. Python: `pip install stochastic-rs`.
+- In Rust, import `stochastic_rs::quant::vol_surface` with the default features. For Python, [install the CPU wheel](/docs/getting-started/installation-python).
 - A smile as log-forward moneyness $k = \ln(K/F)$ and total implied variance $w = \sigma_{\mathrm{imp}}^2 T$. The examples build theirs from a model, so the fit has a known right answer.
 
 ## The parameterisations

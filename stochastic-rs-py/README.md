@@ -13,7 +13,7 @@ and accepts and returns NumPy arrays.
 ## Install
 
 ```bash
-python -m pip install stochastic-rs
+python -m pip install stochastic-rs==3.0.0rc7
 ```
 
 Use Python 3.11 or newer. NumPy 1.26.4 or newer is the only required

@@ -138,7 +138,7 @@ The choice of RNG engine is a Rust type parameter and a Cargo feature.
 
 ```toml
 [dependencies]
-stochastic-rs = { version = "3.0.0-rc.6", features = ["unstable-dual-stream-rng"] }
+stochastic-rs = { version = "=3.0.0-rc.7", features = ["unstable-dual-stream-rng"] }
 ```
 
 Unlocks `SimdRngDual`, the engine of a `Seeded::<SimdNormal<f64>, SimdRngDual>` or `Seeded::<SimdExp<f64>, SimdRngDual>` stream.

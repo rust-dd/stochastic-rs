@@ -261,5 +261,5 @@ Library code reports through the `log` facade (`log::warn!`, `log::trace!`), nev
 `stochastic-rs-stochastic/metal/src/device/metal.rs/bindings-fast/inputs.json` hashes the root manifest's bytes, so every edit of the root `Cargo.toml` (a version or dependency bump, a new line, an `include` change, a comment) leaves the committed artifact stale. Every macOS `--features metal` build then fails: the all-features clippy, the py `metal,accelerate` check, `METAL_OXIDE_ARTIFACTS=locked` and CI's `check_macos_backends`.
 
 - The other inputs are the `stochastic-rs-metal-kernels` crate, the family definitions, `euler/philox.rs` and metal-oxide's `Cargo.lock` entries.
-- Regenerate it as its own `chore:` commit, by the procedure in `.superpowers/sdd/rc5-lanes/metal-oxide-compiler.md`; a lane does not, the controller does.
+- Regenerate it as its own `chore:` commit, by the procedure in `stochastic-rs-metal-kernels/README.md`; a lane does not, the controller does.
 - Batch root-manifest edits so the artifact is regenerated once. Dependabot's cargo updates are lockfile-only for this reason.

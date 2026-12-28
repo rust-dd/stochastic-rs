@@ -93,17 +93,38 @@ jobs:
           python -m pip install --no-index --no-deps --find-links dist --pre stochastic-rs
           python -I stochastic-rs-py/scripts/check_wheel.py dist --both --installed
           python -I -X faulthandler stochastic-rs-py/python_smoke.py
+      - name: Compare Heston and SLV prices with QuantLib
+        if: matrix.os == 'ubuntu-22.04' && matrix.python == '3.11'
+        run: |
+          python -m pip install --only-binary=:all: QuantLib==1.44.1 pytest
+          python -I -c "import QuantLib"
+          python -I -m pytest stochastic-rs-py/tests/test_heston_hull_white_2f_quantlib.py stochastic-rs-py/tests/test_slv_quantlib.py
 
   sdist:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Build sdist
-        uses: PyO3/maturin-action@v1
+      - uses: actions/setup-python@v7
         with:
-          command: sdist
-          args: --out dist
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and verify the source distribution
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          python -m pip install 'maturin>=1.12.1,<2' numpy
+          python stochastic-rs-py/scripts/build_sdist.py dist
+          stage=$(mktemp -d)
+          tar -xzf dist/*.tar.gz -C "$stage"
+          (
+            cd "$stage"/stochastic_rs-*
+            maturin build --locked --release --features pyo3/abi3-py311 -i python --out "$stage/wheels"
+          )
+          python -m pip install --no-deps "$stage"/wheels/*.whl
+          python -I stochastic-rs-py/scripts/check_wheel.py "$stage/wheels" --installed
+          python -I -X faulthandler stochastic-rs-py/python_smoke.py
       - uses: actions/upload-artifact@v7
         with:
           name: wheels-sdist

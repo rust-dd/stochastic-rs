@@ -41,7 +41,7 @@ Estimate $H$ four ways on a path with $H = 0.7$. Two methods also report a stand
 
 ## Prerequisites
 
-- Rust: `stochastic-rs`, no features. Python: `pip install stochastic-rs`.
+- Use `stochastic-rs` with its default features in Rust. For Python, [install the CPU wheel](/docs/getting-started/installation-python).
 - The estimators live in `stochastic_rs::stats::hurst` (`Higuchi` and `Variogram` in `stats::fractal_dim`) and share one trait, `HurstEstimator`, whose `estimate(path)` returns a `HurstFit` with the point estimate, an optional standard error and the regression diagnostics.
 
 ## Step 1 — simulate a path with a known H

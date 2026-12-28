@@ -61,7 +61,7 @@ should depend on the umbrella crate, which re-exports everything:
 
 ```toml
 [dependencies]
-stochastic-rs = "3.0.0-rc.6"
+stochastic-rs = "=3.0.0-rc.7"
 ```
 
 Depend on `stochastic-rs-quant` directly only when you want this slice and nothing else.

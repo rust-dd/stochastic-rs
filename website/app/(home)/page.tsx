@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 import { Figures } from '@/components/Figures';
-import { FACTS } from '@/lib/facts';
+import { FACTS, INSTALL } from '@/lib/facts';
 
 export default function HomePage() {
   return (
@@ -57,7 +57,7 @@ function Hero() {
       </div>
 
       <p className="mt-6 font-mono text-xs text-fd-muted-foreground">
-        cargo add stochastic-rs · pip install stochastic-rs
+        {INSTALL.rust} · {INSTALL.python}
       </p>
     </section>
   );

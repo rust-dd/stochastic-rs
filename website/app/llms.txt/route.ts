@@ -1,4 +1,4 @@
-import { FACTS } from '@/lib/facts';
+import { FACTS, INSTALL } from '@/lib/facts';
 import { markdownUrl, pagesInOrder } from '@/lib/source';
 import { SITE } from '@/lib/site';
 
@@ -22,7 +22,7 @@ export function GET(): Response {
     '',
     `> ${SITE.definition}`,
     '',
-    `Version ${FACTS.version}. ${FACTS.processes} stochastic processes behind one \`ProcessExt\` trait, ${FACTS.distributions} SIMD distribution samplers, ${FACTS.copulas} copulas, ${FACTS.calibrators} calibrators, and ${FACTS.pythonEntries} Python entries (\`pip install stochastic-rs\`, NumPy in and out). Rust: \`cargo add stochastic-rs\`.`,
+    `Version ${FACTS.version}. ${FACTS.processes} stochastic processes behind one \`ProcessExt\` trait, ${FACTS.distributions} SIMD distribution samplers, ${FACTS.copulas} copulas, ${FACTS.calibrators} calibrators, and ${FACTS.pythonEntries} Python entries (\`${INSTALL.python}\`, NumPy in and out). For Rust, use \`${INSTALL.rust}\`.`,
     '',
     `Source: ${SITE.repository} · Rust API: ${SITE.docsRs} · Python: ${SITE.pypi} · Cite: https://doi.org/${SITE.doi}`,
     `Full documentation as one file: ${SITE.url}/llms-full.txt`,
