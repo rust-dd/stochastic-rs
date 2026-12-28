@@ -279,7 +279,7 @@ impl CdsIndex {
   }
 }
 
-/// Flat-hazard survival curve out to fifty years.
+/// Flat hazard through fifty years. Panics on invalid hazards or unrepresentable survival.
 pub fn flat_survival(hazard: f64) -> SurvivalCurve<f64> {
   SurvivalCurve::from_hazard_rates(
     Array1::from_vec(vec![1.0, 5.0, 10.0, 30.0, 50.0]).view(),

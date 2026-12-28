@@ -1,11 +1,24 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use metal_oxide::{Argument, Buffer, Dim3, DynamicLaunchConfig, Operation, Pipeline, sequence};
+use metal_oxide::Argument;
+use metal_oxide::Buffer;
+use metal_oxide::Dim3;
+use metal_oxide::DynamicLaunchConfig;
+use metal_oxide::Operation;
+use metal_oxide::Pipeline;
+use metal_oxide::sequence;
 
-use super::{Launch, Result, build_bit_reverse_table, launch_len, plan, twiddle_table};
+use super::Launch;
+use super::Result;
+use super::build_bit_reverse_table;
+use super::launch_len;
+use super::plan;
+use super::twiddle_table;
 use crate::device::DeviceError;
-use crate::device::metal::{self, Context as DeviceContext, device_error};
+use crate::device::metal::Context as DeviceContext;
+use crate::device::metal::device_error;
+use crate::device::metal::{self};
 
 pub(super) struct Context {
   pub(super) common: Rc<DeviceContext>,
@@ -61,20 +74,18 @@ pub(super) fn with<R>(
 impl Context {
   fn new(ordinal: usize) -> Result<Self> {
     let common = metal::context(ordinal)?;
-    let pipeline =
-      |name: &str| Pipeline::new(&common.device, &common.module, name).map_err(device_error);
-    let tile = pipeline("gen_tile_fft")?;
-    let single = pipeline("gen_fft_extract")?;
+    let tile = common.pipeline("gen_tile_fft")?;
+    let single = common.pipeline("gen_fft_extract")?;
     if tile.thread_execution_width() != 32 || single.thread_execution_width() != 32 {
       return Err(DeviceError::Unavailable(
         "fGN tiles need 32-lane SIMD groups".into(),
       ));
     }
     let columns = (2..=3)
-      .map(|stages| pipeline(&format!("fft_columns_{stages}")))
+      .map(|stages| common.pipeline(&format!("fft_columns_{stages}")))
       .collect::<Result<Vec<_>>>()?;
     let extract = (1..=3)
-      .map(|stages| pipeline(&format!("fft_columns_extract_{stages}")))
+      .map(|stages| common.pipeline(&format!("fft_columns_extract_{stages}")))
       .collect::<Result<Vec<_>>>()?;
     Ok(Self {
       max_threads: tile
@@ -317,3 +328,6 @@ impl Context {
     .map_err(device_error)
   }
 }
+
+#[cfg(test)]
+mod tests;

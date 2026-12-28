@@ -32,3 +32,15 @@ pub use types::BootstrapInstrument;
 pub use types::Compounding;
 pub use types::CurvePoint;
 pub use types::InterpolationMethod;
+
+#[track_caller]
+pub(crate) fn check_pillar_lengths(times: usize, values: usize, name: &str) {
+  assert!(
+    times == values,
+    "{name} must satisfy `times.len() == {name}.len()`, got times.len() = {times}, {name}.len() = {values}"
+  );
+  assert!(
+    times > 0,
+    "times must satisfy `!times.is_empty()`, got times.len() = {times}"
+  );
+}

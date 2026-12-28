@@ -435,18 +435,17 @@ fn every_family_has_a_probe() {
   names.dedup();
   assert_eq!(names.len(), total, "two probes name the same family");
 
-  // Codes are dense and small, so walking the space is how the lists above
-  // are held to the declarations rather than to whoever last edited them.
-  let declared = (0..256u32)
-    .filter(|c| super::families::Family::from_code(*c).is_some())
-    .count();
-  assert_eq!(
-    declared, total,
-    "{declared} families are declared but {total} have probes"
-  );
+  let declared = super::families::Family::ALL;
+  assert_eq!(declared.len(), total, "each family needs a probe");
 
-  let arity = |spec: &EulerSpec<f32>| {
+  let mut codes = std::collections::BTreeSet::new();
+  let mut arity = |spec: &EulerSpec<f32>| {
     let (code, _) = spec.encode();
+    assert!(
+      codes.insert(code),
+      "{} reuses code {code}",
+      family_name(spec)
+    );
     super::families::Family::from_code(code)
       .expect("a declared family")
       .components()
@@ -463,6 +462,7 @@ fn every_family_has_a_probe() {
   for probe in &every_four_component_family() {
     assert_eq!(arity(&probe.spec), 4, "{}", family_name(&probe.spec));
   }
+  assert_eq!(codes, declared.iter().map(|family| family.code()).collect());
 }
 
 /// The native back-ends' kernels are generated, so this checks that each generated body

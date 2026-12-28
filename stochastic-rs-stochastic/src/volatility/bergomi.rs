@@ -14,7 +14,7 @@
 //! Reference: Bergomi (2016), "Stochastic Volatility Modeling", §7, DOI 10.1201/b19649
 
 use ndarray::Array1;
-use ndarray::s;
+use ndarray::ArrayView1;
 use stochastic_rs_core::simd_rng::SeedExt;
 use stochastic_rs_core::simd_rng::Unseeded;
 
@@ -233,12 +233,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Bergomi<T, S> { nu, v0, s0, r, rho, n, t, seed, cgns } via euler);
@@ -270,27 +264,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`Bergomi`] sampling state: the correlated-Gaussian generator and the seed source.
@@ -313,15 +287,27 @@ impl<T: FloatExt, S: SeedExt> BergomiSampler<T, S> {
       return;
     }
     let dt = self.dt;
-    let [cgn1, cgn2] = &self.cgns.sample_impl(&self.seed);
+    self
+      .cgns
+      .fill_increments(&self.seed, &mut s[1..], &mut v2[1..]);
 
     s[0] = self.s0;
     v2[0] = self.v0_sq;
+    let mut lanes = [T::zero(); 8];
+    let mut sum_z = T::zero();
 
     for i in 1..self.n {
-      s[i] = s[i - 1] + self.r * s[i - 1] * dt + v2[i - 1].sqrt() * s[i - 1] * cgn1[i - 1];
+      s[i] = s[i - 1] + self.r * s[i - 1] * dt + v2[i - 1].sqrt() * s[i - 1] * s[i];
 
-      let sum_z = cgn2.slice(s![..i]).sum();
+      // A contiguous ndarray sum folds full blocks into eight lanes, then adds the suffix
+      // in order. Refresh the block sum only when a new block is complete.
+      let lane = (i - 1) % 8;
+      lanes[lane] += v2[i];
+      if lane == 7 {
+        sum_z = ArrayView1::from(&lanes[..]).sum();
+      } else {
+        sum_z += v2[i];
+      }
       let t = T::from_usize_(i) * dt;
       v2[i] = self.v0_sq * (self.nu * sum_z - T::from_f64_fast(0.5) * self.nu.powi(2) * t).exp()
     }
@@ -436,3 +422,49 @@ py_process_methods!(PyBergomi, pair, py_device_dispatch, {
     })?
   }
 });
+
+#[cfg(test)]
+mod tests {
+  use stochastic_rs_core::simd_rng::Deterministic;
+
+  use super::*;
+
+  fn compare_prefixes<T: FloatExt>() {
+    let f = T::from_f64_fast;
+    let model = Bergomi::new(
+      f(0.3),
+      f(0.2),
+      f(100.0),
+      f(0.05),
+      f(-0.4),
+      260,
+      None,
+      Deterministic::new(73),
+    );
+    let seed = model.seed.clone().derive();
+    let mut sampler = model.sampler();
+    for _ in 0..3 {
+      let [ds, dv] = model.cgns.sample_impl(&seed);
+      let [s, v] = sampler.sample();
+      let dt = model.cgns.dt();
+      for i in 1..model.n {
+        let sum = dv.slice(ndarray::s![..i]).sum();
+        let t = T::from_usize_(i) * dt;
+        assert_eq!(
+          v[i],
+          model.v0.powi(2) * (model.nu * sum - f(0.5) * model.nu.powi(2) * t).exp()
+        );
+        assert_eq!(
+          s[i],
+          s[i - 1] + model.r * s[i - 1] * dt + v[i - 1].sqrt() * s[i - 1] * ds[i - 1]
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn running_variance_driver_matches_every_ndarray_prefix() {
+    compare_prefixes::<f32>();
+    compare_prefixes::<f64>();
+  }
+}

@@ -4,12 +4,13 @@
 mod context;
 
 pub(crate) use context::release;
-
 use ndarray::Array2;
 use stochastic_rs_core::simd_rng::SeedExt;
 
-use super::{Fbs, SheetLaunch};
-use crate::device::{DeviceError, launch_len};
+use super::Fbs;
+use super::SheetLaunch;
+use crate::device::DeviceError;
+use crate::device::launch_len;
 use crate::traits::FloatExt;
 
 type Result<T> = std::result::Result<T, DeviceError>;
@@ -21,7 +22,16 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
     sheets: usize,
     device: &crate::device::Metal,
   ) -> Result<Vec<Array2<T>>> {
-    let key = crate::euler::philox::key(self.seed.next_seed());
+    self.collect_metal_sheets(sheets, device, Vec::extend)
+  }
+
+  pub(crate) fn collect_metal_sheets<R>(
+    &self,
+    sheets: usize,
+    device: &crate::device::Metal,
+    consume: impl FnMut(&mut Vec<R>, Vec<Array2<T>>),
+  ) -> Result<Vec<R>> {
+    let key = crate::device::noise::philox::key(self.seed.next_seed());
     if sheets == 0 {
       return Ok(Vec::new());
     }
@@ -42,18 +52,17 @@ impl<T: FloatExt, S: SeedExt, B> Fbs<T, S, B> {
       cells,
       u32::MAX as usize,
     );
-    let mut out = Vec::with_capacity(sheets);
-    let mut first = 0;
-    while first < sheets {
-      let len = rows.min(sheets - first);
-      context::with(device.ordinal, |context| {
-        let flat = context.sample_chunk(&launch, len, first, key)?;
-        out.extend(self.sheets_from_flat(flat));
-        Ok(())
-      })?;
-      first += len;
-    }
-    Ok(out)
+    super::collect_sheet_chunks(
+      sheets,
+      rows,
+      |first, len| {
+        context::with(device.ordinal, |context| {
+          let flat = context.sample_chunk(&launch, len, first, key)?;
+          Ok(self.sheets_from_flat(flat))
+        })
+      },
+      consume,
+    )
   }
 
   fn metal_cells(&self) -> Result<usize> {

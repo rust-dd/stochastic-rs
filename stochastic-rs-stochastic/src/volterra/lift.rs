@@ -121,10 +121,19 @@ impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
     F: Fn(T, T) -> T,
     G: Fn(T, T) -> T,
   {
-    let n = dw.len() + 1;
-    let n_prime = self.kernel.degree();
+    let mut path = Array1::<T>::zeros(dw.len() + 1);
+    self.simulate_into(x0, f, g, dw, path.as_slice_mut().expect("contiguous path"));
+    path
+  }
 
-    let mut path = Array1::<T>::zeros(n);
+  pub(super) fn simulate_into<F, G>(&self, x0: T, f: F, g: G, dw: &[T], path: &mut [T])
+  where
+    F: Fn(T, T) -> T,
+    G: Fn(T, T) -> T,
+  {
+    let n = dw.len() + 1;
+    assert_eq!(path.len(), n);
+    let n_prime = self.kernel.degree();
     path[0] = x0;
 
     let mut h_state = vec![T::zero(); n_prime];
@@ -155,8 +164,6 @@ impl<T: FloatExt, K: VolterraKernel<T>> VolterraLift<T, K> {
 
       T::update_state_fused(&mut h_state, &mut j_state, exp_neg, omx, f_prev, g_dw);
     }
-
-    path
   }
 
   /// The `(m, n)` paths the `(m, n − 1)` increments `dw` drive, stepped in tiles of 64 paths whose

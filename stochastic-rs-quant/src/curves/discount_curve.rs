@@ -3,14 +3,15 @@
 //!
 //! Reference: Brigo & Mercurio (2006), 2nd ed., DOI 10.1007/978-3-540-34604-3
 
-use crate::calendar::Frequency;
 use ndarray::Array1;
 use ndarray::ArrayView1;
 
+use super::check_pillar_lengths;
 use super::interpolation::Interpolator;
 use super::types::Compounding;
 use super::types::CurvePoint;
 use super::types::InterpolationMethod;
+use crate::calendar::Frequency;
 use crate::traits::RealExt;
 
 /// A calibrated discount curve built from (time, discount_factor) pairs.
@@ -47,7 +48,6 @@ impl<T: RealExt> DiscountCurve<T> {
       );
     }
     let mut pts = points;
-    pts.retain(|p| p.time > T::zero());
     pts.sort_by(|a, b| a.time.nan_last(&b.time));
     if let Some(w) = pts.windows(2).find(|w| w[0].time == w[1].time) {
       panic!(
@@ -55,18 +55,21 @@ impl<T: RealExt> DiscountCurve<T> {
         w[0].time
       );
     }
+    pts.retain(|p| p.time > T::zero());
     Self {
       inner: Interpolator::new(pts, method),
     }
   }
 
-  /// Build from parallel arrays of times and discount factors; panics as [`new`](Self::new) does.
+  /// Sorts time-factor pairs as [`Self::new`] does. Panics on empty or unequal arrays
+  /// or invalid points. Negative rates can give factors above one.
   pub fn from_arrays(
     times: ArrayView1<T>,
     discount_factors: ArrayView1<T>,
     method: InterpolationMethod,
   ) -> Self {
-    let points: Vec<CurvePoint<T>> = times
+    check_pillar_lengths(times.len(), discount_factors.len(), "discount_factors");
+    let points = times
       .iter()
       .zip(discount_factors.iter())
       .map(|(&t, &df)| CurvePoint {
@@ -77,14 +80,15 @@ impl<T: RealExt> DiscountCurve<T> {
     Self::new(points, method)
   }
 
-  /// Build from parallel arrays of times and zero rates (continuous compounding); panics as
-  /// [`new`](Self::new) does.
+  /// Sorts times with their continuously compounded zero rates. Panics on empty or unequal
+  /// arrays or invalid points as in [`Self::new`].
   pub fn from_zero_rates(
     times: ArrayView1<T>,
     rates: ArrayView1<T>,
     method: InterpolationMethod,
   ) -> Self {
-    let points: Vec<CurvePoint<T>> = times
+    check_pillar_lengths(times.len(), rates.len(), "rates");
+    let points = times
       .iter()
       .zip(rates.iter())
       .map(|(&t, &r)| CurvePoint {
@@ -218,6 +222,28 @@ mod tests {
   use super::super::interpolation::interpolate_discount_factor;
   use super::super::types::CurvePoint;
   use super::*;
+
+  #[test]
+  fn discount_arrays_must_pair_every_pillar_and_allow_negative_rates() {
+    use std::panic::catch_unwind;
+
+    use ndarray::array;
+
+    let method = InterpolationMethod::LogLinearOnDiscountFactors;
+    let times = array![1.0_f64, 2.0];
+    for values in [array![1.01], array![1.01, 1.02, 1.03]] {
+      assert!(
+        catch_unwind(|| DiscountCurve::from_arrays(times.view(), values.view(), method)).is_err()
+      );
+      assert!(
+        catch_unwind(|| DiscountCurve::from_zero_rates(times.view(), values.view(), method))
+          .is_err()
+      );
+    }
+    let curve = DiscountCurve::from_zero_rates(times.view(), array![-0.01, -0.02].view(), method);
+    assert!(curve.discount_factor(2.0) > curve.discount_factor(1.0));
+    assert!(curve.discount_factor(1.0) > 1.0);
+  }
 
   fn flat_curve() -> DiscountCurve<f64> {
     let pts = vec![

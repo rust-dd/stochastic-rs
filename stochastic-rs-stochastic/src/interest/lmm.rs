@@ -429,22 +429,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 4] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
-}
-
-/// The launch's four slots back into the process's own `m × n` matrix.
-fn rows_to_matrix<T: FloatExt>(slots: [Array1<T>; 4], m: usize) -> Array2<T> {
-  let n = slots[0].len();
-  let mut out = Array2::<T>::zeros((m, n));
-  for (i, row) in slots.iter().take(m).enumerate() {
-    out.row_mut(i).assign(row);
-  }
-  out
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] Lmm<T, S> { tenor, l0, sigma, chol, n, t, seed } via euler);

@@ -1,5 +1,7 @@
 """Microstructure bindings against the values their Rust schedules give."""
 
+from itertools import permutations
+
 import pytest
 import stochastic_rs as sr
 
@@ -46,3 +48,19 @@ def test_order_book_answers_with_the_same_tuples():
     assert book.execute_order("buy", 100.0) == (7, [(102.0, 3.0, 7, 2)], 97.0)
     assert book.depth() == ([], [])
     assert (book.best_bid(), book.best_ask(), book.mid(), book.spread()) == (None, None, None, None)
+
+
+def test_restored_orders_cancel_before_the_next_trade():
+    for ids in permutations(range(1, 5)):
+        rows = [(i, False, 100.0, 1.0, 0) for i in ids]
+        if ids != (1, 2, 3, 4):
+            with pytest.raises(ValueError, match="invalid order book snapshot"):
+                sr.OrderBook._from_snapshot(4, rows)
+            continue
+        for cancelled in ids:
+            book = sr.OrderBook._from_snapshot(4, rows)
+            assert book.cancel_order(cancelled)
+            assert not book.cancel_order(cancelled)
+            _, fills, unfilled = book.execute_order("buy", 4.0)
+            assert [maker for _, _, _, maker in fills] == [i for i in ids if i != cancelled]
+            assert unfilled == 1.0

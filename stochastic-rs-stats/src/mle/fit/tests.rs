@@ -1,10 +1,10 @@
+use basin::CostFunction;
+use basin::Gradient;
 use stochastic_rs_core::simd_rng::Deterministic;
 use stochastic_rs_stochastic::diffusion::cir::Cir;
 use stochastic_rs_stochastic::diffusion::ou::Ou;
 use stochastic_rs_stochastic::params::VarianceBoundary;
 use stochastic_rs_stochastic::process::bm::Bm;
-
-use basin::Gradient;
 
 use super::problem::NO_LIKELIHOOD;
 use super::problem::ranked;
@@ -361,4 +361,41 @@ fn mle_result_signals_genuine_convergence() {
   assert_eq!(params, fitted);
   assert!(converged);
   assert_eq!(iterations, 17);
+}
+
+#[test]
+fn gradient_probes_restore_other_coordinates_at_both_box_ends() {
+  let x = ndarray::array![0.1, 0.12, 0.15, 0.08, 0.11];
+  let mut model = Ou::new(1.0, 0.1, 3.0, x.len(), None, None, Deterministic::new(0));
+  let p = MleProblem::new(
+    &mut model,
+    x.view(),
+    0.1,
+    DensityApprox::Euler,
+    &[0.2, -0.5, 0.1],
+    &[5.0, 0.5, 10.0],
+    &[1.0, 0.1, 3.0],
+  );
+  let u = p.units();
+  let low = u.of(&[0.2, -0.5, 0.1]);
+  let high = u.of(&[5.0, 0.5, 10.0]);
+  for input in [
+    vec![0.1, 0.2, 4.0],
+    vec![6.0, -6.0, 0.02],
+    vec![1.0, -0.0, 1.0],
+  ] {
+    let grad = p.gradient(&input).unwrap();
+    let z = (0..3)
+      .map(|i| input[i].clamp(low[i], high[i]))
+      .collect::<Vec<_>>();
+    for i in 0..3 {
+      let h = f64::EPSILON.cbrt() * (1.0 + z[i].abs());
+      let mut a = z.clone();
+      let mut b = z.clone();
+      a[i] = (a[i] + h).min(high[i]);
+      b[i] = (b[i] - h).max(low[i]);
+      let expected = (p.cost(&a).unwrap() - p.cost(&b).unwrap()) / (a[i] - b[i]);
+      assert_eq!(grad[i].to_bits(), expected.to_bits());
+    }
+  }
 }

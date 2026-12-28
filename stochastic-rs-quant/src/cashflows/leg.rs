@@ -117,11 +117,7 @@ impl<T: RealExt> Leg<T> {
 
   /// Append a notional redemption or any other deterministic payment.
   pub fn with_redemption(mut self, payment_date: Date, amount: T) -> Self {
-    self.cashflows.push(Cashflow::Simple(SimpleCashflow {
-      payment_date,
-      amount,
-    }));
-    self.cashflows.sort_by_key(Cashflow::payment_date);
+    self.push(Cashflow::Simple(SimpleCashflow::new(payment_date, amount)));
     self
   }
 
@@ -143,8 +139,17 @@ impl<T: RealExt> Leg<T> {
 
   /// Push a cashflow into the leg and keep chronological ordering.
   pub fn push(&mut self, cashflow: Cashflow<T>) {
-    self.cashflows.push(cashflow);
-    self.cashflows.sort_by_key(Cashflow::payment_date);
+    let date = cashflow.payment_date();
+    if self
+      .cashflows
+      .last()
+      .is_none_or(|last| last.payment_date() <= date)
+    {
+      self.cashflows.push(cashflow);
+    } else {
+      let index = self.cashflows.partition_point(|c| c.payment_date() <= date);
+      self.cashflows.insert(index, cashflow);
+    }
   }
 
   /// Borrow the ordered cashflow sequence.

@@ -189,3 +189,47 @@ fn compute_scores_from_custom_model_estimate_type() {
   assert_eq!(scores.len(), 2);
   assert_eq!(scores[0].model_label, "unknown");
 }
+
+#[test]
+fn deciles_keep_ties_in_input_order_across_unequal_buckets() {
+  let template = compute_scores(&dummy_evals(), 0.0).remove(0);
+  let mut scores = (0..23)
+    .map(|i| MomentumScore {
+      ticker: i.to_string(),
+      predicted_return: i as f64 / 3.0,
+      predicted_vol: (i * i) as f64 * 0.01,
+      momentum_score: if i % 2 == 0 { -0.0 } else { 0.0 },
+      ..template.clone()
+    })
+    .collect::<Vec<_>>();
+  scores.push(MomentumScore {
+    momentum_score: f64::INFINITY,
+    ..template
+  });
+  let buckets = decile_analysis(&scores);
+  assert_eq!(buckets.len(), 10);
+  let mut start = 0;
+  for (i, bucket) in buckets.iter().enumerate() {
+    let n = if i < 3 { 3 } else { 2 };
+    let part = &scores[start..start + n];
+    assert_eq!(bucket.decile, i + 1);
+    assert_eq!(
+      bucket.tickers,
+      part.iter().map(|s| &s.ticker[..]).collect::<Vec<_>>()
+    );
+    assert_eq!(
+      bucket.avg_predicted_return,
+      part.iter().map(|s| s.predicted_return).sum::<f64>() / n as f64
+    );
+    assert_eq!(
+      bucket.avg_predicted_vol,
+      part.iter().map(|s| s.predicted_vol).sum::<f64>() / n as f64
+    );
+    start += n;
+  }
+  let one = decile_analysis(&scores[..1]);
+  assert_eq!(
+    one[0].avg_momentum_score.to_bits(),
+    [-0.0].iter().sum::<f64>().to_bits()
+  );
+}

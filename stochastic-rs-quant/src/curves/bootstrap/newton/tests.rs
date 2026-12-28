@@ -511,7 +511,7 @@ fn a_small_step_across_a_kink_must_still_reprice_the_quote() {
     ])
   };
   let mut miss = misses(&points).unwrap();
-  assert!(!super::steps(&mut points, &mut miss, misses, false, TOLERANCE).unwrap());
+  assert!(!super::steps(&mut points, &mut miss, |p, _| misses(p), false, TOLERANCE).unwrap());
   assert_eq!(miss, misses(&points).unwrap());
 }
 

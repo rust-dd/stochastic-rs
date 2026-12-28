@@ -22,7 +22,6 @@ use crate::diffusion::cir::Cir;
 use crate::diffusion::gbm::Gbm;
 use crate::diffusion::ou::Ou;
 use crate::traits::FloatExt;
-use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
 
 /// Paths one launch may hold: the budget at `per_path` scalars each, cut by
@@ -66,7 +65,7 @@ pub(crate) mod kernel;
 #[doc(hidden)]
 pub mod metal;
 #[doc(hidden)]
-pub mod philox;
+pub use crate::device::noise::philox;
 
 #[cfg(test)]
 mod family_parity;
@@ -75,6 +74,7 @@ mod tests;
 
 mod backend;
 mod coefficients;
+mod factors;
 mod jumps;
 mod kernel_trait;
 mod slots;
@@ -106,8 +106,6 @@ pub(crate) use slots::CORRELATED_STREAMS;
 #[doc(hidden)]
 pub use slots::CURVE_SLOTS;
 #[doc(hidden)]
-pub use slots::FgnSpec;
-#[doc(hidden)]
 pub use slots::HISTORY_SLOTS;
 #[doc(hidden)]
 pub use slots::LIFT_SLOTS;
@@ -137,6 +135,7 @@ pub(crate) use slots::pack_cholesky;
 pub(crate) use slots::series_live;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::series_terms;
+pub(crate) use slots::slots_to_matrix;
 #[cfg_attr(not(device_backend), allow(unused_imports))]
 pub(crate) use slots::table_terms;
 #[doc(hidden)]
@@ -145,6 +144,9 @@ pub use spec::EulerSpec;
 pub use spec::HestonSpec;
 #[doc(hidden)]
 pub use spec::VolatilitySpec;
+
+#[doc(hidden)]
+pub use crate::device::noise::FgnSpec;
 
 #[cfg(feature = "python")]
 #[doc(hidden)]

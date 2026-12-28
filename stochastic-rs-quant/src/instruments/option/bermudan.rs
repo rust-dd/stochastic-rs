@@ -208,356 +208,133 @@ fn snap_to_levels<T: RealExt>(
     .collect()
 }
 
+// All three claims use the same discounted transition and only read the next level.
+#[derive(Clone, Copy)]
+struct Node<T> {
+  bond: T,
+  fixed: T,
+  option: T,
+}
+
+impl<T: RealExt> BermudanSwaption<T> {
+  fn intrinsic(&self, bond: T, fixed: T) -> T {
+    let sign = match self.direction {
+      SwaptionDirection::Payer => T::one(),
+      SwaptionDirection::Receiver => -T::one(),
+    };
+    sign * (self.notional * (T::one() - bond) - fixed)
+  }
+
+  fn terminal_node(&self, terminal: usize, fixed: T) -> Node<T> {
+    let option = if self.exercise_schedule.contains(terminal) {
+      self.intrinsic(T::one(), fixed).max_or_nan(T::zero())
+    } else {
+      T::zero()
+    };
+    Node {
+      bond: T::one(),
+      fixed,
+      option,
+    }
+  }
+
+  fn rollback(&self, expected: Node<T>, discount: T, coupon: T, exercise: bool) -> Node<T> {
+    let bond = discount * expected.bond;
+    let mut fixed = discount * expected.fixed;
+    if coupon != T::zero() {
+      fixed += coupon;
+    }
+    let mut option = discount * expected.option;
+    if exercise {
+      option = option.max_or_nan(self.intrinsic(bond, fixed));
+    }
+    Node {
+      bond,
+      fixed,
+      option,
+    }
+  }
+}
+
 fn price_on_one_factor_tree<T: RealExt, M: OneFactorShortRateModel<T>>(
   swaption: &BermudanSwaption<T>,
   tree: &TrinomialTree<T>,
   model: &M,
 ) -> T {
-  let direction = swaption.direction;
-  let notional = swaption.notional;
-  let exercise_schedule = &swaption.exercise_schedule;
   let n_levels = tree.states.len();
   assert!(n_levels > 0, "tree must contain at least one level");
   let terminal = n_levels - 1;
+  let coupon_at = swaption.coupon_injection(n_levels);
   let dt = tree.dt;
-
-  let zcb = backward_expectation(tree, model, |level, _| {
-    if level == terminal {
-      Array1::from_elem(tree.states[terminal].len(), T::one())
-    } else {
-      Array1::zeros(tree.states[level].len())
-    }
-  });
-
-  let fixed_leg =
-    backward_expectation_with_injection(tree, model, swaption.coupon_injection(n_levels));
-
-  let direction_sign = match direction {
-    SwaptionDirection::Payer => T::one(),
-    SwaptionDirection::Receiver => -T::one(),
-  };
-
-  let intrinsic_at = |level: usize, node: usize| -> T {
-    let p = zcb[level][node];
-    let fixed = fixed_leg[level][node];
-    let float = notional * (T::one() - p);
-    direction_sign * (float - fixed)
-  };
-
-  let mut option = Array1::zeros(tree.states[terminal].len());
-  if exercise_schedule.contains(terminal) {
-    for node in 0..tree.states[terminal].len() {
-      option[node] = intrinsic_at(terminal, node).max_or_nan(T::zero());
-    }
-  }
-
+  let mut values = Array1::from_elem(
+    tree.states[terminal].len(),
+    swaption.terminal_node(terminal, coupon_at(terminal)),
+  );
+  let mut step = values.clone();
   for level in (0..terminal).rev() {
-    let width = tree.states[level].len();
-    let mut step = Array1::zeros(width);
-    for node in 0..width {
+    let time = T::from_usize_(level) * dt;
+    let coupon = coupon_at(level);
+    let exercise = swaption.exercise_schedule.contains(level);
+    for node in 0..tree.states[level].len() {
       let branch = tree.branches[level][node];
-      let expected = branch.down_probability * option[branch.center_index - 1]
-        + branch.middle_probability * option[branch.center_index]
-        + branch.up_probability * option[branch.center_index + 1];
-      let time = T::from_usize_(level) * dt;
+      let center = branch.center_index;
+      let down = values[center - 1];
+      let middle = values[center];
+      let up = values[center + 1];
+      let mean = |a, b, c| {
+        branch.down_probability * a + branch.middle_probability * b + branch.up_probability * c
+      };
+      let expected = Node {
+        bond: mean(down.bond, middle.bond, up.bond),
+        fixed: mean(down.fixed, middle.fixed, up.fixed),
+        option: mean(down.option, middle.option, up.option),
+      };
       let rate = model.short_rate(time, tree.states[level][node]);
-      let discount = (-rate * dt).exp();
-      step[node] = discount * expected;
+      step[node] = swaption.rollback(expected, (-rate * dt).exp(), coupon, exercise);
     }
-
-    if exercise_schedule.contains(level) {
-      for node in 0..width {
-        let intrinsic = intrinsic_at(level, node);
-        step[node] = step[node].max_or_nan(intrinsic);
-      }
-    }
-
-    option = step;
+    std::mem::swap(&mut values, &mut step);
   }
-
-  option[0]
-}
-
-fn backward_expectation<T: RealExt, M: OneFactorShortRateModel<T>>(
-  tree: &TrinomialTree<T>,
-  model: &M,
-  seed: impl Fn(usize, &TrinomialTree<T>) -> Array1<T>,
-) -> Vec<Array1<T>> {
-  let n_levels = tree.states.len();
-  let terminal = n_levels - 1;
-  let dt = tree.dt;
-
-  let mut storage: Vec<Array1<T>> = (0..n_levels)
-    .map(|level| Array1::zeros(tree.states[level].len()))
-    .collect();
-  storage[terminal] = seed(terminal, tree);
-
-  let mut values = storage[terminal].clone();
-  for level in (0..terminal).rev() {
-    let width = tree.states[level].len();
-    let mut step = Array1::zeros(width);
-    for node in 0..width {
-      let branch = tree.branches[level][node];
-      let expected = branch.down_probability * values[branch.center_index - 1]
-        + branch.middle_probability * values[branch.center_index]
-        + branch.up_probability * values[branch.center_index + 1];
-      let time = T::from_usize_(level) * dt;
-      let rate = model.short_rate(time, tree.states[level][node]);
-      let discount = (-rate * dt).exp();
-      step[node] = discount * expected;
-    }
-    values = step.clone();
-    storage[level] = step;
-  }
-
-  storage
-}
-
-fn backward_expectation_with_injection<T: RealExt, M: OneFactorShortRateModel<T>>(
-  tree: &TrinomialTree<T>,
-  model: &M,
-  injection: impl Fn(usize) -> T,
-) -> Vec<Array1<T>> {
-  let n_levels = tree.states.len();
-  let terminal = n_levels - 1;
-  let dt = tree.dt;
-
-  let mut storage: Vec<Array1<T>> = (0..n_levels)
-    .map(|level| Array1::zeros(tree.states[level].len()))
-    .collect();
-
-  let terminal_inject = injection(terminal);
-  let mut values = Array1::from_elem(tree.states[terminal].len(), terminal_inject);
-  storage[terminal] = values.clone();
-
-  for level in (0..terminal).rev() {
-    let width = tree.states[level].len();
-    let mut step = Array1::zeros(width);
-    for node in 0..width {
-      let branch = tree.branches[level][node];
-      let expected = branch.down_probability * values[branch.center_index - 1]
-        + branch.middle_probability * values[branch.center_index]
-        + branch.up_probability * values[branch.center_index + 1];
-      let time = T::from_usize_(level) * dt;
-      let rate = model.short_rate(time, tree.states[level][node]);
-      let discount = (-rate * dt).exp();
-      step[node] = discount * expected;
-    }
-
-    let inject = injection(level);
-    if inject != T::zero() {
-      step.mapv_inplace(|v| v + inject);
-    }
-    values = step.clone();
-    storage[level] = step;
-  }
-
-  storage
+  values[0].option
 }
 
 fn price_on_two_factor_tree<T: RealExt>(swaption: &BermudanSwaption<T>, tree: &G2ppTree<T>) -> T {
-  let direction = swaption.direction;
-  let notional = swaption.notional;
-  let exercise_schedule = &swaption.exercise_schedule;
   let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
   let n_levels = x_tree.states.len();
   assert!(n_levels > 0, "G2++ tree must contain at least one level");
   let terminal = n_levels - 1;
-  let dt = tree.dt();
-
-  let zcb = backward_expectation_2d(tree, |level, _| {
-    let x_width = x_tree.states[level].len();
-    let y_width = y_tree.states[level].len();
-    if level == terminal {
-      Array2::from_elem((x_width, y_width), T::one())
-    } else {
-      Array2::zeros((x_width, y_width))
-    }
-  });
-
-  let fixed_leg = backward_expectation_2d_with_injection(tree, swaption.coupon_injection(n_levels));
-
-  let direction_sign = match direction {
-    SwaptionDirection::Payer => T::one(),
-    SwaptionDirection::Receiver => -T::one(),
-  };
-
-  let intrinsic = |level: usize, ix: usize, iy: usize| -> T {
-    let p = zcb[level][[ix, iy]];
-    let fixed = fixed_leg[level][[ix, iy]];
-    let float = notional * (T::one() - p);
-    direction_sign * (float - fixed)
-  };
-
-  let x_width_terminal = x_tree.states[terminal].len();
-  let y_width_terminal = y_tree.states[terminal].len();
-  let mut option = Array2::zeros((x_width_terminal, y_width_terminal));
-  if exercise_schedule.contains(terminal) {
-    for ix in 0..x_width_terminal {
-      for iy in 0..y_width_terminal {
-        option[[ix, iy]] = intrinsic(terminal, ix, iy).max_or_nan(T::zero());
-      }
-    }
-  }
-
-  for level in (0..terminal).rev() {
-    let x_width = x_tree.states[level].len();
-    let y_width = y_tree.states[level].len();
-    let mut step = Array2::zeros((x_width, y_width));
-    let time = T::from_usize_(level) * dt;
-    let rho = model.correlation();
-    for ix in 0..x_width {
-      let x_branch = x_tree.branches[level][ix];
-      let x_children = [
-        x_branch.center_index - 1,
-        x_branch.center_index,
-        x_branch.center_index + 1,
-      ];
-      for iy in 0..y_width {
-        let y_branch = y_tree.branches[level][iy];
-        let y_children = [
-          y_branch.center_index - 1,
-          y_branch.center_index,
-          y_branch.center_index + 1,
-        ];
-        let joint = correlated_joint_probabilities(x_branch, y_branch, rho);
-        let mut expected = T::zero();
-        for ax in 0..3 {
-          for ay in 0..3 {
-            expected += joint[ax][ay] * option[[x_children[ax], y_children[ay]]];
-          }
-        }
-        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
-        step[[ix, iy]] = (-rate * dt).exp() * expected;
-      }
-    }
-
-    if exercise_schedule.contains(level) {
-      for ix in 0..x_width {
-        for iy in 0..y_width {
-          let ex = intrinsic(level, ix, iy);
-          step[[ix, iy]] = step[[ix, iy]].max_or_nan(ex);
-        }
-      }
-    }
-
-    option = step;
-  }
-
-  option[[0, 0]]
-}
-
-fn backward_expectation_2d<T: RealExt>(
-  tree: &G2ppTree<T>,
-  seed: impl Fn(usize, &G2ppTree<T>) -> Array2<T>,
-) -> Vec<Array2<T>> {
-  let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
-  let n_levels = x_tree.states.len();
-  let terminal = n_levels - 1;
+  let coupon_at = swaption.coupon_injection(n_levels);
   let dt = tree.dt();
   let rho = model.correlation();
-
-  let mut storage: Vec<Array2<T>> = (0..n_levels)
-    .map(|level| Array2::zeros((x_tree.states[level].len(), y_tree.states[level].len())))
-    .collect();
-  storage[terminal] = seed(terminal, tree);
-
-  let mut values = storage[terminal].clone();
+  let shape = (x_tree.states[terminal].len(), y_tree.states[terminal].len());
+  let mut values = Array2::from_elem(shape, swaption.terminal_node(terminal, coupon_at(terminal)));
+  let mut step = values.clone();
   for level in (0..terminal).rev() {
-    let x_width = x_tree.states[level].len();
-    let y_width = y_tree.states[level].len();
-    let mut step = Array2::zeros((x_width, y_width));
     let time = T::from_usize_(level) * dt;
-    for ix in 0..x_width {
-      let x_branch = x_tree.branches[level][ix];
-      let x_children = [
-        x_branch.center_index - 1,
-        x_branch.center_index,
-        x_branch.center_index + 1,
-      ];
-      for iy in 0..y_width {
-        let y_branch = y_tree.branches[level][iy];
-        let y_children = [
-          y_branch.center_index - 1,
-          y_branch.center_index,
-          y_branch.center_index + 1,
-        ];
-        let joint = correlated_joint_probabilities(x_branch, y_branch, rho);
-        let mut expected = T::zero();
-        for ax in 0..3 {
-          for ay in 0..3 {
-            expected += joint[ax][ay] * values[[x_children[ax], y_children[ay]]];
+    let coupon = coupon_at(level);
+    let exercise = swaption.exercise_schedule.contains(level);
+    for (ix, &x) in x_tree.states[level].iter().enumerate() {
+      let bx = x_tree.branches[level][ix];
+      for (iy, &y) in y_tree.states[level].iter().enumerate() {
+        let by = y_tree.branches[level][iy];
+        let joint = correlated_joint_probabilities(bx, by, rho);
+        let mut expected = Node {
+          bond: T::zero(),
+          fixed: T::zero(),
+          option: T::zero(),
+        };
+        for (ax, row) in joint.iter().enumerate() {
+          for (ay, &p) in row.iter().enumerate() {
+            let child = values[[bx.center_index - 1 + ax, by.center_index - 1 + ay]];
+            expected.bond += p * child.bond;
+            expected.fixed += p * child.fixed;
+            expected.option += p * child.option;
           }
         }
-        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
-        step[[ix, iy]] = (-rate * dt).exp() * expected;
+        let rate = model.short_rate(time, x, y);
+        step[[ix, iy]] = swaption.rollback(expected, (-rate * dt).exp(), coupon, exercise);
       }
     }
-    values = step.clone();
-    storage[level] = step;
+    std::mem::swap(&mut values, &mut step);
   }
-
-  storage
-}
-
-fn backward_expectation_2d_with_injection<T: RealExt>(
-  tree: &G2ppTree<T>,
-  injection: impl Fn(usize) -> T,
-) -> Vec<Array2<T>> {
-  let (x_tree, y_tree, model) = (tree.x_tree(), tree.y_tree(), tree.model());
-  let n_levels = x_tree.states.len();
-  let terminal = n_levels - 1;
-  let dt = tree.dt();
-  let rho = model.correlation();
-
-  let mut storage: Vec<Array2<T>> = (0..n_levels)
-    .map(|level| Array2::zeros((x_tree.states[level].len(), y_tree.states[level].len())))
-    .collect();
-  let terminal_inject = injection(terminal);
-  let mut values = Array2::from_elem(
-    (x_tree.states[terminal].len(), y_tree.states[terminal].len()),
-    terminal_inject,
-  );
-  storage[terminal] = values.clone();
-
-  for level in (0..terminal).rev() {
-    let x_width = x_tree.states[level].len();
-    let y_width = y_tree.states[level].len();
-    let mut step = Array2::zeros((x_width, y_width));
-    let time = T::from_usize_(level) * dt;
-    for ix in 0..x_width {
-      let x_branch = x_tree.branches[level][ix];
-      let x_children = [
-        x_branch.center_index - 1,
-        x_branch.center_index,
-        x_branch.center_index + 1,
-      ];
-      for iy in 0..y_width {
-        let y_branch = y_tree.branches[level][iy];
-        let y_children = [
-          y_branch.center_index - 1,
-          y_branch.center_index,
-          y_branch.center_index + 1,
-        ];
-        let joint = correlated_joint_probabilities(x_branch, y_branch, rho);
-        let mut expected = T::zero();
-        for ax in 0..3 {
-          for ay in 0..3 {
-            expected += joint[ax][ay] * values[[x_children[ax], y_children[ay]]];
-          }
-        }
-        let rate = model.short_rate(time, x_tree.states[level][ix], y_tree.states[level][iy]);
-        step[[ix, iy]] = (-rate * dt).exp() * expected;
-      }
-    }
-
-    let inject = injection(level);
-    if inject != T::zero() {
-      step.mapv_inplace(|v| v + inject);
-    }
-    values = step.clone();
-    storage[level] = step;
-  }
-
-  storage
+  values[[0, 0]].option
 }

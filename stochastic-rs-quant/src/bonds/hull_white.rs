@@ -169,23 +169,41 @@ fn instantaneous_forward(curve: &DiscountCurve<f64>, t: f64) -> f64 {
   }
 }
 
+/// The rate-independent terms for one evaluation date and maturity.
+pub(crate) struct BondCoefficients {
+  log_ratio: f64,
+  b: f64,
+  forward: f64,
+  correction: f64,
+}
+
+impl BondCoefficients {
+  fn log_discount(&self, rate: f64) -> f64 {
+    self.log_ratio + self.b * (self.forward - rate) - self.correction
+  }
+
+  pub(crate) fn price(&self, rate: f64) -> f64 {
+    self.log_discount(rate).exp()
+  }
+}
+
 impl ShortRatePricer for HullWhite {
   /// Reads $P^M(0, t+\tau)$ from `curve` when it is set and from `p0_at_maturity` otherwise;
   /// panics unless `tau ≥ 0` and, without a curve, `tau == pinned_tau`.
   fn zero_coupon_price(&self, r0: f64, tau: f64) -> f64 {
-    self.log_discount(r0, tau).exp()
+    self.coefficients(tau).price(r0)
   }
 
   fn zero_yield(&self, r0: f64, tau: f64) -> f64 {
     if tau == 0.0 {
       return f64::NAN;
     }
-    -self.log_discount(r0, tau) / tau
+    -self.coefficients(tau).log_discount(r0) / tau
   }
 }
 
 impl HullWhite {
-  fn log_discount(&self, r0: f64, tau: f64) -> f64 {
+  pub(crate) fn coefficients(&self, tau: f64) -> BondCoefficients {
     assert!(tau >= 0.0, "tau must be non-negative (got {tau})");
     let t = self.t;
     let p0_at_maturity = match &self.curve {
@@ -210,8 +228,12 @@ impl HullWhite {
     } else {
       p0_at_maturity.ln() - self.p0_at_t.ln()
     };
-    log_ratio + b * (self.f0_at_t - r0)
-      - 0.25 * volatility * (volatility * loading(self.alpha, 2.0 * t))
+    BondCoefficients {
+      log_ratio,
+      b,
+      forward: self.f0_at_t,
+      correction: 0.25 * volatility * (volatility * loading(self.alpha, 2.0 * t)),
+    }
   }
 }
 

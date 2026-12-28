@@ -9,12 +9,14 @@ use super::sampler::PathSampler;
 use crate::device::DeviceError;
 
 mod chunks;
+pub(crate) mod history;
 mod markers;
+mod terminal;
 
 pub(crate) use chunks::chunk_count;
 pub(crate) use chunks::chunk_lens;
-pub(crate) use chunks::sample_map_chunked;
 pub(crate) use chunks::sample_par_chunked;
+pub(crate) use chunks::try_sample_map_chunked;
 pub(crate) use chunks::try_sample_par_chunked;
 pub use markers::ComplexPathOutput;
 pub use markers::CurveOutput;
@@ -22,6 +24,28 @@ pub use markers::MultiDimensional;
 pub use markers::OneDimensional;
 pub use markers::TwoDimensional;
 pub use markers::VariableDimensional;
+pub(crate) use terminal::TerminalBatch;
+pub(crate) use terminal::TerminalSampler;
+pub(crate) use terminal::batched_terminals;
+pub(crate) use terminal::gather_steps;
+pub(crate) use terminal::normal_terminals;
+pub(crate) use terminal::terminal_chunks;
+pub(crate) use terminal::terminal_estimate;
+pub(crate) use terminal::terminal_tail;
+
+/// Host-only single draw, including configurations that cannot enter a device kernel.
+/// Calling `sample` here would re-enter dispatch. Clone-based samplers need the tick after the draw.
+pub(crate) fn sample_host<T: FloatExt, P: ProcessExt<T> + ?Sized>(process: &P) -> P::Output {
+  try_sample_host(process).unwrap_or_else(crate::device::device_panic)
+}
+
+pub(crate) fn try_sample_host<T: FloatExt, P: ProcessExt<T> + ?Sized>(
+  process: &P,
+) -> Result<P::Output, DeviceError> {
+  let out = process.sampler().try_sample();
+  process.advance_chunk_seed();
+  out
+}
 
 /// Samples a process. On `Cpu` one seed and one `m` give bit-identical output on any thread pool;
 /// `Clone` snapshots the seed. See <https://stochastic.rust-dd.com/docs/concepts/process-ext>.
@@ -90,15 +114,25 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
   /// A single sampled path. `advance_chunk_seed` ticks after sampling, not before: a clone-based
   /// `sampler()` reads the seed's current state, so a tick first would skip a state.
   fn sample(&self) -> Self::Output {
-    let out = self.sampler().sample();
-    self.advance_chunk_seed();
-    out
+    sample_host(self)
   }
 
   /// Maps `f` over `m` independent paths, reusing one sampler and one output buffer per chunk.
   /// One seed and one `m` give bit-identical output under any rayon thread-pool size.
   fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Self::Output) -> R + Sync) -> Vec<R> {
-    sample_map_chunked(self, m, f)
+    self
+      .try_sample_map(m, f)
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// Maps the same paths as [`sample_map`](Self::sample_map), returning device errors. A later
+  /// chunk may fail after earlier calls to `f`, so side effects need not be all-or-nothing.
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Self::Output) -> R + Sync,
+  ) -> Result<Vec<R>, DeviceError> {
+    try_sample_map_chunked(self, m, f)
   }
 
   /// Generates m paths in parallel using the process's sampling backend.
@@ -112,19 +146,31 @@ pub trait ProcessExt<T: FloatExt>: Send + Sync + crate::traits::Sealed {
   where
     Self: ProcessExt<T, Output = Array1<T>> + Sized,
   {
-    self.sample_map(m, |path| f(path.view()))
+    self
+      .try_sample_map_view(m, f)
+      .unwrap_or_else(crate::device::device_panic)
+  }
+
+  /// [`try_sample_map`](Self::try_sample_map) with a row view valid for this callback only.
+  fn try_sample_map_view<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(ArrayView1<T>) -> R + Sync,
+  ) -> Result<Vec<R>, DeviceError>
+  where
+    Self: ProcessExt<T, Output = Array1<T>> + Sized,
+  {
+    self.try_sample_map(m, |path| f(path.view()))
   }
 
   /// [`sample`](Self::sample) that returns a device failure as a [`DeviceError`] instead of
-  /// panicking; on the host devices it cannot fail and the path is `sample`'s.
+  /// panicking. The CPU path matches `sample`.
   fn try_sample(&self) -> Result<Self::Output, DeviceError> {
-    let out = self.sampler().try_sample();
-    self.advance_chunk_seed();
-    out
+    try_sample_host(self)
   }
 
   /// [`sample_par`](Self::sample_par) that returns a device failure as a [`DeviceError`] instead
-  /// of panicking; on the host devices it cannot fail and the paths are `sample_par`'s bit for bit.
+  /// of panicking. CPU paths match `sample_par` bit for bit.
   fn try_sample_par(&self, m: usize) -> Result<Vec<Self::Output>, DeviceError> {
     try_sample_par_chunked(self, m)
   }

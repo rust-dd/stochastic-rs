@@ -275,10 +275,15 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfouPartsSampler<'_, T, S, B> {
   type Output = [Array1<T>; 2];
 
-  fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
-    let [x1, x2] = self.sample();
-    out[0] = x1;
-    out[1] = x2;
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
+  }
+
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
+    *out = self.try_sample()?;
+    Ok(())
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {
@@ -331,12 +336,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>>
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {
     Some(self.0.fgn.fgn_spec(2))
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 /// The real and imaginary rows of a complex path, the shape the engine's
@@ -386,26 +385,19 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T> + crate::euler::EulerBackend<T>> 
     }
   }
 
-  /// Through the Euler engine: a device runs the complex recursion in its kernel on the fGN
-  /// increments written there, and the planes are rejoined here; the host runs its own sampler.
-  fn sample(&self) -> Array1<Complex<T>> {
-    join_complex(crate::euler::EulerBackend::system_sample(
+  sample_from_try!();
+
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array1<Complex<T>>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    crate::euler::EulerBackend::try_system_paths_map(
       &self.fgn.backend,
       &CfouParts(self),
-    ))
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<Complex<T>>) -> R + Sync) -> Vec<R> {
-    crate::euler::EulerBackend::system_paths_map(&self.fgn.backend, &CfouParts(self), m, |parts| {
-      f(&join_complex([parts[0].clone(), parts[1].clone()]))
-    })
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<Complex<T>>> {
-    crate::euler::EulerBackend::system_paths(&self.fgn.backend, &CfouParts(self), m)
-      .into_iter()
-      .map(join_complex)
-      .collect()
+      m,
+      |parts| f(&join_complex([parts[0].clone(), parts[1].clone()])),
+    )
   }
 
   fn try_sample(&self) -> Result<Array1<Complex<T>>, DeviceError> {
@@ -454,12 +446,6 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> CfouSampler<'_, T, S, B> {
     }
     Ok(())
   }
-
-  fn fill_path(&mut self, out: &mut Array1<Complex<T>>) {
-    self
-      .try_fill_path(out)
-      .unwrap_or_else(crate::device::device_panic)
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for CfouSampler<'_, T, S, B> {}
@@ -467,14 +453,20 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> crate::traits::Sealed for CfouSa
 impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> PathSampler<T> for CfouSampler<'_, T, S, B> {
   type Output = Array1<Complex<T>>;
 
-  fn sample_into(&mut self, out: &mut Array1<Complex<T>>) {
-    self.fill_path(out);
+  fn sample_into(&mut self, out: &mut Self::Output) {
+    self
+      .try_sample_into(out)
+      .unwrap_or_else(crate::device::device_panic);
   }
 
-  fn sample(&mut self) -> Array1<Complex<T>> {
-    let mut out = Array1::<Complex<T>>::from_elem(self.cfou.n, Complex::new(T::zero(), T::zero()));
-    self.fill_path(&mut out);
-    out
+  fn try_sample_into(&mut self, out: &mut Self::Output) -> Result<(), DeviceError> {
+    self.try_fill_path(out)
+  }
+
+  fn sample(&mut self) -> Self::Output {
+    self
+      .try_sample()
+      .unwrap_or_else(crate::device::device_panic)
   }
 
   fn try_sample(&mut self) -> Result<Array1<Complex<T>>, DeviceError> {

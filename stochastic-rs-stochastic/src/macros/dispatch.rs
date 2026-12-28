@@ -30,6 +30,18 @@ macro_rules! py_dispatch {
   };
 }
 
+#[cfg(feature = "python")]
+macro_rules! py_terminal {
+  ($obj:expr, $py:ident, $m:ident, $method:ident) => {{
+    if $obj.device != $crate::python_device::Device::Cpu {
+      return Err(pyo3::exceptions::PyValueError::new_err(
+        "terminal sampling requires device='cpu', use sample_par on other devices",
+      ));
+    }
+    py_dispatch!($obj, |p| $crate::python_paths::one($py, || p.$method($m)))
+  }};
+}
+
 /// One `sample*` body over a `float64` slot on the class's device: the host slot as is, a device
 /// slot re-typed on a clone sharing its seed state. `Device::parse` rejects the `f32` devices.
 #[cfg(feature = "python")]

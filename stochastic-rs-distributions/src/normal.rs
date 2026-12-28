@@ -170,13 +170,13 @@ struct ZigFill<'a, T: SimdFloatExt> {
   sigma_simd: T::Simd,
 }
 
-/// One 8-lane Ziggurat batch from `hz` into `out[..8]`; `STANDARD` compiles the affine map out.
+/// One 8-lane Ziggurat batch from `hz` into `out`; `STANDARD` compiles the affine map out.
 #[inline(always)]
 fn zig_batch8<T: SimdFloatExt, R: SimdRngExt, const STANDARD: bool>(
   hz: i32x8,
   fill: &ZigFill<'_, T>,
   rng: &mut R,
-  out: &mut [MaybeUninit<T>],
+  out: &mut [MaybeUninit<T>; 8],
 ) {
   let ZigFill {
     tables,
@@ -228,26 +228,23 @@ fn zig_batch8<T: SimdFloatExt, R: SimdRngExt, const STANDARD: bool>(
     let hz_float = T::simd_from_i32x8(hz);
     let result = hz_float * T::simd_from_array(wn_arr);
 
-    if accept.all() {
-      let scaled = if STANDARD {
-        result
-      } else {
-        mu_simd + sigma_simd * result
-      };
-      out[..8].copy_from_slice(&T::simd_to_array(scaled).map(MaybeUninit::new));
+    let mut values = T::simd_to_array(if STANDARD {
+      result
     } else {
+      mu_simd + sigma_simd * result
+    });
+    let mut rejected = (!accept).to_bitmask();
+    if rejected != 0 {
       let hz_arr = hz.to_array();
-      let accept_arr = accept.to_array();
-      let result_arr = T::simd_to_array(result);
-      for i in 0..8 {
-        let z = if accept_arr[i] != 0 {
-          result_arr[i]
-        } else {
-          nfix::<T, R>(hz_arr[i], iz_arr[i] as usize, tables, rng)
-        };
-        out[i].write(if STANDARD { z } else { mu + sigma * z });
+      // Rejections share the same random stream. Resolve lanes from left to right.
+      while rejected != 0 {
+        let i = rejected.trailing_zeros() as usize;
+        let z = nfix::<T, R>(hz_arr[i], iz_arr[i] as usize, tables, rng);
+        values[i] = if STANDARD { z } else { mu + sigma * z };
+        rejected &= rejected - 1;
       }
     }
+    *out = std::array::from_fn(|i| MaybeUninit::new(values[i]));
   }
 }
 
@@ -276,25 +273,24 @@ fn fill_zig_impl<T: SimdFloatExt, R: SimdRngExt, const STANDARD: bool>(
     mu_simd: T::splat(mu),
     sigma_simd: T::splat(sigma),
   };
-  let mut filled = 0;
-
-  if R::HAS_PAIR_ILP {
-    while filled + 16 <= len {
+  let (batches, tail) = buf.as_chunks_mut::<8>();
+  let batches = if R::HAS_PAIR_ILP {
+    let (pairs, rest) = batches.as_chunks_mut::<2>();
+    for [a, b] in pairs {
       let (hz_a, hz_b) = rng.next_i32x8_pair();
-      zig_batch8::<T, R, STANDARD>(hz_a, &fill, rng, &mut buf[filled..filled + 8]);
-      zig_batch8::<T, R, STANDARD>(hz_b, &fill, rng, &mut buf[filled + 8..filled + 16]);
-      filled += 16;
+      zig_batch8::<T, R, STANDARD>(hz_a, &fill, rng, a);
+      zig_batch8::<T, R, STANDARD>(hz_b, &fill, rng, b);
     }
+    rest
+  } else {
+    batches
+  };
+  for out in batches {
+    zig_batch8::<T, R, STANDARD>(rng.next_i32x8(), &fill, rng, out);
   }
-  while filled + 8 <= len {
-    let hz = rng.next_i32x8();
-    zig_batch8::<T, R, STANDARD>(hz, &fill, rng, &mut buf[filled..filled + 8]);
-    filled += 8;
-  }
-  while filled < len {
+  for x in tail {
     let z = sample_one_standard::<T, R>(rng, tables);
-    buf[filled].write(if STANDARD { z } else { mu + sigma * z });
-    filled += 1;
+    x.write(if STANDARD { z } else { mu + sigma * z });
   }
 }
 
@@ -490,7 +486,7 @@ mod zig_tests {
       &fill,
       &mut rng,
       // SAFETY: `zig_batch8` writes all eight lanes of `out`.
-      unsafe { as_uninit_mut(&mut out) },
+      unsafe { as_uninit_mut(&mut out) }.try_into().unwrap(),
     );
     assert_ne!(
       out[0],

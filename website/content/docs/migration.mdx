@@ -36,11 +36,15 @@ Processes now carry a backend handle. For example, `Gbm<T, S>` still selects `Cp
 | Check for host fallback | Import `ProcessExt`. For a selected device, `device_fallback()` explains why a configuration must run on the host. `device_ready()` checks configuration support. Use `Backend::probe` to check device availability. |
 | Handle device errors | Import `ProcessExt` for `try_sample()` and `try_sample_par(m)`. They return a `Result` with `DeviceError` on failure. Where provided, `try_sample_matrix` remains an inherent method. |
 
-Metal needs macOS 15 or newer. Check `device_fallback()` before timing a batch. For example, more than two `MultifactorHeston` variance factors, four `RegimeSwitchingDiffusion` regimes or four `Mcgns` streams require the host. A jump kernel also falls back when its expected count exceeds 25 per step. `Svcgmy` uses the host above 402 series terms or below one degree of freedom. On a long-running worker, call `release()` on the device handle to free cached resources between workloads.
+The bundled Metal library is verified on macOS 27. Call `probe()` to confirm that it loads on your device. Check `device_fallback()` before timing a batch. For example, more than two `MultifactorHeston` variance factors, four `RegimeSwitchingDiffusion` regimes or four `Mcgns` streams require the host. A jump kernel also falls back when its expected count exceeds 25 per step. `Svcgmy` uses the host above 402 series terms or below one degree of freedom. On a long-running worker, call `release()` on the device handle to free cached resources between workloads.
 
 [Backend selection](/docs/concepts/gpu-support) also covers Apple's `accelerate` feature and the processes supported by each backend. The backend traits and `ProcessExt` are sealed. Use them as bounds on generic functions. Downstream crates cannot implement them directly.
 
 ### Process names and inputs
+
+- Use `try_sample_map` or `try_sample_map_view` for reductions that must report device errors. A later chunk can fail after earlier callbacks have run.
+- For `Sde` with Gaussian noise, `SRK2` and `SRK4` now hold the diffusion fixed at the start of each Itô step. Regenerate references for state- or time-dependent diffusion. Fractional noise requires one finite Hurst exponent in `[0, 1]` per dimension and uses the selected backend handle.
+- `DoubleHeston`, `DuffieKan` and `DuffieKanJumpExp` accept named coefficient groups and a `TimeGrid` through `from_factors`. Existing `new` calls still work.
 
 - Rename `ARp` to `Ar`, `MAq` to `Ma`, `FVasicek` to `Fvasicek`, `HawkesJD` to `HawkesJd` and `IGSubordinator` to `IgSubordinator`. For the old `Ig` parameterisation, pass a second parameter of `1.0` to `IgSubordinator::new`. Use `seasonal_d` on `Sarima`.
 - Replace `Tgarch` with `stochastic_rs::stochastic::autoregressive::gjr_garch::GjrGarch`.
@@ -74,6 +78,8 @@ assert abs(paths[:, 0, -1].mean() - 100 * np.exp(0.03)) < 2.0
 </Tabs>
 
 ## Distributions and seeded streams
+
+Regenerate multidimensional stratified Monte Carlo samples. The first column keeps stratum order and each additional column uses a separate permutation. One-dimensional samples are unchanged. Halton and Sobol points that would round to one now use the largest representable value below one.
 
 Move the seed out of the distribution constructor. For a normal law, replace `SimdNormal::new(mu, sigma, &seed)` with `SimdNormal::new(mu, sigma)`. Import `SimdDistribution` to call `.seeded(&seed)`, then use `DistributionSampler::fill_slice` on the mutable stream. The stream owns its RNG, so `fill_slice` takes just the output buffer.
 
@@ -181,6 +187,7 @@ Use `TimeExt` on `EuropeanOption` and `DigitalOption`. Read `maturity()` to dist
 
 ### Curves and short-rate models
 
+- Supply equal-length pillar arrays. Check that hazard times are ordered, survival probabilities are non-increasing, and discount factors are positive and finite. Invalid inputs are rejected before pricing.
 - Rename `curves::Instrument` to `BootstrapInstrument`. Use `bootstrap(BootstrapSpec::new(&quotes, method))?`. Remove `IterativeOptions` and the `iterative` call. A correctly priced discount factor can exceed one at negative rates. `DiscountCurve::new` requires positive finite factors and a query before the origin gives NaN.
 - Pass the curve day count after the valuation date to `build_curve`, `RateHelper::maturity` and `to_instrument`. Also pass it to `RateIndex::forward_rate` and coupon or cashflow calls for the rate, amount or accrued interest. Use the same axis for all pillar dates. Compute accruals with each leg's own convention.
 - Supply `start` and `fixed_accruals` alongside `fixed_times` for `SwapWithSchedule`. Swap and OIS legs begin on their adjusted settlement date. A deposit begins on its start date. All must begin before maturity. A pre-pillar query interpolates from the origin discount factor of one.
@@ -277,6 +284,8 @@ The workspace declares Rust 1.89 in `rust-version`. Cargo's edition-2024 resolve
 On x86-64, use Rust 1.94 or newer for [AI builds](/docs/stability#7-rust-toolchain), including `cargo check --workspace`. To check the rest of the workspace with Rust 1.89, run `cargo check --workspace --exclude stochastic-rs-ai --no-default-features`. Apple Silicon now supports AI builds with Rust 1.89.
 
 ## Statistical estimators
+
+Recompute PELT partitions with minimum segment lengths above one, UKF measurement updates with process noise, and periodograms. For density, the sum of bins times the frequency spacing gives window-normalized power. Sum power bins directly. An explicit `TMultivariate` degree of freedom now stays fixed during fitting. Omit `nu` in Python or start with `TMultivariate::default()` in Rust to estimate it.
 
 These mappings apply to Rust. Python keeps its own result attributes, including `AdfTest.reject_unit_root`.
 
@@ -429,6 +438,8 @@ For example, take `x0 = a = v = I₂`, `b = 0`, `alpha = 2` and `t = 1`. The old
 - For an AI volatility surface, pass the strike and maturity grids to `StochVolModelSpec::new`. Supply parameters, spot and forwards to `predict_implied_vol_surface` and use the returned strike axis. Keep the initialisation seed separate from the training split seed.
 
 ## Python
+
+Use the type stub packaged in the installed wheel. It includes AI exports only when that feature was built. `CompoundCustom.sample()` and `CompoundPoisson.sample()` return three arrays per sample. Newly serialized fit and Hurst results store their values directly, so unpickling them no longer needs to run the original estimator.
 
 Use Python 3.11 or newer and import `stochastic_rs`. The package now provides type stubs and places the compiled extension in `stochastic_rs._native`. Keep imports on the public package. The standard wheels target CPython and the CPU. See [Python installation](/docs/getting-started/installation-python) for source builds and optional features.
 

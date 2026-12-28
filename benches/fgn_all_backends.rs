@@ -4,129 +4,47 @@
   target_os = "macos",
   target_arch = "aarch64"
 ))]
-mod gated {
-  use std::hint::black_box;
-  use std::time::Duration;
+#[path = "common/fgn.rs"]
+mod fgn;
 
-  use criterion::BenchmarkId;
+#[cfg(all(
+  feature = "metal",
+  feature = "accelerate",
+  target_os = "macos",
+  target_arch = "aarch64"
+))]
+mod gated {
   use criterion::Criterion;
   use criterion::criterion_group;
-  use stochastic_rs::simd_rng::Unseeded;
   use stochastic_rs::stochastic::device::Accelerate;
+  use stochastic_rs::stochastic::device::Cpu;
   use stochastic_rs::stochastic::device::Metal;
-  use stochastic_rs::stochastic::noise::fgn::Fgn;
-  use stochastic_rs::traits::ProcessExt;
 
-  fn bench_single(c: &mut Criterion) {
-    let mut g = c.benchmark_group("FGN_single_all_backends");
-    g.measurement_time(Duration::from_secs(3));
-    g.warm_up_time(Duration::from_millis(500));
-    g.sample_size(40);
+  use super::fgn;
 
-    for &n in &[1024usize, 4096, 16384, 65536] {
-      let fgn = Fgn::new(0.7f32, n, None, Unseeded);
-      let dev_metal = Fgn::new(0.7f32, n, None, Unseeded).on::<Metal>();
-      let dev_accel = Fgn::new(0.7f32, n, None, Unseeded).on::<Accelerate>();
+  fn compare(c: &mut Criterion) {
+    let mut group = fgn::group(c, "FGN_single_all_backends", 40);
+    fgn::single::<Cpu>(&mut group, "cpu");
+    fgn::single::<Metal>(&mut group, "metal");
+    fgn::single::<Accelerate>(&mut group, "accelerate");
+    group.finish();
 
-      // warmup
-      let _ = dev_metal.sample();
-      let _ = dev_accel.sample();
+    let mut group = fgn::group(c, "FGN_batch_all_backends", 30);
+    fgn::batch::<Cpu>(&mut group, "cpu", fgn::BATCH);
+    fgn::batch::<Metal>(&mut group, "metal", fgn::BATCH);
+    fgn::batch::<Accelerate>(&mut group, "accelerate", fgn::BATCH);
+    group.finish();
 
-      g.bench_with_input(BenchmarkId::new("cpu", n), &n, |b, _| {
-        b.iter(|| black_box(fgn.sample()));
-      });
-      g.bench_with_input(BenchmarkId::new("metal", n), &n, |b, _| {
-        b.iter(|| black_box(dev_metal.sample()));
-      });
-      g.bench_with_input(BenchmarkId::new("accelerate", n), &n, |b, _| {
-        b.iter(|| black_box(dev_accel.sample()));
-      });
-    }
-    g.finish();
+    let mut group = fgn::group(c, "FGN_batch_large", 10);
+    group.measurement_time(std::time::Duration::from_secs(4));
+    let large = &[(1024, 1024), (4096, 16384), (16384, 16384), (65536, 16384)];
+    fgn::batch::<Cpu>(&mut group, "cpu", large);
+    fgn::batch::<Accelerate>(&mut group, "accelerate", large);
+    fgn::batch::<Metal>(&mut group, "metal", large);
+    group.finish();
   }
 
-  fn bench_batch(c: &mut Criterion) {
-    let mut g = c.benchmark_group("FGN_batch_all_backends");
-    g.measurement_time(Duration::from_secs(3));
-    g.warm_up_time(Duration::from_millis(500));
-    g.sample_size(30);
-
-    let cases = [
-      (4096, 32),
-      (4096, 128),
-      (4096, 512),
-      (16384, 128),
-      (16384, 512),
-    ];
-    for &(n, m) in &cases {
-      let fgn = Fgn::new(0.7f32, n, None, Unseeded);
-      let dev_metal = Fgn::new(0.7f32, n, None, Unseeded).on::<Metal>();
-      let dev_accel = Fgn::new(0.7f32, n, None, Unseeded).on::<Accelerate>();
-      let _ = dev_metal.sample_par(m);
-      let _ = dev_accel.sample_par(m);
-      let label = format!("n={n},m={m}");
-
-      g.bench_with_input(BenchmarkId::new("cpu", &label), &m, |b, &m| {
-        b.iter(|| black_box(fgn.sample_par(m)));
-      });
-      g.bench_with_input(BenchmarkId::new("metal", &label), &m, |b, &m| {
-        b.iter(|| black_box(dev_metal.sample_par(m)));
-      });
-      g.bench_with_input(BenchmarkId::new("accelerate", &label), &m, |b, &m| {
-        b.iter(|| black_box(dev_accel.sample_par(m)));
-      });
-    }
-    g.finish();
-  }
-
-  /// Large-batch throughput on the `n × m` grid of `CUDA_BENCHMARK.md` plus a `64k × 16k` (~4.3 GB)
-  /// case at the GPU memory wall; CPU, Accelerate and Metal scale to all on the 36 GB M4 Max.
-  fn bench_batch_large(c: &mut Criterion) {
-    let mut g = c.benchmark_group("FGN_batch_large");
-    g.measurement_time(Duration::from_secs(4));
-    g.warm_up_time(Duration::from_millis(500));
-    g.sample_size(10);
-
-    let cases = [
-      (1024usize, 1024usize),
-      (4096, 16384),
-      (16384, 16384),
-      (65536, 16384),
-    ];
-
-    // Backend-outer ordering: every case of one backend before the next.
-    for &(n, m) in &cases {
-      let fgn = Fgn::new(0.7f32, n, None, Unseeded);
-      g.bench_with_input(
-        BenchmarkId::new("cpu", format!("n={n},m={m}")),
-        &m,
-        |b, &m| {
-          b.iter(|| black_box(fgn.sample_par(m)));
-        },
-      );
-    }
-    for &(n, m) in &cases {
-      let dev = Fgn::new(0.7f32, n, None, Unseeded).on::<Accelerate>();
-      let _ = dev.sample_par(m);
-      g.bench_with_input(
-        BenchmarkId::new("accelerate", format!("n={n},m={m}")),
-        &m,
-        |b, &m| b.iter(|| black_box(dev.sample_par(m))),
-      );
-    }
-    for &(n, m) in &cases {
-      let dev = Fgn::new(0.7f32, n, None, Unseeded).on::<Metal>();
-      let _ = dev.sample_par(m);
-      g.bench_with_input(
-        BenchmarkId::new("metal", format!("n={n},m={m}")),
-        &m,
-        |b, &m| b.iter(|| black_box(dev.sample_par(m))),
-      );
-    }
-    g.finish();
-  }
-
-  criterion_group!(benches, bench_single, bench_batch, bench_batch_large);
+  criterion_group!(benches, compare);
 }
 
 #[cfg(all(

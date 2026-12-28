@@ -7,9 +7,8 @@ use std::sync::OnceLock;
 
 use ndarray::Array1;
 
-use super::types::InterpolationMethod;
-
 use super::types::CurvePoint;
+use super::types::InterpolationMethod;
 use crate::traits::RealExt;
 
 /// The pillars after `t = 0`; one at `t = 0` is ignored, since the curve is 1 there.
@@ -476,20 +475,7 @@ mod tests {
   }
 
   fn pts() -> Vec<CurvePoint<f64>> {
-    vec![
-      CurvePoint {
-        time: 0.5,
-        discount_factor: (-0.04_f64 * 0.5).exp(),
-      },
-      CurvePoint {
-        time: 1.0,
-        discount_factor: (-0.05_f64 * 1.0).exp(),
-      },
-      CurvePoint {
-        time: 2.0,
-        discount_factor: (-0.05_f64 * 2.0).exp(),
-      },
-    ]
+    make_curve(&[0.5, 1.0, 2.0], &[0.04, 0.05, 0.05])
   }
 
   #[test]

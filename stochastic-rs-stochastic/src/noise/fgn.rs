@@ -70,30 +70,24 @@ impl<T: FloatExt, S: SeedExt, B: FgnBackend<T>> ProcessExt<T> for Fgn<T, S, B> {
     }
   }
 
-  fn sample(&self) -> Self::Output {
-    self.backend.generate(self, self.seed())
-  }
+  sample_from_try!();
 
-  /// `m` paths in one batched backend call. On [`Cpu`](crate::device::Cpu) the same seed and `m`
-  /// give identical bits at any thread count; [`FgnBackend`](crate::device::FgnBackend) has more.
-  fn sample_par(&self, m: usize) -> Vec<Self::Output> {
-    self.backend.generate_batch(self, m, self.seed())
-  }
-
-  /// Through the batched call [`sample_par`](Self::sample_par) takes; the trait's defaults would
-  /// sample path by path on the host, a different stream from the device's pipeline.
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array1<T>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
     self
       .backend
-      .generate_map(self, m, self.seed(), |row| f(&row.to_owned()))
+      .try_generate_map(self, m, self.seed(), |row| f(&row.to_owned()))
   }
 
-  fn sample_map_view<R: Send>(
+  fn try_sample_map_view<R: Send>(
     &self,
     m: usize,
     f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.generate_map(self, m, self.seed(), f)
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    self.backend.try_generate_map(self, m, self.seed(), f)
   }
 
   fn try_sample(&self) -> Result<Self::Output, DeviceError> {

@@ -17,7 +17,6 @@ use stochastic_rs_distributions::normal::SimdNormal;
 
 use crate::buffer::array1_from_fill;
 use crate::device::Cpu;
-use crate::device::DeviceError;
 use crate::euler::EulerBackend;
 use crate::params::VarianceBoundary;
 use crate::precondition::check_n;
@@ -25,6 +24,11 @@ use crate::precondition::check_t;
 use crate::traits::FloatExt;
 use crate::traits::PathSampler;
 use crate::traits::ProcessExt;
+use crate::traits::process::TerminalSampler;
+use crate::traits::process::batched_terminals;
+use crate::traits::process::normal_terminals;
+use crate::traits::process::terminal_estimate;
+use crate::traits::process::terminal_tail;
 
 mod transition;
 
@@ -98,6 +102,20 @@ impl<T: FloatExt, S: SeedExt> Cir<T, S> {
       seed,
       backend: Cpu,
     }
+  }
+
+  /// Terminal Euler values of `m` paths in `sample_map` order, on the same grid and seed stream.
+  pub fn sample_terminal(&self, m: usize) -> Array1<T> {
+    batched_terminals(self, m, |path| path[self.n - 1])
+  }
+
+  /// Mean and standard error of `payoff` on [`sample_terminal`](Self::sample_terminal) draws.
+  pub fn estimate_terminal(
+    &self,
+    m: usize,
+    payoff: impl Fn(T) -> T + Sync,
+  ) -> crate::mc::McEstimate<T> {
+    terminal_estimate(self, m, payoff)
   }
 }
 
@@ -251,33 +269,7 @@ impl<T: FloatExt, S: SeedExt, B: EulerBackend<T>> ProcessExt<T> for Cir<T, S, B>
     }
   }
 
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Cir`] sampling state.
@@ -315,6 +307,29 @@ impl<T: FloatExt> CirSampler<T> {
   }
 }
 
+impl<T: FloatExt> TerminalSampler<T> for CirSampler<T> {
+  fn visit_terminals(&mut self, len: usize, mut emit: impl FnMut(T)) {
+    let theta = T::splat(self.theta);
+    let mu = T::splat(self.mu);
+    let dt = T::splat(self.dt);
+    let sigma = T::splat(self.diff_scale);
+    let boundary = self.boundary;
+    let tail = normal_terminals(
+      &mut self.normal,
+      self.n - 1,
+      len,
+      boundary.carried(self.x0),
+      |prev, z| {
+        let x = boundary.observed_simd::<T>(prev);
+        let dx = theta * (mu - x) * dt + sigma * T::simd_sqrt(x) * z;
+        boundary.carried_simd::<T>(prev + dx)
+      },
+      |x| emit(boundary.observed(x)),
+    );
+    terminal_tail(self, tail, emit, |path| *path.last().unwrap());
+  }
+}
+
 impl<T: FloatExt> crate::traits::Sealed for CirSampler<T> {}
 
 impl<T: FloatExt> PathSampler<T> for CirSampler<T> {
@@ -334,7 +349,7 @@ impl<T: FloatExt> PathSampler<T> for CirSampler<T> {
 py_process_1d!(PyCir, Cir, "Cir",
   sig: (theta, mu, sigma, n, x0=None, t=None, boundary=None, seed=None, dtype=None),
   params: (theta: f64, mu: f64, sigma: f64, n: usize, x0: Option<f64>, t: Option<f64>, boundary: Option<crate::python_params::PyVarianceBoundary> => crate::python_params::boundary),
-  device
+  device, sample_terminal
 );
 
 #[cfg(test)]
