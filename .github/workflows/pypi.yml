@@ -32,14 +32,14 @@ jobs:
           - os: windows-latest
             target: x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Linux builds use the interpreters inside the manylinux image.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         id: regular
         if: runner.os != 'Linux'
         with:
           python-version: "3.11"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         id: threaded
         if: runner.os != 'Linux'
         with:
@@ -62,7 +62,7 @@ jobs:
             --interpreter ${{ steps.threaded.outputs.python-path || 'python3.14t' }}
       - name: Check both ABI tags and package contents
         run: python stochastic-rs-py/scripts/check_wheel.py dist --both
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.os }}
           path: dist/*.whl
@@ -78,11 +78,11 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04-arm, macos-15, windows-latest]
         python: ["3.11", "3.14t"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: wheels-${{ matrix.os }}
           path: dist
@@ -98,13 +98,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build sdist
         uses: PyO3/maturin-action@v1
         with:
           command: sdist
           args: --out dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wheels-sdist
           path: dist/*.tar.gz
@@ -121,7 +121,7 @@ jobs:
       id-token: write
     steps:
       - name: Download all wheels
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: wheels-*
           merge-multiple: true

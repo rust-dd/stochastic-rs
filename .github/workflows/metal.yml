@@ -16,7 +16,7 @@ jobs:
       METAL_OXIDE_ARTIFACTS: locked
       CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Identify the Apple GPU
         run: |
