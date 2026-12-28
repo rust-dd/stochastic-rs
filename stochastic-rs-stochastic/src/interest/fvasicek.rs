@@ -183,12 +183,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
     crate::euler::draw_seed(&self.seed)
   }
 
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
-
   /// The wrapped process owns the increment pipeline, so this defers to it
   /// rather than restating the spectrum, the offset and the horizon.
   fn fgn_spec(&self) -> Option<crate::euler::FgnSpec<'_, T>> {
@@ -220,35 +214,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device runs the fractional increments and the recursion in one
-  /// launch, the host runs the wrapped process's own sampler.
-  fn sample(&self) -> Array1<T> {
-    self.backend.euler_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array1<T>) -> R + Sync) -> Vec<R> {
-    self.backend.euler_paths_map(self, m, f)
-  }
-
-  fn sample_map_view<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(ndarray::ArrayView1<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.euler_paths_map_view(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array1<T>> {
-    self.backend.euler_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<Array1<T>, crate::device::DeviceError> {
-    self.backend.try_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<Array1<T>>, crate::device::DeviceError> {
-    self.backend.try_euler_paths(self, m)
-  }
+  routed_sampling!(scalar direct);
 }
 
 /// Reusable [`Fvasicek`] sampling state: owns the wrapped [`Fou`]'s sampler

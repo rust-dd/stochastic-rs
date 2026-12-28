@@ -308,12 +308,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] WuZhang<T, S> { alpha, beta, nu, lambda, x0, v0, xn, t, n, boundary, seed } via euler);
@@ -348,34 +342,17 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T> fo
     }
   }
 
-  /// Through the Euler engine, one launch per independent pair, assembled here with rates in the
-  /// first `xn` rows and variances in the next; the host runs the same pair recursion.
-  fn sample(&self) -> Array2<T> {
-    let mut out = Array2::<T>::zeros((2 * self.xn, self.n));
-    for i in 0..self.xn {
-      let [f, v] = self.backend.system_sample(&WuZhangPair(self, i));
-      out.row_mut(i).assign(&f);
-      out.row_mut(self.xn + i).assign(&v);
-    }
-    out
-  }
+  sample_from_try!();
 
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&Array2<T>) -> R + Sync) -> Vec<R> {
-    self.sample_par(m).iter().map(f).collect()
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<Array2<T>> {
-    let mut out: Vec<Array2<T>> = (0..m)
-      .map(|_| Array2::zeros((2 * self.xn, self.n)))
-      .collect();
-    for i in 0..self.xn {
-      let pairs = self.backend.system_paths(&WuZhangPair(self, i), m);
-      for (matrix, [f, v]) in out.iter_mut().zip(pairs) {
-        matrix.row_mut(i).assign(&f);
-        matrix.row_mut(self.xn + i).assign(&v);
-      }
-    }
-    out
+  fn try_sample_map<R: Send>(
+    &self,
+    m: usize,
+    f: impl Fn(&Array2<T>) -> R + Sync,
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
+    let factors = (0..self.xn)
+      .map(|i| WuZhangPair(self, i))
+      .collect::<Vec<_>>();
+    self.backend.map_factors(&factors, self.n, m, f)
   }
 
   fn try_sample(&self) -> Result<Array2<T>, crate::device::DeviceError> {

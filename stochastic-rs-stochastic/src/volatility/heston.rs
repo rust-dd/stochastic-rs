@@ -385,18 +385,12 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, Sch: HestonScheme, S: SeedExt] Heston<T, Sch, S> { s0, v0, kappa, theta, sigma, rho, mu, n, t, pow, boundary, seed, cgns, _scheme } via euler);
 
 /// Derives a seed once, at construction, for [`HestonSampler`] to own and pass into
-/// `Sch::simulate`: the mixed next tick hash-scrambles chunk `i`'s basis against chunk `i+1`'s.
+/// the scheme. Each chunk gets a distinct basis in path order.
 macro_rules! heston_sampler_impl {
   ($scheme:ty) => {
     fn sampler(&self) -> HestonSampler<'_, T, $scheme, S, B> {
@@ -426,27 +420,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
 
   heston_sampler_impl!(Euler);
 
-  /// Through the Euler engine: a device steps both components in its kernel, the host runs this
-  /// process's own scheme, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// The Euler engine's view of the quadratic-exponential scheme: the variance is drawn from a
@@ -493,12 +467,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::traits::Sealed
@@ -519,29 +487,10 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
 
   heston_sampler_impl!(AndersenQe);
 
-  fn sample(&self) -> [Array1<T>; 2] {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(&self, m: usize, f: impl Fn(&[Array1<T>; 2]) -> R + Sync) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<[Array1<T>; 2]> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<[Array1<T>; 2], crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(&self, m: usize) -> Result<Vec<[Array1<T>; 2]>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
-/// Reusable [`Heston`] sampler: borrows the process and owns a seed derived once. Each call
-/// dispatches to `Sch::simulate`, which sets up its own RNG from that seed.
+/// Reusable [`Heston`] sampler with a seed derived once for this chunk.
 #[doc(hidden)]
 #[derive(Debug)]
 pub struct HestonSampler<'a, T: FloatExt, Sch: HestonScheme, S: SeedExt, B> {
@@ -560,7 +509,12 @@ impl<T: FloatExt, Sch: HestonScheme, S: SeedExt, B: Send + Sync> PathSampler<T>
   type Output = [Array1<T>; 2];
 
   fn sample_into(&mut self, out: &mut [Array1<T>; 2]) {
-    *out = Sch::simulate(self.model, &self.seed);
+    for row in out.iter_mut() {
+      if row.len() != self.model.n || !row.is_standard_layout() {
+        *row = Array1::zeros(self.model.n);
+      }
+    }
+    Sch::fill_paths(self.model, &self.seed, out);
   }
 
   fn sample(&mut self) -> [Array1<T>; 2] {

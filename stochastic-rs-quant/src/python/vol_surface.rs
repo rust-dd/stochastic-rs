@@ -1,8 +1,10 @@
-use super::query::detached;
 use pyo3::prelude::*;
 
 use super::pricing_fourier::PyBatesFourier;
 use super::pricing_fourier::PyHestonFourier;
+use super::query::detached;
+use super::results::FitDiagnostics;
+use super::results::restore_fit;
 
 /// Raw SVI parameters for a total variance smile at one maturity.
 #[pyclass(dict, module = "stochastic_rs", name = "SviRawParams")]
@@ -73,6 +75,27 @@ pub struct PyImpliedVolSurface {
 
 #[pymethods]
 impl PyImpliedVolSurface {
+  fn _forwards(&self) -> Vec<f64> {
+    self.inner.forwards().to_vec()
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(
+    strikes: Vec<f64>,
+    maturities: Vec<f64>,
+    _forwards: Vec<f64>,
+    ivs: numpy::PyReadonlyArray2<'_, f64>,
+  ) -> PyResult<Self> {
+    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+      inner: crate::vol_surface::implied::ImpliedVolSurface::from_iv_grid(
+        strikes,
+        maturities,
+        _forwards,
+        ivs.as_array().to_owned(),
+      ),
+    })
+  }
+
   /// Heston Fourier model and grid by Carr-Madan FFT; `ValueError` unless both axes strictly
   /// ascend.
   #[staticmethod]
@@ -144,6 +167,25 @@ pub struct PySviCalibrator {
 
 #[pymethods]
 impl PySviCalibrator {
+  fn _diagnostics(&self) -> FitDiagnostics {
+    (
+      self.rmse(),
+      self.converged(),
+      self.fit.iterations,
+      self.message(),
+      self.fit.max_error,
+    )
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(params: (f64, f64, f64, f64, f64), _diagnostics: FitDiagnostics) -> Self {
+    let (a, b, rho, m, sigma) = params;
+    let params = crate::vol_surface::svi::SviRawParams::new(a, b, rho, m, sigma);
+    Self {
+      fit: restore_fit(params, _diagnostics),
+    }
+  }
+
   #[new]
   fn new(
     py: Python<'_>,
@@ -198,6 +240,25 @@ pub struct PySsviCalibrator {
 
 #[pymethods]
 impl PySsviCalibrator {
+  fn _diagnostics(&self) -> FitDiagnostics {
+    (
+      self.rmse(),
+      self.converged(),
+      self.fit.iterations,
+      self.message(),
+      self.fit.max_error,
+    )
+  }
+
+  #[staticmethod]
+  fn _from_snapshot(params: (f64, f64, f64), _diagnostics: FitDiagnostics) -> Self {
+    let (rho, eta, gamma) = params;
+    let params = crate::vol_surface::ssvi::SsviParams::new(rho, eta, gamma);
+    Self {
+      fit: restore_fit(params, _diagnostics),
+    }
+  }
+
   /// `slices`: list of `(log_moneyness, total_variance, theta_atm)` triplets.
   #[new]
   fn new(py: Python<'_>, slices: Vec<(Vec<f64>, Vec<f64>, f64)>) -> pyo3::PyResult<Self> {
@@ -252,6 +313,19 @@ pub struct PyEssviSurface {
 
 #[pymethods]
 impl PyEssviSurface {
+  #[staticmethod]
+  fn _from_snapshot(slices: Vec<(f64, f64, f64, f64)>) -> PyResult<Self> {
+    use crate::vol_surface::essvi::EssviSlice;
+    use crate::vol_surface::essvi::EssviSurface;
+    let slices = slices
+      .into_iter()
+      .map(|(t, theta, rho, psi)| EssviSlice::new(t, theta, rho, psi))
+      .collect();
+    stochastic_rs_distributions::python::value_error_on_panic(|| Self {
+      inner: EssviSurface::new(slices),
+    })
+  }
+
   /// `slices`: one `(log_moneyness, total_variance, theta_atm)` triplet per
   /// maturity, in ascending maturity order.
   #[staticmethod]

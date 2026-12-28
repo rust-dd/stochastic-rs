@@ -1,3 +1,4 @@
+mod bulk_transforms;
 mod constructor_asserts;
 mod defaults;
 mod distribution_ext_closed_forms;

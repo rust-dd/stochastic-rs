@@ -505,31 +505,18 @@ impl<T: FloatExt, S: SeedExt, Sch: HybridScheme, B: crate::euler::EulerBackend<T
     self.host_sampler()
   }
 
-  /// Through the Euler engine: a device steps `(log S, v, r, u)` in its kernel, the host runs
-  /// this process's own scheme; `∫r` is the trapezoid of the rate row either way.
-  fn sample(&self) -> HestonHullWhite2FPaths<T> {
-    self.paths(self.backend.system_sample(&HestonHullWhite2FLaunch(self)))
-  }
+  sample_from_try!();
 
-  fn sample_map<R: Send>(
+  fn try_sample_map<R: Send>(
     &self,
     m: usize,
     f: impl Fn(&HestonHullWhite2FPaths<T>) -> R + Sync,
-  ) -> Vec<R> {
+  ) -> Result<Vec<R>, crate::device::DeviceError> {
     self
       .backend
-      .system_paths_map(&HestonHullWhite2FLaunch(self), m, |slots| {
+      .try_system_paths_map(&HestonHullWhite2FLaunch(self), m, |slots| {
         f(&self.paths(slots.clone()))
       })
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<HestonHullWhite2FPaths<T>> {
-    self
-      .backend
-      .system_paths(&HestonHullWhite2FLaunch(self), m)
-      .into_iter()
-      .map(|slots| self.paths(slots))
-      .collect()
   }
 
   fn try_sample(&self) -> Result<HestonHullWhite2FPaths<T>, crate::device::DeviceError> {

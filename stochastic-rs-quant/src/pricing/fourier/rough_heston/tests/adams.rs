@@ -278,3 +278,24 @@ fn the_adams_chf_converges_at_the_scheme_s_order() {
     assert!(ratio > 2.0_f64.powf(1.2), "{errors:?}");
   }
 }
+
+#[test]
+fn blocked_history_matches_the_scalar_recurrence_through_each_tail() {
+  let z = z_gr();
+  let moment = Riccati::moment(z);
+  for n in [1, 7, 8, 9, 15, 16, 19, 64, 201] {
+    let order = 0.55;
+    let scheme = Adams::new(order, n);
+    let path = scheme.path(1., z, &GR, Corrector::Solved);
+    let c = (1.0 / n as f64).powf(order) / gamma(order + 2.0);
+    let mut rhs = vec![moment];
+    for k in 0..n {
+      let history = (1..=k).fold(moment * scheme.first[k], |sum, j| {
+        sum + rhs[j] * scheme.second_difference[k - j]
+      });
+      let next = GR.implicit(moment, z, c, history * c);
+      assert_eq!(path[k + 1], next);
+      rhs.push(GR.rhs(moment, z, next));
+    }
+  }
+}

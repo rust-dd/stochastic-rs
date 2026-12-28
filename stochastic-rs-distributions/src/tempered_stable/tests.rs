@@ -2,6 +2,7 @@ use stochastic_rs_core::simd_rng::Deterministic;
 
 use super::*;
 use crate::tests::assert_moments_within;
+use crate::tests::assert_quantile_ranks;
 use crate::tests::scalar_draws;
 use crate::traits::DistributionExt;
 use crate::traits::DistributionSampler;
@@ -402,5 +403,18 @@ fn underflowing_tilt_and_hat_keep_the_law() {
       (tail - mass).abs() <= 5.0 * se,
       "(α, θ, λ) = ({alpha}, {theta}, {lambda}): +∞ fraction {tail} against {mass}"
     );
+  }
+}
+
+/// Gil-Pelaez inversion with SciPy quad on (X − α) / (1 − α) to keep the interdecile range
+/// resolved as X concentrates at θ = 1.
+#[test]
+fn quantile_ranks_approaching_unit_index() {
+  for (alpha, q) in [
+    (0.99, [0.9433946733, 0.9647128899, 1.0332519257]),
+    (0.999, [0.9920134161, 0.9944078516, 1.0038671881]),
+    (0.9999, [0.99897002934, 0.99921408897, 1.00023001154]),
+  ] {
+    assert_quantile_ranks(SimdTemperedStable::new(alpha, 2.0, 1.0), q);
   }
 }

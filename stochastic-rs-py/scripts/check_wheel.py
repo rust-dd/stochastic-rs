@@ -1,6 +1,7 @@
 """Check the exact wheel tags, Python package files and installed extension."""
 
 import argparse
+import ast
 from importlib.metadata import distribution
 from pathlib import Path
 import sys
@@ -52,6 +53,10 @@ def check_import():
         if Path(module.__file__).resolve().parent != package:
             raise RuntimeError(f"unexpected module path {module.__file__}")
     assert sr.__version__ == dist.version
+    stub = ast.parse((package / "__init__.pyi").read_text(encoding="utf-8"))
+    names = {node.name for node in stub.body if isinstance(node, (ast.ClassDef, ast.FunctionDef))}
+    if names != set(sr.__all__):
+        raise RuntimeError(f"stub and native exports differ: {sorted(names ^ set(sr.__all__))}")
     model = sr.Gbm(0.05, 0.2, 16, x0=1.0, seed=1)
     assert np.isfinite(model.sample()).all()
     print(sr.__version__, sr._native.__file__, len(sr.__all__), "free-threaded", bool(threaded))

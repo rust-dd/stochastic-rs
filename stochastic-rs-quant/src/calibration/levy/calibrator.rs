@@ -13,6 +13,7 @@ use super::loss::default_params;
 use super::loss::domain_violation;
 use super::loss::fourier_option_price;
 use super::loss::param_count;
+use super::types::LevyModel;
 use super::types::LevyModelType;
 use super::types::LevyParams;
 use crate::OptionQuote;
@@ -26,6 +27,7 @@ use crate::calibration::least_squares::solve_in_box_with_policy;
 use crate::calibration::quote::assert_spot_and_rates;
 use crate::calibration::quote::validate_quotes;
 use crate::calibration::scale_columns;
+use crate::calibration::stencil::LewisRules;
 use crate::calibration::stencil::derivative;
 use crate::pricing::cf_quadrature::Rule;
 use crate::pricing::cf_quadrature::Walk;
@@ -226,31 +228,29 @@ impl<'a> LevyProblem<'a> {
   pub(super) fn difference_jacobian(&self, scale: f64) -> Array2<f64> {
     let model_type = self.calibrator.model_type;
     let quotes = &self.calibrator.quotes;
-    let rules = quotes.iter().map(|quote| {
-      let mut rules = Vec::new();
-      self.price(&self.params.values, quote, &mut Walk::Record(&mut rules));
-      rules
+    let c = self.calibrator;
+    let rules = LewisRules::new(quotes, c.s, c.r, c.q, |quote, walk| {
+      self.price(&self.params.values, quote, walk)
     });
-    let rules = rules.collect::<Vec<_>>();
-    let mut jacobian = Array2::zeros((quotes.len(), self.folded.len()));
-    let columns = jacobian
-      .columns_mut()
-      .into_iter()
-      .zip(stencil_bounds(model_type, &self.folded));
-    for (j, (mut column, bounds)) in columns.enumerate() {
+    let bounds = stencil_bounds(model_type, &self.folded);
+    rules.jacobian(self.folded.len(), |j| {
       let x = self.folded[j];
       let h = scale * coordinate_step(model_type, &self.folded, j);
-      column.assign(&derivative(x, h, bounds, |value| {
+      derivative(x, h, bounds[j], |value| {
         let mut moved = self.folded.clone();
         moved[j] = value;
-        let moved = to_values(model_type, &moved);
-        let replay = self.market.iter().zip(quotes).zip(&rules);
-        Array1::from_iter(replay.map(|((market, quote), rules)| {
-          market - self.price(&moved, quote, &mut Walk::Replay(rules.iter()))
-        }))
-      }));
-    }
-    jacobian
+        let values = to_values(model_type, &moved);
+        let model = LevyModel::of(model_type, &values);
+        let fourier: &dyn crate::pricing::fourier::FourierModelExt = match &model {
+          LevyModel::VarianceGamma(m) => m,
+          LevyModel::Nig(m) => m,
+          LevyModel::Cgmy(m) => m,
+          LevyModel::MertonJd(m) => m,
+          LevyModel::Kou(m) => m,
+        };
+        rules.replay(fourier, |i, price| self.market[i] - price)
+      })
+    })
   }
 }
 

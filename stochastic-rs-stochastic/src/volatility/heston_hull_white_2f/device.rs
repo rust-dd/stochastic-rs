@@ -96,12 +96,6 @@ impl<T: FloatExt, Sch: HybridScheme, S: SeedExt, B: crate::euler::EulerBackend<T
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.0.seed)
   }
-
-  fn host_sample(&self) -> [Array1<T>; 4] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 /// `∫₀ᵗ r` by the trapezoid the host schemes accumulate, in their order of operations: on a

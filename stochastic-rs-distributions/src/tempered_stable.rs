@@ -101,9 +101,9 @@ fn ln_zolotarev_ratio(alpha: f64, x: f64) -> f64 {
 /// B(0) = \alpha^{-\alpha}(1-\alpha)^{-(1-\alpha)}.
 /// $$
 #[inline]
-fn zolotarev_a(alpha: f64, u: f64) -> f64 {
+fn zolotarev_a(alpha: f64, ratio: f64) -> f64 {
   let b0 = alpha.powf(-alpha) * (1.0 - alpha).powf(-(1.0 - alpha));
-  (b0 * zolotarev_ratio(alpha, u)).powf(-1.0 / (1.0 - alpha))
+  (b0 * ratio).powf(-1.0 / (1.0 - alpha))
 }
 
 impl<T: SimdFloatExt> SimdTemperedStable<T> {
@@ -213,7 +213,7 @@ impl<T: SimdFloatExt> SimdTemperedStable<T> {
     let sqrt_gamma_pow = sqrt_gamma.powf(1.0 / alpha);
 
     loop {
-      let (u, z, zeta, zed) = loop {
+      let (z, ratio, zed) = loop {
         let v = uniform(src);
         let w_prime = uniform(src);
         let u = if gamma >= 1.0 {
@@ -228,12 +228,15 @@ impl<T: SimdFloatExt> SimdTemperedStable<T> {
           pi * (1.0 - w_prime * w_prime)
         };
         let w = uniform(src);
-        let (zeta, decay) = if log {
+        // A(u) needs the ratio before the square root rounds. The log path uses its own
+        // small-angle expansion for the acceptance test.
+        let ratio = (!log).then(|| zolotarev_ratio(alpha, u));
+        let (zeta, decay) = if let Some(ratio) = ratio {
+          let zeta = ratio.sqrt();
+          (zeta, -lambda_alpha * (1.0 - 1.0 / (zeta * zeta)))
+        } else {
           let ln_ratio = ln_zolotarev_ratio(alpha, u);
           ((0.5 * ln_ratio).exp(), lambda_alpha * (-ln_ratio).exp_m1())
-        } else {
-          let zeta = zolotarev_ratio(alpha, u).sqrt();
-          (zeta, -lambda_alpha * (1.0 - 1.0 / (zeta * zeta)))
         };
         let zed = if log {
           -1.0 / (-(alpha * zeta / sqrt_gamma).ln_1p() / alpha).exp_m1()
@@ -259,11 +262,10 @@ impl<T: SimdFloatExt> SimdTemperedStable<T> {
         let rho = numerator / ((1.0 + root_half_pi) * sqrt_gamma / zeta + zed);
         let z = w * rho;
         if u < pi && z <= 1.0 {
-          break (u, z, zeta, zed);
+          break (z, ratio.unwrap_or_else(|| zolotarev_ratio(alpha, u)), zed);
         }
       };
-      let _ = zeta;
-      let a = zolotarev_a(alpha, u);
+      let a = zolotarev_a(alpha, ratio);
       let m = if log {
         lambda_alpha * (b / a).powf(alpha)
       } else {

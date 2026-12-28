@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.9.4,<2.0"]
+requires = ["maturin>=1.12.1,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -76,5 +76,8 @@ addopts = "-q"
 manifest-path = "stochastic-rs-py/Cargo.toml"
 python-source = "stochastic-rs-py/python"
 module-name = "stochastic_rs._native"
+# The source stub lists all bindings. build.rs selects the sections in this wheel.
+exclude = [{ path = "stochastic-rs-py/python/stochastic_rs/__init__.pyi", format = "wheel" }]
+include = [{ path = "__init__.pyi", from = "out-dir", to = "stochastic_rs/" }]
 # No `features` pinned: the linear algebra is pure Rust (`faer`), so every platform builds the same
 # wheel with no feature flags and no system BLAS.

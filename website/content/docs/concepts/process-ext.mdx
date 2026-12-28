@@ -1,6 +1,6 @@
 ---
 title: ProcessExt
-description: The ProcessExt contract — sample, sample_map, sample_par — covering output shape, time grid, buffer reuse, and parallel determinism.
+description: Choose full paths, terminal values or payoff estimates in Rust and Python. Learn how the CPU assigns chunks and replays seeded batches.
 category: concept
 since: 2.0.0
 status: stable
@@ -12,8 +12,10 @@ Every stochastic process in `stochastic-rs-stochastic` — diffusion, jump, vola
 | --- | --- | --- |
 | One path | `sample()` | `sample()` |
 | A batch of paths | `sample_par(m)` | `sample_par(m)` |
+| Last value on CPU for `Gbm`, `Ou`, `Cir` | `sample_terminal(m)` | `sample_terminal(m)` |
+| Last spot on CPU for `Heston` | `sample_terminal_spot(m)` | `sample_terminal_spot(m)` |
 | Reduce each path | `sample_map(m, f)` or `sample_map_view(m, f)` for a single row | Apply a NumPy reduction to the batch |
-| Handle a device failure | `try_sample()` or `try_sample_par(m)` returns a `Result` | Catch `RuntimeError` |
+| Handle a device failure | `try_sample()`, `try_sample_par(m)`, `try_sample_map(m, f)` and `try_sample_map_view(m, f)` return a `Result` | Catch `RuntimeError` |
 | Inspect a configuration | `device_ready()`, `device_fallback()` | `device_ready()`, `device_fallback()` |
 
 A dense Python batch has shape `(m, n)` for a single series, `(m, d, n)` for `d` coupled series and `(m, n, d, d)` for Wishart. An empty batch keeps the same trailing dimensions. Event times sampled up to a time limit can have different lengths and return as a list.
@@ -38,15 +40,11 @@ The dimensional marker traits (`OneDimensional`, `TwoDimensional`, `MultiDimensi
 
 ## Path length and time grid
 
-Most constructors take `(n, x0, t)`:
-
-- `n: usize` — number of grid points, `x0` included
-- `x0: Option<T>` — initial value; `None` ⇒ a default per process (0 for OU, 1 for GBM)
-- `t: Option<T>` — horizon; `None` ⇒ `1.0`
-
-The grid is uniform with step $\Delta t = t / (n - 1)$. For a non-uniform grid, sample at a fine $\Delta t$ and resample.
+For these diffusions, `n` counts the initial point and `t` is the horizon. Omitting `t` gives one unit of time. The step is $\Delta t = t / (n - 1)$. Supply the initial value `x0` for `Gbm`. It defaults to zero for `Ou` and `Cir`.
 
 ## Choosing a method
+
+A European call needs only the last spot. A time average uses the entire path, but you can discard each path after computing its average. Keep the full batch when you want to plot paths or compare several path-dependent payoffs.
 
 <Tabs items={['Rust', 'Python']}>
 <Tab value="Rust">
@@ -57,35 +55,39 @@ The grid is uniform with step $\Delta t = t / (n - 1)$. For a non-uniform grid, 
 import numpy as np
 import stochastic_rs as srs
 
-gbm = srs.Gbm(0.05, 0.2, 64, 1.0, seed=42)
-assert gbm.sample().shape == (64,)
-paths = gbm.sample_par(1_000)
-mean_payoff = np.maximum(paths[:, -1] - 1.0, 0.0).mean()
-assert mean_payoff >= 0.0
+def process():
+    return srs.Gbm(0.05, 0.2, 64, 1.0, t=1.0, seed=42)
+
+m = 1_024
+terminals = process().sample_terminal(m)
+paths = process().sample_par(m)
+np.testing.assert_array_equal(terminals, paths[:, -1])
+
+payoffs = np.maximum(terminals - 1.0, 0.0)
+mean_payoff = payoffs.mean()
+std_err = payoffs.std(ddof=1) / np.sqrt(m)
+averages = paths.mean(axis=1)
+assert mean_payoff >= 0.0 and std_err > 0.0 and averages.shape == (m,)
 ```
 </Tab>
 </Tabs>
 
-| Method            | Returns            | Use when                                                                 |
-|-------------------|--------------------|--------------------------------------------------------------------------|
-| `sample()`        | one `Output`       | a single path, or you drive your own loop.                               |
-| `sample_map(m,f)` | `Vec<R>`           | a parallel Monte Carlo **reduction** — you only need a function of each path (payoff, terminal value, a Greek). Reuses one sampler **and one output buffer** per worker; nothing is materialised. This is the fast path. |
-| `sample_map_view(m,f)` | `Vec<R>`      | the same, for single-row processes, with the callback borrowing the row: on a device the batch is read where the kernel wrote it. |
-| `sample_par(m)`   | `Vec<Output>`      | you need to **keep** all `m` paths (storage, plotting, path-dependent processing). Allocates each path. |
+| Data needed | Method | Result |
+|---|---|---|
+| One path | `sample()` | One process output |
+| Every time step | `sample_par(m)` | A Rust `Vec<Output>` or a Python batch |
+| Only the last value | `sample_terminal(m)` or Heston’s `sample_terminal_spot(m)` | A length-`m` array in path order |
+| One statistic per path in Rust | `sample_map(m, f)` | A `Vec<R>` of callback results. The default CPU sampler reuses a path buffer within each chunk. |
+| One statistic per single-component path in Rust | `sample_map_view(m, f)` | A `Vec<R>`. The callback borrows the row and can read a device batch without copying each row. |
+| Mean and standard error of a terminal payoff in Rust | `estimate_terminal(m, payoff)` or `estimate_terminal_spot(m, payoff)` | An `McEstimate` with `mean`, `std_err` and `n_samples`. Each chunk reduces its own observations. |
 
-Both parallel methods build **one sampler per Rayon worker**, not one per path, which removes the per-path RNG setup and (for `sample_map`) the per-path allocation. Use `sample_map` whenever the answer is a number, not the paths themselves.
+The terminal methods are CPU methods on specific models. They use the configured time grid, preserve the order of `sample_par(m)` and leave a seeded process at the same next draw. Heston returns the spot for either Euler or QE. Use the full path if you need variance. In Python a non-CPU device raises `ValueError` on these methods.
+
+Rust’s `GbmLog` also provides `sample_terminal` and `estimate_terminal`. Its separate `sample_terminal_exact(m)` draws one normal per path from the terminal law. It ignores the grid and consumes a different random stream.
 
 ## Performance
 
-The reuse matters most for **many short paths** (large `m`, small `n`), where fixed per-path costs are a large fraction of the work. On Apple Silicon, GBM, a parallel reduction over $\approx 2.6 \times 10^5$ path-elements (`cargo bench --bench sampler_compare`):
-
-| `n`  | parallel `sample()` fold | `sample_map` | speedup |
-|-----:|-------------------------:|-------------:|--------:|
-|   64 |                   364 µs |       189 µs |  1.93×  |
-|  256 |                   188 µs |       173 µs |  1.09×  |
-| 1024 |                   165 µs |       159 µs |  1.04×  |
-
-For longer paths ($n \geq 256$) the path computation dominates, so the speedup tapers to a few percent.
+A Python `float64` batch of 4,096 GBM paths with 257 points holds 8,421,376 bytes of values. The terminals occupy 32,768 bytes. A slice such as `paths[:, -1]` still keeps the underlying batch alive. See [CPU path and inference benchmarks](/docs/benchmarks#cpu-path-and-inference-benchmarks) to time both methods on your machine.
 
 ## Parallel sampling and determinism
 
@@ -111,7 +113,9 @@ The backends other than `Cpu` carry a weaker, measured contract; [Sampling backe
 
 ### How the parallel methods stay deterministic
 
-`sample_par` and `sample_map` split `m` paths into `min(m, 64)` chunks, a function of `m` alone and never of the ambient thread pool, and build one sampler per chunk sequentially on the calling thread before any chunk reaches Rayon. `sample_map` folds over each chunk's paths reusing one output buffer; `sample_par` keeps every path and allocates each. The cap of 64 bounds the sequential prologue, since a sampler is not always cheap to build (`Cir2F` evaluates a user-supplied, possibly Python, curve once per grid point), and still saturates any realistic pool.
+The default CPU implementation splits `m` paths into `min(m, 64)` contiguous chunks. The calling thread builds samplers in chunk order before Rayon schedules the work. Each chunk owns its sampler and random stream. A worker can process several chunks. For example, 65 paths give one two-path chunk and 63 one-path chunks on either one or eight workers.
+
+`sample_map` reuses a path buffer within each chunk, and `sample_par` retains every path. Changing the batch size can change how paths share streams. Specialised backends can partition work differently. For example, CPU `Fgn` derives a separate seed per path.
 
 The rule this places on a process, for contributors: its `sampler()` takes its basis with `self.seed.derive()`, which advances the shared seed state and hash-mixes the result, so every chunk's basis is a distinct, uncorrelated hash output.
 
@@ -123,7 +127,7 @@ The rule this places on a process, for contributors: its `sampler()` takes its b
 
 ## Acceleration
 
-The CPU path uses `wide` SIMD (`f32x8` / `f64x8`) where the sampler allows. Every process also reaches a device backend (`cuda`, `metal`) through `.on::<B>()` — see [Sampling backends](/docs/concepts/backends).
+The CPU path uses `wide` SIMD (`f32x8` / `f64x8`) where the sampler allows. For a process with device support, select a backend with `.on::<B>()` in Rust or `device=` in Python. See [Sampling backends](/docs/concepts/backends) for platform and precision requirements.
 
 ## Construction patterns
 

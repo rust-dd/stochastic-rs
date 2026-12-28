@@ -1703,13 +1703,12 @@ dependencies = [
 
 [[package]]
 name = "metal-oxide"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fada1dd5ebfa3b3c91bba2acda3860ff20e3a780261a10ec7d129178cd699072"
+checksum = "92e7ee814cedbcfb6120374044142c5fd8bcca8943569bf1ad85183c55d15e36"
 dependencies = [
  "block2",
  "dispatch2",
- "futures-util",
  "half",
  "metal-oxide-artifact",
  "metal-oxide-device",
@@ -1721,9 +1720,9 @@ dependencies = [
 
 [[package]]
 name = "metal-oxide-artifact"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f7846749676be3fdafd4a73382d513c436eb972a13bc26e2185625cc8e77206"
+checksum = "a6cc1d9c20bba88d388065d15cf9309327e7899ddb9a58c537981892f5c53677"
 dependencies = [
  "serde",
  "serde_json",
@@ -1732,9 +1731,9 @@ dependencies = [
 
 [[package]]
 name = "metal-oxide-build"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db8a492d07a15b105ce875833a25ef807eadc85ccedc5180156192ec313e8a59"
+checksum = "ee890c4f293af51b7f17cfb42da419a323a3ea6e2c978c3d723d78dd0d9cd3a3"
 dependencies = [
  "metal-oxide-artifact",
  "serde",
@@ -1744,18 +1743,18 @@ dependencies = [
 
 [[package]]
 name = "metal-oxide-device"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7660aaf673f6ac202ceb81ed6028693f3b8c43d06f421a9bd486cb7311449c7d"
+checksum = "6bb60d0dd97784978ba11b779edfa580f0f7e0657d71bdb34dc8abd75ec207fb"
 dependencies = [
  "metal-oxide-macros",
 ]
 
 [[package]]
 name = "metal-oxide-kernels"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "939b9718253dbaf0b2987a8a4e0f81770cd36ba3a56b9130e339e17b5d6bb4da"
+checksum = "bfdf76dcd5524c4984952621f33918318a48fd71daf4ec295d439a3bf0e4c11f"
 dependencies = [
  "metal-oxide-artifact",
  "metal-oxide-build",
@@ -1766,9 +1765,9 @@ dependencies = [
 
 [[package]]
 name = "metal-oxide-macros"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "099eff60620ce482023ffef9698008b046a9389adca9125d9168a426a259fe6e"
+checksum = "a4ba930c3605dd615da7330bdf145a50c7786a216b143e0e9430c11d24f3f049"
 
 [[package]]
 name = "minimal-lexical"
@@ -3067,7 +3066,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "criterion",
  "jiff 1.1.1",
@@ -3090,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-ai"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -3109,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-copulas"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "anyhow",
  "gauss-quad",
@@ -3125,7 +3124,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-core"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "ndarray",
  "pyo3",
@@ -3135,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-distributions"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "faer",
  "faer-ext",
@@ -3155,14 +3154,14 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-metal-kernels"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "metal-oxide-device",
 ]
 
 [[package]]
 name = "stochastic-rs-py"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "ndarray",
  "numpy",
@@ -3178,7 +3177,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-quant"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "basin",
  "faer",
@@ -3206,7 +3205,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-stats"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "basin",
  "linreg",
@@ -3224,7 +3223,7 @@ dependencies = [
 
 [[package]]
 name = "stochastic-rs-stochastic"
-version = "3.0.0-rc.5"
+version = "3.0.0-rc.6"
 dependencies = [
  "criterion",
  "cudarc",

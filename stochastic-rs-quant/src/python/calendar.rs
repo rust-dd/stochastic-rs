@@ -363,11 +363,12 @@ impl PyScheduleBuilder {
   }
 
   fn frequency(&mut self, name: &str) -> PyResult<()> {
+    let frequency = parse_frequency(name)?;
     let b = self
       .inner
       .take()
       .ok_or_else(|| PyValueError::new_err("ScheduleBuilder already consumed"))?;
-    self.inner = Some(b.frequency(parse_frequency(name)?));
+    self.inner = Some(b.frequency(frequency));
     Ok(())
   }
 
@@ -390,11 +391,12 @@ impl PyScheduleBuilder {
   }
 
   fn stub(&mut self, name: &str) -> PyResult<()> {
+    let stub = parse_stub(name)?;
     let b = self
       .inner
       .take()
       .ok_or_else(|| PyValueError::new_err("ScheduleBuilder already consumed"))?;
-    self.inner = Some(b.stub(parse_stub(name)?));
+    self.inner = Some(b.stub(stub));
     Ok(())
   }
 

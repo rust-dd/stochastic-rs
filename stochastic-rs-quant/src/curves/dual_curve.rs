@@ -9,6 +9,8 @@
 //! Reference: Ametrano & Bianchetti (2013), SSRN 2219548, §4–5
 //! Reference: Bianchetti (2010), "Two Curves, One Price", Risk 23(8), 66–72
 
+use ndarray::Array1;
+
 use super::bootstrap::Place;
 use super::bootstrap::trial_node;
 use super::discount_curve::DiscountCurve;
@@ -30,13 +32,13 @@ pub(super) fn swap_node<T: RealExt>(
   index: usize,
 ) -> Result<T, QuantError> {
   let maturity = fixed_times.last().copied().unwrap_or_else(T::nan);
-  let fixed_pv = fixed_leg_pv(rate, fixed_times, fixed_accruals, discount);
-  let discounts: Vec<T> = float_times
-    .iter()
-    .map(|t| discount.discount_factor(*t))
-    .collect();
-  let miss =
-    |curve: &Trial<'_, T>| floating_leg_pv((start, float_times), &discounts, curve) - fixed_pv;
+  let swap = DiscountedSwap::new(
+    rate,
+    (fixed_times, fixed_accruals),
+    (start, float_times),
+    discount,
+  );
+  let miss = |curve: &Trial<'_, T>| swap.residual(curve);
   let (mut trial, slot, guess) = match place {
     Place::Next(points) => {
       let (time, previous) = points
@@ -71,37 +73,46 @@ pub(super) fn swap_node<T: RealExt>(
   })
 }
 
-/// `S Σ_j δ_j D(t_j)`.
-fn fixed_leg_pv<T: RealExt>(
-  rate: T,
-  fixed_times: &[T],
-  fixed_accruals: &[T],
-  discount: &DiscountCurve<T>,
-) -> T {
-  let annuity = fixed_times
-    .iter()
-    .zip(fixed_accruals)
-    .fold(T::zero(), |sum, (&t, &accrual)| {
-      sum + accrual * discount.discount_factor(t)
-    });
-  rate * annuity
+/// The discount curve is fixed throughout a forecast-curve solve, including Newton bumps.
+pub(super) struct DiscountedSwap<'a, T> {
+  start: T,
+  float_times: &'a [T],
+  discounts: Array1<T>,
+  fixed_pv: T,
 }
 
-/// `Σ_i D(t_i) (P_x(t_{i−1}) / P_x(t_i) − 1)` from `t_0 = start` on the given `D(t_i)`, the
-/// pseudo-discount factors read off the trial curve.
-fn floating_leg_pv<T: RealExt>(
-  (start, float_times): (T, &[T]),
-  discounts: &[T],
-  curve: &Trial<'_, T>,
-) -> T {
-  let mut pv = T::zero();
-  let mut prev_p = curve.discount_factor(start);
-  for (t, d) in float_times.iter().zip(discounts) {
-    let p = curve.discount_factor(*t);
-    pv += *d * (prev_p / p - T::one());
-    prev_p = p;
+impl<'a, T: RealExt> DiscountedSwap<'a, T> {
+  pub(super) fn new(
+    rate: T,
+    (fixed_times, fixed_accruals): (&[T], &[T]),
+    (start, float_times): (T, &'a [T]),
+    discount: &DiscountCurve<T>,
+  ) -> Self {
+    let annuity = fixed_times
+      .iter()
+      .zip(fixed_accruals)
+      .fold(T::zero(), |sum, (&t, &accrual)| {
+        sum + accrual * discount.discount_factor(t)
+      });
+    let discounts = Array1::from_iter(float_times.iter().map(|&t| discount.discount_factor(t)));
+    Self {
+      start,
+      float_times,
+      discounts,
+      fixed_pv: rate * annuity,
+    }
   }
-  pv
+
+  pub(super) fn residual(&self, curve: &Trial<'_, T>) -> T {
+    let mut pv = T::zero();
+    let mut prev_p = curve.discount_factor(self.start);
+    for (&t, &d) in self.float_times.iter().zip(&self.discounts) {
+      let p = curve.discount_factor(t);
+      pv += d * (prev_p / p - T::one());
+      prev_p = p;
+    }
+    pv - self.fixed_pv
+  }
 }
 
 #[cfg(test)]

@@ -46,7 +46,14 @@ def test_empty_batch_preserves_dimensions_and_seed(model, args, shape, dtype):
     actual = first.sample_par(4)
     assert actual.shape == (4, *shape)
     assert actual.flags.c_contiguous
-    np.testing.assert_array_equal(actual, cls(*args, seed=11, dtype=dtype).sample_par(4))
+    reference = cls(*args, seed=11, dtype=dtype)
+    expected = reference.sample_par(4)
+    np.testing.assert_array_equal(actual, expected)
+    assert first.sample_par(0).shape == empty.shape
+    following = first.sample_par(3)
+    np.testing.assert_array_equal(following, reference.sample_par(3))
+    assert not np.shares_memory(actual, following)
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("model, args", [("Poisson", (3.0,)), ("Hawkes", (3.0, 0.3, 1.0))])
@@ -54,6 +61,9 @@ def test_time_horizon_preserves_ragged_arrivals(model, args):
     proc = getattr(sr, model)(*args, t_max=2.0, seed=1)
     assert proc.sample_par(0) == []
     arrivals = proc.sample_par(21)
+    reference = getattr(sr, model)(*args, t_max=2.0, seed=1)
+    for row, expected in zip(arrivals, reference.sample_par(21), strict=True):
+        np.testing.assert_array_equal(row, expected)
     assert isinstance(arrivals, list)
     assert len({len(row) for row in arrivals}) > 1
     assert all(row.ndim == 1 and np.all(np.diff(row) > 0) for row in arrivals)
@@ -78,6 +88,7 @@ def test_callback_errors_keep_their_python_type_and_traceback():
     with pytest.raises(TypeError, match="callable"):
         sr.HullWhite(0.0, 0.5, 0.1, 8)
     proc = sr.HullWhite(missing, 0.5, 0.1, 8, seed=1)
+    assert proc.sample_par(0).shape == (0, 8)
     with pytest.raises(CurveError, match="curve error"):
         proc.sample()
     with pytest.raises(CurveError, match="curve error"):
@@ -175,3 +186,43 @@ def test_kernel_sum_and_callback_error_on_a_worker():
     )
     with pytest.raises(LookupError, match="missing coefficient"):
         process.sample_par(4)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize(
+    "model, args, options",
+    [
+        (sr.Gbm, (0.05, 0.2, 34, 100.0), {}),
+        (sr.Ou, (1.5, 0.08, 0.1, 34, 0.2), {}),
+        (sr.Cir, (1.5, 0.04, 0.55, 34, 0.01), {"boundary": "reflect"}),
+        (sr.Heston, (2.0, 0.04, 0.4, -0.7, 0.03, 34, 100.0, 0.04), {}),
+        (sr.Heston, (2.0, 0.04, 1.0, -0.7, 0.03, 34, 100.0, 0.04), {"scheme": "qe"}),
+    ],
+)
+def test_terminal_sampling_matches_full_paths_and_the_next_draw(model, args, options, dtype):
+    direct = model(*args, **options, seed=109, dtype=dtype)
+    replay = model(*args, **options, seed=109, dtype=dtype)
+    terminal = direct.sample_terminal_spot if model is sr.Heston else direct.sample_terminal
+    with pytest.raises(OverflowError):
+        terminal(-1)
+    for m in (0, 1, 65, 479, 480, 513):
+        actual = terminal(m=m)
+        paths = replay.sample_par(m)
+        expected = paths[:, 0, -1] if model is sr.Heston else paths[:, -1]
+        assert actual.shape == (m,) and actual.dtype == dtype and actual.flags.c_contiguous
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(direct.sample(), replay.sample())
+
+
+@pytest.mark.parametrize("device", ["accelerate", "metal", "cuda"])
+def test_terminal_sampling_does_not_redirect_a_device_stream(device):
+    try:
+        sr.probe_device(device)
+    except (ValueError, RuntimeError) as error:
+        pytest.skip(str(error))
+    kwargs = dict(device=device, dtype=np.float32, seed=42)
+    model = sr.Gbm(0.05, 0.2, 9, 100.0, **kwargs)
+    with pytest.raises(ValueError, match="sample_par"):
+        model.sample_terminal(3)
+    reference = sr.Gbm(0.05, 0.2, 9, 100.0, **kwargs)
+    np.testing.assert_array_equal(model.sample_par(3), reference.sample_par(3))

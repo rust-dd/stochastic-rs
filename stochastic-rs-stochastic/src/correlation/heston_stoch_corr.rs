@@ -347,12 +347,6 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> crate::euler::Eu
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> HestonStochCorrPaths<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, S: SeedExt] HestonStochCorr<T, S> { r, s0, v0, kappa_v, mu_v, sigma_v, rho0, kappa_r, mu_r, sigma_r, rho2, n, t, boundary, seed } via euler);
@@ -393,34 +387,7 @@ impl<T: FloatExt, S: SeedExt, B: crate::euler::EulerBackend<T>> ProcessExt<T>
     }
   }
 
-  /// Through the Euler engine: a device steps every component in its kernel, the host runs this
-  /// process's own sampler, chunked as `ProcessExt` chunks.
-  fn sample(&self) -> HestonStochCorrPaths<T> {
-    self.backend.system_sample(self)
-  }
-
-  fn sample_map<R: Send>(
-    &self,
-    m: usize,
-    f: impl Fn(&HestonStochCorrPaths<T>) -> R + Sync,
-  ) -> Vec<R> {
-    self.backend.system_paths_map(self, m, f)
-  }
-
-  fn sample_par(&self, m: usize) -> Vec<HestonStochCorrPaths<T>> {
-    self.backend.system_paths(self, m)
-  }
-
-  fn try_sample(&self) -> Result<HestonStochCorrPaths<T>, crate::device::DeviceError> {
-    self.backend.try_system_sample(self)
-  }
-
-  fn try_sample_par(
-    &self,
-    m: usize,
-  ) -> Result<Vec<HestonStochCorrPaths<T>>, crate::device::DeviceError> {
-    self.backend.try_system_paths(self, m)
-  }
+  routed_sampling!(system direct);
 }
 
 /// Reusable [`HestonStochCorr`] sampling state: it owns the seed source and rebuilds the three

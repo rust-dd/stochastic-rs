@@ -238,12 +238,6 @@ where
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
   }
-
-  fn host_sample(&self) -> Array1<T> {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
-  }
 }
 
 backend_switch!([T: FloatExt, K, S: SeedExt] GaussianPolynomialVolatility<T, K, S> { kernel, coefficients, n, t, seed, lift } via euler where  K: VolterraKernel<T> + Send + Sync);
@@ -280,8 +274,10 @@ where
     }
   }
 
-  volterra_sampling!();
+  routed_sampling!(scalar);
 
+  /// What a device runs here: the polynomial fits the kernels'
+  /// coefficient slots.
   fn device_fallback(&self) -> Option<&'static str> {
     if self.coefficients.len() > DEVICE_COEFFICIENTS {
       Some("more coefficients than a launch carries")

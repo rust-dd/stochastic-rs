@@ -1,18 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { replaceSource } from 'fumadocs-core/mdx-plugins/stringifier';
 import type { Code, Parent, RootContent } from 'mdast';
+import { toMarkdown } from 'mdast-util-to-markdown';
+import type { VFile } from 'vfile';
 
-interface JsxAttribute {
-  type: string;
-  name?: string;
-  value?: unknown;
-}
-
-interface JsxElement {
-  type: 'mdxJsxFlowElement';
-  name: string | null;
-  attributes: JsxAttribute[];
-}
+type JsxElement = Extract<RootContent, { type: 'mdxJsxFlowElement' }>;
 
 function attribute(node: JsxElement, name: string): string | undefined {
   const found = node.attributes.find(
@@ -34,22 +27,20 @@ function toCode(node: JsxElement, workspace: string): Code {
   };
 }
 
-function inline(parent: Parent, workspace: string) {
-  parent.children.forEach((child, i) => {
-    const node = child as unknown as JsxElement;
+function inline(parent: Parent, workspace: string, file: VFile) {
+  parent.children.forEach((node, i) => {
     if (node.type === 'mdxJsxFlowElement' && node.name === 'RustExample') {
-      parent.children[i] = toCode(node, workspace) as RootContent;
-    } else if ('children' in child) {
-      inline(child as Parent, workspace);
+      const code = toCode(node, workspace);
+      replaceSource(file, node, toMarkdown(code).trimEnd());
+      parent.children[i] = code;
+    } else if ('children' in node) {
+      inline(node, workspace, file);
     }
   });
 }
 
-/**
- * Inlines each `<RustExample>` as a fenced `rust` block, so Shiki highlights it like any other and
- * the Markdown twins carry the code itself; a missing file fails the build.
- */
+// Render the same Rust source in HTML and in the Markdown and search exports.
 export function remarkRustExample() {
   const workspace = join(process.cwd(), '..');
-  return (tree: Parent) => inline(tree, workspace);
+  return (tree: Parent, file: VFile) => inline(tree, workspace, file);
 }

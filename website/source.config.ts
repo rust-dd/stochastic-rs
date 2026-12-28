@@ -1,36 +1,12 @@
-import { defineConfig, defineDocs } from 'fumadocs-mdx/config';
-import lastModified from 'fumadocs-mdx/plugins/last-modified';
+import { defineConfig } from 'fumadocs-mdx/config';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
-import { pageFrontmatter } from './lib/frontmatter';
-import { gitLastModified } from './lib/git-last-modified';
+import { remarkGitLastModified } from './lib/git-last-modified';
 import { remarkRustExample } from './lib/remark-rust-example';
 
-/** Layout-only wrappers whose children are the content an assistant needs. */
-const TRANSPARENT = new Set(['Tabs', 'Tab', 'Callout']);
-
-export const docs = defineDocs({
-  dir: 'content/docs',
-  docs: {
-    schema: pageFrontmatter,
-    postprocess: {
-      includeProcessedMarkdown: {
-        headingIds: false,
-        // `remarkLLMs` replaces a `filterElement` with its own but forwards `stringify`; as flow
-        // content the children also lose the indent a JSX parent puts before each fenced block.
-        stringify: (node, _parent, state, info) => {
-          if (node.type !== 'mdxJsxFlowElement' || !TRANSPARENT.has(node.name ?? '')) return;
-          return state.containerFlow(node, info);
-        },
-      },
-    },
-  },
-});
-
 export default defineConfig({
-  plugins: [lastModified({ versionControl: gitLastModified })],
   mdxOptions: {
-    remarkPlugins: [remarkMath, remarkRustExample],
+    remarkPlugins: [remarkMath, remarkRustExample, remarkGitLastModified],
     rehypePlugins: (v) => [rehypeKatex, ...v],
   },
 });

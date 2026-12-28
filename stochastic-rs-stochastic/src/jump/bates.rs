@@ -49,8 +49,7 @@ where
   v0: T,
   t: Option<T>,
   boundary: VarianceBoundary,
-  /// Correlated-Gaussian generator of the price/variance diffusion; the sampler drives it through
-  /// `cgns.sample_impl(&self.seed)`, so its own `Unseeded` seed is never read.
+  /// The sampler supplies the diffusion seed when filling both output tails.
   cgns: Cgns<T>,
   jumps: JumpDriver<D, S>,
   seed: S,
@@ -436,12 +435,6 @@ where
 
   fn device_seed(&self) -> u64 {
     crate::euler::draw_seed(&self.seed)
-  }
-
-  fn host_sample(&self) -> [Array1<T>; 2] {
-    let out = <Self as ProcessExt<T>>::sampler(self).sample();
-    <Self as ProcessExt<T>>::advance_chunk_seed(self);
-    out
   }
 }
 

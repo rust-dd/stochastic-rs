@@ -31,7 +31,7 @@ pub(super) fn splitmix64_mix(state: u64) -> u64 {
 /// SplitMix64: advances `state` by the golden-ratio constant and mixes it, for the initial seeding
 /// and [`derive_seed`](super::derive_seed).
 #[inline(always)]
-pub(super) fn splitmix64_next(state: &mut u64) -> u64 {
+pub(crate) fn splitmix64_next(state: &mut u64) -> u64 {
   *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
   splitmix64_mix(*state)
 }
@@ -60,7 +60,7 @@ pub struct Xoshiro256PP4 {
 }
 
 impl Xoshiro256PP4 {
-  pub(super) fn new_from_u64(seed: u64) -> Self {
+  pub(crate) fn new_from_u64(seed: u64) -> Self {
     let mut state = seed;
     let mut u = [0u64; 16];
     for x in &mut u {
@@ -75,7 +75,7 @@ impl Xoshiro256PP4 {
   }
 
   #[inline(always)]
-  pub(super) fn next(&mut self) -> u64x4 {
+  pub(crate) fn next(&mut self) -> u64x4 {
     let result = rotl_u64x4(self.s0 + self.s3, 23) + self.s0;
     let t = self.s1 << 17u32;
     self.s2 ^= self.s0;
@@ -98,7 +98,7 @@ pub struct Xoshiro128PP8 {
 }
 
 impl Xoshiro128PP8 {
-  pub(super) fn new_from_u64(seed: u64) -> Self {
+  pub(crate) fn new_from_u64(seed: u64) -> Self {
     let mut state = seed;
     let mut u = [0u32; 32];
     for i in (0..32).step_by(2) {
@@ -115,7 +115,7 @@ impl Xoshiro128PP8 {
   }
 
   #[inline(always)]
-  pub(super) fn next(&mut self) -> u32x8 {
+  pub(crate) fn next(&mut self) -> u32x8 {
     let result = rotl_u32x8(self.s0 + self.s3, 7) + self.s0;
     let t = self.s1 << 9u32;
     self.s2 ^= self.s0;

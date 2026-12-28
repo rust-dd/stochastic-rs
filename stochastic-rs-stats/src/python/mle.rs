@@ -10,6 +10,19 @@ pub struct PyHestonMLE {
 
 #[pymethods]
 impl PyHestonMLE {
+  #[staticmethod]
+  fn _from_snapshot(v0: f64, kappa: f64, theta: f64, sigma: f64, rho: f64) -> Self {
+    Self {
+      inner: crate::heston_mle::HestonMleFit {
+        v0,
+        kappa,
+        theta,
+        sigma,
+        rho,
+      },
+    }
+  }
+
   /// NMLE (Wang et al., 2018) closed-form Heston estimator.
   #[staticmethod]
   fn nmle<'py>(
@@ -74,11 +87,39 @@ impl PyHestonMLE {
 /// filter back, not the path's.
 #[pyclass(name = "HestonNmleCekf", module = "stochastic_rs", dict)]
 pub struct PyHestonNMLECEKF {
-  inner: crate::heston_nmle_cekf::HestonNmleCekfFit,
+  params: crate::heston_mle::HestonMleFit,
+  iterations: usize,
+  converged: bool,
+  message: String,
 }
 
 #[pymethods]
 impl PyHestonNMLECEKF {
+  #[staticmethod]
+  fn _from_snapshot(
+    v0: f64,
+    kappa: f64,
+    theta: f64,
+    sigma: f64,
+    rho: f64,
+    iterations: usize,
+    converged: bool,
+    message: String,
+  ) -> Self {
+    Self {
+      params: crate::heston_mle::HestonMleFit {
+        v0,
+        kappa,
+        theta,
+        sigma,
+        rho,
+      },
+      iterations,
+      converged,
+      message,
+    }
+  }
+
   #[new]
   #[pyo3(signature = (s, r=0.0, delta=None, max_iters=12))]
   fn new<'py>(
@@ -97,50 +138,54 @@ impl PyHestonNMLECEKF {
         .with_delta(delta)
         .with_max_iters(max_iters);
       let arr = s.view();
+      let fit = crate::heston_nmle_cekf::fit_heston_nmle_cekf(arr, cfg).map_err(stats_error)?;
       Ok(Self {
-        inner: crate::heston_nmle_cekf::fit_heston_nmle_cekf(arr, cfg).map_err(stats_error)?,
+        params: fit.params,
+        iterations: fit.iterations,
+        converged: fit.converged,
+        message: fit.message,
       })
     })
   }
 
   #[getter]
   fn v0(&self) -> f64 {
-    self.inner.params.v0
+    self.params.v0
   }
 
   #[getter]
   fn kappa(&self) -> f64 {
-    self.inner.params.kappa
+    self.params.kappa
   }
 
   #[getter]
   fn theta(&self) -> f64 {
-    self.inner.params.theta
+    self.params.theta
   }
 
   #[getter]
   fn sigma(&self) -> f64 {
-    self.inner.params.sigma
+    self.params.sigma
   }
 
   #[getter]
   fn rho(&self) -> f64 {
-    self.inner.params.rho
+    self.params.rho
   }
 
   #[getter]
   fn iterations(&self) -> usize {
-    self.inner.iterations
+    self.iterations
   }
 
   #[getter]
   fn converged(&self) -> bool {
-    self.inner.converged
+    self.converged
   }
 
   /// `converged`, `stopped at the bound of rho`, `iteration cap reached` or `solver failed`.
   #[getter]
   fn message(&self) -> &str {
-    &self.inner.message
+    &self.message
   }
 }

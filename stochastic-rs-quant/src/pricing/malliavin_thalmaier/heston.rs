@@ -255,15 +255,12 @@ impl<T: FloatExt> MultiHestonParams<T> {
       vols[[i, 0]] = self.assets[i].v0.max(T::zero());
     }
 
+    let mut z_ind = Array1::<T>::zeros(m);
+    let z_ind = z_ind.as_slice_mut().expect("contiguous normal array");
+    let mut db = Array1::<T>::zeros(m);
     for step in 1..n {
-      let mut z_ind = Array1::<T>::zeros(m);
-      fill_standard_normals(
-        z_ind
-          .as_slice_mut()
-          .expect("freshly allocated normal array must be contiguous"),
-      );
+      fill_standard_normals(z_ind);
 
-      let mut db = Array1::<T>::zeros(m);
       for i in 0..m {
         let mut s = T::zero();
         for j in 0..=i {
